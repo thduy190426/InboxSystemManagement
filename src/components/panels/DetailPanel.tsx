@@ -1,5 +1,7 @@
 
 import { lazy, Suspense } from 'react'
+import type { Theme } from 'emoji-picker-react'
+import { useTheme } from '../providers/ThemeProvider'
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 import {
@@ -29,6 +31,8 @@ import {
   EyeOff,
   Users,
   Link2,
+  Palette,
+  Clock,
 } from 'lucide-react'
 import type { ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -55,13 +59,15 @@ export type DetailPanelProps = {
   onResetGroupInviteLink: () => Promise<void> | void
   onReviewGroupJoinRequest: (requestId: string, action: 'approve' | 'decline') => Promise<void> | void
   onToggleBlocked: () => void
-  onToggleRestricted?: () => void
-  onToggleMuted: () => void
+  onToggleRestricted?: (conversationId?: string) => void
+  onToggleMuted: (mutedUntil?: string | null) => void
   onTogglePinned: () => void
   onTransferOwner: (userId: string) => Promise<void> | void
   onUpdateContactNickname: (nickname: string) => Promise<void> | void
   onUpdateGroup: (payload: { title?: string; avatar?: File | null }) => Promise<void> | void
   onUpdateBackground?: (payload: { backgroundImage?: File | null; removeBackground?: boolean }) => Promise<void> | void
+  onUpdateThemeColor?: (themeColor: string | null) => Promise<void> | void
+  onUpdateGroupSettings?: (settings: { requireJoinApproval?: boolean; onlyAdminsCanSend?: boolean }) => Promise<void> | void
   onUpdateMemberNickname: (userId: string, nickname: string) => Promise<void> | void
   onUpdateMemberRole: (userId: string, role: 'admin' | 'member') => Promise<void> | void
   onUpdateQuickEmoji?: (emoji: string) => Promise<void> | void
@@ -72,11 +78,32 @@ export type DetailPanelProps = {
 import { MembersModal, EditGroupModal, AddMemberModal, RestrictedModal } from './modals/DetailPanelModals'
 import { useDetailPanelController } from '../../hooks/chat/useDetailPanelController'
 
+const THEME_COLOR_SWATCHES: { label: string; value: string | null }[] = [
+  { label: 'Default', value: null },
+  { label: 'Ocean', value: '#2563eb' },
+  { label: 'Violet', value: '#7c3aed' },
+  { label: 'Berry', value: '#db2777' },
+  { label: 'Sunset', value: '#ea580c' },
+  { label: 'Emerald', value: '#059669' },
+  { label: 'Cyan', value: '#0891b2' },
+  { label: 'Crimson', value: '#dc2626' },
+]
+
 export function DetailPanel(props: DetailPanelProps) {
   const {
+    addMemberQuery,
+    setAddMemberQuery,
+    filteredAddableFriends,
+    filteredMembers,
+    isLoadingLinks,
+    isMuteMenuOpen,
+    setIsMuteMenuOpen,
+    memberSearchQuery,
+    setMemberSearchQuery,
+    selectedFriendIds,
+    toggleSelectFriendId,
     MEMBER_PREVIEW_COUNT,
     actionMenuMemberId,
-    addableFriends,
     attachmentTab,
     canManageGroup,
     closeAddMemberModal,
@@ -134,8 +161,17 @@ export function DetailPanel(props: DetailPanelProps) {
     validAttachments
   } = useDetailPanelController(props)
 
+  const { theme: appTheme } = useTheme()
   const {
-    activeConversation, busyAction, currentUserId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateMemberRole, onUpdateQuickEmoji  } = props
+    activeConversation, busyAction, currentUserId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji  } = props
+
+  const muteDurations = [
+    { label: t('mute15m', { defaultValue: '15 phút' }), ms: 15 * 60 * 1000 },
+    { label: t('mute1h', { defaultValue: '1 giờ' }), ms: 60 * 60 * 1000 },
+    { label: t('mute8h', { defaultValue: '8 giờ' }), ms: 8 * 60 * 60 * 1000 },
+    { label: t('mute24h', { defaultValue: '24 giờ' }), ms: 24 * 60 * 60 * 1000 },
+    { label: t('muteForever', { defaultValue: 'Cho đến khi bật lại' }), ms: null },
+  ]
 
   return (
     <aside
@@ -147,6 +183,20 @@ export function DetailPanel(props: DetailPanelProps) {
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
+      <div className="detail-header">
+        <span className="detail-header-title">{t('detailHeader')}</span>
+        {onClose ? (
+          <button
+            className="icon-button detail-close"
+            onClick={onClose}
+            aria-label={t('closeBtn', { defaultValue: 'Đóng' })}
+            title={t('closeBtn', { defaultValue: 'Đóng' })}
+            type="button"
+          >
+            <X size={18} />
+          </button>
+        ) : null}
+      </div>
       <div className="profile-block">
         <span className="profile-avatar-shell">
           <AvatarFallback name={activeConversation.name} src={activeConversation.avatar} />
@@ -170,16 +220,47 @@ export function DetailPanel(props: DetailPanelProps) {
           {activeConversation.pinned ? <PinOff size={18} /> : <Pin size={18} />}
           <span>{activeConversation.pinned ? t('unpinBtn') : t('pinBtn')}</span>
         </button>
-        <button
-          className={activeConversation.muted ? 'is-active' : ''}
-          disabled={Boolean(busyAction)}
-          onClick={onToggleMuted}
-          type="button"
-          title={activeConversation.muted ? t('unmuteBtn') : t('muteBtn')}
-        >
-          {activeConversation.muted ? <BellOff size={18} /> : <Bell size={18} />}
-          <span>{activeConversation.muted ? t('mutedBtn') : t('muteBtn')}</span>
-        </button>
+        <div style={{ position: 'relative' }}>
+          <button
+            className={activeConversation.muted ? 'is-active' : ''}
+            disabled={Boolean(busyAction)}
+            onClick={() => {
+              if (activeConversation.muted) {
+                onToggleMuted()
+                setIsMuteMenuOpen(false)
+              } else {
+                setIsMuteMenuOpen((prev) => !prev)
+              }
+            }}
+            type="button"
+            title={activeConversation.muted ? t('unmuteBtn') : t('muteBtn')}
+            style={{ width: '100%' }}
+          >
+            {activeConversation.muted ? <BellOff size={18} /> : <Bell size={18} />}
+            <span>{activeConversation.muted ? t('mutedBtn') : t('muteBtn')}</span>
+          </button>
+          {isMuteMenuOpen && !activeConversation.muted ? (
+            <div className="detail-mute-popover" role="menu">
+              <div className="detail-mute-popover-title">
+                <Clock size={13} />
+                <span>{t('muteDurationTitle', { defaultValue: 'Tắt thông báo trong' })}</span>
+              </div>
+              {muteDurations.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => {
+                    const until = opt.ms ? new Date(Date.now() + opt.ms).toISOString() : null
+                    onToggleMuted(until)
+                    setIsMuteMenuOpen(false)
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
         <button
           className="is-danger"
           disabled={Boolean(busyAction)}
@@ -268,22 +349,24 @@ export function DetailPanel(props: DetailPanelProps) {
             <span>{t('membersCount', { count: members.length })}</span>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
-            <button
-              onClick={openEditGroupModal}
-              type="button"
-              style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}
-            >
-              <Settings2 size={16} color="var(--primary-strong)" /> {t('updateGroupInfoBtn')}
-            </button>
-            <button
-              onClick={openAddMemberModal}
-              type="button"
-              style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}
-            >
-              <UserPlus size={16} color="var(--primary-strong)" /> {t('addMemberTitle')}
-            </button>
-          </div>
+          {canManageGroup ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
+              <button
+                onClick={openEditGroupModal}
+                type="button"
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}
+              >
+                <Settings2 size={16} color="var(--primary-strong)" /> {t('updateGroupInfoBtn')}
+              </button>
+              <button
+                onClick={openAddMemberModal}
+                type="button"
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}
+              >
+                <UserPlus size={16} color="var(--primary-strong)" /> {t('addMemberTitle')}
+              </button>
+            </div>
+          ) : null}
 
           {canManageGroup ? (
             <div className="group-advanced-management">
@@ -321,6 +404,29 @@ export function DetailPanel(props: DetailPanelProps) {
                   <ShieldCheck size={15} />
                 </button>
               </div>
+
+              {onUpdateGroupSettings ? (
+                <div className="detail-group-toggles">
+                  <label className="detail-group-toggle-row">
+                    <span>{t('requireJoinApprovalLabel', { defaultValue: 'Phê duyệt thành viên mới' })}</span>
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(busyAction)}
+                      checked={activeConversation.requireJoinApproval !== false}
+                      onChange={(e) => onUpdateGroupSettings({ requireJoinApproval: e.target.checked })}
+                    />
+                  </label>
+                  <label className="detail-group-toggle-row">
+                    <span>{t('onlyAdminsCanSendLabel', { defaultValue: 'Chỉ Quản trị viên được nhắn tin' })}</span>
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(busyAction)}
+                      checked={Boolean(activeConversation.onlyAdminsCanSend)}
+                      onChange={(e) => onUpdateGroupSettings({ onlyAdminsCanSend: e.target.checked })}
+                    />
+                  </label>
+                </div>
+              ) : null}
 
               {(joinRequests || []).length > 0 ? (
                 <div className="group-join-request-stack">
@@ -407,6 +513,7 @@ export function DetailPanel(props: DetailPanelProps) {
         </section>
       ) : null}
 
+      {(!isGroup || canManageGroup) ? (
       <section className="detail-section background-section">
         <div className="detail-section-title">
           <h3 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -443,9 +550,10 @@ export function DetailPanel(props: DetailPanelProps) {
               <span style={{ marginLeft: 'auto', fontSize: '18px' }}>{activeConversation.quickEmoji || '👍'}</span>
             </button>
             {isEmojiPickerOpen && (
-              <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 100 }}>
+              <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, maxWidth: '100%', zIndex: 100 }}>
                 <Suspense fallback={<div>{t('loadingTxtShort')}</div>}>
                   <EmojiPicker
+                    height={340}
                     onEmojiClick={(data: any) => {
                       if (onUpdateQuickEmoji) {
                         onUpdateQuickEmoji(data.emoji)
@@ -453,11 +561,41 @@ export function DetailPanel(props: DetailPanelProps) {
                       setIsEmojiPickerOpen(false)
                     }}
                     lazyLoadEmojis
+                    previewConfig={{ showPreview: false }}
+                    theme={appTheme as Theme}
+                    width="100%"
                   />
                 </Suspense>
               </div>
             )}
           </div>
+          {onUpdateThemeColor ? (
+            <div className="detail-theme-picker">
+              <div className="detail-theme-label">
+                <Palette size={15} color="var(--primary-strong)" />
+                <span>{t('chatThemeColorLabel', { defaultValue: 'Màu chủ đề tin nhắn' })}</span>
+              </div>
+              <div className="detail-theme-swatches">
+                {THEME_COLOR_SWATCHES.map((swatch) => {
+                  const isActive = (activeConversation.themeColor || null) === swatch.value
+                  return (
+                    <button
+                      key={swatch.label}
+                      type="button"
+                      disabled={Boolean(busyAction)}
+                      className={`detail-theme-swatch ${isActive ? 'is-active' : ''}`}
+                      style={{ background: swatch.value || 'var(--primary)' }}
+                      title={swatch.label}
+                      aria-label={swatch.label}
+                      onClick={() => onUpdateThemeColor(swatch.value)}
+                    >
+                      {isActive ? <Check size={13} color="#fff" /> : null}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
           {activeConversation.backgroundImage && (
             <button
               disabled={Boolean(busyAction)}
@@ -474,6 +612,7 @@ export function DetailPanel(props: DetailPanelProps) {
           )}
         </div>
       </section>
+      ) : null}
 
       <section className="detail-section pinned-messages-section">
         <div className="detail-section-title">
@@ -579,10 +718,10 @@ export function DetailPanel(props: DetailPanelProps) {
             <a
               className="attachment-row"
               download={attachment.type !== 'link' ? attachment.name : undefined}
-              href={attachment.url || '#'}
+              href={attachment.url && (/^https?:\/\//i.test(attachment.url) || attachment.url.startsWith('/uploads/')) ? attachment.url : '#'}
               key={`${attachment.name}-${attachment.url || ''}`}
-              rel="noreferrer"
-              target={attachment.url ? '_blank' : undefined}
+              rel="noopener noreferrer"
+              target={attachment.url && (/^https?:\/\//i.test(attachment.url) || attachment.url.startsWith('/uploads/')) ? '_blank' : undefined}
             >
               <span className={attachment.type === 'image' || attachment.type === 'video' ? 'attachment-icon attachment-thumb' : 'attachment-icon'}>
                 {attachment.type === 'image' || attachment.type === 'video' ? (
@@ -613,7 +752,7 @@ export function DetailPanel(props: DetailPanelProps) {
           ))}
           {currentTabAttachments.length === 0 && (
             <div style={{ textAlign: 'center', padding: '16px', color: 'var(--subtle)', fontSize: '13px' }}>
-              {t('noAttachmentsInTab')}
+              {attachmentTab === 'link' && isLoadingLinks ? t('loadingTxtShort') : t('noAttachmentsInTab')}
             </div>
           )}
         </div>
@@ -622,7 +761,10 @@ export function DetailPanel(props: DetailPanelProps) {
       <MembersModal
         isMembersModalOpen={isMembersModalOpen}
         isMembersModalClosing={isMembersModalClosing}
-        members={members}
+        members={filteredMembers}
+        totalMembersCount={members.length}
+        memberSearchQuery={memberSearchQuery}
+        setMemberSearchQuery={setMemberSearchQuery}
         closeMembersModal={closeMembersModal}
         t={t}
         editingNicknameId={editingNicknameId}
@@ -636,6 +778,7 @@ export function DetailPanel(props: DetailPanelProps) {
         actionMenuMemberId={actionMenuMemberId}
         setActionMenuMemberId={setActionMenuMemberId}
         isGroupOwner={isGroupOwner}
+        canManageGroup={canManageGroup}
         currentUserId={currentUserId}
         onUpdateMemberRole={onUpdateMemberRole}
         onTransferOwner={onTransferOwner}
@@ -663,7 +806,11 @@ export function DetailPanel(props: DetailPanelProps) {
         closeAddMemberModal={closeAddMemberModal}
         setSelectedFriendId={setSelectedFriendId}
         selectedFriendId={selectedFriendId}
-        addableFriends={addableFriends}
+        selectedFriendIds={selectedFriendIds}
+        toggleSelectFriendId={toggleSelectFriendId}
+        addMemberQuery={addMemberQuery}
+        setAddMemberQuery={setAddMemberQuery}
+        addableFriends={filteredAddableFriends}
         busyAction={busyAction}
         handleAddMember={handleAddMember}
       />

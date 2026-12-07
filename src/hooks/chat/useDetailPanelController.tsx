@@ -2,7 +2,8 @@ import { useTranslation } from 'react-i18next'
 import type { ChangeEvent, FormEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
-import type { ConversationMember, Message } from '../../types'
+import type { ConversationLink, ConversationMember, Message } from '../../types'
+import { fetchConversationLinks } from '../../services/api/chatApi'
 
 
 
@@ -80,6 +81,12 @@ export function useDetailPanelController(props: DetailPanelProps) {
   const [directNickname, setDirectNickname] = useState(activeConversation.nickname || '')
   const [memberNicknames, setMemberNicknames] = useState<Record<string, string>>({})
   const [selectedFriendId, setSelectedFriendId] = useState('')
+  const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([])
+  const [addMemberQuery, setAddMemberQuery] = useState('')
+  const [memberSearchQuery, setMemberSearchQuery] = useState('')
+  const [isMuteMenuOpen, setIsMuteMenuOpen] = useState(false)
+  const [sharedLinks, setSharedLinks] = useState<ConversationLink[]>([])
+  const [isLoadingLinks, setIsLoadingLinks] = useState(false)
   const [isMembersModalOpen, setIsMembersModalOpen] = useState(false)
   const [isMembersModalClosing, setIsMembersModalClosing] = useState(false)
   const [actionMenuMemberId, setActionMenuMemberId] = useState<string | null>(null)
@@ -128,6 +135,8 @@ export function useDetailPanelController(props: DetailPanelProps) {
 
   function openAddMemberModal() {
     setSelectedFriendId('')
+    setSelectedFriendIds([])
+    setAddMemberQuery('')
     setIsAddMemberModalClosing(false)
     setIsAddMemberModalOpen(true)
   }
@@ -169,7 +178,37 @@ export function useDetailPanelController(props: DetailPanelProps) {
 
   const imageAttachments = validAttachments.filter(a => a.type === 'image' || a.type === 'video')
   const fileAttachments = validAttachments.filter(a => a.type === 'file' || a.type === 'audio')
-  const linkAttachments = validAttachments.filter(a => a.type === 'link')
+  const linkAttachments = useMemo(() => {
+    if (sharedLinks.length > 0) {
+      return sharedLinks.map((item) => ({
+        name: item.hostname || item.url,
+        meta: `${item.senderName}${item.time ? ` · ${item.time}` : ''}`,
+        type: 'link' as const,
+        url: item.url,
+      }))
+    }
+    return validAttachments.filter(a => a.type === 'link')
+  }, [sharedLinks, validAttachments])
+
+  const filteredMembers = useMemo(() => {
+    const kw = memberSearchQuery.trim().toLocaleLowerCase('vi-VN')
+    if (!kw) return members
+    return members.filter((m) =>
+      `${m.fullName} ${m.nickname || ''} ${m.email || ''} ${m.handle || ''}`
+        .toLocaleLowerCase('vi-VN')
+        .includes(kw),
+    )
+  }, [members, memberSearchQuery])
+
+  const filteredAddableFriends = useMemo(() => {
+    const kw = addMemberQuery.trim().toLocaleLowerCase('vi-VN')
+    if (!kw) return addableFriends
+    return addableFriends.filter((f) =>
+      `${f.fullName} ${f.email || ''} ${f.handle || ''}`
+        .toLocaleLowerCase('vi-VN')
+        .includes(kw),
+    )
+  }, [addableFriends, addMemberQuery])
 
   const currentTabAttachments = useMemo(() => {
     if (attachmentTab === 'image') return imageAttachments
@@ -178,10 +217,34 @@ export function useDetailPanelController(props: DetailPanelProps) {
   }, [attachmentTab, imageAttachments, fileAttachments, linkAttachments])
 
   useEffect(() => {
+    if (!props.isOpen || attachmentTab !== 'link') return
+    let mounted = true
+    setIsLoadingLinks(true)
+    fetchConversationLinks(activeConversation.id)
+      .then((links) => {
+        if (mounted) setSharedLinks(links)
+      })
+      .catch(() => {
+        if (mounted) setSharedLinks([])
+      })
+      .finally(() => {
+        if (mounted) setIsLoadingLinks(false)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [props.isOpen, attachmentTab, activeConversation.id])
+
+  useEffect(() => {
     setGroupTitle(activeConversation.name)
     setGroupAvatar(null)
     setDirectNickname(activeConversation.nickname || '')
     setSelectedFriendId('')
+    setSelectedFriendIds([])
+    setAddMemberQuery('')
+    setMemberSearchQuery('')
+    setIsMuteMenuOpen(false)
+    setSharedLinks([])
   }, [activeConversation.id, activeConversation.name, activeConversation.nickname])
 
   useEffect(() => {
@@ -213,12 +276,23 @@ export function useDetailPanelController(props: DetailPanelProps) {
     closeEditGroupModal()
   }
 
+  function toggleSelectFriendId(friendId: string) {
+    setSelectedFriendIds((prev) =>
+      prev.includes(friendId) ? prev.filter((id) => id !== friendId) : [...prev, friendId],
+    )
+  }
+
   async function handleAddMember() {
-    if (!selectedFriendId) {
+    const idsToAdd = selectedFriendIds.length > 0 ? selectedFriendIds : selectedFriendId ? [selectedFriendId] : []
+    if (idsToAdd.length === 0) {
       return
     }
 
-    await onAddMember(selectedFriendId)
+    for (const id of idsToAdd) {
+      await onAddMember(id)
+    }
+    setSelectedFriendIds([])
+    setSelectedFriendId('')
     closeAddMemberModal()
   }
 
@@ -348,6 +422,17 @@ export function useDetailPanelController(props: DetailPanelProps) {
   }
 
   return {
+    addMemberQuery,
+    setAddMemberQuery,
+    filteredAddableFriends,
+    filteredMembers,
+    isLoadingLinks,
+    isMuteMenuOpen,
+    setIsMuteMenuOpen,
+    memberSearchQuery,
+    setMemberSearchQuery,
+    selectedFriendIds,
+    toggleSelectFriendId,
     MEMBER_PREVIEW_COUNT,
     actionMenuMemberId,
     addableFriends,

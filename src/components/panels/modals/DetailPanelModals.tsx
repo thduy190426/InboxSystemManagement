@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { Check, ImagePlus, Save, Shield, ShieldCheck, Tag, Trash2, UserCog, UserPlus, Users, X, MoreHorizontal } from 'lucide-react'
+import { Check, ImagePlus, Save, Search, Shield, ShieldCheck, Tag, Trash2, UserCog, UserPlus, Users, X, MoreHorizontal } from 'lucide-react'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import type { ContactUser, Conversation, ConversationMember } from '../../../types'
 
@@ -7,6 +7,9 @@ export type MembersModalProps = {
   isMembersModalOpen: boolean
   isMembersModalClosing: boolean
   members: ConversationMember[]
+  totalMembersCount?: number
+  memberSearchQuery?: string
+  setMemberSearchQuery?: (q: string) => void
   closeMembersModal: () => void
   t: any
   editingNicknameId: string | null
@@ -20,6 +23,7 @@ export type MembersModalProps = {
   actionMenuMemberId: string | null
   setActionMenuMemberId: React.Dispatch<React.SetStateAction<string | null>>
   isGroupOwner: boolean
+  canManageGroup?: boolean
   currentUserId?: string
   onUpdateMemberRole: (userId: string, role: 'admin' | 'member') => void
   onTransferOwner: (userId: string) => void
@@ -27,13 +31,13 @@ export type MembersModalProps = {
 }
 
 export function MembersModal({
-  isMembersModalOpen, isMembersModalClosing, members, closeMembersModal, t, editingNicknameId, handleMemberNicknameSubmit, setEditingNicknameId, memberNicknames, setMemberNicknames, busyAction, handleClearMemberNickname, getRoleLabel, actionMenuMemberId, setActionMenuMemberId, isGroupOwner, currentUserId, onUpdateMemberRole, onTransferOwner, onRemoveMember
+  isMembersModalOpen, isMembersModalClosing, members, totalMembersCount, memberSearchQuery = '', setMemberSearchQuery, closeMembersModal, t, editingNicknameId, handleMemberNicknameSubmit, setEditingNicknameId, memberNicknames, setMemberNicknames, busyAction, handleClearMemberNickname, getRoleLabel, actionMenuMemberId, setActionMenuMemberId, isGroupOwner, canManageGroup, currentUserId, onUpdateMemberRole, onTransferOwner, onRemoveMember
 }: MembersModalProps) {
   if (!isMembersModalOpen) return null
 
   return createPortal(
-    <div className={isMembersModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }}>
-      <div className="group-modal" style={{ maxWidth: '440px', width: '100%' }}>
+    <div className={isMembersModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }} onClick={closeMembersModal}>
+      <div className="group-modal" style={{ maxWidth: '440px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
         <div className="group-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '24px 24px 16px', borderBottom: '1px solid var(--line)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px', borderRadius: '50%', background: 'var(--primary)', color: '#fff' }}>
@@ -41,13 +45,28 @@ export function MembersModal({
             </div>
             <div>
               <h2 style={{ margin: 0, fontSize: '18px' }}>{t('groupMembersTitle')}</h2>
-              <p style={{ margin: 0, marginTop: '4px', color: 'var(--muted)', fontSize: '14px' }}>{t('membersCount', { count: members.length })}</p>
+              <p style={{ margin: 0, marginTop: '4px', color: 'var(--muted)', fontSize: '14px' }}>{t('membersCount', { count: totalMembersCount ?? members.length })}</p>
             </div>
           </div>
           <button className="icon-button" onClick={closeMembersModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
             <X size={18} />
           </button>
         </div>
+
+        {setMemberSearchQuery ? (
+          <div style={{ padding: '12px 24px 0' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderRadius: '10px', border: '1px solid var(--line)', background: 'var(--surface-soft)' }}>
+              <Search size={15} color="var(--muted)" />
+              <input
+                type="search"
+                value={memberSearchQuery}
+                onChange={(e) => setMemberSearchQuery(e.target.value)}
+                placeholder={t('searchMemberPlaceholder', { defaultValue: 'Tìm thành viên theo tên, biệt danh...' })}
+                style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: '13px' }}
+              />
+            </label>
+          </div>
+        ) : null}
         
         <div className="group-member-stack" style={{ padding: '16px 24px 24px', maxHeight: '65vh', overflowY: 'auto' }}>
           {members.map((member) => (
@@ -130,32 +149,40 @@ export function MembersModal({
               ) : null}
 
               {actionMenuMemberId === member.id ? (
-                <div style={{ position: 'absolute', right: '36px', top: '10px', background: '#fff', border: '1px solid var(--line)', borderRadius: '8px', padding: '4px', zIndex: 10, boxShadow: 'var(--shadow)', display: 'flex', flexDirection: 'column', minWidth: '170px' }}>
-                  <button
-                    onClick={() => {
-                      setEditingNicknameId(member.id);
-                      setActionMenuMemberId(null);
-                    }}
-                    style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
-                  >
-                    <Tag size={14} /> {t('changeAliasMenu')}
-                  </button>
+                <div style={{ position: 'absolute', right: '36px', top: '10px', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '10px', padding: '4px', zIndex: 10, boxShadow: 'var(--shadow)', display: 'flex', flexDirection: 'column', minWidth: '170px' }}>
+                  {(member.id === currentUserId || canManageGroup) ? (
+                    <button
+                      className="detail-member-menu-item"
+                      type="button"
+                      onClick={() => {
+                        setEditingNicknameId(member.id);
+                        setActionMenuMemberId(null);
+                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
+                    >
+                      <Tag size={14} /> {t('changeAliasMenu')}
+                    </button>
+                  ) : null}
 
                   {isGroupOwner && member.id !== currentUserId ? (
                     <>
                       {member.role === 'admin' ? (
                         <button
+                          className="detail-member-menu-item"
+                          type="button"
                           disabled={Boolean(busyAction)}
                           onClick={() => { onUpdateMemberRole(member.id, 'member'); setActionMenuMemberId(null); }}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
+                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
                         >
                           <Shield size={14} /> {t('demoteAdminMenu')}
                         </button>
                       ) : member.role !== 'owner' ? (
                         <button
+                          className="detail-member-menu-item"
+                          type="button"
                           disabled={Boolean(busyAction)}
                           onClick={() => { onUpdateMemberRole(member.id, 'admin'); setActionMenuMemberId(null); }}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
+                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
                         >
                           <ShieldCheck size={14} /> {t('promoteAdminMenu')}
                         </button>
@@ -163,9 +190,11 @@ export function MembersModal({
 
                       {member.role !== 'owner' ? (
                         <button
+                          className="detail-member-menu-item"
+                          type="button"
                           disabled={Boolean(busyAction)}
                           onClick={() => { onTransferOwner(member.id); setActionMenuMemberId(null); }}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
+                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
                         >
                           <UserCog size={14} /> {t('transferOwnerMenu')}
                         </button>
@@ -174,13 +203,17 @@ export function MembersModal({
                     </>
                   ) : null}
                   
-                  <button
-                    disabled={Boolean(busyAction)}
-                    onClick={() => { onRemoveMember(member.id); setActionMenuMemberId(null); }}
-                    style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', fontWeight: 600, color: '#ef4444' }}
-                  >
-                    <Trash2 size={14} /> {t('removeMemberMenu')}
-                  </button>
+                  {((isGroupOwner && member.role !== 'owner') || (canManageGroup && member.role === 'member')) && member.id !== currentUserId ? (
+                    <button
+                      className="detail-member-menu-item"
+                      type="button"
+                      disabled={Boolean(busyAction)}
+                      onClick={() => { onRemoveMember(member.id); setActionMenuMemberId(null); }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: '#ef4444' }}
+                    >
+                      <Trash2 size={14} /> {t('removeMemberMenu')}
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -254,7 +287,7 @@ export function EditGroupModal({
           <button
             onClick={closeEditGroupModal}
             type="button"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: '1px solid var(--line)', background: '#fff', cursor: 'pointer', fontWeight: 600, color: 'var(--text)' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontWeight: 600, color: 'var(--text)' }}
           >
             <X size={16} /> {t('cancelBtn')}
           </button>
@@ -279,19 +312,25 @@ export type AddMemberModalProps = {
   closeAddMemberModal: () => void
   setSelectedFriendId: (id: string) => void
   selectedFriendId: string
+  selectedFriendIds?: string[]
+  toggleSelectFriendId?: (id: string) => void
+  addMemberQuery?: string
+  setAddMemberQuery?: (q: string) => void
   addableFriends: ContactUser[]
   busyAction?: string
   handleAddMember: () => void
 }
 
 export function AddMemberModal({
-  isAddMemberModalOpen, isAddMemberModalClosing, t, closeAddMemberModal, setSelectedFriendId, selectedFriendId, addableFriends, busyAction, handleAddMember
+  isAddMemberModalOpen, isAddMemberModalClosing, t, closeAddMemberModal, setSelectedFriendId, selectedFriendId, selectedFriendIds = [], toggleSelectFriendId, addMemberQuery = '', setAddMemberQuery, addableFriends, busyAction, handleAddMember
 }: AddMemberModalProps) {
   if (!isAddMemberModalOpen) return null
 
+  const selectedCount = selectedFriendIds.length || (selectedFriendId ? 1 : 0)
+
   return createPortal(
-    <div className={isAddMemberModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }}>
-      <div className="group-modal" style={{ maxWidth: '400px', width: '100%' }}>
+    <div className={isAddMemberModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }} onClick={closeAddMemberModal}>
+      <div className="group-modal" role="dialog" aria-modal="true" style={{ maxWidth: '420px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
         <div className="group-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '24px 24px 16px', borderBottom: '1px solid var(--line)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px', borderRadius: '50%', background: 'var(--primary)', color: '#fff' }}>
@@ -307,40 +346,96 @@ export function AddMemberModal({
           </button>
         </div>
         
-        <div style={{ padding: '24px' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
-            <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>{t('selectFriendLabel')}</span>
-            <select
-              aria-label={t('selectFriendAria')}
-              onChange={(event) => setSelectedFriendId(event.target.value)}
-              value={selectedFriendId}
-              style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--line-strong)', outline: 'none', background: '#fff' }}
-            >
-              <option value="">{t('selectFriendPlaceholder')}</option>
-              {addableFriends.map((friend) => (
-                <option key={friend.id} value={friend.id}>
-                  {friend.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div style={{ padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {setAddMemberQuery ? (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderRadius: '10px', border: '1px solid var(--line)', background: 'var(--surface-soft)' }}>
+              <Search size={15} color="var(--muted)" />
+              <input
+                type="search"
+                value={addMemberQuery}
+                onChange={(e) => setAddMemberQuery(e.target.value)}
+                placeholder={t('searchFriendPlaceholder', { defaultValue: 'Tìm bạn bè để thêm vào nhóm...' })}
+                style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: '13px' }}
+              />
+            </label>
+          ) : null}
+
+          <div style={{ maxHeight: '280px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {addableFriends.map((friend) => {
+              const isChecked = selectedFriendIds.includes(friend.id) || selectedFriendId === friend.id
+              return (
+                <button
+                  key={friend.id}
+                  type="button"
+                  onClick={() => {
+                    if (toggleSelectFriendId) {
+                      toggleSelectFriendId(friend.id)
+                    } else {
+                      setSelectedFriendId(friend.id)
+                    }
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '8px 10px',
+                    borderRadius: '10px',
+                    border: isChecked ? '1.5px solid var(--primary)' : '1px solid var(--line)',
+                    background: isChecked ? 'var(--primary-soft)' : 'var(--surface-soft)',
+                    color: 'var(--text)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    width: '100%',
+                  }}
+                >
+                  <AvatarFallback name={friend.fullName} src={friend.avatarUrl} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <strong style={{ display: 'block', fontSize: '14px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {friend.fullName}
+                    </strong>
+                    <small style={{ color: 'var(--muted)', fontSize: '12px' }}>
+                      {friend.handle ? `@${friend.handle}` : friend.email}
+                    </small>
+                  </div>
+                  <span style={{
+                    width: '20px',
+                    height: '20px',
+                    borderRadius: '6px',
+                    border: isChecked ? 'none' : '1.5px solid var(--muted)',
+                    background: isChecked ? 'var(--primary)' : 'transparent',
+                    color: '#fff',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}>
+                    {isChecked ? <Check size={13} /> : null}
+                  </span>
+                </button>
+              )
+            })}
+            {addableFriends.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '24px 8px', color: 'var(--muted)', fontSize: '13px' }}>
+                {t('noAddableFriends', { defaultValue: 'Không có bạn bè phù hợp để thêm.' })}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <div style={{ padding: '16px 24px', borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'flex-end', gap: '12px', background: 'var(--surface-soft)', borderBottomLeftRadius: '12px', borderBottomRightRadius: '12px' }}>
           <button
             onClick={closeAddMemberModal}
             type="button"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: '1px solid var(--line)', background: '#fff', cursor: 'pointer', fontWeight: 600, color: 'var(--text)' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontWeight: 600, color: 'var(--text)' }}
           >
             <X size={16} /> {t('cancelBtn')}
           </button>
           <button
-            disabled={Boolean(busyAction) || !selectedFriendId}
+            disabled={Boolean(busyAction) || selectedCount === 0}
             onClick={handleAddMember}
             type="button"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: 'none', background: 'var(--primary)', color: '#fff', cursor: 'pointer', fontWeight: 600 }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: 'none', background: 'var(--primary)', color: '#fff', cursor: 'pointer', fontWeight: 600, opacity: selectedCount === 0 ? 0.55 : 1 }}
           >
-            <Check size={16} /> {t('addNowBtn')}
+            <Check size={16} /> {selectedCount > 1 ? `${t('addNowBtn')} (${selectedCount})` : t('addNowBtn')}
           </button>
         </div>
       </div>
@@ -356,7 +451,7 @@ export type RestrictedModalProps = {
   restrictedContacts?: ContactUser[]
   closeRestrictedModal: () => void
   activeConversation: Conversation
-  onToggleRestricted?: () => void
+  onToggleRestricted?: (conversationId?: string) => void
 }
 
 export function RestrictedModal({
@@ -395,11 +490,14 @@ export function RestrictedModal({
                 </span>
               </div>
               <button
+                type="button"
                 className="primary-button outline"
                 style={{ padding: '4px 12px', fontSize: '13px' }}
                 onClick={() => {
-                  if (activeConversation.contactId === contact.id) {
-                    onToggleRestricted?.()
+                  if (activeConversation.contactId === contact.contactId || activeConversation.id === contact.id) {
+                    onToggleRestricted?.(activeConversation.id)
+                  } else {
+                    onToggleRestricted?.(contact.contactId || contact.id)
                   }
                 }}
               >
