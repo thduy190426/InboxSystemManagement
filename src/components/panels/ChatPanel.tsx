@@ -1,16 +1,22 @@
 import type { FormEvent } from 'react'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 
 import {
+  Check,
   ChevronDown,
   Info,
   Menu,
   MessageSquare,
   Phone,
   Pin,
+  SendHorizontal,
+  Trash2,
+  UploadCloud,
   Video,
+  WifiOff,
+  X,
 } from 'lucide-react'
-import type { Conversation, Message } from '../../types'
+import type { Conversation, Message, TypingUser } from '../../types'
 import type { MessageSearchFilters } from '../../services/api/chatApi'
 import { type GifSearchResult } from '../../services/api/gifApi'
 import { AttachmentPreviewOverlay } from './AttachmentPreviewOverlay'
@@ -85,6 +91,10 @@ export type ChatPanelProps = {
   shouldAutoScrollToLatest?: boolean
   hasOlderMessages?: boolean
   isTyping?: boolean
+  typingUsers?: TypingUser[]
+  socketStatus?: 'connected' | 'reconnecting' | 'disconnected'
+  unreadAnchorMessageId?: string
+  canManageGroup?: boolean
   isLoadingOlderMessages?: boolean
   isUploadingAttachment?: boolean
   focusedMessageId?: string
@@ -98,6 +108,7 @@ export type ChatPanelProps = {
     handle?: string | null
     nickname?: string | null
     avatarUrl: string | null
+    role?: string
   }[]
   replyingTo?: Message | null
   onCancelReply: () => void
@@ -110,6 +121,7 @@ export type ChatPanelProps = {
   onReplyMessage: (message: Message) => void
   onRemoveReaction: (messageId: string, emoji: string) => Promise<void> | void
   onRetryMessage: (message: Message) => Promise<void> | void
+  onDiscardFailedMessage?: (messageId: string) => Promise<void> | void
   onSendGif: (gif: GifSearchResult) => Promise<void> | void
   onSendSticker?: (url: string) => Promise<void> | void
   onLoadOlderMessages: () => Promise<void> | void
@@ -117,7 +129,7 @@ export type ChatPanelProps = {
   onAutoScrollComplete: () => void
   onToggleMessagePin: (messageId: string) => Promise<void> | void
   onToggleReaction: (messageId: string, emoji: string) => Promise<void> | void
-  onUploadAttachment: (file: File) => Promise<void> | void
+  onUploadAttachment: (file: File, options?: { caption?: string; viewOnce?: boolean; signal?: AbortSignal; onProgress?: (percent: number) => void }) => Promise<void> | void
   onSearchMessages: (filters: MessageSearchFilters) => Promise<Message[]>
   onJumpToMessage: (messageId: string) => Promise<void> | void
   onToggleDetails: () => void
@@ -129,6 +141,12 @@ export type ChatPanelProps = {
   currentUserId?: string
   onSendPoll?: (poll: Omit<import('../../types').MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) => Promise<void> | void
   onVotePoll?: (messageId: string, optionIds: string[]) => Promise<void> | void
+  onClosePoll?: (messageId: string) => Promise<void> | void
+  onMarkAttachmentViewedOnce?: (messageId: string) => Promise<string | null>
+  onAcceptMessageRequest?: (conversationId: string) => Promise<void> | void
+  onDeclineMessageRequest?: (conversationId: string) => Promise<void> | void
+  onAtBottomChange?: (atBottom: boolean) => void
+  onOpenMemberProfile?: (mention: { id: string; fullName: string; handle?: string | null; avatarUrl?: string | null }) => void
 }
 
 
@@ -136,6 +154,21 @@ import { useChatPanelController } from '../../hooks/chat/useChatPanelController'
 
 export function ChatPanel(props: ChatPanelProps) {
   const {
+    addFilesToPendingAttachments,
+    allConversationImages,
+    clearPendingAttachments,
+    dragDepthRef,
+    firstItemIndex,
+    isDraggingFiles,
+    setIsDraggingFiles,
+    isMultiSelectMode,
+    setIsMultiSelectMode,
+    selectedMessageIds,
+    setSelectedMessageIds,
+    reactionDetailsMessage,
+    setReactionDetailsMessage,
+    unreadBelowCount,
+    setUnreadBelowCount,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
@@ -225,7 +258,6 @@ export function ChatPanel(props: ChatPanelProps) {
     setMessageSearch,
     setOpenActionMenuId,
     setOpenReactionPickerId,
-    setPendingAttachments,
     setPinnedSearchQuery,
     setSearchDateFrom,
     setSearchDateTo,
@@ -241,31 +273,192 @@ export function ChatPanel(props: ChatPanelProps) {
   } = useChatPanelController(props)
 
   const {
-    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onSendSticker, showReadReceipts = true
+    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, showReadReceipts = true
   } = props
 
   const isGroup = activeConversation.type === 'group'
+  const isSendRestrictedByGroup = isGroup && Boolean(activeConversation.onlyAdminsCanSend) && !canManageGroup
   const groupMembers = (members as any[]) || []
   const onlineMembersCount = groupMembers.filter((m) => m.presence === 'online').length
 
+  const typingLabel = useMemo(() => {
+    if (typingUsers.length === 0) {
+      return t('typingIndicator', { name: activeConversation.name })
+    }
+    if (typingUsers.length === 1) {
+      return t('typingIndicator', { name: typingUsers[0].userName })
+    }
+    if (typingUsers.length === 2) {
+      return `${typingUsers[0].userName}, ${typingUsers[1].userName} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
+    }
+    return `${typingUsers[0].userName}, ${typingUsers[1].userName} +${typingUsers.length - 2} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
+  }, [typingUsers, activeConversation.name, t])
+
+  const handleToggleSelectMessage = (messageId: string) => {
+    setSelectedMessageIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(messageId)) {
+        next.delete(messageId)
+      } else {
+        next.add(messageId)
+      }
+      if (next.size === 0) {
+        setIsMultiSelectMode(false)
+      }
+      return next
+    })
+  }
+
+  const handleStartMultiSelect = (messageId: string) => {
+    setIsMultiSelectMode(true)
+    setSelectedMessageIds(new Set([messageId]))
+    setOpenActionMenuId('')
+  }
+
+  const handleBulkDeleteSelected = () => {
+    const ids = Array.from(selectedMessageIds)
+    if (ids.length === 0) return
+    ids.forEach((id) => {
+      const msg = displayMessages.find((m) => m.id === id)
+      if (msg) handleDeleteForMe(msg)
+    })
+    setSelectedMessageIds(new Set())
+    setIsMultiSelectMode(false)
+  }
+
+  const handleBulkForwardSelected = () => {
+    const firstId = Array.from(selectedMessageIds)[0]
+    const firstMsg = displayMessages.find((m) => m.id === firstId)
+    if (firstMsg) {
+      startForwarding(firstMsg)
+    }
+  }
+
+  const chatStateValue = useMemo(() => ({
+    activeConversation, currentUserId, members: members as any, searchMatches,
+    activeSearchMessageId: activeSearchMessageId as string, focusedMessageId: focusedMessageId as string,
+    editingMessageId: editingMessageId as string, busyMessageId: busyMessageId as string,
+    editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
+    unreadAnchorMessageId, isMultiSelectMode, selectedMessageIds, canManageGroup,
+  }), [
+    activeConversation, currentUserId, members, searchMatches,
+    activeSearchMessageId, focusedMessageId, editingMessageId, busyMessageId,
+    editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
+    unreadAnchorMessageId, isMultiSelectMode, selectedMessageIds, canManageGroup,
+  ])
+
+  const messageActionValue = useMemo(() => ({
+    startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
+    handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
+    setEditingText, handleEditSubmit, onVotePoll, onClosePoll,
+    onToggleSelectMessage: handleToggleSelectMessage,
+    onStartMultiSelect: handleStartMultiSelect,
+    onOpenReactionDetails: setReactionDetailsMessage,
+  }), [
+    startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
+    handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
+    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, setReactionDetailsMessage,
+  ])
+
+  const chatUIValue = useMemo(() => ({
+    getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
+    renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
+    getMessageStateLabel, formatMessageTime: (msg: Message) => formatMessageTime(msg, t), renderAttachments, renderReactions,
+    isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
+  }), [
+    getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
+    renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
+    getMessageStateLabel, formatMessageTime, t, renderAttachments, renderReactions,
+    isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
+  ])
+
+  const chatInputValue = useMemo(() => ({
+    onSubmit, replyingTo: replyingTo ?? null, getReplyAuthorLabel, getReplyText,
+    onCancelReply, isUploadingAttachment: isUploadingAttachment ?? false,
+    locationError, attachmentError, isBlocked: isBlocked ?? false,
+    isSendRestrictedByGroup,
+    mentionSuggestions, insertMention, handleAttachmentChange, addFilesToPendingAttachments, handleDraftChange,
+    activeConversation, draft, isComposerEmojiOpen, setIsGifPickerOpen,
+    setIsComposerEmojiOpen, handleSendComposerEmoji, isGifPickerOpen,
+    gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
+    isSharingLocation, handleShareLocation, setIsPollModalOpen,
+    onUploadAttachment, onSpawnReaction: handleSpawnReaction,
+    onSendQuickEmoji: handleSendQuickEmoji, onSendSticker,
+  }), [
+    onSubmit, replyingTo, getReplyAuthorLabel, getReplyText, onCancelReply,
+    isUploadingAttachment, locationError, attachmentError, isBlocked, isSendRestrictedByGroup,
+    mentionSuggestions, insertMention, handleAttachmentChange, addFilesToPendingAttachments, handleDraftChange,
+    activeConversation, draft, isComposerEmojiOpen, setIsGifPickerOpen,
+    setIsComposerEmojiOpen, handleSendComposerEmoji, isGifPickerOpen,
+    gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
+    isSharingLocation, handleShareLocation, setIsPollModalOpen,
+    onUploadAttachment, handleSpawnReaction, handleSendQuickEmoji, onSendSticker,
+  ])
+
+  const chatSectionStyle: React.CSSProperties = {
+    ...(activeConversation.backgroundImage
+      ? {
+          backgroundImage: `linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("${activeConversation.backgroundImage}")`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+        }
+      : {}),
+    ...(activeConversation.themeColor
+      ? ({ '--chat-theme-color': activeConversation.themeColor } as React.CSSProperties)
+      : {}),
+  }
+
   return (
-    <ChatStateContext.Provider value={{
-      activeConversation, currentUserId, members: members as any, searchMatches,
-      activeSearchMessageId: activeSearchMessageId as string, focusedMessageId: focusedMessageId as string, editingMessageId: editingMessageId as string, busyMessageId: busyMessageId as string,
-      editingText, openActionMenuId, openReactionPickerId, showReadReceipts
-    }}>
-      <MessageActionContext.Provider value={{
-        startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
-        handleTogglePin, onRetryMessage, handleToggleReaction, startEditing, cancelEditing,
-        setEditingText, handleEditSubmit, onVotePoll
-      }}>
-        <ChatUIContext.Provider value={{
-          getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
-          renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
-          getMessageStateLabel, formatMessageTime: (msg) => formatMessageTime(msg, t), renderAttachments, renderReactions,
-          isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId
-        }}>
-    <section className={`chat-panel ${activeConversation.backgroundImage ? 'has-custom-bg' : ''}`} aria-label={t('chatAriaLabel', { name: activeConversation.name })} style={activeConversation.backgroundImage ? { backgroundImage: `linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("${activeConversation.backgroundImage}")`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' } : {}}>
+    <ChatStateContext.Provider value={chatStateValue}>
+      <MessageActionContext.Provider value={messageActionValue}>
+        <ChatUIContext.Provider value={chatUIValue}>
+    <section
+      className={`chat-panel ${activeConversation.backgroundImage ? 'has-custom-bg' : ''} ${activeConversation.themeColor ? 'has-custom-theme' : ''}`}
+      aria-label={t('chatAriaLabel', { name: activeConversation.name })}
+      style={chatSectionStyle}
+      onDragEnter={(e) => {
+        if (isBlocked || isSendRestrictedByGroup) return
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault()
+          dragDepthRef.current += 1
+          setIsDraggingFiles(true)
+        }
+      }}
+      onDragOver={(e) => {
+        if (isBlocked || isSendRestrictedByGroup) return
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault()
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault()
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+          if (dragDepthRef.current === 0) {
+            setIsDraggingFiles(false)
+          }
+        }
+      }}
+      onDrop={(e) => {
+        if (isBlocked || isSendRestrictedByGroup) return
+        if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault()
+          dragDepthRef.current = 0
+          setIsDraggingFiles(false)
+          addFilesToPendingAttachments(e.dataTransfer.files)
+        }
+      }}
+    >
+      {isDraggingFiles ? (
+        <div className="chat-dropzone-overlay" aria-live="polite">
+          <div className="chat-dropzone-card">
+            <UploadCloud size={44} />
+            <strong>{t('dropFilesTitle', { defaultValue: 'Thả tệp hoặc ảnh vào đây để gửi' })}</strong>
+            <span>{t('dropFilesDesc', { defaultValue: 'Hỗ trợ ảnh, video, âm thanh, PDF, Word, Excel, ZIP (tối đa 10 MB)' })}</span>
+          </div>
+        </div>
+      ) : null}
       <header className="chat-header">
         <div className="chat-identity">
           <button
@@ -372,6 +565,79 @@ export function ChatPanel(props: ChatPanelProps) {
         </div>
       </header>
 
+      {socketStatus !== 'connected' ? (
+        <div className="chat-connection-banner" role="status" aria-live="polite">
+          <WifiOff size={15} />
+          <span>
+            {socketStatus === 'reconnecting'
+              ? t('socketReconnecting', { defaultValue: 'Đang kết nối lại máy chủ tin nhắn...' })
+              : t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Tin nhắn sẽ tự đồng bộ khi có mạng.' })}
+          </span>
+        </div>
+      ) : null}
+
+      {activeConversation.messageRequestStatus === 'pending' ? (
+        <div className="chat-request-banner" role="region">
+          <div className="chat-request-banner-copy">
+            <strong>{t('messageRequestTitle', { defaultValue: 'Tin nhắn chờ từ người lạ' })}</strong>
+            <span>{t('messageRequestDesc', { defaultValue: 'Bạn có muốn chấp nhận cuộc trò chuyện này? Người gửi sẽ không biết bạn đã xem cho đến khi bạn chấp nhận.' })}</span>
+          </div>
+          <div className="chat-request-banner-actions">
+            <button
+              type="button"
+              className="chat-request-accept-btn"
+              onClick={() => onAcceptMessageRequest?.(activeConversation.id)}
+            >
+              <Check size={15} />
+              <span>{t('acceptRequestBtn', { defaultValue: 'Chấp nhận' })}</span>
+            </button>
+            <button
+              type="button"
+              className="chat-request-decline-btn"
+              onClick={() => onDeclineMessageRequest?.(activeConversation.id)}
+            >
+              <X size={15} />
+              <span>{t('declineRequestBtn', { defaultValue: 'Từ chối' })}</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {isMultiSelectMode ? (
+        <div className="chat-multiselect-bar" role="toolbar">
+          <strong>{t('selectedMessagesCount', { count: selectedMessageIds.size, defaultValue: `Đã chọn ${selectedMessageIds.size} tin nhắn` })}</strong>
+          <div className="chat-multiselect-actions">
+            <button
+              type="button"
+              disabled={selectedMessageIds.size === 0}
+              onClick={handleBulkForwardSelected}
+            >
+              <SendHorizontal size={15} />
+              <span>{t('forwardTitle')}</span>
+            </button>
+            <button
+              type="button"
+              className="is-danger"
+              disabled={selectedMessageIds.size === 0}
+              onClick={handleBulkDeleteSelected}
+            >
+              <Trash2 size={15} />
+              <span>{t('deleteForMeBtn')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsMultiSelectMode(false)
+                setSelectedMessageIds(new Set())
+              }}
+            >
+              <X size={15} />
+              <span>{t('cancelBtn')}</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {(pinnedMessages || []).length > 0 ? (
         <div className="chat-pinned-messages" aria-label={t('pinnedMessagesAria')}>
           {(pinnedMessages || []).slice(0, 3).map((message) => (
@@ -389,7 +655,7 @@ export function ChatPanel(props: ChatPanelProps) {
                 <small>
                   {getReplyText(message)}
                   {message.pinnedBy && message.pinnedAt && (
-                    <span style={{ display: 'block', color: 'rgba(255, 255, 255, 0.75)', fontSize: '0.85em', marginTop: '2px' }}>
+                    <span style={{ display: 'block', color: activeConversation.backgroundImage ? 'rgba(255, 255, 255, 0.8)' : 'var(--muted)', fontSize: '0.85em', marginTop: '2px' }}>
                       {t('pinnedBy', { name: message.pinnedBy, time: new Date(message.pinnedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) })}
                     </span>
                   )}
@@ -415,7 +681,7 @@ export function ChatPanel(props: ChatPanelProps) {
           ref={virtuosoRef}
           className="thread-virtuoso"
           data={displayMessages}
-          firstItemIndex={0}
+          firstItemIndex={firstItemIndex}
           initialTopMostItemIndex={displayMessages.length > 0 ? displayMessages.length - 1 : 0}
           followOutput={(isAtBottom) => {
             const lastMessage = displayMessages[displayMessages.length - 1]
@@ -443,10 +709,10 @@ export function ChatPanel(props: ChatPanelProps) {
                 ) : null}
 
                 {displayMessages.length === 0 && activeConversation.type !== 'group' ? (
-                  <div className="thread-empty-state" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px 0' }}>
+                  <div className="thread-empty-state" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px 16px', textAlign: 'center' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                      <MessageSquare size={48} strokeWidth={1.5} style={{ opacity: 0.4, color: '#ffffff' }} />
-                      <span style={{ color: 'rgba(255, 255, 255, 0.85)' }}>{t('startChatSuggest', { name: activeConversation.name })}</span>
+                      <MessageSquare size={48} strokeWidth={1.5} style={{ opacity: 0.45, color: activeConversation.backgroundImage ? '#ffffff' : 'var(--muted)' }} />
+                      <span style={{ color: activeConversation.backgroundImage ? 'rgba(255, 255, 255, 0.9)' : 'var(--muted)' }}>{t('startChatSuggest', { name: activeConversation.name })}</span>
                     </div>
                   </div>
                 ) : null}
@@ -454,19 +720,19 @@ export function ChatPanel(props: ChatPanelProps) {
             ),
             Footer: () => (
               <div style={{ paddingBottom: '32px' }}>
-                {isTyping ? (
+                {isTyping || typingUsers.length > 0 ? (
                   <div className="typing-indicator" aria-live="polite">
                     <span className="typing-dot" />
                     <span className="typing-dot" />
                     <span className="typing-dot" />
-                    <strong>{t('typingIndicator', { name: activeConversation.name })}</strong>
+                    <strong>{typingLabel}</strong>
                   </div>
                 ) : null}
               </div>
             )
           }}
-          itemContent={(index, message) => (
-            <MessageItem index={index} message={message} displayMessages={displayMessages} />
+          itemContent={(vIndex, message) => (
+            <MessageItem index={vIndex - firstItemIndex} message={message} displayMessages={displayMessages} />
           )}
         />
       </div>
@@ -474,10 +740,16 @@ export function ChatPanel(props: ChatPanelProps) {
       {!isAtLatestMessage ? (
         <button
           className="scroll-to-latest-button"
-          onClick={() => scrollToLatestMessage('smooth')}
+          onClick={() => {
+            setUnreadBelowCount(0)
+            scrollToLatestMessage('smooth')
+          }}
           title={t('scrollToLatest')}
           type="button"
         >
+          {unreadBelowCount > 0 ? (
+            <span className="scroll-unread-badge">{unreadBelowCount > 99 ? '99+' : unreadBelowCount}</span>
+          ) : null}
           <ChevronDown size={20} />
         </button>
       ) : null}
@@ -485,48 +757,14 @@ export function ChatPanel(props: ChatPanelProps) {
       {pendingAttachments.length > 0 && (
         <AttachmentPreviewOverlay
           attachments={pendingAttachments}
-          onClose={() => setPendingAttachments([])}
+          onClose={clearPendingAttachments}
           onRemove={handleRemovePendingAttachment}
           onUpdate={handleUpdatePendingAttachment}
           onSend={handleSendPendingAttachments}
         />
       )}
 
-      <ChatInputContext.Provider value={{
-        onSubmit,
-        replyingTo: replyingTo ?? null,
-        getReplyAuthorLabel,
-        getReplyText,
-        onCancelReply,
-        isUploadingAttachment: isUploadingAttachment ?? false,
-        locationError,
-        attachmentError,
-        isBlocked: isBlocked ?? false,
-        mentionSuggestions,
-        insertMention,
-        handleAttachmentChange,
-        handleDraftChange,
-        activeConversation,
-        draft,
-        isComposerEmojiOpen,
-        setIsGifPickerOpen,
-        setIsComposerEmojiOpen,
-        handleSendComposerEmoji,
-        isGifPickerOpen,
-        gifQuery,
-        setGifQuery,
-        gifError,
-        isLoadingGifs,
-        gifResults,
-        handleSendGif,
-        isSharingLocation,
-        handleShareLocation,
-        setIsPollModalOpen,
-        onUploadAttachment,
-        onSpawnReaction: handleSpawnReaction,
-        onSendQuickEmoji: handleSendQuickEmoji,
-        onSendSticker
-      }}>
+      <ChatInputContext.Provider value={chatInputValue}>
         <MessageInput />
       </ChatInputContext.Provider>
 
@@ -561,6 +799,7 @@ export function ChatPanel(props: ChatPanelProps) {
         <Suspense fallback={null}>
           <GalleryViewer
             galleryImage={galleryImage}
+            images={allConversationImages}
             setGalleryImage={setGalleryImage}
             renderDownloadLink={renderDownloadLink}
           />
@@ -593,15 +832,55 @@ export function ChatPanel(props: ChatPanelProps) {
       )}
       
       {isPollModalOpen && (
-        <CreatePollModal 
-          onClose={() => setIsPollModalOpen(false)} 
-          onSubmit={(pollData) => {
-            setIsPollModalOpen(false)
-            if (onSendPoll) {
-              void onSendPoll(pollData)
-            }
-          }} 
-        />
+        <Suspense fallback={null}>
+          <CreatePollModal 
+            onClose={() => setIsPollModalOpen(false)} 
+            onSubmit={(pollData) => {
+              setIsPollModalOpen(false)
+              if (onSendPoll) {
+                void onSendPoll(pollData)
+              }
+            }} 
+          />
+        </Suspense>
+      )}
+      {reactionDetailsMessage && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setReactionDetailsMessage(null)}
+          style={{ zIndex: 120 }}
+        >
+          <div
+            className="reaction-details-modal"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="reaction-details-header">
+              <strong>{t('reactionsModalTitle', { defaultValue: 'Cảm xúc tin nhắn' })}</strong>
+              <button type="button" className="icon-button" onClick={() => setReactionDetailsMessage(null)}>
+                <X size={18} />
+              </button>
+            </header>
+            <div className="reaction-details-list">
+              {(reactionDetailsMessage.reactions || []).map((reaction) => (
+                <div key={reaction.emoji} className="reaction-details-group">
+                  <div className="reaction-details-emoji-row">
+                    <span>{reaction.emoji}</span>
+                    <strong>{reaction.count}</strong>
+                  </div>
+                  {(reaction.reactors || []).map((reactor) => (
+                    <div key={`${reaction.emoji}-${reactor.id}`} className="reaction-details-user">
+                      <AvatarFallback name={reactor.fullName} src={reactor.avatarUrl} />
+                      <span>{reactor.fullName}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
           </section>
         </ChatUIContext.Provider>

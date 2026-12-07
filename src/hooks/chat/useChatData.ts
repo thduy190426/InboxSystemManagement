@@ -70,12 +70,17 @@ export function useChatData() {
     [queryClient]
   )
 
+  const invalidateArchivedConversations = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['archivedConversations'] })
+  }, [queryClient])
+
   return {
     conversations,
     isConversationsLoading,
     setConversations,
     archivedConversations,
     setArchivedConversations,
+    invalidateArchivedConversations,
     friends,
     setFriends,
     friendRequests,

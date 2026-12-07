@@ -6,7 +6,7 @@ import { mergeLatestMessages } from '../../services/core/offlineQueue'
 import { fetchFriends, fetchIncomingRequests } from '../../services/api/contactApi'
 import { fetchNotifications } from '../../services/api/notificationApi'
 import { toAppPath } from '../../services/core/appRoutes'
-import type { Conversation, ConversationMember, ContactUser, AppNotification, CallSession, Message } from '../../types'
+import type { Conversation, ConversationMember, ContactUser, AppNotification, CallSession, Message, TypingUser } from '../../types'
 import type { CallSignalPayload } from '../../services/realtime/callRealtime'
 import { MESSAGE_PAGE_LIMIT } from '../../services/core/offlineQueue'
 
@@ -33,6 +33,10 @@ export type UseChatRealtimeProps = {
   notifyAppNotifications: (nextNotifications: AppNotification[]) => void
   showDedupedBrowserNotification: (key: string, title: string, options?: any) => void
   setTypingByConversation?: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
+  setTypingUsersByConversation?: React.Dispatch<React.SetStateAction<Record<string, TypingUser[]>>>
+  onGroupJoinRequestsChanged?: (conversationId: string) => void
+  onSocketStatusChange?: (status: 'connected' | 'reconnecting' | 'disconnected') => void
+  isChatAtBottomRef?: React.MutableRefObject<boolean>
 }
 
 export function useChatRealtime({
@@ -58,6 +62,10 @@ export function useChatRealtime({
   notifyAppNotifications,
   showDedupedBrowserNotification,
   setTypingByConversation,
+  setTypingUsersByConversation,
+  onGroupJoinRequestsChanged,
+  onSocketStatusChange,
+  isChatAtBottomRef,
 }: UseChatRealtimeProps) {
   const { t } = useTranslation('chatapp')
   useEffect(() => {
@@ -165,9 +173,17 @@ export function useChatRealtime({
 
       if (
         conversationId === activeIdRef.current &&
-        (payload.eventType === 'message:created' || payload.eventType === 'message:forwarded')
+        (payload.eventType === 'message:created' || payload.eventType === 'message:forwarded') &&
+        (isFromCurrentUser || !isChatAtBottomRef || isChatAtBottomRef.current)
       ) {
         setShouldAutoScrollToLatest(true)
+      }
+
+      if (
+        conversationId &&
+        (payload.eventType === 'group:join:requested' || payload.eventType === 'group:join:reviewed')
+      ) {
+        onGroupJoinRequestsChanged?.(conversationId)
       }
 
       if (conversationId && payload.eventType === 'group:disbanded') {
@@ -239,6 +255,28 @@ export function useChatRealtime({
           return c
         })
       )
+
+      setMembersByConversation((current) => {
+        let changed = false
+        const next: Record<string, ConversationMember[]> = {}
+        for (const [convId, members] of Object.entries(current)) {
+          let listChanged = false
+          const updated = members.map((m) => {
+            if (String(m.userId) === String(payload.userId) && m.presence !== payload.presence) {
+              listChanged = true
+              return { ...m, presence: payload.presence as any }
+            }
+            return m
+          })
+          if (listChanged) {
+            changed = true
+            next[convId] = updated
+          } else {
+            next[convId] = members
+          }
+        }
+        return changed ? next : current
+      })
     }
 
     function handleNotificationsChanged() {
@@ -327,40 +365,93 @@ export function useChatRealtime({
     const typingTimeouts = new Map<string, number>()
 
     function handleTyping(payload: { conversationId: string; userId: number | string; userName?: string; isTyping: boolean }) {
-      if (!payload?.conversationId || !setTypingByConversation) return
+      if (!payload?.conversationId) return
       if (currentUserIdRef.current && String(payload.userId) === String(currentUserIdRef.current)) return
 
       const convId = String(payload.conversationId)
+      const userId = String(payload.userId)
+      const userName = payload.userName || 'Thành viên'
       const isTyping = Boolean(payload.isTyping)
+      const timerKey = `${convId}:${userId}`
 
-      const existingTimer = typingTimeouts.get(convId)
+      const existingTimer = typingTimeouts.get(timerKey)
       if (existingTimer) {
         window.clearTimeout(existingTimer)
-        typingTimeouts.delete(convId)
+        typingTimeouts.delete(timerKey)
       }
 
-      setTypingByConversation((current) => ({
-        ...current,
-        [convId]: isTyping,
-      }))
+      if (setTypingUsersByConversation) {
+        setTypingUsersByConversation((current) => {
+          const existing = current[convId] ?? []
+          const nextList = isTyping
+            ? [...existing.filter((u) => u.userId !== userId), { userId, userName }]
+            : existing.filter((u) => u.userId !== userId)
+          setTypingByConversation?.((prev) => ({ ...prev, [convId]: nextList.length > 0 }))
+          return { ...current, [convId]: nextList }
+        })
+      } else {
+        setTypingByConversation?.((current) => ({
+          ...current,
+          [convId]: isTyping,
+        }))
+      }
 
       if (isTyping) {
         const timer = window.setTimeout(() => {
-          setTypingByConversation((current) => ({
-            ...current,
-            [convId]: false,
-          }))
-          typingTimeouts.delete(convId)
+          if (setTypingUsersByConversation) {
+            setTypingUsersByConversation((current) => {
+              const nextList = (current[convId] ?? []).filter((u) => u.userId !== userId)
+              setTypingByConversation?.((prev) => ({ ...prev, [convId]: nextList.length > 0 }))
+              return { ...current, [convId]: nextList }
+            })
+          } else {
+            setTypingByConversation?.((current) => ({
+              ...current,
+              [convId]: false,
+            }))
+          }
+          typingTimeouts.delete(timerKey)
         }, 3500)
-        typingTimeouts.set(convId, timer)
+        typingTimeouts.set(timerKey, timer)
       }
     }
 
+    let wasDisconnected = false
+    function handleSocketConnect() {
+      onSocketStatusChange?.('connected')
+      if (wasDisconnected) {
+        wasDisconnected = false
+        realtimeSocket.emit('realtime:refresh-conversations')
+        if (activeIdRef.current) {
+          refreshActiveConversation(activeIdRef.current).catch(() => undefined)
+        } else {
+          fetchConversations().then(setConversations).catch(() => undefined)
+        }
+      }
+    }
+
+    function handleSocketDisconnect() {
+      wasDisconnected = true
+      onSocketStatusChange?.('reconnecting')
+    }
+
+    function handleSocketConnectError() {
+      wasDisconnected = true
+      onSocketStatusChange?.('disconnected')
+    }
+
+    onSocketStatusChange?.(realtimeSocket.connected ? 'connected' : 'reconnecting')
+    realtimeSocket.on('connect', handleSocketConnect)
+    realtimeSocket.on('disconnect', handleSocketDisconnect)
+    realtimeSocket.on('connect_error', handleSocketConnectError)
     realtimeSocket.on('conversation:typing', handleTyping)
 
     return () => {
       typingTimeouts.forEach((timer) => window.clearTimeout(timer))
       typingTimeouts.clear()
+      realtimeSocket.off('connect', handleSocketConnect)
+      realtimeSocket.off('disconnect', handleSocketDisconnect)
+      realtimeSocket.off('connect_error', handleSocketConnectError)
       realtimeSocket.off('conversation:typing', handleTyping)
       realtimeSocket.off('conversation:changed', handleConversationChanged)
       realtimeSocket.off('contacts:changed', handleContactsChanged)
@@ -399,5 +490,9 @@ export function useChatRealtime({
     notifyAppNotifications,
     showDedupedBrowserNotification,
     setTypingByConversation,
+    setTypingUsersByConversation,
+    onGroupJoinRequestsChanged,
+    onSocketStatusChange,
+    isChatAtBottomRef,
   ])
 }

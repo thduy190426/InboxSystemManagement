@@ -1,4 +1,8 @@
 import {
+  acceptMessageRequest,
+  declineMessageRequest,
+  markConversationRead,
+  markConversationUnread,
   updateConversationSettings,
   archiveConversation,
   hideConversation,
@@ -31,6 +35,7 @@ interface UseConversationActionsProps {
   setActiveId: (id: string) => void
   setActiveView: (view: any) => void
   setArchivedConversations: (updater: any) => void
+  invalidateArchivedConversations?: () => void
   setBusyConversationAction: (action: string) => void
   setConfirmDialog: (dialog: ConfirmDialogState | null) => void
   setConversations: (updater: any) => void
@@ -57,6 +62,7 @@ export function useConversationActions({
   setActiveId,
   setActiveView,
   setArchivedConversations,
+  invalidateArchivedConversations,
   setBusyConversationAction,
   setConfirmDialog,
   setConversations,
@@ -101,7 +107,11 @@ export function useConversationActions({
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
           conversation.id === activeConversation.id
-            ? { ...conversation, ...updatedConversation }
+            ? {
+              ...conversation,
+              ...updatedConversation,
+              attachments: conversation.attachments,
+            }
             : conversation,
         ),
       )
@@ -163,26 +173,247 @@ export function useConversationActions({
     }
   }
 
-  async function handleToggleMuted() {
-    if (!activeConversation || busyConversationAction) return
+  async function handleToggleMuted(targetConversationId?: string, mutedUntil?: string | null) {
+    const target = targetConversationId
+      ? conversations.find((c) => c.id === targetConversationId)
+      : activeConversation
+    if (!target || busyConversationAction) return
 
     try {
       setBusyConversationAction('mute')
       setErrorMessage('')
 
-      const updatedConversation = await updateConversationSettings(activeConversation.id, {
-        muted: !activeConversation.muted,
+      const nextMuted = mutedUntil !== undefined ? true : !target.muted
+      const updatedConversation = await updateConversationSettings(target.id, {
+        muted: nextMuted,
+        ...(mutedUntil !== undefined ? { mutedUntil } : { mutedUntil: null }),
       })
 
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
-          conversation.id === activeConversation.id
-            ? { ...conversation, muted: updatedConversation.muted }
+          conversation.id === target.id
+            ? {
+              ...conversation,
+              muted: updatedConversation.muted,
+              mutedUntil: updatedConversation.mutedUntil ?? null,
+            }
             : conversation,
         ),
       )
     } catch (error) {
       setErrorMessage(getErrorMessage(error, t('muteUpdateErr')))
+    } finally {
+      setBusyConversationAction('')
+    }
+  }
+
+  async function handleToggleRestricted(targetConversationId?: string) {
+    const target = targetConversationId
+      ? conversations.find(
+          (c) =>
+            c.id === targetConversationId ||
+            (c.contactId && c.contactId === targetConversationId) ||
+            String(c.userId) === String(targetConversationId),
+        )
+      : activeConversation
+    if (!target || busyConversationAction) return
+
+    try {
+      setBusyConversationAction('restrict')
+      const nextRestricted = !target.restricted
+      const updatedConversation = await updateConversationSettings(target.id, {
+        restricted: nextRestricted,
+      })
+
+      setConversations((current: Conversation[] = []) =>
+        current.map((conversation) =>
+          conversation.id === target.id
+            ? {
+              ...conversation,
+              restricted: updatedConversation.restricted,
+              muted: updatedConversation.muted,
+            }
+            : conversation,
+        ),
+      )
+      pushToast(
+        nextRestricted
+          ? t('restrictedSuccess', { defaultValue: 'Đã hạn chế tài khoản này.' })
+          : t('unrestrictedSuccess', { defaultValue: 'Đã bỏ hạn chế tài khoản.' }),
+        'info',
+      )
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, t('restrictUpdateErr', { defaultValue: 'Không thể cập nhật trạng thái hạn chế!' })))
+    } finally {
+      setBusyConversationAction('')
+    }
+  }
+
+  async function handleUpdateThemeColor(themeColor: string | null) {
+    if (!activeConversation || busyConversationAction) return
+    try {
+      setBusyConversationAction('theme')
+      const updatedConversation = await updateConversationSettings(activeConversation.id, {
+        themeColor,
+      })
+      setConversations((current: Conversation[] = []) =>
+        current.map((conversation) =>
+          conversation.id === activeConversation.id
+            ? { ...conversation, themeColor: updatedConversation.themeColor ?? null }
+            : conversation,
+        ),
+      )
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, t('themeUpdateErr', { defaultValue: 'Không thể đổi màu chủ đề!' })))
+    } finally {
+      setBusyConversationAction('')
+    }
+  }
+
+  async function handleUpdateGroupSettings(settings: {
+    requireJoinApproval?: boolean
+    onlyAdminsCanSend?: boolean
+  }) {
+    if (!activeConversation || busyConversationAction) return
+    try {
+      setBusyConversationAction('group-settings')
+      const updatedConversation = await updateConversationSettings(activeConversation.id, settings)
+      setConversations((current: Conversation[] = []) =>
+        current.map((conversation) =>
+          conversation.id === activeConversation.id
+            ? {
+              ...conversation,
+              requireJoinApproval: updatedConversation.requireJoinApproval,
+              onlyAdminsCanSend: updatedConversation.onlyAdminsCanSend,
+            }
+            : conversation,
+        ),
+      )
+      pushToast(t('groupSettingsUpdated', { defaultValue: 'Đã cập nhật cài đặt nhóm!' }), 'info')
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, t('groupSettingsErr', { defaultValue: 'Không thể cập nhật cài đặt nhóm!' })))
+    } finally {
+      setBusyConversationAction('')
+    }
+  }
+
+  async function handleToggleMarkUnread(conversationId: string) {
+    const target = conversations.find((c) => c.id === conversationId)
+    if (!target || busyConversationAction) return
+    try {
+      setBusyConversationAction('unread')
+      if (target.unread > 0) {
+        await markConversationRead(conversationId)
+        setConversations((current: Conversation[] = []) =>
+          current.map((c) =>
+            c.id === conversationId ? { ...c, unread: 0, markedUnread: false, unreadSenders: [] } : c,
+          ),
+        )
+      } else {
+        const updated = await markConversationUnread(conversationId)
+        setConversations((current: Conversation[] = []) =>
+          current.map((c) =>
+            c.id === conversationId
+              ? { ...c, unread: Math.max(updated.unread || 1, 1), markedUnread: true }
+              : c,
+          ),
+        )
+      }
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, t('markUnreadErr', { defaultValue: 'Không thể cập nhật trạng thái chưa đọc!' })))
+    } finally {
+      setBusyConversationAction('')
+    }
+  }
+
+  async function handleAcceptMessageRequest(conversationId: string) {
+    if (busyConversationAction) return
+    try {
+      setBusyConversationAction('accept-request')
+      const response = await acceptMessageRequest(conversationId)
+      setConversations((current: Conversation[] = []) =>
+        current.map((c) =>
+          c.id === conversationId
+            ? { ...c, ...response.conversation, messageRequestStatus: 'none', attachments: c.attachments }
+            : c,
+        ),
+      )
+      setConversationFilter('all')
+      pushToast(response.message || t('acceptRequestSuccess', { defaultValue: 'Đã chấp nhận tin nhắn chờ!' }), 'info')
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, t('acceptRequestErr', { defaultValue: 'Không thể chấp nhận tin nhắn chờ!' })))
+    } finally {
+      setBusyConversationAction('')
+    }
+  }
+
+  async function handleDeclineMessageRequest(conversationId: string) {
+    if (busyConversationAction) return
+    try {
+      setBusyConversationAction('decline-request')
+      const response = await declineMessageRequest(conversationId)
+      const nextConversations = conversations.filter((c) => c.id !== conversationId)
+      setConversations(nextConversations)
+      if (activeId === conversationId) {
+        const nextId = nextConversations[0]?.id || ''
+        setActiveId(nextId)
+        window.history.replaceState(
+          null,
+          '',
+          nextId ? toAppPath({ view: 'chat', conversationId: nextId }) : toAppPath({ view: 'chat' }),
+        )
+      }
+      pushToast(response.message || t('declineRequestSuccess', { defaultValue: 'Đã từ chối tin nhắn chờ!' }), 'info')
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, t('declineRequestErr', { defaultValue: 'Không thể từ chối tin nhắn chờ!' })))
+    } finally {
+      setBusyConversationAction('')
+    }
+  }
+
+  async function handleArchiveConversationById(conversationId: string) {
+    const target = conversations.find((c) => c.id === conversationId)
+    if (!target || busyConversationAction) return
+    setConfirmDialog({
+      title: t('archiveTitle'),
+      description: t('archiveDesc', { name: target.name }),
+      confirmLabel: t('archiveBtn'),
+      tone: 'danger',
+      onConfirm: () => archiveConversationByIdConfirmed(conversationId),
+    })
+  }
+
+  async function archiveConversationByIdConfirmed(conversationId: string) {
+    try {
+      setBusyConversationAction('archive')
+      setErrorMessage('')
+      await archiveConversation(conversationId)
+      const nextConversations = conversations.filter((c) => c.id !== conversationId)
+      setConversations(nextConversations)
+      setMessagesByConversation((current: any) => {
+        const next = { ...current }
+        delete next[conversationId]
+        return next
+      })
+      setMessagePaginationByConversation((current: any) => {
+        const next = { ...current }
+        delete next[conversationId]
+        return next
+      })
+      invalidateArchivedConversations?.()
+      if (activeId === conversationId) {
+        const nextConversationId = nextConversations[0]?.id || ''
+        setActiveId(nextConversationId)
+        window.history.replaceState(
+          null,
+          '',
+          nextConversationId
+            ? toAppPath({ view: 'chat', conversationId: nextConversationId })
+            : toAppPath({ view: 'chat' }),
+        )
+      }
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error, t('archiveErr')))
     } finally {
       setBusyConversationAction('')
     }
@@ -225,6 +456,7 @@ export function useConversationActions({
         delete next[activeConversation.id]
         return next
       })
+      invalidateArchivedConversations?.()
       setActiveId(nextConversationId)
 
       if (nextConversationId) {
@@ -257,7 +489,11 @@ export function useConversationActions({
       const updatedConversation = await updateConversationSettings(conversationId, { pinned })
 
       setConversations((current: Conversation[] = []) => {
-        const next = current.map((c: Conversation) => (c.id === conversationId ? updatedConversation : c))
+        const next = current.map((c: Conversation) =>
+          c.id === conversationId
+            ? { ...c, ...updatedConversation, attachments: c.attachments }
+            : c,
+        )
         return [...next.filter((c: Conversation) => c.pinned), ...next.filter((c: Conversation) => !c.pinned)]
       })
 
@@ -362,6 +598,7 @@ export function useConversationActions({
       setArchivedConversations((current: Conversation[] = []) =>
         current.filter((conversation) => conversation.id !== conversationId),
       )
+      invalidateArchivedConversations?.()
       setConversations(nextConversations)
       setConversationFilter('all')
       handleSelectConversation(restoredConversation.id)
@@ -488,7 +725,14 @@ export function useConversationActions({
     handleUpdateQuickEmoji,
     handleTogglePinned,
     handleToggleMuted,
+    handleToggleRestricted,
+    handleUpdateThemeColor,
+    handleUpdateGroupSettings,
+    handleToggleMarkUnread,
+    handleAcceptMessageRequest,
+    handleDeclineMessageRequest,
     handleArchiveConversation,
+    handleArchiveConversationById,
     handleTogglePinConversation,
     handleDeleteConversation,
     handleRestoreConversation,

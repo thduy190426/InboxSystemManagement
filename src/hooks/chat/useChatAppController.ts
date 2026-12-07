@@ -4,14 +4,14 @@ import type { FormEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
 import { touchPresence } from '../../services/api/authApi'
-import { readAppRouteFromLocation, toAppPath } from '../../services/core/appRoutes'
+import { extractGroupJoinToken, PENDING_GROUP_JOIN_TOKEN_KEY, readAppRouteFromLocation, toAppPath } from '../../services/core/appRoutes'
 import { getBrowserNotificationPermission, registerWebPushSubscription, requestBrowserNotificationPermission, showBrowserNotification, type BrowserNotificationPermission } from '../../services/core/browserNotifications'
 import { fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, markConversationDelivered, markConversationRead, requestGroupJoin, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
 import { startRealtimeCall } from '../../services/realtime/callRealtime'
 import { fetchNotifications, markAllNotificationsRead, markConversationNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../../services/api/notificationApi'
 import { disconnectRealtimeSocket, emitTypingStart, emitTypingStop } from '../../services/realtime/realtime'
 import { playAlertSound, flashDocumentTitle, playCallRing } from '../../services/core/alertNotifier'
-import type { AppNotification, AppView, CallSession, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message } from '../../types'
+import type { AppNotification, AppView, CallSession, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message, TypingUser } from '../../types'
 import { useOfflineQueue } from '../../hooks/chat/useOfflineQueue'
 import { useChatData } from '../../hooks/chat/useChatData'
 import { useGroupManagement } from '../../hooks/chat/useGroupManagement'
@@ -77,8 +77,51 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>(
     initialRoute.view === 'chat' ? initialChatQueryParams.filter : 'all',
   )
-  const [draft, setDraft] = useState('')
-  const [replyingTo, setReplyingTo] = useState<Message | null>(null)
+  const [draftsByConversation, setDraftsByConversation] = useState<Record<string, string>>(() => {
+    try {
+      const saved = localStorage.getItem('chat_drafts_by_conversation')
+      return saved ? JSON.parse(saved) : {}
+    } catch {
+      return {}
+    }
+  })
+  const [replyingByConversation, setReplyingByConversation] = useState<Record<string, Message | null>>({})
+  const [unreadAnchorByConversation, setUnreadAnchorByConversation] = useState<Record<string, string>>({})
+  const draft = activeId ? draftsByConversation[activeId] ?? '' : ''
+  const setDraft = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      const targetId = activeIdRef.current
+      if (!targetId) return
+      setDraftsByConversation((current) => {
+        const prev = current[targetId] ?? ''
+        const value = typeof next === 'function' ? next(prev) : next
+        const updated = { ...current }
+        if (value) {
+          updated[targetId] = value
+        } else {
+          delete updated[targetId]
+        }
+        try {
+          localStorage.setItem('chat_drafts_by_conversation', JSON.stringify(updated))
+        } catch {}
+        return updated
+      })
+    },
+    [],
+  )
+  const replyingTo = activeId ? replyingByConversation[activeId] ?? null : null
+  const setReplyingTo = useCallback(
+    (next: Message | null | ((prev: Message | null) => Message | null)) => {
+      const targetId = activeIdRef.current
+      if (!targetId) return
+      setReplyingByConversation((current) => {
+        const prev = current[targetId] ?? null
+        const value = typeof next === 'function' ? next(prev) : next
+        return { ...current, [targetId]: value }
+      })
+    },
+    [],
+  )
   const [focusedMessageId, setFocusedMessageId] = useState('')
 
   useEffect(() => {
@@ -96,7 +139,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [isDetailOpen, setIsDetailOpen] = useState(false)
   const { t } = useTranslation(['chatapp', 'notifications'])
 
-    const { conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, setNotifications } = useChatData()
+    const { conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, invalidateArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, setNotifications } = useChatData()
 
   const isLoading = isConversationsLoading
 
@@ -114,6 +157,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const activeIdRef = useRef(activeId)
   const currentUserIdRef = useRef(currentUser?.id ?? '')
   const conversationsRef = useRef<Conversation[]>([])
+  const membersByConversationRef = useRef<Record<string, ConversationMember[]>>({})
+  const isChatAtBottomRef = useRef(true)
+  const pendingReadConversationIdsRef = useRef(new Set<string>())
   const locallyDisbandedConversationIdsRef = useRef(new Set<string>())
   const deliveredSyncKeysRef = useRef(new Set<string>())
   const notifiedNotificationIdsRef = useRef(new Set<string>())
@@ -141,6 +187,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   useEffect(() => {
     conversationsRef.current = conversations
   }, [conversations])
+
+  useEffect(() => {
+    membersByConversationRef.current = membersByConversation
+  }, [membersByConversation])
 
   useEffect(() => {
     if (!activeId || lastAutoScrolledConversationIdRef.current === activeId) {
@@ -183,6 +233,8 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   )
   useOfflineQueue({
     currentUserId: currentUser?.id,
+    conversationsRef,
+    membersByConversationRef,
     setMessagesByConversation,
     pushToast
   })
@@ -198,6 +250,8 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [readSyncKey, setReadSyncKey] = useState('')
   const [pageErrorMessage, setPageErrorMessage] = useState('')
   const [typingByConversation, setTypingByConversation] = useState<Record<string, boolean>>({})
+  const [typingUsersByConversation, setTypingUsersByConversation] = useState<Record<string, TypingUser[]>>({})
+  const [socketStatus, setSocketStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('connected')
   const [activeCall, setActiveCall] = useState<CallSession | null>(null)
   const [shouldAutoScrollToLatest, setShouldAutoScrollToLatest] = useState(false)
 
@@ -207,7 +261,15 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       return
     }
 
-    const token = new URLSearchParams(window.location.search).get('join')
+    let token = extractGroupJoinToken(window.location)
+    if (!token) {
+      try {
+        token = sessionStorage.getItem(PENDING_GROUP_JOIN_TOKEN_KEY)
+        if (token) {
+          sessionStorage.removeItem(PENDING_GROUP_JOIN_TOKEN_KEY)
+        }
+      } catch {}
+    }
 
     if (!token) {
       return
@@ -384,6 +446,17 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
 
 
+  const handleGroupJoinRequestsChanged = useCallback((conversationId: string) => {
+    fetchGroupJoinRequests(conversationId)
+      .then((requests) => {
+        setGroupJoinRequestsByConversation((current) => ({
+          ...current,
+          [conversationId]: requests,
+        }))
+      })
+      .catch(() => undefined)
+  }, [])
+
   useChatRealtime({
     activeIdRef,
     currentUserIdRef,
@@ -407,6 +480,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     notifyAppNotifications,
     showDedupedBrowserNotification,
     setTypingByConversation,
+    setTypingUsersByConversation,
+    onGroupJoinRequestsChanged: handleGroupJoinRequestsChanged,
+    onSocketStatusChange: setSocketStatus,
+    isChatAtBottomRef,
   })
 
   useEffect(
@@ -749,6 +826,67 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
   }, [activeId, activeView])
 
+  const restrictedContacts = useMemo<ContactUser[]>(() => {
+    return conversations
+      .filter((c) => c.type === 'direct' && c.restricted)
+      .map((c) => {
+        const matched = friends.find(
+          (f) => (c.contactId && f.contactId === c.contactId) || (c.userId && f.userId === c.userId),
+        )
+        if (matched) return matched
+        return {
+          id: c.contactId || c.id,
+          userId: c.userId || 0,
+          fullName: c.name,
+          email: '',
+          phone: null,
+          avatarUrl: c.avatar,
+          bio: null,
+          statusMessage: c.status || null,
+          presence: c.presence,
+          friendshipStatus: c.friendshipStatus || 'accepted',
+          requestDirection: null,
+          nickname: c.nickname,
+          contactId: c.contactId,
+        }
+      })
+  }, [conversations, friends])
+
+  const unreadAnchorMessageId = activeId ? unreadAnchorByConversation[activeId] || '' : ''
+
+  const markConversationReadDeduped = useCallback(
+    async (conversationId: string) => {
+      if (!conversationId || pendingReadConversationIdsRef.current.has(conversationId)) {
+        return
+      }
+      pendingReadConversationIdsRef.current.add(conversationId)
+      try {
+        const response = await markConversationRead(conversationId)
+        setMessagesByConversation((current) => ({
+          ...current,
+          [conversationId]: mergeLatestMessages(current[conversationId] ?? [], response.messages),
+        }))
+        setConversations((current: Conversation[] = []) =>
+          current.map((conversation) =>
+            conversation.id === conversationId
+              ? {
+                ...conversation,
+                unread: 0,
+                markedUnread: false,
+                unreadSenders: [],
+              }
+              : conversation,
+          ),
+        )
+        markConversationNotificationsReadLocally(conversationId)
+      } catch {
+      } finally {
+        pendingReadConversationIdsRef.current.delete(conversationId)
+      }
+    },
+    [],
+  )
+
   useEffect(() => {
     if (activeView !== 'chat' || !activeId) {
       return
@@ -760,72 +898,21 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     const unreadCount = activeConversationForRead?.unread ?? 0
     const nextReadSyncKey = `${activeId}:${unreadCount}:${activeConversationForRead?.lastMessageAt ?? ''}`
 
-    if (unreadCount === 0 || readSyncKey === nextReadSyncKey) {
+    if (unreadCount === 0 || readSyncKey === nextReadSyncKey || activeConversationForRead?.markedUnread) {
       return
     }
 
-    let isMounted = true
-
-    async function syncReadState() {
-      try {
-        const response = await markConversationRead(activeId)
-
-        if (!isMounted) {
-          return
-        }
-
-        setMessagesByConversation((current) => ({
-          ...current,
-          [activeId]: mergeLatestMessages(current[activeId] ?? [], response.messages),
-        }))
-        setConversations((current: Conversation[] = []) =>
-          current.map((conversation) =>
-            conversation.id === activeId
-              ? {
-                ...conversation,
-                unread: 0,
-                unreadSenders: [],
-              }
-              : conversation,
-          ),
-        )
-        markConversationNotificationsReadLocally(activeId)
-        setReadSyncKey(nextReadSyncKey)
-      } catch {
-
-      }
-    }
-
-    syncReadState()
-
-    return () => {
-      isMounted = false
-    }
-  }, [activeId, activeView, conversations, readSyncKey])
+    setReadSyncKey(nextReadSyncKey)
+    void markConversationReadDeduped(activeId)
+  }, [activeId, activeView, conversations, readSyncKey, markConversationReadDeduped])
 
   useEffect(() => {
     function handleVisibilityOrFocus() {
       if (document.visibilityState === 'visible' && activeView === 'chat' && activeId) {
-        markConversationRead(activeId)
-          .then((response) => {
-            setMessagesByConversation((current) => ({
-              ...current,
-              [activeId]: mergeLatestMessages(current[activeId] ?? [], response.messages),
-            }))
-            setConversations((current: Conversation[] = []) =>
-              current.map((conversation) =>
-                conversation.id === activeId
-                  ? {
-                    ...conversation,
-                    unread: 0,
-                    unreadSenders: [],
-                  }
-                  : conversation,
-              ),
-            )
-            markConversationNotificationsReadLocally(activeId)
-          })
-          .catch(() => undefined)
+        const activeConv = conversationsRef.current.find((c) => c.id === activeId)
+        if (activeConv && activeConv.unread > 0 && !activeConv.markedUnread) {
+          void markConversationReadDeduped(activeId)
+        }
       }
     }
 
@@ -836,7 +923,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       window.removeEventListener('focus', handleVisibilityOrFocus)
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
     }
-  }, [activeId, activeView])
+  }, [activeId, activeView, markConversationReadDeduped])
 
   const filteredConversations = useMemo(() => {
     const keyword = query.trim().toLocaleLowerCase('vi-VN')
@@ -935,6 +1022,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   }
 
   function handleChangeView(view: AppView) {
+    if (view !== 'profile') {
+      setProfileContactToOpen(null)
+    }
     setActiveView(view)
 
     if (view === 'chat') {
@@ -993,31 +1083,41 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       typingStopTimerRef.current = null
     }
 
+    const targetConv = conversationsRef.current.find((c) => c.id === conversationId)
+    const unreadCount = targetConv?.unread ?? 0
+    const existingMsgs = messagesByConversation[conversationId] ?? []
+    if (unreadCount > 0 && existingMsgs.length > 0) {
+      const incomingMsgs = existingMsgs.filter((m) => m.author === 'them')
+      const firstUnread = incomingMsgs[Math.max(0, incomingMsgs.length - unreadCount)]
+      if (firstUnread) {
+        setUnreadAnchorByConversation((prev) => ({ ...prev, [conversationId]: firstUnread.id }))
+      }
+    } else {
+      setUnreadAnchorByConversation((prev) => {
+        if (!prev[conversationId]) return prev
+        const next = { ...prev }
+        delete next[conversationId]
+        return next
+      })
+    }
+
     setActiveView('chat')
     setActiveId(conversationId)
     setIsInboxOpen(false)
     setFocusedMessageId('')
-    setReplyingTo(null)
     setConversations((current: Conversation[] = []) =>
       current.map((conversation) =>
         conversation.id === conversationId
           ? {
             ...conversation,
             unread: 0,
+            markedUnread: false,
             unreadSenders: [],
           }
           : conversation,
       ),
     )
-    markConversationNotificationsReadLocally(conversationId)
-    markConversationRead(conversationId)
-      .then((response) => {
-        setMessagesByConversation((current) => ({
-          ...current,
-          [conversationId]: mergeLatestMessages(current[conversationId] ?? [], response.messages),
-        }))
-      })
-      .catch(() => undefined)
+    void markConversationReadDeduped(conversationId)
     markConversationNotificationsRead(conversationId)
       .then(() => fetchNotifications().then(setNotifications))
       .catch(() => undefined)
@@ -1227,9 +1327,16 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         handleDeleteConversation,
         handleRestoreConversation,
         handleArchiveConversation,
+        handleArchiveConversationById,
         handleStartDirectMessage,
         handleTogglePinConversation,
         handleToggleMuted,
+        handleToggleRestricted,
+        handleUpdateThemeColor,
+        handleUpdateGroupSettings,
+        handleToggleMarkUnread,
+        handleAcceptMessageRequest,
+        handleDeclineMessageRequest,
         handleToggleBlocked,
         handleCreateGroup,
         handleUpdateContactNickname,
@@ -1248,6 +1355,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         setActiveId,
         setActiveView,
         setArchivedConversations,
+        invalidateArchivedConversations,
         setBusyConversationAction,
         setConfirmDialog,
         setConversations,
@@ -1262,7 +1370,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         handleSelectConversation,
       });
 
-      const { handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage } = useChatMessageActions({
+      const { handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage } = useChatMessageActions({
         activeConversation,
         activeId,
         activeMessagePagination,
@@ -1300,13 +1408,13 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     profileContactToOpen, setProfileContactToOpen, isProfileClosing, setIsProfileClosing, browserNotificationPermission, setBrowserNotificationPermission,
     membersByConversation, groupInviteTokensByConversation, groupJoinRequestsByConversation, messagesByConversation,
     messagePaginationByConversation, isSending, isCreatingGroup, setIsCreatingGroup, isUploadingAttachment, busyMessageId, busyConversationAction, confirmDialog, setConfirmDialog, isConfirming,
-    readSyncKey, pageErrorMessage, typingByConversation, activeCall, setActiveCall, shouldAutoScrollToLatest, setShouldAutoScrollToLatest,
+    readSyncKey, pageErrorMessage, typingByConversation, typingUsersByConversation, socketStatus, isChatAtBottomRef, restrictedContacts, unreadAnchorMessageId, activeCall, setActiveCall, shouldAutoScrollToLatest, setShouldAutoScrollToLatest,
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
     isLoading, notificationBadgeCount,
     handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleStartCall, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
-    handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleStartDirectMessage, handleTogglePinConversation, handleToggleMuted, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
-    handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage,
+    handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
+    handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage,
     t
   }
 }

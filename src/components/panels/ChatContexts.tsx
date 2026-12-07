@@ -10,12 +10,17 @@ export type MessageActionContextType = {
   handleReport: (message: Message) => void
   handleTogglePin: (messageId: string) => void
   onRetryMessage: (message: Message) => void
+  onDiscardFailedMessage?: (messageId: string) => void
   handleToggleReaction: (messageId: string, emoji: string) => void
   startEditing: (message: Message) => void
   cancelEditing: () => void
   setEditingText: (text: string) => void
   handleEditSubmit: (event: FormEvent<HTMLFormElement>, message: Message) => void
   onVotePoll: ((messageId: string, optionIds: string[]) => void | Promise<void>) | undefined
+  onClosePoll?: (messageId: string) => void | Promise<void>
+  onToggleSelectMessage?: (messageId: string) => void
+  onStartMultiSelect?: (messageId: string) => void
+  onOpenReactionDetails?: (message: Message) => void
 }
 
 export type ChatStateContextType = {
@@ -31,6 +36,10 @@ export type ChatStateContextType = {
   openActionMenuId: string
   openReactionPickerId: string
   showReadReceipts?: boolean
+  unreadAnchorMessageId?: string
+  isMultiSelectMode?: boolean
+  selectedMessageIds?: Set<string>
+  canManageGroup?: boolean
 }
 
 export type ChatUIContextType = {
@@ -60,6 +69,7 @@ export type ChatInputContextType = {
   isUploadingAttachment: boolean
   locationError: string
   isBlocked: boolean
+  isSendRestrictedByGroup?: boolean
   mentionSuggestions: {
     id: string
     userId: number
@@ -70,13 +80,14 @@ export type ChatInputContextType = {
   }[]
   insertMention: (handle: string) => void
   handleAttachmentChange: (e: ChangeEvent<HTMLInputElement>) => void
-  handleDraftChange: (e: ChangeEvent<HTMLInputElement>) => void
+  addFilesToPendingAttachments?: (files: FileList | File[]) => void
+  handleDraftChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void
   activeConversation: Conversation
   draft: string
   isComposerEmojiOpen: boolean
   setIsGifPickerOpen: React.Dispatch<React.SetStateAction<boolean>>
   setIsComposerEmojiOpen: React.Dispatch<React.SetStateAction<boolean>>
-  handleSendComposerEmoji: (data: any) => void
+  handleSendComposerEmoji: (data: any, selectionStart?: number | null, selectionEnd?: number | null) => void
   isGifPickerOpen: boolean
   gifQuery: string
   setGifQuery: React.Dispatch<React.SetStateAction<string>>
@@ -87,7 +98,7 @@ export type ChatInputContextType = {
   isSharingLocation: boolean
   handleShareLocation: () => void
   setIsPollModalOpen: React.Dispatch<React.SetStateAction<boolean>>
-  onUploadAttachment: (file: File) => Promise<void> | void
+  onUploadAttachment: (file: File, options?: { caption?: string; viewOnce?: boolean; signal?: AbortSignal; onProgress?: (percent: number) => void }) => Promise<void> | void
   attachmentError?: string
   onSpawnReaction?: (emoji: string) => void
   onSendQuickEmoji?: (emoji: string) => void

@@ -64,6 +64,7 @@ export function ChatApp(props: ChatAppProps) {
           activeConversation={ctrl.activeConversation}
           activeFilter={ctrl.conversationFilter}
           conversations={ctrl.filteredConversations}
+          allConversations={ctrl.conversations}
           messagesByConversation={ctrl.messagesByConversation}
           friends={ctrl.friends}
           isCollapsed={ctrl.inboxWidth === 100}
@@ -74,7 +75,10 @@ export function ChatApp(props: ChatAppProps) {
           onFilterChange={ctrl.setConversationFilter}
           onQueryChange={ctrl.setQuery}
           onDeleteConversation={ctrl.handleDeleteConversation}
+          onArchiveConversation={ctrl.handleArchiveConversationById}
           onRestoreConversation={ctrl.handleRestoreConversation}
+          onToggleMuteConversation={(id) => ctrl.handleToggleMuted(id)}
+          onToggleMarkUnread={ctrl.handleToggleMarkUnread}
           onSelectConversation={ctrl.handleSelectConversation}
           onStartDirectMessage={ctrl.handleStartDirectMessage}
           onTogglePinConversation={ctrl.handleTogglePinConversation}
@@ -87,12 +91,14 @@ export function ChatApp(props: ChatAppProps) {
 
   function renderConfirmDialog() {
     return (
-      <ConfirmDialog
-        dialog={ctrl.confirmDialog}
-        isWorking={ctrl.isConfirming}
-        onCancel={() => ctrl.setConfirmDialog(null)}
-        onConfirm={ctrl.handleConfirmDialog}
-      />
+      <Suspense fallback={null}>
+        <ConfirmDialog
+          dialog={ctrl.confirmDialog}
+          isWorking={ctrl.isConfirming}
+          onCancel={() => ctrl.setConfirmDialog(null)}
+          onConfirm={ctrl.handleConfirmDialog}
+        />
+      </Suspense>
     )
   }
 
@@ -152,7 +158,12 @@ export function ChatApp(props: ChatAppProps) {
             currentUser={props.currentUser}
             onBackToMyProfile={() => ctrl.setProfileContactToOpen(null)}
             onSendMessage={(user) => {
-              ctrl.handleSelectConversation(String(user.id))
+              void ctrl.handleStartDirectMessage({
+                id: user.id,
+                fullName: user.fullName,
+                friendshipStatus: 'friendshipStatus' in user ? user.friendshipStatus : 'none',
+                contactId: 'contactId' in user ? user.contactId : null,
+              })
             }}
             onUserChange={props.onUserChange}
             onViewUserProfile={(user) => {
@@ -192,6 +203,23 @@ export function ChatApp(props: ChatAppProps) {
   }
 
   if (ctrl.activeView === 'admin') {
+    const canAccessAdmin = props.currentUser?.role === 'admin' || props.currentUser?.role === 'owner'
+    if (!canAccessAdmin) {
+      return (
+        <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <section className="loading-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', justifyContent: 'center' }}>
+            <p>Bạn không có quyền truy cập khu vực quản trị.</p>
+            <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('chat')}>
+              Quay lại hội thoại
+            </button>
+          </section>
+          {renderCallOverlay()}
+          {renderConfirmDialog()}
+        </main>
+      )
+    }
+
     return (
       <main className={`${shellClassName} admin-shell`} style={shellStyle}>
         {renderNavRail()}
@@ -245,9 +273,21 @@ export function ChatApp(props: ChatAppProps) {
       <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
         {renderNavRail()}
         {renderInboxPanel()}
-        <section className="loading-panel">
-          {ctrl.pageErrorMessage || ctrl.t('noConversations')}
+        <section className="loading-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', justifyContent: 'center' }}>
+          <p>{ctrl.pageErrorMessage || ctrl.t('noConversations')}</p>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('contacts')}>
+              Mở danh bạ
+            </button>
+            {ctrl.pageErrorMessage ? (
+              <button type="button" className="secondary-btn" onClick={() => window.location.reload()}>
+                Thử lại
+              </button>
+            ) : null}
+          </div>
         </section>
+        {renderCallOverlay()}
+        {renderConfirmDialog()}
       </main>
     )
   }
@@ -258,6 +298,7 @@ export function ChatApp(props: ChatAppProps) {
       {renderInboxPanel()}
       <ChatPanel
         showReadReceipts={props.currentUser?.showReadReceipts ?? true}
+        currentUserId={props.currentUser?.id}
         activeConversation={ctrl.activeConversation}
         draft={ctrl.draft}
         busyMessageId={ctrl.busyMessageId}
@@ -268,6 +309,10 @@ export function ChatApp(props: ChatAppProps) {
         shouldAutoScrollToLatest={ctrl.shouldAutoScrollToLatest}
         hasOlderMessages={ctrl.hasOlderMessages}
         isTyping={Boolean(ctrl.typingByConversation[ctrl.activeConversation.id])}
+        typingUsers={ctrl.typingUsersByConversation[ctrl.activeConversation.id] || []}
+        socketStatus={ctrl.socketStatus}
+        unreadAnchorMessageId={ctrl.unreadAnchorMessageId}
+        canManageGroup={ctrl.canManageActiveGroup}
         isLoadingOlderMessages={ctrl.isLoadingOlderMessages}
         isUploadingAttachment={ctrl.isUploadingAttachment}
         members={ctrl.activeMembers}
@@ -287,10 +332,18 @@ export function ChatApp(props: ChatAppProps) {
         onReplyMessage={ctrl.setReplyingTo}
         onRemoveReaction={ctrl.handleRemoveMessageReaction}
         onRetryMessage={ctrl.handleRetryMessage}
+        onDiscardFailedMessage={ctrl.handleDiscardFailedMessage}
         onLoadOlderMessages={ctrl.handleLoadOlderMessages}
         onSendQuickMessage={ctrl.handleSendQuickMessage}
         onSendPoll={ctrl.handleSendPoll}
         onVotePoll={ctrl.handleVotePoll}
+        onClosePoll={ctrl.handleClosePoll}
+        onMarkAttachmentViewedOnce={ctrl.handleMarkAttachmentViewedOnce}
+        onAcceptMessageRequest={ctrl.handleAcceptMessageRequest}
+        onDeclineMessageRequest={ctrl.handleDeclineMessageRequest}
+        onAtBottomChange={(atBottom) => {
+          ctrl.isChatAtBottomRef.current = atBottom
+        }}
         onAutoScrollComplete={() => ctrl.setShouldAutoScrollToLatest(false)}
         onToggleReaction={ctrl.handleToggleMessageReaction}
         onUploadAttachment={ctrl.handleUploadAttachment}
@@ -298,6 +351,31 @@ export function ChatApp(props: ChatAppProps) {
         onJumpToMessage={ctrl.handleJumpToMessage}
         onToggleDetails={() => ctrl.setIsDetailOpen((current) => !current)}
         onOpenContactProfile={ctrl.handleOpenActiveContactProfile}
+        onOpenMemberProfile={(mention) => {
+          const matchedFriend = ctrl.friends.find((f) => f.id === mention.id)
+          if (matchedFriend) {
+            ctrl.setProfileContactToOpen(matchedFriend)
+            ctrl.setIsProfileClosing(false)
+            return
+          }
+          const matchedMember = ctrl.activeMembers.find((m) => m.id === mention.id)
+          ctrl.setProfileContactToOpen({
+            id: mention.id,
+            userId: matchedMember?.userId || 0,
+            fullName: mention.fullName,
+            handle: mention.handle || matchedMember?.handle || null,
+            email: matchedMember?.email || '',
+            phone: null,
+            avatarUrl: mention.avatarUrl ?? matchedMember?.avatarUrl ?? null,
+            bio: null,
+            statusMessage: null,
+            presence: matchedMember?.presence || 'offline',
+            friendshipStatus: 'none',
+            requestDirection: null,
+            contactId: null,
+          })
+          ctrl.setIsProfileClosing(false)
+        }}
         onOpenConversationList={() => ctrl.setIsInboxOpen(true)}
         onStartCall={ctrl.handleStartCall}
         onSubmit={ctrl.handleSubmit}
@@ -321,6 +399,7 @@ export function ChatApp(props: ChatAppProps) {
         isOpen={ctrl.isDetailOpen}
         members={ctrl.activeMembers}
         pinnedMessages={ctrl.pinnedMessages}
+        restrictedContacts={ctrl.restrictedContacts}
         onAddMember={ctrl.handleAddMember}
         onArchive={ctrl.handleArchiveConversation}
         onCopyGroupInviteLink={ctrl.handleCopyGroupInviteLink}
@@ -331,12 +410,15 @@ export function ChatApp(props: ChatAppProps) {
         onResetGroupInviteLink={ctrl.handleResetGroupInviteLink}
         onReviewGroupJoinRequest={ctrl.handleReviewGroupJoinRequest}
         onToggleBlocked={ctrl.handleToggleBlocked}
-        onToggleMuted={ctrl.handleToggleMuted}
+        onToggleRestricted={(convId) => ctrl.handleToggleRestricted(convId)}
+        onToggleMuted={(mutedUntil) => ctrl.handleToggleMuted(undefined, mutedUntil)}
         onTogglePinned={ctrl.handleTogglePinned}
         onTransferOwner={ctrl.handleTransferOwner}
         onUpdateContactNickname={ctrl.handleUpdateContactNickname}
         onUpdateGroup={ctrl.handleUpdateGroup}
         onUpdateBackground={ctrl.handleUpdateBackground}
+        onUpdateThemeColor={ctrl.handleUpdateThemeColor}
+        onUpdateGroupSettings={ctrl.handleUpdateGroupSettings}
         onUpdateMemberNickname={ctrl.handleUpdateMemberNickname}
         onUpdateMemberRole={ctrl.handleUpdateMemberRole}
         onUpdateQuickEmoji={ctrl.handleUpdateQuickEmoji}

@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next'
 import type { CSSProperties, ChangeEvent } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, BellOff, Check, Inbox, MessageCircle, MessageSquare, MessageSquareOff, Pin, Plus, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, Pin, Plus, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
 import { globalSearch, type GlobalSearchResponse } from '../../services/api/searchApi'
 import type { ContactUser, Conversation, Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { StoryFeed } from '../story/StoryFeed'
-import { StoryCreatorModal } from '../story/StoryCreatorModal'
-import { StoryViewerOverlay } from '../story/StoryViewerOverlay'
+const StoryCreatorModal = lazy(() => import('../story/StoryCreatorModal').then((m) => ({ default: m.StoryCreatorModal })))
+const StoryViewerOverlay = lazy(() => import('../story/StoryViewerOverlay').then((m) => ({ default: m.StoryViewerOverlay })))
 import type { UserStoryGroup } from '../../types'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
 import { CreateGroupModal } from './modals/CreateGroupModal'
@@ -20,6 +20,7 @@ type InboxPanelProps = {
   activeConversation?: Conversation | null
   activeFilter: ConversationFilter
   conversations: Conversation[]
+  allConversations?: Conversation[]
   friends: ContactUser[]
   isCompact?: boolean
   messagesByConversation?: Record<string, Message[]>
@@ -36,7 +37,10 @@ type InboxPanelProps = {
   onFilterChange: (filter: ConversationFilter) => void
   onClosePanel?: () => void
   onDeleteConversation: (conversationId: string) => void
+  onArchiveConversation?: (conversationId: string) => void
   onRestoreConversation: (conversationId: string) => Promise<void> | void
+  onToggleMuteConversation?: (conversationId: string) => void
+  onToggleMarkUnread?: (conversationId: string) => void
   onQueryChange: (query: string) => void
   onSelectConversation: (conversationId: string) => void
   onTogglePinConversation: (conversationId: string, pinned: boolean) => void
@@ -95,6 +99,7 @@ export function InboxPanel({
   activeConversation,
   activeFilter,
   conversations,
+  allConversations,
   friends,
   messagesByConversation,
   isCompact = false,
@@ -106,8 +111,11 @@ export function InboxPanel({
   onClosePanel,
   onResizeStart,
   onDeleteConversation,
+  onArchiveConversation,
   onFilterChange,
   onRestoreConversation,
+  onToggleMuteConversation,
+  onToggleMarkUnread,
   onQueryChange,
   onSelectConversation,
   onTogglePinConversation,
@@ -157,6 +165,22 @@ export function InboxPanel({
       ),
     [globalResults],
   )
+
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+      } else if (event.key === 'Escape' && isGlobalSearchOpen) {
+        setIsGlobalSearchOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [isGlobalSearchOpen])
 
   function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
     onQueryChange(event.target.value)
@@ -249,13 +273,24 @@ export function InboxPanel({
   }
 
   function openConversationMenu(conversationId: string, x: number, y: number) {
-    const menuWidth = 176
-    const menuHeight = 48
+    const menuWidth = 216
+    const menuHeight = 228
     const safeX = Math.min(Math.max(x, 12), window.innerWidth - menuWidth - 12)
     const safeY = Math.min(Math.max(y, 12), window.innerHeight - menuHeight - 12)
 
     setConversationMenu({ conversationId, x: safeX, y: safeY })
   }
+
+  const filterBadgeCounts = useMemo(() => {
+    const source = allConversations || conversations
+    const unread = source.filter(
+      (c) => c.unread > 0 && c.messageRequestStatus !== 'pending' && !c.restricted,
+    ).length
+    const requests = source.filter(
+      (c) => c.messageRequestStatus === 'pending' || c.restricted,
+    ).length
+    return { unread, requests }
+  }, [allConversations, conversations])
 
   function startConversationLongPress(conversationId: string, x: number, y: number) {
     clearLongPressTimer()
@@ -430,6 +465,7 @@ export function InboxPanel({
       <label className="search-field" data-tour="inbox-search-filter">
         <Search size={18} />
         <input
+          ref={searchInputRef}
           aria-label={t('searchConvLabel')}
           onChange={handleQueryChange}
           onFocus={() => {
@@ -526,8 +562,9 @@ export function InboxPanel({
                   onClick={() => {
                     const directConversation = conversations.find(
                       (conversation) =>
-                        conversation.contactId === user.contactId ||
-                        conversation.name === user.fullName,
+                        conversation.type === 'direct' &&
+                        Boolean(user.contactId) &&
+                        conversation.contactId === user.contactId,
                     )
 
                     if (directConversation) {
@@ -562,7 +599,11 @@ export function InboxPanel({
                   : `friend-status-card${conversation.unread ? ' is-unread' : ''}`
               }
               key={conversation.id}
-              onClick={() => onSelectConversation(conversation.id)}
+              onClick={() =>
+                activeFilter === 'archived'
+                  ? onRestoreConversation(conversation.id)
+                  : onSelectConversation(conversation.id)
+              }
               type="button"
             >
               <span className="friend-avatar-frame">
@@ -592,6 +633,9 @@ export function InboxPanel({
           aria-label={t('filterUnread')}
         >
           <MessageCircle size={18} />
+          {filterBadgeCounts.unread > 0 ? (
+            <span className="quick-filter-badge">{filterBadgeCounts.unread > 99 ? '99+' : filterBadgeCounts.unread}</span>
+          ) : null}
         </button>
         <button
           className={activeFilter === 'requests' ? 'is-active' : ''}
@@ -601,6 +645,9 @@ export function InboxPanel({
           aria-label={t('filterWait')}
         >
           <MessageSquare size={18} />
+          {filterBadgeCounts.requests > 0 ? (
+            <span className="quick-filter-badge">{filterBadgeCounts.requests > 99 ? '99+' : filterBadgeCounts.requests}</span>
+          ) : null}
         </button>
         <button
           className={activeFilter === 'group' ? 'is-active' : ''}
@@ -697,8 +744,13 @@ export function InboxPanel({
                       </span>
                     ) : null}
                     {conversation.pinned ? <Pin size={14} aria-label={t('pinnedAria')} /> : null}
+                    {conversation.unread > 0 && activeFilter !== 'archived' ? (
+                      <span className="conversation-unread-badge">
+                        {conversation.unread > 99 ? '99+' : conversation.unread}
+                      </span>
+                    ) : null}
                     {conversation.lastMessageByMe ? (
-                      messagesByConversation?.[conversation.id]?.at(-1)?.state === 'seen' || !messagesByConversation?.[conversation.id] ? (
+                      messagesByConversation?.[conversation.id]?.at(-1)?.state === 'seen' ? (
                         <AvatarFallback
                           className="conversation-seen-avatar"
                           name={getResolvedConversationName(conversation)}
@@ -723,35 +775,92 @@ export function InboxPanel({
         )}
       </div>
 
-      {conversationMenu ? (
-        <div
-          className="conversation-context-menu"
-          onClick={(event) => event.stopPropagation()}
-          style={{ left: conversationMenu.x, top: conversationMenu.y }}
-        >
-          <button
-            onClick={() => {
-              const conversation = conversations.find(c => c.id === conversationMenu.conversationId)
-              if (conversation) {
-                onTogglePinConversation(conversation.id, !conversation.pinned)
-                setConversationMenu(null)
-              }
-            }}
-            type="button"
+      {conversationMenu ? (() => {
+        const targetConversation = conversations.find(c => c.id === conversationMenu.conversationId)
+        return (
+          <div
+            className="conversation-context-menu"
+            onClick={(event) => event.stopPropagation()}
+            style={{ left: conversationMenu.x, top: conversationMenu.y }}
           >
-            <Pin size={16} />
-            <span>{conversations.find(c => c.id === conversationMenu.conversationId)?.pinned ? t('unpinBtn') : t('pinBtn')}</span>
-          </button>
-          <button
-            className="is-danger"
-            onClick={() => handleDeleteConversation(conversationMenu.conversationId)}
-            type="button"
-          >
-            <Trash2 size={16} />
-            <span>{t('deleteBtn')}</span>
-          </button>
-        </div>
-      ) : null}
+            {activeFilter !== 'archived' ? (
+              <>
+                <button
+                  onClick={() => {
+                    if (targetConversation) {
+                      onTogglePinConversation(targetConversation.id, !targetConversation.pinned)
+                      setConversationMenu(null)
+                    }
+                  }}
+                  type="button"
+                >
+                  <Pin size={16} />
+                  <span>{targetConversation?.pinned ? t('unpinBtn') : t('pinBtn')}</span>
+                </button>
+                {onToggleMuteConversation && targetConversation ? (
+                  <button
+                    onClick={() => {
+                      onToggleMuteConversation(targetConversation.id)
+                      setConversationMenu(null)
+                    }}
+                    type="button"
+                  >
+                    {targetConversation.muted ? <Bell size={16} /> : <BellOff size={16} />}
+                    <span>{targetConversation.muted ? t('unmuteBtn') : t('muteBtn')}</span>
+                  </button>
+                ) : null}
+                {onToggleMarkUnread && targetConversation ? (
+                  <button
+                    onClick={() => {
+                      onToggleMarkUnread(targetConversation.id)
+                      setConversationMenu(null)
+                    }}
+                    type="button"
+                  >
+                    {targetConversation.unread > 0 ? <MailOpen size={16} /> : <Mail size={16} />}
+                    <span>
+                      {targetConversation.unread > 0
+                        ? t('markAsReadBtn', { defaultValue: 'Đánh dấu đã đọc' })
+                        : t('markAsUnreadBtn', { defaultValue: 'Đánh dấu chưa đọc' })}
+                    </span>
+                  </button>
+                ) : null}
+                {onArchiveConversation && targetConversation ? (
+                  <button
+                    onClick={() => {
+                      onArchiveConversation(targetConversation.id)
+                      setConversationMenu(null)
+                    }}
+                    type="button"
+                  >
+                    <Archive size={16} />
+                    <span>{t('archiveBtn')}</span>
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <button
+                onClick={() => {
+                  onRestoreConversation(conversationMenu.conversationId)
+                  setConversationMenu(null)
+                }}
+                type="button"
+              >
+                <ArchiveRestore size={16} />
+                <span>{t('restoreBtn')}</span>
+              </button>
+            )}
+            <button
+              className="is-danger"
+              onClick={() => handleDeleteConversation(conversationMenu.conversationId)}
+              type="button"
+            >
+              <Trash2 size={16} />
+              <span>{t('deleteBtn')}</span>
+            </button>
+          </div>
+        )
+      })() : null}
 
       <CreateGroupModal
         friends={friends}
@@ -772,29 +881,33 @@ export function InboxPanel({
         />
       )}
       {showStoryCreator && (
-        <StoryCreatorModal 
-          onClose={handleCloseStoryCreator}
-          onSuccess={handleCloseStoryCreator}
-          pushToast={pushToast || (() => {}) } isClosing={isStoryCreatorClosing}
-        />
+        <Suspense fallback={null}>
+          <StoryCreatorModal 
+            onClose={handleCloseStoryCreator}
+            onSuccess={handleCloseStoryCreator}
+            pushToast={pushToast || (() => {}) } isClosing={isStoryCreatorClosing}
+          />
+        </Suspense>
       )}
 
       {viewingStoryGroup && (
-        <StoryViewerOverlay
-          initialGroup={viewingStoryGroup}
-          allGroups={allStoryGroups}
-          onClose={handleCloseStoryViewer}
-          isClosing={isStoryViewerClosing}
-          pushToast={pushToast}
-          onStoryDeleted={(deletedStoryId) => {
-            setAllStoryGroups(prev =>
-              prev.map(g => ({
-                ...g,
-                items: g.items.filter(it => it.id !== deletedStoryId),
-              })).filter(g => g.items.length > 0)
-            )
-          }}
-        />
+        <Suspense fallback={null}>
+          <StoryViewerOverlay
+            initialGroup={viewingStoryGroup}
+            allGroups={allStoryGroups}
+            onClose={handleCloseStoryViewer}
+            isClosing={isStoryViewerClosing}
+            pushToast={pushToast}
+            onStoryDeleted={(deletedStoryId) => {
+              setAllStoryGroups(prev =>
+                prev.map(g => ({
+                  ...g,
+                  items: g.items.filter(it => it.id !== deletedStoryId),
+                })).filter(g => g.items.length > 0)
+              )
+            }}
+          />
+        </Suspense>
       )}
     </section>
   )

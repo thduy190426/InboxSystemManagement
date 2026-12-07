@@ -57,6 +57,12 @@ export function MessageSearchUi({
         <input
           aria-label={t('messageSearchAria')}
           onChange={(event) => setMessageSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && hasSearchFilters && !isSearchingMessages) {
+              event.preventDefault()
+              runAdvancedSearch().catch(() => undefined)
+            }
+          }}
           placeholder={t('messageSearchPlaceholder')}
           type="search"
           value={messageSearch}
