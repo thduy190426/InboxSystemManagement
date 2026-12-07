@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   X,
   Lock,
@@ -18,43 +18,96 @@ import {
   Loader2,
   Activity,
   CheckCircle2,
+  Phone,
+  Flag,
+  LogOut,
+  MailCheck,
+  MailWarning,
+  History,
 } from 'lucide-react'
 import {
   type AdminUser,
   type AdminUserDetail,
   fetchAdminUserDetails,
+  revokeAdminUserSession,
+  revokeAllAdminUserSessions,
 } from '../../../services/api/adminApi'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import {
   formatLastLogin,
+  getErrorMessage,
   getGenderLabel,
+  getRoleLabel,
   getStatusLabel,
 } from './AdminUtils'
 import { useTranslation } from 'react-i18next'
 
+const ROLE_RANK: Record<string, number> = { user: 1, agent: 2, admin: 3, owner: 4 }
+
 type AdminUserDrawerProps = {
   user: AdminUser | null
   isOpen: boolean
+  currentUserId?: string
+  currentUserRole?: string
   onClose: () => void
   onEditUser: (user: AdminUser) => void
   onLockUser: (user: AdminUser) => void
   onDeleteUser: (user: AdminUser) => void
+  onSessionsRevoked?: () => void
+  pushToast?: (text: string, tone?: 'info' | 'error') => void
   isLockBusy?: boolean
 }
 
 export function AdminUserDrawer({
   user,
   isOpen,
+  currentUserId,
+  currentUserRole,
   onClose,
   onEditUser,
   onLockUser,
   onDeleteUser,
+  onSessionsRevoked,
+  pushToast,
   isLockBusy,
 }: AdminUserDrawerProps) {
   const { t } = useTranslation('admin')
   const [details, setDetails] = useState<AdminUserDetail | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [activeTab, setActiveTab] = useState<'overview' | 'security' | 'sessions'>('overview')
+  const [busySessionId, setBusySessionId] = useState<number | 'all' | null>(null)
+
+  const targetUserId = user?.id
+
+  const loadUserDetails = useCallback(async (signal?: { cancelled: boolean }) => {
+    if (!targetUserId) return
+    setIsLoading(true)
+    try {
+      const data = await fetchAdminUserDetails(targetUserId)
+      if (!signal?.cancelled) {
+        setDetails(data)
+      }
+    } catch (err) {
+      console.warn('Failed to load user detail drawer data, falling back to basic user info:', err)
+      if (!signal?.cancelled && user) {
+        setDetails({
+          user,
+          twoFactorEnabled: false,
+          stats: { conversationsCount: 0, messagesCount: 0, reportsAgainstCount: 0, reportsSubmittedCount: 0 },
+          sessions: [],
+          recentAuditLogs: [],
+        })
+      }
+    } finally {
+      if (!signal?.cancelled) {
+        setIsLoading(false)
+      }
+    }
+  }, [targetUserId, user])
+
+  useEffect(() => {
+    setActiveTab('overview')
+  }, [targetUserId])
 
   useEffect(() => {
     if (!isOpen || !user) {
@@ -62,38 +115,13 @@ export function AdminUserDrawer({
       return
     }
 
-    let isMounted = true
-    setIsLoading(true)
-
-    async function loadUserDetails() {
-      try {
-        const data = await fetchAdminUserDetails(user!.id)
-        if (isMounted) {
-          setDetails(data)
-        }
-      } catch (err) {
-        console.warn('Failed to load user detail drawer data, falling back to basic user info:', err)
-        if (isMounted) {
-          setDetails({
-            user: user!,
-            twoFactorEnabled: false,
-            stats: { conversationsCount: 0, messagesCount: 0 },
-            sessions: [],
-          })
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false)
-        }
-      }
-    }
-
-    void loadUserDetails()
+    const signal = { cancelled: false }
+    void loadUserDetails(signal)
 
     return () => {
-      isMounted = false
+      signal.cancelled = true
     }
-  }, [isOpen, user])
+  }, [isOpen, loadUserDetails, user])
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -113,6 +141,40 @@ export function AdminUserDrawer({
   const currentUser = details?.user || user
   const isLocked = !currentUser.isActive
   const twoFactor = details?.twoFactorEnabled ?? false
+  const isSelf = Boolean(currentUserId && currentUser.id === currentUserId)
+  const actorRank = ROLE_RANK[currentUserRole || ''] || 0
+  const targetRank = ROLE_RANK[currentUser.role] || 0
+  const canMutateTarget = !isSelf && targetRank < actorRank
+  const canEditTarget = isSelf || targetRank < actorRank
+  const activeSessionsCount = details?.sessions?.filter((s) => s.isActive).length ?? 0
+
+  const handleRevokeSession = async (sessionId: number) => {
+    setBusySessionId(sessionId)
+    try {
+      const res = await revokeAdminUserSession(currentUser.id, sessionId)
+      pushToast?.(res.message || t('sessionRevokedSuccess', { defaultValue: 'Đã thu hồi phiên đăng nhập!' }), 'info')
+      await loadUserDetails()
+      onSessionsRevoked?.()
+    } catch (error) {
+      pushToast?.(getErrorMessage(error, t('actionErr')), 'error')
+    } finally {
+      setBusySessionId(null)
+    }
+  }
+
+  const handleRevokeAllSessions = async () => {
+    setBusySessionId('all')
+    try {
+      const res = await revokeAllAdminUserSessions(currentUser.id)
+      pushToast?.(res.message || t('allSessionsRevokedSuccess', { defaultValue: 'Đã đăng xuất toàn bộ thiết bị!' }), 'info')
+      await loadUserDetails()
+      onSessionsRevoked?.()
+    } catch (error) {
+      pushToast?.(getErrorMessage(error, t('actionErr')), 'error')
+    } finally {
+      setBusySessionId(null)
+    }
+  }
 
   const getDeviceIcon = (deviceName: string = '', userAgent: string = '') => {
     const text = (deviceName + ' ' + userAgent).toLowerCase()
@@ -134,7 +196,6 @@ export function AdminUserDrawer({
         role="dialog"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="admin-drawer-header">
           <div className="admin-drawer-header-title">
             <h3>{t('drawerTitle')}</h3>
@@ -150,7 +211,6 @@ export function AdminUserDrawer({
           </button>
         </div>
 
-        {/* User Hero */}
         <div className="admin-drawer-hero">
           <div className="admin-drawer-avatar-wrap">
             <AvatarFallback
@@ -168,7 +228,7 @@ export function AdminUserDrawer({
             ) : null}
             <div className="admin-drawer-pills">
               <span className={`role-badge role-${currentUser.role}`}>
-                {currentUser.role}
+                {getRoleLabel(currentUser.role, t)}
               </span>
               <span className={`status-badge status-${currentUser.status}`}>
                 {isLocked ? <Lock size={12} /> : <CheckCircle2 size={12} />}
@@ -178,7 +238,6 @@ export function AdminUserDrawer({
           </div>
         </div>
 
-        {/* Drawer Tabs */}
         <div className="admin-drawer-tabs">
           <button
             type="button"
@@ -209,7 +268,6 @@ export function AdminUserDrawer({
           </button>
         </div>
 
-        {/* Body Content */}
         <div className="admin-drawer-body">
           {isLoading ? (
             <div className="admin-drawer-loading">
@@ -249,6 +307,26 @@ export function AdminUserDrawer({
                   <div className="admin-drawer-info-list">
                     <div className="admin-drawer-info-row">
                       <span className="info-key">
+                        <Phone size={14} />
+                        {t('phoneLabel', { defaultValue: 'Số điện thoại' })}
+                      </span>
+                      <span className="info-val">
+                        {details?.phone || t('na')}
+                      </span>
+                    </div>
+
+                    <div className="admin-drawer-info-row">
+                      <span className="info-key">
+                        <Flag size={14} />
+                        {t('reportsAgainstLabel', { defaultValue: 'Bị báo cáo / Đã gửi' })}
+                      </span>
+                      <span className="info-val">
+                        {details?.stats?.reportsAgainstCount ?? 0} / {details?.stats?.reportsSubmittedCount ?? 0}
+                      </span>
+                    </div>
+
+                    <div className="admin-drawer-info-row">
+                      <span className="info-key">
                         <Calendar size={14} />
                         {t('colCreatedAt')}
                       </span>
@@ -284,12 +362,37 @@ export function AdminUserDrawer({
                         {isLocked ? t('filterLockedAccounts') : t('filterUnlockedAccounts')}
                       </span>
                     </div>
+
+                    {details?.bio ? (
+                      <div className="admin-drawer-info-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
+                        <span className="info-key">{t('bioLabel', { defaultValue: 'Giới thiệu' })}</span>
+                        <span className="info-val" style={{ fontWeight: 400 }}>{details.bio}</span>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               )}
 
               {activeTab === 'security' && (
                 <div className="admin-drawer-section">
+                  <div className="admin-drawer-security-card">
+                    <div className="security-icon-wrap">
+                      {details?.isEmailVerified ? (
+                        <MailCheck size={28} className="text-success" />
+                      ) : (
+                        <MailWarning size={28} className="text-warning" />
+                      )}
+                    </div>
+                    <div className="security-info">
+                      <h5>{t('emailVerificationLabel', { defaultValue: 'Xác thực Email' })}</h5>
+                      <span className={`security-pill ${details?.isEmailVerified ? 'active' : 'inactive'}`}>
+                        {details?.isEmailVerified
+                          ? t('emailVerifiedBadge', { defaultValue: 'Đã xác thực' })
+                          : t('emailUnverifiedBadge', { defaultValue: 'Chưa xác thực' })}
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="admin-drawer-security-card">
                     <div className="security-icon-wrap">
                       {twoFactor ? (
@@ -315,11 +418,48 @@ export function AdminUserDrawer({
                       <p className="security-desc">{t('passwordEncrypted')}</p>
                     </div>
                   </div>
+
+                  {details?.recentAuditLogs && details.recentAuditLogs.length > 0 ? (
+                    <div style={{ marginTop: '18px' }}>
+                      <h5 style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: '0 0 10px', fontSize: '13.5px', color: 'var(--text)' }}>
+                        <History size={15} />
+                        {t('recentAdminActionsLabel', { defaultValue: 'Lịch sử tác động gần đây' })}
+                      </h5>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {details.recentAuditLogs.map((log) => (
+                          <div key={log.id} className="admin-drawer-info-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: '12px' }}>
+                              <strong>{log.action}</strong>
+                              <span style={{ color: 'var(--muted)' }}>{formatLastLogin(log.createdAt, t)}</span>
+                            </div>
+                            <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                              {log.adminName}: {log.details || '—'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               )}
 
               {activeTab === 'sessions' && (
                 <div className="admin-drawer-section">
+                  {activeSessionsCount > 0 && canMutateTarget ? (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
+                      <button
+                        type="button"
+                        className="btn-secondary is-danger"
+                        disabled={busySessionId !== null}
+                        onClick={() => void handleRevokeAllSessions()}
+                        style={{ color: 'var(--rose)' }}
+                      >
+                        {busySessionId === 'all' ? <Loader2 size={14} className="animate-spin" /> : <LogOut size={14} />}
+                        {t('revokeAllSessionsBtn', { defaultValue: 'Đăng xuất tất cả thiết bị' })}
+                      </button>
+                    </div>
+                  ) : null}
+
                   <div className="admin-drawer-sessions-list">
                     {details?.sessions && details.sessions.length > 0 ? (
                       details.sessions.map((sess) => (
@@ -330,9 +470,22 @@ export function AdminUserDrawer({
                           <div className="session-details">
                             <div className="session-title-row">
                               <strong>{sess.deviceName || 'Trình duyệt web'}</strong>
-                              <span className={`session-badge ${sess.isActive ? 'active' : sess.revokedAt ? 'revoked' : 'expired'}`}>
-                                {sess.isActive ? t('sessionActive') : sess.revokedAt ? t('sessionRevoked') : t('sessionExpired')}
-                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span className={`session-badge ${sess.isActive ? 'active' : sess.revokedAt ? 'revoked' : 'expired'}`}>
+                                  {sess.isActive ? t('sessionActive') : sess.revokedAt ? t('sessionRevoked') : t('sessionExpired')}
+                                </span>
+                                {sess.isActive && (canMutateTarget || isSelf) ? (
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    disabled={busySessionId !== null}
+                                    onClick={() => void handleRevokeSession(sess.id)}
+                                    style={{ padding: '2px 8px', fontSize: '11px' }}
+                                  >
+                                    {busySessionId === sess.id ? <Loader2 size={12} className="animate-spin" /> : t('revokeSessionBtn', { defaultValue: 'Thu hồi' })}
+                                  </button>
+                                ) : null}
+                              </div>
                             </div>
                             <div className="session-meta">
                               <span>IP: {sess.ipAddress}</span>
@@ -360,11 +513,11 @@ export function AdminUserDrawer({
           )}
         </div>
 
-        {/* Footer Actions */}
         <div className="admin-drawer-footer">
           <button
             type="button"
             className="btn-drawer-action btn-edit"
+            disabled={!canEditTarget}
             onClick={() => {
               onEditUser(currentUser)
             }}
@@ -375,7 +528,7 @@ export function AdminUserDrawer({
           <button
             type="button"
             className={`btn-drawer-action ${isLocked ? 'btn-unlock' : 'btn-lock'}`}
-            disabled={isLockBusy}
+            disabled={isLockBusy || !canMutateTarget}
             onClick={() => {
               onLockUser(currentUser)
             }}
@@ -386,6 +539,7 @@ export function AdminUserDrawer({
           <button
             type="button"
             className="btn-drawer-action btn-delete"
+            disabled={!canMutateTarget}
             onClick={() => {
               onDeleteUser(currentUser)
             }}

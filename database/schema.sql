@@ -493,6 +493,8 @@ CREATE TABLE IF NOT EXISTS message_reports (
   status ENUM('pending', 'reviewed', 'dismissed') NOT NULL DEFAULT 'pending',
   reviewed_by BIGINT UNSIGNED NULL,
   reviewed_at DATETIME NULL,
+  resolution_note VARCHAR(500) NULL,
+  action_taken VARCHAR(64) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -747,7 +749,12 @@ CREATE TABLE IF NOT EXISTS user_reports (
   reason VARCHAR(120) NOT NULL,
   notes VARCHAR(500) NULL,
   status ENUM('pending', 'reviewed', 'dismissed') NOT NULL DEFAULT 'pending',
+  reviewed_by BIGINT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  resolution_note VARCHAR(500) NULL,
+  action_taken VARCHAR(64) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_user_reports_reported (reported_user_id, created_at),
   INDEX idx_user_reports_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

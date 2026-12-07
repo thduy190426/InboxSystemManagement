@@ -4,16 +4,24 @@ const { pool } = require('../../config/db')
 const { validateRegisterPayload } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
+const { disconnectUserSockets, emitBroadcast, emitToConversation, emitToUsers } = require('../../realtime/socket')
+const {
+  getModerationSettings: loadModerationSettings,
+  saveModerationSettings: persistModerationSettings,
+  getSystemSettings: loadSystemSettings,
+  saveSystemSettings: persistSystemSettings,
+} = require('../../services/platformSettings.service')
 const logger = require('../../utils/logger')
 
 const ALLOWED_ROLES = new Set(['user', 'agent', 'admin', 'owner'])
+const ROLE_RANK = { user: 1, agent: 2, admin: 3, owner: 4 }
 const ALLOWED_REPORT_STATUSES = new Set(['pending', 'reviewed', 'dismissed'])
 const ALLOWED_USER_STATUSES = new Set(['active', 'inactive', 'suspended'])
 const ALLOWED_GENDERS = new Set(['male', 'female', 'other', 'prefer_not_to_say', 'unknown'])
 const MAX_PAGE_SIZE = 100
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const messageReportsTableReady = pool
-  .execute(
+const messageReportsTableReady = (async () => {
+  await pool.execute(
     `CREATE TABLE IF NOT EXISTS message_reports (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       public_id CHAR(36) NOT NULL,
@@ -25,6 +33,8 @@ const messageReportsTableReady = pool
       status ENUM('pending', 'reviewed', 'dismissed') NOT NULL DEFAULT 'pending',
       reviewed_by BIGINT UNSIGNED NULL,
       reviewed_at DATETIME NULL,
+      resolution_note VARCHAR(500) NULL,
+      action_taken VARCHAR(64) NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_message_reports_public_id (public_id),
@@ -34,10 +44,50 @@ const messageReportsTableReady = pool
       INDEX idx_message_reports_reported_user (reported_user_id, created_at)
     )`,
   )
-  .catch((error) => {
-    logger.error('Không thể đảm bảo bảng message_reports:', error)
-    throw error
-  })
+
+  await pool.execute(
+    `CREATE TABLE IF NOT EXISTS user_reports (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      reporter_id BIGINT UNSIGNED NOT NULL,
+      reported_user_id BIGINT UNSIGNED NOT NULL,
+      reason VARCHAR(120) NOT NULL,
+      notes VARCHAR(500) NULL,
+      status ENUM('pending', 'reviewed', 'dismissed') NOT NULL DEFAULT 'pending',
+      reviewed_by BIGINT UNSIGNED NULL,
+      reviewed_at DATETIME NULL,
+      resolution_note VARCHAR(500) NULL,
+      action_taken VARCHAR(64) NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_user_reports_reported (reported_user_id, created_at),
+      INDEX idx_user_reports_status (status, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  )
+
+  const columnAdds = [
+    ['message_reports', 'resolution_note', 'ADD COLUMN resolution_note VARCHAR(500) NULL AFTER reviewed_at'],
+    ['message_reports', 'action_taken', 'ADD COLUMN action_taken VARCHAR(64) NULL AFTER resolution_note'],
+    ['user_reports', 'reviewed_by', 'ADD COLUMN reviewed_by BIGINT UNSIGNED NULL AFTER status'],
+    ['user_reports', 'reviewed_at', 'ADD COLUMN reviewed_at DATETIME NULL AFTER reviewed_by'],
+    ['user_reports', 'resolution_note', 'ADD COLUMN resolution_note VARCHAR(500) NULL AFTER reviewed_at'],
+    ['user_reports', 'action_taken', 'ADD COLUMN action_taken VARCHAR(64) NULL AFTER resolution_note'],
+    ['user_reports', 'updated_at', 'ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at'],
+  ]
+
+  for (const [tableName, columnName, alterClause] of columnAdds) {
+    const [existing] = await pool.execute(
+      `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1`,
+      [tableName, columnName],
+    )
+    if (!existing[0]) {
+      await pool.execute(`ALTER TABLE ${tableName} ${alterClause}`)
+    }
+  }
+})().catch((error) => {
+  logger.error('Không thể đảm bảo bảng báo cáo quản trị:', error)
+  throw error
+})
 
 async function ensureMessageReportsTable() {
   await messageReportsTableReady
@@ -68,6 +118,7 @@ function toAdminUser(row) {
     fullName: row.full_name,
     displayName: row.display_name,
     email: row.email,
+    phone: row.phone || null,
     role: row.role,
     status: toAdminStatus(row),
     presence: row.presence,
@@ -81,16 +132,16 @@ function toAdminUser(row) {
 }
 
 function createDaysMap(numDays = 7) {
-  const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' })
+  const formatter = new Intl.DateTimeFormat('en-CA')
   const days = []
   const today = new Date()
 
   for (let index = numDays - 1; index >= 0; index -= 1) {
-    const date = new Date(Date.UTC(
-      today.getUTCFullYear(),
-      today.getUTCMonth(),
-      today.getUTCDate() - index,
-    ))
+    const date = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - index,
+    )
     const key = formatter.format(date)
 
     days.push({
@@ -98,7 +149,6 @@ function createDaysMap(numDays = 7) {
       label: new Intl.DateTimeFormat('vi-VN', {
         day: '2-digit',
         month: '2-digit',
-        timeZone: 'UTC',
       }).format(date),
       value: 0,
     })
@@ -109,7 +159,7 @@ function createDaysMap(numDays = 7) {
 
 function normalizeChartDateKey(value) {
   if (value instanceof Date) {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(value)
+    return new Intl.DateTimeFormat('en-CA').format(value)
   }
 
   return String(value).slice(0, 10)
@@ -130,11 +180,22 @@ function toMessageReport(row) {
     id: row.public_id,
     status: row.status,
     reason: row.reason,
+    resolutionNote: row.resolution_note || null,
+    actionTaken: row.action_taken || null,
     messageId: String(row.message_id),
     messageText: row.message_text || '',
     messageType: row.message_type,
+    messageDeleted: Boolean(row.message_deleted_at),
+    attachment: row.attachment_url
+      ? {
+          fileName: row.attachment_original_name || row.attachment_file_name || 'attachment',
+          mimeType: row.attachment_mime_type || '',
+          url: row.attachment_view_once ? null : row.attachment_url,
+          viewOnce: Boolean(row.attachment_view_once),
+        }
+      : null,
     conversationId: String(row.conversation_id),
-    conversationName: row.conversation_name || 'Hoi thoai',
+    conversationName: row.conversation_name || 'Hội thoại',
     reporter: {
       id: row.reporter_public_id,
       name: row.reporter_name,
@@ -144,6 +205,7 @@ function toMessageReport(row) {
       id: row.reported_public_id,
       name: row.reported_name,
       email: row.reported_email,
+      isActive: row.reported_is_active === undefined ? true : Boolean(row.reported_is_active),
     },
     reviewedBy: row.reviewer_public_id
       ? {
@@ -154,6 +216,37 @@ function toMessageReport(row) {
     reviewedAt: row.reviewed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  }
+}
+
+function toUserReport(row) {
+  return {
+    id: String(row.id),
+    status: row.status,
+    reason: row.reason,
+    notes: row.notes || null,
+    resolutionNote: row.resolution_note || null,
+    actionTaken: row.action_taken || null,
+    reporter: {
+      id: row.reporter_public_id,
+      name: row.reporter_name,
+      email: row.reporter_email,
+    },
+    reportedUser: {
+      id: row.reported_public_id,
+      name: row.reported_name,
+      email: row.reported_email,
+      isActive: row.reported_is_active === undefined ? true : Boolean(row.reported_is_active),
+    },
+    reviewedBy: row.reviewer_public_id
+      ? {
+          id: row.reviewer_public_id,
+          name: row.reviewer_name,
+        }
+      : null,
+    reviewedAt: row.reviewed_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at || row.created_at,
   }
 }
 
@@ -179,7 +272,8 @@ async function getAdminStats(request, response, next) {
       [userGrowthRows],
       [messageVolumeRows],
       [roleRows],
-      [reportRows],
+      [messageReportRows],
+      [userReportRows],
       [conversationRows],
     ] = await Promise.all([
       pool.execute(
@@ -189,21 +283,12 @@ async function getAdminStats(request, response, next) {
           SUM(CASE WHEN is_active = 0 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS suspended_users,
           SUM(CASE WHEN presence <> 'offline' AND is_active = 1 AND deleted_at IS NULL THEN 1 ELSE 0 END) AS online_users
         FROM users
-        WHERE deleted_at IS NULL
-          AND role <> 'admin'`,
+        WHERE deleted_at IS NULL`,
       ),
       pool.execute(
         `SELECT
-          (
-            SELECT COUNT(*)
-            FROM notifications
-            WHERE type = 'system'
-              AND read_at IS NULL
-          ) + (
-            SELECT COUNT(*)
-            FROM message_reports
-            WHERE status = 'pending'
-          ) AS unread_system_alerts`,
+          (SELECT COUNT(*) FROM message_reports WHERE status = 'pending') AS pending_message_reports,
+          (SELECT COUNT(*) FROM user_reports WHERE status = 'pending') AS pending_user_reports`,
       ),
       pool.execute(
         `SELECT
@@ -211,8 +296,7 @@ async function getAdminStats(request, response, next) {
           COUNT(*) AS created_users
         FROM users
         WHERE deleted_at IS NULL
-          AND role <> 'admin'
-          AND created_at >= UTC_DATE() - INTERVAL ${intervalDays} DAY
+          AND created_at >= CURDATE() - INTERVAL ${intervalDays} DAY
         GROUP BY DATE(created_at)
         ORDER BY DATE(created_at) ASC`,
       ),
@@ -222,7 +306,7 @@ async function getAdminStats(request, response, next) {
           COUNT(*) AS sent_messages
         FROM messages
         WHERE deleted_at IS NULL
-          AND created_at >= UTC_DATE() - INTERVAL ${intervalDays} DAY
+          AND created_at >= CURDATE() - INTERVAL ${intervalDays} DAY
         GROUP BY DATE(created_at)
         ORDER BY DATE(created_at) ASC`,
       ),
@@ -230,13 +314,17 @@ async function getAdminStats(request, response, next) {
         `SELECT role, COUNT(*) AS total
         FROM users
         WHERE deleted_at IS NULL
-          AND role <> 'admin'
         GROUP BY role
         ORDER BY total DESC`,
       ),
       pool.execute(
         `SELECT status, COUNT(*) AS total
         FROM message_reports
+        GROUP BY status`,
+      ),
+      pool.execute(
+        `SELECT status, COUNT(*) AS total
+        FROM user_reports
         GROUP BY status`,
       ),
       pool.execute(
@@ -250,6 +338,8 @@ async function getAdminStats(request, response, next) {
 
     const stats = userStats[0] || {}
     const alerts = alertStats[0] || {}
+    const pendingMessageReports = Number(alerts.pending_message_reports || 0)
+    const pendingUserReports = Number(alerts.pending_user_reports || 0)
 
     response.json({
       stats: {
@@ -257,7 +347,9 @@ async function getAdminStats(request, response, next) {
         activeUsers: Number(stats.active_users || 0),
         suspendedUsers: Number(stats.suspended_users || 0),
         onlineUsers: Number(stats.online_users || 0),
-        alertCount: Number(alerts.unread_system_alerts || 0),
+        pendingMessageReports,
+        pendingUserReports,
+        alertCount: pendingMessageReports + pendingUserReports,
         userGrowth: fillDays(userGrowthRows, 'created_users', numDays),
         messageVolume: fillDays(messageVolumeRows, 'sent_messages', numDays),
         roleDistribution: roleRows.map((row) => ({
@@ -265,11 +357,12 @@ async function getAdminStats(request, response, next) {
           value: Number(row.total || 0),
         })),
         reportStatusDistribution: ['pending', 'reviewed', 'dismissed'].map((status) => {
-          const row = reportRows.find((item) => item.status === status)
+          const msgRow = messageReportRows.find((item) => item.status === status)
+          const usrRow = userReportRows.find((item) => item.status === status)
 
           return {
             label: status,
-            value: Number(row?.total || 0),
+            value: Number(msgRow?.total || 0) + Number(usrRow?.total || 0),
           }
         }),
         conversationDistribution: conversationRows.map((row) => ({
@@ -292,8 +385,16 @@ async function getAdminUsers(request, response, next) {
     const role = typeof request.query.role === 'string' ? request.query.role.trim() : ''
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : ''
     const gender = typeof request.query.gender === 'string' ? request.query.gender.trim() : ''
-    const filters = ['deleted_at IS NULL', 'role <> ?']
-    const params = ['admin']
+    const sortByMap = {
+      createdAt: 'created_at',
+      lastLogin: 'last_seen_at',
+      name: 'full_name',
+      role: 'role',
+    }
+    const sortColumn = sortByMap[String(request.query.sortBy || '')] || 'created_at'
+    const sortDirection = String(request.query.sortDir || '').toLowerCase() === 'asc' ? 'ASC' : 'DESC'
+    const filters = ['deleted_at IS NULL']
+    const params = []
 
     if (role && ALLOWED_ROLES.has(role)) {
       filters.push('role = ?')
@@ -340,6 +441,7 @@ async function getAdminUsers(request, response, next) {
           full_name,
           display_name,
           email,
+          phone,
           gender,
           avatar_url,
           role,
@@ -350,7 +452,7 @@ async function getAdminUsers(request, response, next) {
           updated_at
         FROM users
         WHERE ${whereClause}
-        ORDER BY created_at DESC, id DESC
+        ORDER BY ${sortColumn} ${sortDirection}, id DESC
         LIMIT ${limit} OFFSET ${offset}`,
         params,
       ),
@@ -377,6 +479,8 @@ async function createAdminUser(request, response, next) {
     const source = request.body && typeof request.body === 'object' ? request.body : {}
     const role = typeof source.role === 'string' ? source.role.trim() : 'user'
     const displayName = typeof source.displayName === 'string' ? source.displayName.trim() : ''
+    const rawGender = typeof source.gender === 'string' ? source.gender.trim() : ''
+    const gender = rawGender && rawGender !== 'unknown' && ALLOWED_GENDERS.has(rawGender) ? rawGender : null
     const validation = validateRegisterPayload({
       fullName: source.fullName,
       email: source.email,
@@ -386,8 +490,16 @@ async function createAdminUser(request, response, next) {
     })
     const errors = { ...validation.errors }
 
+    if (rawGender && rawGender !== 'unknown' && !ALLOWED_GENDERS.has(rawGender)) {
+      errors.gender = 'Giới tính không hợp lệ!'
+    }
+
     if (!ALLOWED_ROLES.has(role)) {
       errors.role = 'Vai trò không hợp lệ!'
+    } else if (ROLE_RANK[role] >= (ROLE_RANK[request.user?.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền tạo tài khoản với vai trò ngang hàng hoặc cao hơn mình!',
+      })
     }
 
     if (displayName.length > 80) {
@@ -433,13 +545,14 @@ async function createAdminUser(request, response, next) {
         display_name,
         email,
         phone,
+        gender,
         password_hash,
         presence,
         role,
         is_email_verified,
         is_active
-      ) VALUES (?, ?, ?, ?, ?, ?, 'offline', ?, 1, 1)`,
-      [publicId, fullName, displayName || fullName, email, phone, passwordHash, role],
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'offline', ?, 1, 1)`,
+      [publicId, fullName, displayName || fullName, email, phone, gender, passwordHash, role],
     )
 
     const [rows] = await pool.execute(
@@ -448,6 +561,7 @@ async function createAdminUser(request, response, next) {
         full_name,
         display_name,
         email,
+        phone,
         gender,
         avatar_url,
         role,
@@ -458,12 +572,11 @@ async function createAdminUser(request, response, next) {
         updated_at
       FROM users
       WHERE public_id = ?
-        AND role <> 'admin'
       LIMIT 1`,
       [publicId],
     )
 
-    void logAdminAction(
+    await logAdminAction(
       request.user,
       'create_user',
       'user',
@@ -494,6 +607,7 @@ async function getMessageReports(request, response, next) {
     const limit = Math.min(toPositiveInteger(request.query.limit, 20), MAX_PAGE_SIZE)
     const offset = (page - 1) * limit
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : ''
+    const search = typeof request.query.search === 'string' ? request.query.search.trim() : ''
     const filters = []
     const params = []
 
@@ -502,11 +616,33 @@ async function getMessageReports(request, response, next) {
       params.push(status)
     }
 
+    if (search) {
+      const term = `%${escapeLike(search)}%`
+      filters.push(
+        `(
+          reporters.full_name LIKE ? ESCAPE '\\\\'
+          OR reporters.email LIKE ? ESCAPE '\\\\'
+          OR reported_users.full_name LIKE ? ESCAPE '\\\\'
+          OR reported_users.email LIKE ? ESCAPE '\\\\'
+          OR messages.body LIKE ? ESCAPE '\\\\'
+          OR message_reports.reason LIKE ? ESCAPE '\\\\'
+          OR conversations.title LIKE ? ESCAPE '\\\\'
+        )`,
+      )
+      params.push(term, term, term, term, term, term, term)
+    }
+
     const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : ''
+    const fromClause = `FROM message_reports
+      INNER JOIN messages ON messages.id = message_reports.message_id
+      INNER JOIN conversations ON conversations.id = message_reports.conversation_id
+      INNER JOIN users AS reporters ON reporters.id = message_reports.reporter_id
+      INNER JOIN users AS reported_users ON reported_users.id = message_reports.reported_user_id`
+
     const [[countRows], [reportRows]] = await Promise.all([
       pool.execute(
         `SELECT COUNT(*) AS total
-        FROM message_reports
+        ${fromClause}
         ${whereClause}`,
         params,
       ),
@@ -517,25 +653,33 @@ async function getMessageReports(request, response, next) {
           message_reports.conversation_id,
           message_reports.reason,
           message_reports.status,
+          message_reports.resolution_note,
+          message_reports.action_taken,
           message_reports.reviewed_at,
           message_reports.created_at,
           message_reports.updated_at,
           messages.body AS message_text,
           messages.type AS message_type,
-          COALESCE(conversations.title, CONCAT('Hoi thoai #', conversations.id)) AS conversation_name,
+          messages.deleted_at AS message_deleted_at,
+          ma.file_name AS attachment_file_name,
+          ma.original_name AS attachment_original_name,
+          ma.mime_type AS attachment_mime_type,
+          ma.storage_url AS attachment_url,
+          ma.view_once AS attachment_view_once,
+          COALESCE(conversations.title, CONCAT('Hội thoại #', conversations.id)) AS conversation_name,
           reporters.public_id AS reporter_public_id,
           reporters.full_name AS reporter_name,
           reporters.email AS reporter_email,
           reported_users.public_id AS reported_public_id,
           reported_users.full_name AS reported_name,
           reported_users.email AS reported_email,
+          reported_users.is_active AS reported_is_active,
           reviewers.public_id AS reviewer_public_id,
           reviewers.full_name AS reviewer_name
-        FROM message_reports
-        INNER JOIN messages ON messages.id = message_reports.message_id
-        INNER JOIN conversations ON conversations.id = message_reports.conversation_id
-        INNER JOIN users AS reporters ON reporters.id = message_reports.reporter_id
-        INNER JOIN users AS reported_users ON reported_users.id = message_reports.reported_user_id
+        ${fromClause}
+        LEFT JOIN message_attachments AS ma ON ma.id = (
+          SELECT MIN(ma2.id) FROM message_attachments AS ma2 WHERE ma2.message_id = messages.id
+        )
         LEFT JOIN users AS reviewers ON reviewers.id = message_reports.reviewed_by
         ${whereClause}
         ORDER BY
@@ -564,11 +708,18 @@ async function getMessageReports(request, response, next) {
 }
 
 async function updateMessageReport(request, response, next) {
+  const connection = await pool.getConnection()
   try {
     await ensureMessageReportsTable()
 
     const reportId = String(request.params.id || '').trim()
     const status = String(request.body?.status || '').trim()
+    const resolutionNote =
+      typeof request.body?.resolutionNote === 'string'
+        ? request.body.resolutionNote.trim().slice(0, 500) || null
+        : null
+    const requestedAction = String(request.body?.action || 'none').trim()
+    const allowedActions = new Set(['none', 'delete_message', 'lock_user'])
 
     if (!ALLOWED_REPORT_STATUSES.has(status) || status === 'pending') {
       return response.status(422).json({
@@ -576,19 +727,104 @@ async function updateMessageReport(request, response, next) {
       })
     }
 
-    const [result] = await pool.execute(
-      `UPDATE message_reports
-      SET status = ?,
-        reviewed_by = ?,
-        reviewed_at = CURRENT_TIMESTAMP,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE public_id = ?`,
-      [status, request.user.id, reportId],
-    )
+    if (!allowedActions.has(requestedAction)) {
+      return response.status(422).json({
+        message: 'Hành động xử lý không hợp lệ!',
+      })
+    }
 
-    if (!result.affectedRows) {
+    const actionTaken = status === 'reviewed' && requestedAction !== 'none' ? requestedAction : null
+
+    await connection.beginTransaction()
+    const [existingRows] = await connection.execute(
+      `SELECT id, message_id, conversation_id, reported_user_id
+       FROM message_reports
+       WHERE public_id = ?
+       LIMIT 1`,
+      [reportId],
+    )
+    const reportRow = existingRows[0]
+    if (!reportRow) {
+      await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy báo cáo!',
+      })
+    }
+
+    let lockedInternalUserId = null
+    let deletedMessageConversationId = null
+
+    if (actionTaken === 'delete_message') {
+      const [msgDeleteRes] = await connection.execute(
+        `UPDATE messages
+         SET deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [reportRow.message_id],
+      )
+      if (msgDeleteRes.affectedRows) {
+        deletedMessageConversationId = reportRow.conversation_id
+      }
+    } else if (actionTaken === 'lock_user') {
+      const [targetUserRows] = await connection.execute(
+        `SELECT id, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        [reportRow.reported_user_id],
+      )
+      const targetUser = targetUserRows[0]
+      if (!targetUser) {
+        await connection.rollback()
+        return response.status(404).json({ message: 'Không tìm thấy tài khoản vi phạm!' })
+      }
+      if (Number(targetUser.id) === Number(request.user.id) || (ROLE_RANK[targetUser.role] || 0) >= (ROLE_RANK[request.user.role] || 0)) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Bạn không có quyền khóa tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        })
+      }
+      await connection.execute(
+        `UPDATE users
+         SET is_active = 0,
+             presence = 'offline',
+             online_since = NULL,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [targetUser.id],
+      )
+      await connection.execute(
+        `UPDATE user_sessions
+         SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = ? AND revoked_at IS NULL`,
+        [targetUser.id],
+      )
+      lockedInternalUserId = targetUser.id
+    }
+
+    await connection.execute(
+      `UPDATE message_reports
+       SET status = ?,
+           reviewed_by = ?,
+           reviewed_at = CURRENT_TIMESTAMP,
+           resolution_note = COALESCE(?, resolution_note),
+           action_taken = COALESCE(?, action_taken),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE public_id = ?`,
+      [status, request.user.id, resolutionNote, actionTaken, reportId],
+    )
+
+    await connection.commit()
+
+    if (lockedInternalUserId) {
+      invalidateUserSessionCache(lockedInternalUserId)
+      void disconnectUserSockets([lockedInternalUserId], {
+        reason: 'account_locked',
+        message: 'Tài khoản của bạn đã bị khóa sau khi Quản trị viên xử lý báo cáo vi phạm.',
+      })
+    }
+
+    if (deletedMessageConversationId) {
+      emitToConversation(deletedMessageConversationId, 'conversation:changed', {
+        conversationId: String(deletedMessageConversationId),
+        eventType: 'message:deleted',
       })
     }
 
@@ -599,18 +835,27 @@ async function updateMessageReport(request, response, next) {
         message_reports.conversation_id,
         message_reports.reason,
         message_reports.status,
+        message_reports.resolution_note,
+        message_reports.action_taken,
         message_reports.reviewed_at,
         message_reports.created_at,
         message_reports.updated_at,
         messages.body AS message_text,
         messages.type AS message_type,
-        COALESCE(conversations.title, CONCAT('Hoi thoai #', conversations.id)) AS conversation_name,
+        messages.deleted_at AS message_deleted_at,
+        ma.file_name AS attachment_file_name,
+        ma.original_name AS attachment_original_name,
+        ma.mime_type AS attachment_mime_type,
+        ma.storage_url AS attachment_url,
+        ma.view_once AS attachment_view_once,
+        COALESCE(conversations.title, CONCAT('Hội thoại #', conversations.id)) AS conversation_name,
         reporters.public_id AS reporter_public_id,
         reporters.full_name AS reporter_name,
         reporters.email AS reporter_email,
         reported_users.public_id AS reported_public_id,
         reported_users.full_name AS reported_name,
         reported_users.email AS reported_email,
+        reported_users.is_active AS reported_is_active,
         reviewers.public_id AS reviewer_public_id,
         reviewers.full_name AS reviewer_name
       FROM message_reports
@@ -618,18 +863,21 @@ async function updateMessageReport(request, response, next) {
       INNER JOIN conversations ON conversations.id = message_reports.conversation_id
       INNER JOIN users AS reporters ON reporters.id = message_reports.reporter_id
       INNER JOIN users AS reported_users ON reported_users.id = message_reports.reported_user_id
+      LEFT JOIN message_attachments AS ma ON ma.id = (
+        SELECT MIN(ma2.id) FROM message_attachments AS ma2 WHERE ma2.message_id = messages.id
+      )
       LEFT JOIN users AS reviewers ON reviewers.id = message_reports.reviewed_by
       WHERE message_reports.public_id = ?
       LIMIT 1`,
       [reportId],
     )
 
-    void logAdminAction(
+    await logAdminAction(
       request.user,
       'resolve_report',
       'report',
       reportId,
-      `Quản trị viên cập nhật báo cáo thành: ${status}`,
+      `Cập nhật báo cáo tin nhắn thành: ${status}${actionTaken ? ` (${actionTaken})` : ''}${resolutionNote ? ` — ${resolutionNote}` : ''}`,
       request,
     )
 
@@ -638,7 +886,244 @@ async function updateMessageReport(request, response, next) {
       report: toMessageReport(rows[0]),
     })
   } catch (error) {
+    await connection.rollback().catch(() => undefined)
     next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function getUserReports(request, response, next) {
+  try {
+    await ensureMessageReportsTable()
+
+    const page = toPositiveInteger(request.query.page, 1)
+    const limit = Math.min(toPositiveInteger(request.query.limit, 20), MAX_PAGE_SIZE)
+    const offset = (page - 1) * limit
+    const status = typeof request.query.status === 'string' ? request.query.status.trim() : ''
+    const search = typeof request.query.search === 'string' ? request.query.search.trim() : ''
+    const filters = []
+    const params = []
+
+    if (status && ALLOWED_REPORT_STATUSES.has(status)) {
+      filters.push('user_reports.status = ?')
+      params.push(status)
+    }
+
+    if (search) {
+      const term = `%${escapeLike(search)}%`
+      filters.push(
+        `(
+          reporters.full_name LIKE ? ESCAPE '\\\\'
+          OR reporters.email LIKE ? ESCAPE '\\\\'
+          OR reported_users.full_name LIKE ? ESCAPE '\\\\'
+          OR reported_users.email LIKE ? ESCAPE '\\\\'
+          OR user_reports.reason LIKE ? ESCAPE '\\\\'
+          OR user_reports.notes LIKE ? ESCAPE '\\\\'
+        )`,
+      )
+      params.push(term, term, term, term, term, term)
+    }
+
+    const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : ''
+    const fromClause = `FROM user_reports
+      INNER JOIN users AS reporters ON reporters.id = user_reports.reporter_id
+      INNER JOIN users AS reported_users ON reported_users.id = user_reports.reported_user_id`
+
+    const [[countRows], [reportRows]] = await Promise.all([
+      pool.execute(
+        `SELECT COUNT(*) AS total
+         ${fromClause}
+         ${whereClause}`,
+        params,
+      ),
+      pool.execute(
+        `SELECT
+          user_reports.id,
+          user_reports.reason,
+          user_reports.notes,
+          user_reports.status,
+          user_reports.resolution_note,
+          user_reports.action_taken,
+          user_reports.reviewed_at,
+          user_reports.created_at,
+          user_reports.updated_at,
+          reporters.public_id AS reporter_public_id,
+          reporters.full_name AS reporter_name,
+          reporters.email AS reporter_email,
+          reported_users.public_id AS reported_public_id,
+          reported_users.full_name AS reported_name,
+          reported_users.email AS reported_email,
+          reported_users.is_active AS reported_is_active,
+          reviewers.public_id AS reviewer_public_id,
+          reviewers.full_name AS reviewer_name
+        ${fromClause}
+        LEFT JOIN users AS reviewers ON reviewers.id = user_reports.reviewed_by
+        ${whereClause}
+        ORDER BY
+          CASE user_reports.status WHEN 'pending' THEN 0 ELSE 1 END,
+          user_reports.created_at DESC,
+          user_reports.id DESC
+        LIMIT ${limit} OFFSET ${offset}`,
+        params,
+      ),
+    ])
+
+    const total = Number(countRows[0]?.total || 0)
+
+    response.json({
+      reports: reportRows.map(toUserReport),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function updateUserReport(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureMessageReportsTable()
+
+    const reportId = toPositiveInteger(request.params.id, 0)
+    const status = String(request.body?.status || '').trim()
+    const resolutionNote =
+      typeof request.body?.resolutionNote === 'string'
+        ? request.body.resolutionNote.trim().slice(0, 500) || null
+        : null
+    const requestedAction = String(request.body?.action || 'none').trim()
+
+    if (!reportId) {
+      return response.status(400).json({ message: 'Mã báo cáo không hợp lệ!' })
+    }
+
+    if (!ALLOWED_REPORT_STATUSES.has(status) || status === 'pending') {
+      return response.status(422).json({ message: 'Trạng thái báo cáo không hợp lệ!' })
+    }
+
+    if (requestedAction !== 'none' && requestedAction !== 'lock_user') {
+      return response.status(422).json({ message: 'Hành động xử lý không hợp lệ!' })
+    }
+
+    const actionTaken = status === 'reviewed' && requestedAction === 'lock_user' ? 'lock_user' : null
+
+    await connection.beginTransaction()
+    const [existingRows] = await connection.execute(
+      `SELECT id, reported_user_id FROM user_reports WHERE id = ? LIMIT 1`,
+      [reportId],
+    )
+    const reportRow = existingRows[0]
+    if (!reportRow) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy báo cáo người dùng!' })
+    }
+
+    let lockedInternalUserId = null
+    if (actionTaken === 'lock_user') {
+      const [targetRows] = await connection.execute(
+        `SELECT id, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        [reportRow.reported_user_id],
+      )
+      const targetUser = targetRows[0]
+      if (!targetUser) {
+        await connection.rollback()
+        return response.status(404).json({ message: 'Không tìm thấy tài khoản vi phạm!' })
+      }
+      if (Number(targetUser.id) === Number(request.user.id) || (ROLE_RANK[targetUser.role] || 0) >= (ROLE_RANK[request.user.role] || 0)) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Bạn không có quyền khóa tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        })
+      }
+      await connection.execute(
+        `UPDATE users
+         SET is_active = 0, presence = 'offline', online_since = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [targetUser.id],
+      )
+      await connection.execute(
+        `UPDATE user_sessions
+         SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = ? AND revoked_at IS NULL`,
+        [targetUser.id],
+      )
+      lockedInternalUserId = targetUser.id
+    }
+
+    await connection.execute(
+      `UPDATE user_reports
+       SET status = ?,
+           reviewed_by = ?,
+           reviewed_at = CURRENT_TIMESTAMP,
+           resolution_note = COALESCE(?, resolution_note),
+           action_taken = COALESCE(?, action_taken),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [status, request.user.id, resolutionNote, actionTaken, reportId],
+    )
+
+    await connection.commit()
+
+    if (lockedInternalUserId) {
+      invalidateUserSessionCache(lockedInternalUserId)
+      void disconnectUserSockets([lockedInternalUserId], {
+        reason: 'account_locked',
+        message: 'Tài khoản của bạn đã bị khóa sau khi Quản trị viên xử lý báo cáo vi phạm.',
+      })
+    }
+
+    const [rows] = await pool.execute(
+      `SELECT
+        user_reports.id,
+        user_reports.reason,
+        user_reports.notes,
+        user_reports.status,
+        user_reports.resolution_note,
+        user_reports.action_taken,
+        user_reports.reviewed_at,
+        user_reports.created_at,
+        user_reports.updated_at,
+        reporters.public_id AS reporter_public_id,
+        reporters.full_name AS reporter_name,
+        reporters.email AS reporter_email,
+        reported_users.public_id AS reported_public_id,
+        reported_users.full_name AS reported_name,
+        reported_users.email AS reported_email,
+        reported_users.is_active AS reported_is_active,
+        reviewers.public_id AS reviewer_public_id,
+        reviewers.full_name AS reviewer_name
+      FROM user_reports
+      INNER JOIN users AS reporters ON reporters.id = user_reports.reporter_id
+      INNER JOIN users AS reported_users ON reported_users.id = user_reports.reported_user_id
+      LEFT JOIN users AS reviewers ON reviewers.id = user_reports.reviewed_by
+      WHERE user_reports.id = ?
+      LIMIT 1`,
+      [reportId],
+    )
+
+    await logAdminAction(
+      request.user,
+      'resolve_user_report',
+      'user_report',
+      String(reportId),
+      `Cập nhật báo cáo người dùng thành: ${status}${actionTaken ? ` (${actionTaken})` : ''}${resolutionNote ? ` — ${resolutionNote}` : ''}`,
+      request,
+    )
+
+    response.json({
+      message: 'Đã cập nhật báo cáo người dùng!',
+      report: toUserReport(rows[0]),
+    })
+  } catch (error) {
+    await connection.rollback().catch(() => undefined)
+    next(error)
+  } finally {
+    connection.release()
   }
 }
 
@@ -650,6 +1135,18 @@ async function updateAdminUser(request, response, next) {
     const fullName = typeof payload.fullName === 'string' ? payload.fullName.trim() : undefined
     const displayName = typeof payload.displayName === 'string' ? payload.displayName.trim() : undefined
     const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : undefined
+    const phone =
+      payload.phone === undefined
+        ? undefined
+        : payload.phone === null || String(payload.phone).trim() === ''
+          ? null
+          : String(payload.phone).trim().replace(/[()\s.-]/g, '')
+    const gender =
+      payload.gender === undefined
+        ? undefined
+        : payload.gender === null || String(payload.gender).trim() === '' || payload.gender === 'unknown'
+          ? null
+          : String(payload.gender).trim()
     const errors = {}
 
     if (role !== undefined && !ALLOWED_ROLES.has(role)) {
@@ -668,7 +1165,15 @@ async function updateAdminUser(request, response, next) {
       errors.email = 'Email không hợp lệ!'
     }
 
-    if (role === undefined && fullName === undefined && displayName === undefined && email === undefined) {
+    if (phone !== undefined && phone !== null && !/^\+?[0-9]{9,15}$/.test(phone)) {
+      errors.phone = 'Số điện thoại không hợp lệ!'
+    }
+
+    if (gender !== undefined && gender !== null && !ALLOWED_GENDERS.has(gender)) {
+      errors.gender = 'Giới tính không hợp lệ!'
+    }
+
+    if (role === undefined && fullName === undefined && displayName === undefined && email === undefined && phone === undefined && gender === undefined) {
       errors.form = 'Vui lòng chọn thông tin cần cập nhật!'
     }
 
@@ -676,6 +1181,43 @@ async function updateAdminUser(request, response, next) {
       return response.status(422).json({
         message: 'Dữ liệu cập nhật người dùng không hợp lệ!',
         errors,
+      })
+    }
+
+    const [targetRows] = await pool.execute(
+      `SELECT id, public_id, role
+      FROM users
+      WHERE public_id = ?
+        AND deleted_at IS NULL
+      LIMIT 1`,
+      [userId],
+    )
+    const targetUser = targetRows[0]
+    if (!targetUser) {
+      return response.status(404).json({
+        message: 'Không tìm thấy người dùng!',
+      })
+    }
+
+    const actorRank = ROLE_RANK[request.user?.role] || 0
+    const targetRank = ROLE_RANK[targetUser.role] || 0
+    const isSelfTarget = Number(targetUser.id) === Number(request.user?.id)
+
+    if (isSelfTarget && role !== undefined && role !== targetUser.role) {
+      return response.status(403).json({
+        message: 'Không thể tự thay đổi vai trò của chính mình!',
+      })
+    }
+
+    if (!isSelfTarget && targetRank >= actorRank) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền chỉnh sửa tài khoản có vai trò ngang hàng hoặc cao hơn!',
+      })
+    }
+
+    if (role !== undefined && role !== targetUser.role && (ROLE_RANK[role] || 0) >= actorRank) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền gán vai trò ngang hàng hoặc cao hơn mình!',
       })
     }
 
@@ -721,15 +1263,38 @@ async function updateAdminUser(request, response, next) {
       params.push(email)
     }
 
+    if (phone !== undefined) {
+      if (phone) {
+        const [phoneRows] = await pool.execute(
+          `SELECT public_id FROM users WHERE phone = ? AND public_id <> ? AND deleted_at IS NULL LIMIT 1`,
+          [phone, userId],
+        )
+        if (phoneRows[0]) {
+          return response.status(422).json({
+            message: 'Dữ liệu cập nhật người dùng không hợp lệ!',
+            errors: {
+              phone: 'Số điện thoại này đã được sử dụng!',
+            },
+          })
+        }
+      }
+      assignments.push('phone = ?')
+      params.push(phone)
+    }
+
+    if (gender !== undefined) {
+      assignments.push('gender = ?')
+      params.push(gender)
+    }
+
     assignments.push('updated_at = CURRENT_TIMESTAMP')
 
     const [result] = await pool.execute(
       `UPDATE users
       SET ${assignments.join(', ')}
-      WHERE public_id = ?
-        AND deleted_at IS NULL
-        AND role <> 'admin'`,
-      [...params, userId],
+      WHERE id = ?
+        AND deleted_at IS NULL`,
+      [...params, targetUser.id],
     )
 
     if (!result.affectedRows) {
@@ -744,6 +1309,7 @@ async function updateAdminUser(request, response, next) {
         full_name,
         display_name,
         email,
+        phone,
         gender,
         avatar_url,
         role,
@@ -753,13 +1319,21 @@ async function updateAdminUser(request, response, next) {
         created_at,
         updated_at
       FROM users
-      WHERE public_id = ?
-        AND role <> 'admin'
+      WHERE id = ?
       LIMIT 1`,
-      [userId],
+      [targetUser.id],
     )
 
-    void logAdminAction(
+    invalidateUserSessionCache(targetUser.id)
+    if (role !== undefined && role !== targetUser.role) {
+      const wasAdminLike = targetUser.role === 'admin' || targetUser.role === 'owner'
+      const isNowAdminLike = role === 'admin' || role === 'owner'
+      if (wasAdminLike && !isNowAdminLike) {
+        emitToUsers([targetUser.id], 'auth:role-updated', { role })
+      }
+    }
+
+    await logAdminAction(
       request.user,
       'update_user',
       'user',
@@ -783,11 +1357,10 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
   try {
     const userId = String(request.params.id || '').trim()
     const [rows] = await connection.execute(
-      `SELECT id
+      `SELECT id, public_id, role
       FROM users
       WHERE public_id = ?
         AND deleted_at IS NULL
-        AND role <> 'admin'
       LIMIT 1`,
       [userId],
     )
@@ -796,6 +1369,18 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
     if (!user) {
       return response.status(404).json({
         message: 'Không tìm thấy người dùng!',
+      })
+    }
+
+    if (Number(user.id) === Number(request.user?.id)) {
+      return response.status(403).json({
+        message: 'Không thể tự khóa hoặc mở khóa tài khoản của chính mình!',
+      })
+    }
+
+    if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền khóa/mở khóa tài khoản có vai trò ngang hàng hoặc cao hơn!',
       })
     }
 
@@ -828,6 +1413,7 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
         full_name,
         display_name,
         email,
+        phone,
         gender,
         avatar_url,
         role,
@@ -844,9 +1430,13 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
 
     if (shouldLock && user?.id) {
       invalidateUserSessionCache(user.id)
+      void disconnectUserSockets([user.id], {
+        reason: 'account_locked',
+        message: 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
+      })
     }
 
-    void logAdminAction(
+    await logAdminAction(
       request.user,
       shouldLock ? 'lock_user' : 'unlock_user',
       'user',
@@ -860,7 +1450,7 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
       user: toAdminUser(updatedRows[0]),
     })
   } catch (error) {
-    await connection.rollback()
+    await connection.rollback().catch(() => undefined)
     next(error)
   } finally {
     connection.release()
@@ -880,14 +1470,11 @@ async function deleteAdminUser(request, response, next) {
 
   try {
     const userId = String(request.params.id || '').trim()
-    const isOwnerActor = request.user?.role === 'owner'
-    const roleFilter = isOwnerActor ? "role <> 'owner'" : "role NOT IN ('admin', 'owner')"
     const [rows] = await connection.execute(
       `SELECT id, email, role
       FROM users
       WHERE public_id = ?
         AND deleted_at IS NULL
-        AND ${roleFilter}
       LIMIT 1`,
       [userId],
     )
@@ -895,7 +1482,19 @@ async function deleteAdminUser(request, response, next) {
 
     if (!user) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng hoặc bạn không có quyền xóa tài khoản này!',
+        message: 'Không tìm thấy người dùng!',
+      })
+    }
+
+    if (Number(user.id) === Number(request.user?.id)) {
+      return response.status(403).json({
+        message: 'Không thể tự xóa tài khoản của chính mình!',
+      })
+    }
+
+    if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền xóa tài khoản có vai trò ngang hàng hoặc cao hơn!',
       })
     }
 
@@ -929,8 +1528,12 @@ async function deleteAdminUser(request, response, next) {
     )
     await connection.commit()
     invalidateUserSessionCache(user.id)
+    void disconnectUserSockets([user.id], {
+      reason: 'account_deleted',
+      message: 'Tài khoản của bạn đã bị xóa bởi Quản trị viên.',
+    })
 
-    void logAdminAction(
+    await logAdminAction(
       request.user,
       'delete_user',
       'user',
@@ -944,7 +1547,7 @@ async function deleteAdminUser(request, response, next) {
       deletedUserId: userId,
     })
   } catch (error) {
-    await connection.rollback()
+    await connection.rollback().catch(() => undefined)
     next(error)
   } finally {
     connection.release()
@@ -996,16 +1599,58 @@ async function logAdminAction(adminUser, action, targetType, targetId, details, 
   }
 }
 
-async function getAdminAuditLogs(_request, response, next) {
+async function getAdminAuditLogs(request, response, next) {
   try {
     await ensureAdminAuditLogsTable()
 
-    const [rows] = await pool.execute(
-      `SELECT id, admin_id, admin_name, action, target_type, target_id, details, ip_address, created_at
-       FROM admin_audit_logs
-       ORDER BY created_at DESC
-       LIMIT 100`,
-    )
+    const page = toPositiveInteger(request.query?.page, 1)
+    const limit = Math.min(toPositiveInteger(request.query?.limit, 25), MAX_PAGE_SIZE)
+    const offset = (page - 1) * limit
+    const action = typeof request.query?.action === 'string' ? request.query.action.trim() : ''
+    const search = typeof request.query?.search === 'string' ? request.query.search.trim() : ''
+
+    const filters = []
+    const params = []
+
+    if (action && action !== 'all') {
+      filters.push('action = ?')
+      params.push(action)
+    }
+
+    if (search) {
+      const term = `%${escapeLike(search)}%`
+      filters.push(
+        `(
+          admin_name LIKE ? ESCAPE '\\\\'
+          OR admin_id LIKE ? ESCAPE '\\\\'
+          OR action LIKE ? ESCAPE '\\\\'
+          OR target_type LIKE ? ESCAPE '\\\\'
+          OR target_id LIKE ? ESCAPE '\\\\'
+          OR details LIKE ? ESCAPE '\\\\'
+          OR ip_address LIKE ? ESCAPE '\\\\'
+        )`,
+      )
+      params.push(term, term, term, term, term, term, term)
+    }
+
+    const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : ''
+
+    const [[countRows], [rows]] = await Promise.all([
+      pool.execute(
+        `SELECT COUNT(*) AS total FROM admin_audit_logs ${whereClause}`,
+        params,
+      ),
+      pool.execute(
+        `SELECT id, admin_id, admin_name, action, target_type, target_id, details, ip_address, created_at
+         FROM admin_audit_logs
+         ${whereClause}
+         ORDER BY created_at DESC, id DESC
+         LIMIT ${limit} OFFSET ${offset}`,
+        params,
+      ),
+    ])
+
+    const total = Number(countRows[0]?.total || 0)
 
     response.json({
       logs: rows.map((r) => ({
@@ -1019,6 +1664,12 @@ async function getAdminAuditLogs(_request, response, next) {
         ipAddress: r.ip_address,
         createdAt: r.created_at,
       })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
     })
   } catch (error) {
     next(error)
@@ -1028,6 +1679,8 @@ async function getAdminAuditLogs(_request, response, next) {
 async function getAdminUserDetails(request, response, next) {
   try {
     await ensureUserProfileColumns()
+    await ensureMessageReportsTable()
+    await ensureAdminAuditLogsTable()
     const userId = String(request.params.id || '').trim()
     if (!userId) {
       return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
@@ -1042,17 +1695,19 @@ async function getAdminUserDetails(request, response, next) {
         phone,
         full_name,
         display_name,
+        bio,
         avatar_url,
         role,
+        is_email_verified,
         is_active,
         presence,
         gender,
         two_factor_enabled,
+        last_seen_at,
         created_at,
         updated_at
       FROM users
       WHERE ${isNumericId ? 'id = ?' : 'public_id = ?'}
-        AND role <> 'admin'
         AND deleted_at IS NULL
       LIMIT 1`,
       [isNumericId ? Number(userId) : userId],
@@ -1069,6 +1724,8 @@ async function getAdminUserDetails(request, response, next) {
       [sessionsRows],
       [conversationStats],
       [messageStats],
+      [reportStats],
+      [recentAuditRows],
     ] = await Promise.all([
       pool.execute(
         `SELECT
@@ -1089,7 +1746,7 @@ async function getAdminUserDetails(request, response, next) {
       pool.execute(
         `SELECT COUNT(*) AS total
         FROM conversation_participants
-        WHERE user_id = ?`,
+        WHERE user_id = ? AND left_at IS NULL`,
         [internalId],
       ),
       pool.execute(
@@ -1097,6 +1754,22 @@ async function getAdminUserDetails(request, response, next) {
         FROM messages
         WHERE sender_id = ? AND deleted_at IS NULL`,
         [internalId],
+      ),
+      pool.execute(
+        `SELECT
+          (SELECT COUNT(*) FROM message_reports WHERE reported_user_id = ?) +
+          (SELECT COUNT(*) FROM user_reports WHERE reported_user_id = ?) AS against_count,
+          (SELECT COUNT(*) FROM message_reports WHERE reporter_id = ?) +
+          (SELECT COUNT(*) FROM user_reports WHERE reporter_id = ?) AS submitted_count`,
+        [internalId, internalId, internalId, internalId],
+      ),
+      pool.execute(
+        `SELECT id, admin_id, admin_name, action, target_type, target_id, details, ip_address, created_at
+         FROM admin_audit_logs
+         WHERE target_id IN (?, ?)
+         ORDER BY created_at DESC, id DESC
+         LIMIT 10`,
+        [user.public_id, String(internalId)],
       ),
     ])
 
@@ -1115,64 +1788,157 @@ async function getAdminUserDetails(request, response, next) {
 
     response.json({
       user: toAdminUser(user),
+      phone: user.phone || null,
+      bio: user.bio || null,
+      isEmailVerified: Boolean(user.is_email_verified),
       twoFactorEnabled: Boolean(user.two_factor_enabled),
       stats: {
         conversationsCount: Number(conversationStats[0]?.total || 0),
         messagesCount: Number(messageStats[0]?.total || 0),
+        reportsAgainstCount: Number(reportStats[0]?.against_count || 0),
+        reportsSubmittedCount: Number(reportStats[0]?.submitted_count || 0),
       },
       sessions,
+      recentAuditLogs: (recentAuditRows || []).map((r) => ({
+        id: r.id,
+        adminId: r.admin_id,
+        adminName: r.admin_name,
+        action: r.action,
+        targetType: r.target_type,
+        targetId: r.target_id,
+        details: r.details,
+        ipAddress: r.ip_address,
+        createdAt: r.created_at,
+      })),
     })
   } catch (error) {
     next(error)
   }
 }
 
-let platformSettingsTablePromise = null
+async function revokeAdminUserSession(request, response, next) {
+  try {
+    const userId = String(request.params.id || '').trim()
+    const sessionId = toPositiveInteger(request.params.sessionId, 0)
+    if (!userId || !sessionId) {
+      return response.status(400).json({ message: 'Thông tin phiên đăng nhập không hợp lệ!' })
+    }
 
-async function ensurePlatformSettingsTable() {
-  if (!platformSettingsTablePromise) {
-    platformSettingsTablePromise = pool
-      .execute(
-        `CREATE TABLE IF NOT EXISTS admin_platform_settings (
-          setting_key VARCHAR(64) NOT NULL PRIMARY KEY,
-          setting_value JSON NOT NULL,
-          updated_by BIGINT UNSIGNED NULL,
-          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-      )
-      .catch((error) => {
-        platformSettingsTablePromise = null
-        throw error
+    const [userRows] = await pool.execute(
+      `SELECT id, public_id, email, role FROM users WHERE public_id = ? AND deleted_at IS NULL LIMIT 1`,
+      [userId],
+    )
+    const user = userRows[0]
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+
+    const isSelf = Number(user.id) === Number(request.user.id)
+    if (!isSelf && (ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền thu hồi phiên của tài khoản có vai trò ngang hàng hoặc cao hơn!',
       })
+    }
+
+    const [result] = await pool.execute(
+      `UPDATE user_sessions
+       SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+      [sessionId, user.id],
+    )
+    if (!result.affectedRows) {
+      return response.status(404).json({ message: 'Phiên đăng nhập không tồn tại hoặc đã bị thu hồi!' })
+    }
+
+    invalidateUserSessionCache(user.id)
+    await logAdminAction(
+      request.user,
+      'revoke_sessions',
+      'user',
+      user.public_id,
+      `Thu hồi phiên đăng nhập #${sessionId} của ${user.email}`,
+      request,
+    )
+
+    response.json({ message: 'Đã thu hồi phiên đăng nhập!' })
+  } catch (error) {
+    next(error)
   }
-  await platformSettingsTablePromise
 }
 
-const DEFAULT_MODERATION_SETTINGS = {
-  bannedWords: ['spam', 'scam', 'lừa đảo'],
-  maxAttachmentSizeMB: 10,
-  blockedExtensions: ['exe', 'bat', 'sh', 'js', 'php', 'msi'],
-}
+async function revokeAllAdminUserSessions(request, response, next) {
+  try {
+    const userId = String(request.params.id || '').trim()
+    if (!userId) {
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+    }
 
-const DEFAULT_SYSTEM_SETTINGS = {
-  maintenanceMode: false,
-  allowRegistration: true,
-  autoModeration: true,
+    const [userRows] = await pool.execute(
+      `SELECT id, public_id, email, role FROM users WHERE public_id = ? AND deleted_at IS NULL LIMIT 1`,
+      [userId],
+    )
+    const user = userRows[0]
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+
+    const isSelf = Number(user.id) === Number(request.user.id)
+    if (isSelf) {
+      return response.status(403).json({
+        message: 'Không thể thu hồi toàn bộ phiên của chính mình từ trang Quản trị!',
+      })
+    }
+
+    if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền đăng xuất tài khoản có vai trò ngang hàng hoặc cao hơn!',
+      })
+    }
+
+    const [result] = await pool.execute(
+      `UPDATE user_sessions
+       SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       WHERE user_id = ? AND revoked_at IS NULL`,
+      [user.id],
+    )
+    await pool.execute(
+      `UPDATE users SET presence = 'offline', online_since = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [user.id],
+    )
+
+    invalidateUserSessionCache(user.id)
+    void disconnectUserSockets([user.id], {
+      reason: 'session_revoked',
+      message: 'Tất cả phiên đăng nhập của bạn đã bị Quản trị viên thu hồi.',
+    })
+    await logAdminAction(
+      request.user,
+      'revoke_sessions',
+      'user',
+      user.public_id,
+      `Đăng xuất toàn bộ thiết bị (${result.affectedRows || 0} phiên) của ${user.email}`,
+      request,
+    )
+
+    response.json({
+      message: 'Đã đăng xuất toàn bộ phiên đăng nhập của người dùng!',
+      revokedCount: Number(result.affectedRows || 0),
+    })
+  } catch (error) {
+    next(error)
+  }
 }
 
 async function getModerationSettings(_request, response, next) {
   try {
-    await ensurePlatformSettingsTable()
-    const [rows] = await pool.execute(
-      'SELECT setting_value FROM admin_platform_settings WHERE setting_key = ? LIMIT 1',
-      ['moderation'],
-    )
-    const raw = rows[0]?.setting_value
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    const [settings, systemSettings] = await Promise.all([
+      loadModerationSettings(),
+      loadSystemSettings(),
+    ])
     response.json({
       settings: {
-        ...DEFAULT_MODERATION_SETTINGS,
-        ...(parsed && typeof parsed === 'object' ? parsed : {}),
+        ...settings,
+        autoModeration: systemSettings.autoModeration,
       },
     })
   } catch (error) {
@@ -1182,25 +1948,15 @@ async function getModerationSettings(_request, response, next) {
 
 async function updateModerationSettings(request, response, next) {
   try {
-    await ensurePlatformSettingsTable()
-    const body = request.body || {}
-    const bannedWords = Array.isArray(body.bannedWords)
-      ? [...new Set(body.bannedWords.map((w) => String(w || '').trim().toLowerCase()).filter(Boolean))].slice(0, 200)
-      : DEFAULT_MODERATION_SETTINGS.bannedWords
-    const blockedExtensions = Array.isArray(body.blockedExtensions)
-      ? [...new Set(body.blockedExtensions.map((e) => String(e || '').trim().toLowerCase().replace(/^\./, '')).filter(Boolean))].slice(0, 100)
-      : DEFAULT_MODERATION_SETTINGS.blockedExtensions
-    const maxAttachmentSizeMB = Math.min(100, Math.max(1, Number(body.maxAttachmentSizeMB) || 10))
-    const nextSettings = { bannedWords, maxAttachmentSizeMB, blockedExtensions }
-
-    await pool.execute(
-      `INSERT INTO admin_platform_settings (setting_key, setting_value, updated_by)
-       VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)`,
-      ['moderation', JSON.stringify(nextSettings), request.user.id],
-    )
-    void logAdminAction(request.user, 'update_moderation', 'system', 'moderation', nextSettings, request)
-    response.json({ message: 'Đã lưu cấu hình kiểm duyệt!', settings: nextSettings })
+    const nextSettings = await persistModerationSettings(request.body || {}, request.user.id)
+    const systemSettings = await loadSystemSettings()
+    const payloadSettings = {
+      ...nextSettings,
+      autoModeration: systemSettings.autoModeration,
+    }
+    await logAdminAction(request.user, 'update_moderation', 'system', 'moderation', nextSettings, request)
+    emitBroadcast('moderation:settings-updated', { settings: payloadSettings })
+    response.json({ message: 'Đã lưu cấu hình kiểm duyệt!', settings: payloadSettings })
   } catch (error) {
     next(error)
   }
@@ -1208,19 +1964,8 @@ async function updateModerationSettings(request, response, next) {
 
 async function getAdminSystemSettings(_request, response, next) {
   try {
-    await ensurePlatformSettingsTable()
-    const [rows] = await pool.execute(
-      'SELECT setting_value FROM admin_platform_settings WHERE setting_key = ? LIMIT 1',
-      ['system'],
-    )
-    const raw = rows[0]?.setting_value
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-    response.json({
-      settings: {
-        ...DEFAULT_SYSTEM_SETTINGS,
-        ...(parsed && typeof parsed === 'object' ? parsed : {}),
-      },
-    })
+    const settings = await loadSystemSettings()
+    response.json({ settings })
   } catch (error) {
     next(error)
   }
@@ -1228,20 +1973,16 @@ async function getAdminSystemSettings(_request, response, next) {
 
 async function updateAdminSystemSettings(request, response, next) {
   try {
-    await ensurePlatformSettingsTable()
-    const body = request.body || {}
-    const nextSettings = {
-      maintenanceMode: Boolean(body.maintenanceMode),
-      allowRegistration: body.allowRegistration === undefined ? true : Boolean(body.allowRegistration),
-      autoModeration: body.autoModeration === undefined ? true : Boolean(body.autoModeration),
-    }
-    await pool.execute(
-      `INSERT INTO admin_platform_settings (setting_key, setting_value, updated_by)
-       VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)`,
-      ['system', JSON.stringify(nextSettings), request.user.id],
-    )
-    void logAdminAction(request.user, 'update_settings', 'system', 'system', nextSettings, request)
+    const nextSettings = await persistSystemSettings(request.body || {}, request.user.id)
+    const moderationSettings = await loadModerationSettings()
+    await logAdminAction(request.user, 'update_settings', 'system', 'system', nextSettings, request)
+    emitBroadcast('system:settings-updated', { settings: nextSettings })
+    emitBroadcast('moderation:settings-updated', {
+      settings: {
+        ...moderationSettings,
+        autoModeration: nextSettings.autoModeration,
+      },
+    })
     response.json({ message: 'Đã lưu cấu hình hệ thống!', settings: nextSettings })
   } catch (error) {
     next(error)
@@ -1258,10 +1999,14 @@ module.exports = {
   getAdminSystemSettings,
   getMessageReports,
   getModerationSettings,
+  getUserReports,
   lockAdminUser,
+  revokeAdminUserSession,
+  revokeAllAdminUserSessions,
   unlockAdminUser,
   updateAdminSystemSettings,
   updateMessageReport,
   updateModerationSettings,
+  updateUserReport,
   updateAdminUser,
 }
