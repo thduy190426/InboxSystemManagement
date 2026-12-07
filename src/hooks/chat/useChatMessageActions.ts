@@ -367,8 +367,26 @@ export function useChatMessageActions({
 
   async function handleSendPoll(pollData: Omit<import('../../types').MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) {
     if (!activeConversation) return
+    const questionMod = applyModerationToText(pollData.question)
+    if (questionMod.isBlocked) {
+      pushToast(t('moderationBlocked'), 'error')
+      return
+    }
+    const moderatedOptions = []
+    for (const option of pollData.options) {
+      const optMod = applyModerationToText(option.text)
+      if (optMod.isBlocked) {
+        pushToast(t('moderationBlocked'), 'error')
+        return
+      }
+      moderatedOptions.push({ ...option, text: optMod.modified })
+    }
     try {
-      const createdMessage = await sendPoll(activeConversation.id, pollData, replyingTo?.id)
+      const createdMessage = await sendPoll(
+        activeConversation.id,
+        { ...pollData, question: questionMod.modified, options: moderatedOptions },
+        replyingTo?.id,
+      )
       setMessagesByConversation((current: any) => ({
         ...current,
         [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
@@ -517,6 +535,17 @@ export function useChatMessageActions({
       return
     }
 
+    const captionRaw = options?.caption?.trim() || ''
+    let moderatedCaption = captionRaw
+    if (captionRaw) {
+      const captionMod = applyModerationToText(captionRaw)
+      if (captionMod.isBlocked) {
+        pushToast(t('moderationBlocked'), 'error')
+        return
+      }
+      moderatedCaption = captionMod.modified
+    }
+
     try {
       setIsUploadingAttachment(true)
 
@@ -537,7 +566,7 @@ export function useChatMessageActions({
       }
 
       const createdMessage = await uploadMessageAttachment(activeConversation.id, uploadFile, {
-        caption: options?.caption,
+        caption: moderatedCaption || undefined,
         parentMessageId: replyingTo?.id,
         viewOnce: options?.viewOnce,
         signal: options?.signal,
@@ -679,10 +708,20 @@ export function useChatMessageActions({
   async function handleEditMessage(messageId: string, text: string) {
     if (!activeConversation || busyMessageId) return
 
+    let moderatedText = text
+    if (activeConversation.type !== 'secret') {
+      const mod = applyModerationToText(text)
+      if (mod.isBlocked) {
+        pushToast(t('moderationBlocked'), 'error')
+        return
+      }
+      moderatedText = mod.modified
+    }
+
     try {
       setBusyMessageId(messageId)
 
-      const updatedMessage = await updateMessage(activeConversation.id, messageId, text)
+      const updatedMessage = await updateMessage(activeConversation.id, messageId, moderatedText)
 
       setMessagesByConversation((current: any) => ({
         ...current,

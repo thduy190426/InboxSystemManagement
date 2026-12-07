@@ -4,8 +4,10 @@ import i18n from '../../i18n'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4000/api'
 export const SESSION_EXPIRED_EVENT = 'auth:session-expired'
+export const MAINTENANCE_MODE_EVENT = 'system:maintenance-mode'
 
 type ApiErrorBody = {
+  code?: string
   message?: string
   errors?: Record<string, string>
   retryAfterSeconds?: number
@@ -54,6 +56,17 @@ export function onSessionExpired(listener: () => void) {
   return () => window.removeEventListener(SESSION_EXPIRED_EVENT, listener)
 }
 
+export function onMaintenanceMode(listener: (detail: { active: boolean; message?: string }) => void) {
+  const handler = (event: Event) => {
+    const customEvent = event as CustomEvent<{ active: boolean; message?: string }>
+    if (customEvent.detail) {
+      listener(customEvent.detail)
+    }
+  }
+  window.addEventListener(MAINTENANCE_MODE_EVENT, handler)
+  return () => window.removeEventListener(MAINTENANCE_MODE_EVENT, handler)
+}
+
 export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
   const { auth = true, headers, ...requestOptions } = options
   const token = auth ? getStoredRefreshToken() : null
@@ -73,6 +86,22 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
 
   if (auth && response.status === 401) {
     expireSession()
+  }
+
+  if (response.status === 503) {
+    void response
+      .clone()
+      .json()
+      .then((body: ApiErrorBody) => {
+        if (body?.code === 'MAINTENANCE_MODE') {
+          window.dispatchEvent(
+            new CustomEvent(MAINTENANCE_MODE_EVENT, {
+              detail: { active: true, message: body.message },
+            }),
+          )
+        }
+      })
+      .catch(() => undefined)
   }
 
   return response

@@ -32,9 +32,10 @@ const upload = multer({
 });
 
 const storyController = require('../../controllers/core/story.controller');
+const { moderationUploadMiddleware } = require('../../config/upload');
 const { createStoryRateLimit } = require('../../middleware/rateLimit.middleware');
 
-router.post('/', createStoryRateLimit, upload.single('media'), storyController.createStory);
+router.post('/', createStoryRateLimit, upload.single('media'), moderationUploadMiddleware({ enforceSizeLimit: false }), storyController.createStory);
 router.get('/', storyController.getActiveStories);
 router.get('/close-friends', storyController.getCloseFriends);
 router.post('/close-friends/toggle', storyController.toggleCloseFriend);

@@ -20,6 +20,7 @@ const { globalRateLimit } = require('./middleware/rateLimit.middleware')
 const { logRequest } = require('./middleware/requestLogger.middleware')
 const { getAllowedOrigins, normalizeOrigin } = require('./utils/allowedOrigins')
 const { LOCAL_UPLOADS_DIR } = require('./config/upload')
+const { getSystemSettings } = require('./services/platformSettings.service')
 const { pool } = require('./config/db')
 
 const app = express()
@@ -86,6 +87,20 @@ app.get('/api/health', async (_request, response) => {
       service: 'inbox-system-management-api',
       timestamp: new Date().toISOString(),
     })
+  }
+})
+
+app.get('/api/system/status', async (_request, response, next) => {
+  try {
+    const settings = await getSystemSettings()
+    response.json({
+      settings: {
+        maintenanceMode: settings.maintenanceMode,
+        allowRegistration: settings.allowRegistration,
+      },
+    })
+  } catch (error) {
+    next(error)
   }
 })
 

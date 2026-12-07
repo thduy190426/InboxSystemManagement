@@ -17,6 +17,7 @@ import registerBg from '../../bg-images/RegisterBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
 
 type RegisterPageProps = AuthPageProps & {
+  allowRegistration?: boolean
   pushToast: (text: string, tone?: 'info' | 'error') => void
 }
 
@@ -115,6 +116,7 @@ function validateRegisterForm(formData: FormData, t: (key: string) => string) {
 }
 
 export function RegisterPage({
+  allowRegistration = true,
   isSubmitting = false,
   onSubmit,
   onSwitchMode,
@@ -211,6 +213,16 @@ export function RegisterPage({
           <p>{t('register.subtitle')}</p>
         </div>
 
+        {!allowRegistration ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="auth-error-notice" role="status" style={{ background: 'rgba(245, 158, 11, 0.16)', borderColor: 'rgba(251, 191, 36, 0.48)', color: '#fef3c7' }}>
+              {t('register.disabledByAdmin', { defaultValue: 'Cổng đăng ký tài khoản mới hiện đang tạm đóng bởi Quản trị viên. Vui lòng liên hệ quản trị viên nếu bạn cần cấp tài khoản.' })}
+            </div>
+            <button className="auth-primary" onClick={onSwitchMode} type="button">
+              {t('register.loginNow')}
+            </button>
+          </div>
+        ) : (
         <form className="auth-form" onChange={handleFormChange} onSubmit={handleSubmit}>
           <label className="auth-field">
             <span>{t('register.fullNameLabel')}</span>
@@ -376,6 +388,7 @@ export function RegisterPage({
             {isSubmitting ? t('register.registering') : t('register.registerButton')}
           </button>
         </form>
+        )}
 
         <div className="auth-security">
           <ShieldCheck size={18} />

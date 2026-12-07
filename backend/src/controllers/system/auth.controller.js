@@ -13,6 +13,7 @@ const {
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { sendEmailVerificationCode, sendPasswordResetCode } = require('../../services/mail.service')
 const { invalidateTokenCache, invalidateUserSessionCache } = require('../../middleware/auth.middleware')
+const { getSystemSettings } = require('../../services/platformSettings.service')
 const logger = require('../../utils/logger')
 
 async function verifyRecaptchaToken(recaptchaToken, remoteIp) {
@@ -330,6 +331,14 @@ async function register(request, response, next) {
   let connection
 
   try {
+    const sysSettings = await getSystemSettings()
+    if (!sysSettings.allowRegistration) {
+      return response.status(403).json({
+        code: 'REGISTRATION_DISABLED',
+        message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới!',
+      })
+    }
+
     const validation = validateRegisterPayload(request.body)
 
     if (!validation.isValid) {
@@ -445,6 +454,14 @@ async function login(request, response, next) {
     if (!user.is_active) {
       return response.status(403).json({
         message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+      })
+    }
+
+    const sysSettings = await getSystemSettings()
+    if (sysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
+      return response.status(503).json({
+        code: 'MAINTENANCE_MODE',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
       })
     }
 
@@ -864,6 +881,14 @@ async function googleLogin(req, res, next) {
     let user = users[0];
 
     if (!user) {
+      const sysSettings = await getSystemSettings()
+      if (!sysSettings.allowRegistration) {
+        return res.status(403).json({
+          code: 'REGISTRATION_DISABLED',
+          message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới!',
+        })
+      }
+
       const handle = payload.email.split('@')[0] + Math.floor(Math.random() * 1000);
       const publicId = randomUUID();
       const [result] = await pool.execute(
@@ -880,6 +905,14 @@ async function googleLogin(req, res, next) {
     if (!user.is_active) {
       return res.status(403).json({
         message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+      });
+    }
+
+    const oauthSysSettings = await getSystemSettings();
+    if (oauthSysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
+      return res.status(503).json({
+        code: 'MAINTENANCE_MODE',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
       });
     }
 
@@ -966,6 +999,14 @@ async function facebookLogin(req, res, next) {
     let user = users[0];
 
     if (!user) {
+      const sysSettings = await getSystemSettings();
+      if (!sysSettings.allowRegistration) {
+        return res.status(403).json({
+          code: 'REGISTRATION_DISABLED',
+          message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới!',
+        });
+      }
+
       const handle = email.split('@')[0] + Math.floor(Math.random() * 1000);
       const picture = payload.picture?.data?.url || null;
       const publicId = randomUUID();
@@ -984,6 +1025,14 @@ async function facebookLogin(req, res, next) {
     if (!user.is_active) {
       return res.status(403).json({
         message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+      });
+    }
+
+    const fbSysSettings = await getSystemSettings();
+    if (fbSysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
+      return res.status(503).json({
+        code: 'MAINTENANCE_MODE',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
       });
     }
 
@@ -1170,6 +1219,15 @@ async function login2FA(req, res, next) {
     if (!user || !user.two_factor_enabled) {
       twoFactorLoginCache.delete(tempToken);
       return res.status(400).json({ message: 'Lỗi xác thực!' });
+    }
+
+    const twoFaSysSettings = await getSystemSettings();
+    if (twoFaSysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
+      twoFactorLoginCache.delete(tempToken);
+      return res.status(503).json({
+        code: 'MAINTENANCE_MODE',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+      });
     }
     
     let isValid = false;

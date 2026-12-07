@@ -16,6 +16,7 @@ import {
   Video,
 } from 'lucide-react'
 import type { Message, MessageAttachment } from '../../types'
+import { useModerationSettings } from '../useModerationSettings'
 import type { MessageSearchType } from '../../services/api/chatApi'
 import { fetchGifs, type GifSearchResult } from '../../services/api/gifApi'
 import { type PendingAttachment } from '../../components/panels/AttachmentPreviewOverlay'
@@ -25,7 +26,6 @@ import { type PendingAttachment } from '../../components/panels/AttachmentPrevie
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 
 
-const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024
 const ALLOWED_ATTACHMENT_TYPE_PREFIXES = ['image/', 'audio/', 'video/']
 const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
   'application/pdf',
@@ -146,6 +146,8 @@ export function useChatPanelController(props: ChatPanelProps) {
     showReadReceipts = true  } = props
 
   const { t } = useTranslation('panels')
+  const { settings: moderationSettings, isFileBlocked } = useModerationSettings()
+  const maxAttachmentBytes = Math.min(100, Math.max(1, moderationSettings.maxAttachmentSizeMB || 10)) * 1024 * 1024
   const [editingMessageId, setEditingMessageId] = useState('')
   const [editingText, setEditingText] = useState('')
   const [openActionMenuId, setOpenActionMenuId] = useState('')
@@ -644,7 +646,7 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function isSupportedAttachment(file: File) {
-    if (file.size === 0 || file.size > MAX_ATTACHMENT_SIZE_BYTES) {
+    if (file.size === 0 || file.size > maxAttachmentBytes || isFileBlocked(file.name)) {
       return false
     }
 

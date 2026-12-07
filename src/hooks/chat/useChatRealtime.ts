@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getRealtimeSocket } from '../../services/realtime/realtime'
+import { expireSession } from '../../services/api/apiClient'
 import { fetchConversations, fetchMessagesPage, fetchConversationMembers, markConversationRead } from '../../services/api/chatApi'
 import { mergeLatestMessages } from '../../services/core/offlineQueue'
 import { fetchFriends, fetchIncomingRequests } from '../../services/api/contactApi'
@@ -440,11 +441,29 @@ export function useChatRealtime({
       onSocketStatusChange?.('disconnected')
     }
 
+    function handleForceLogout(payload: { reason?: string; message?: string }) {
+      if (payload?.message) {
+        pushToast(payload.message)
+      }
+      expireSession()
+    }
+
+    function handleRoleUpdated(payload: { role?: string }) {
+      window.dispatchEvent(new CustomEvent('auth:role-updated', { detail: payload }))
+    }
+
+    function handleSystemSettingsUpdated(payload: { settings?: { maintenanceMode?: boolean; allowRegistration?: boolean; autoModeration?: boolean } }) {
+      window.dispatchEvent(new CustomEvent('system:settings-updated', { detail: payload }))
+    }
+
     onSocketStatusChange?.(realtimeSocket.connected ? 'connected' : 'reconnecting')
     realtimeSocket.on('connect', handleSocketConnect)
     realtimeSocket.on('disconnect', handleSocketDisconnect)
     realtimeSocket.on('connect_error', handleSocketConnectError)
     realtimeSocket.on('conversation:typing', handleTyping)
+    realtimeSocket.on('auth:force-logout', handleForceLogout)
+    realtimeSocket.on('auth:role-updated', handleRoleUpdated)
+    realtimeSocket.on('system:settings-updated', handleSystemSettingsUpdated)
 
     return () => {
       typingTimeouts.forEach((timer) => window.clearTimeout(timer))
@@ -453,6 +472,9 @@ export function useChatRealtime({
       realtimeSocket.off('disconnect', handleSocketDisconnect)
       realtimeSocket.off('connect_error', handleSocketConnectError)
       realtimeSocket.off('conversation:typing', handleTyping)
+      realtimeSocket.off('auth:force-logout', handleForceLogout)
+      realtimeSocket.off('auth:role-updated', handleRoleUpdated)
+      realtimeSocket.off('system:settings-updated', handleSystemSettingsUpdated)
       realtimeSocket.off('conversation:changed', handleConversationChanged)
       realtimeSocket.off('contacts:changed', handleContactsChanged)
       realtimeSocket.off('presence:changed', handlePresenceChanged)

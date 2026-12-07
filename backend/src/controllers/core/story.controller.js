@@ -3,6 +3,7 @@ const { pool } = require('../../config/db');
 const { uploadBufferToCloudinary } = require('../../config/upload');
 const { getIO } = require('../../realtime/socket');
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util');
+const { applyTextModeration } = require('../../services/platformSettings.service');
 const logger = require('../../utils/logger');
 
 let storySchemaReadyPromise = null;
@@ -188,6 +189,12 @@ exports.createStory = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Media file is required for a story' });
     }
 
+    const captionMod = text_content ? await applyTextModeration(String(text_content)) : { text: '', blocked: false };
+    if (captionMod.blocked) {
+      return res.status(422).json({ success: false, code: 'MODERATION_BLOCKED', message: captionMod.errorMessage });
+    }
+    const moderatedTextContent = captionMod.text;
+
     let media_type = 'image';
     let resourceType = 'image';
 
@@ -209,7 +216,7 @@ exports.createStory = async (req, res, next) => {
     await pool.query(
       `INSERT INTO stories (id, user_id, media_url, media_type, text_content, privacy, views_count, reactions_count, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)`,
-      [storyId, userId, uploadResult.secure_url, media_type, text_content, privacy, expiresAt]
+      [storyId, userId, uploadResult.secure_url, media_type, moderatedTextContent, privacy, expiresAt]
     );
 
     const [userRows] = await pool.query(
@@ -229,7 +236,7 @@ exports.createStory = async (req, res, next) => {
       },
       media_url: uploadResult.secure_url,
       media_type,
-      text_content,
+      text_content: moderatedTextContent,
       privacy,
       views_count: 0,
       reactions_count: 0,
@@ -623,7 +630,11 @@ exports.replyToStory = async (req, res, next) => {
       );
     }
 
-    const content = message || (reaction ? `Đã thả cảm xúc ${reaction} vào story của bạn` : '');
+    const replyMod = message ? await applyTextModeration(String(message)) : { text: '', blocked: false };
+    if (replyMod.blocked) {
+      return res.status(422).json({ success: false, code: 'MODERATION_BLOCKED', message: replyMod.errorMessage });
+    }
+    const content = replyMod.text || (reaction ? `Đã thả cảm xúc ${reaction} vào story của bạn` : '');
     const msgPublicId = crypto.randomUUID();
 
     const [msgResult] = await pool.query(

@@ -4,11 +4,13 @@ const path = require('path')
 const multer = require('multer')
 const { v2: cloudinary } = require('cloudinary')
 const logger = require('../utils/logger')
+const { validateUploadFileAgainstModeration } = require('../services/platformSettings.service')
 
 const LOCAL_UPLOADS_DIR = path.resolve(__dirname, '..', '..', 'uploads')
 const avatarStorage = multer.memoryStorage()
 const messageStorage = multer.memoryStorage()
-const MESSAGE_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024
+const AVATAR_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024
+const MESSAGE_UPLOAD_CEILING_BYTES = 100 * 1024 * 1024
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -266,7 +268,7 @@ const avatarMulter = multer({
   storage: avatarStorage,
   fileFilter: imageFileFilter,
   limits: {
-    fileSize: MESSAGE_UPLOAD_SIZE_BYTES,
+    fileSize: AVATAR_UPLOAD_SIZE_BYTES,
   },
 })
 
@@ -274,14 +276,36 @@ const messageMulter = multer({
   storage: messageStorage,
   fileFilter: messageFileFilter,
   limits: {
-    fileSize: MESSAGE_UPLOAD_SIZE_BYTES,
+    fileSize: MESSAGE_UPLOAD_CEILING_BYTES,
   },
 })
+
+function moderationUploadMiddleware(options = {}) {
+  return async (request, response, next) => {
+    if (!request.file) {
+      next()
+      return
+    }
+
+    try {
+      const check = await validateUploadFileAgainstModeration(request.file, options)
+      if (!check.allowed) {
+        return response.status(check.statusCode || 422).json({
+          message: check.message,
+        })
+      }
+      next()
+    } catch (error) {
+      next(error)
+    }
+  }
+}
 
 const avatarUpload = {
   single(fieldName) {
     return [
       avatarMulter.single(fieldName),
+      moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
       cloudinaryUploadMiddleware({
         folder: 'avatars',
         resourceType: 'image',
@@ -294,6 +318,7 @@ const messageUpload = {
   single(fieldName) {
     return [
       messageMulter.single(fieldName),
+      moderationUploadMiddleware({ enforceSizeLimit: true }),
       cloudinaryUploadMiddleware({
         folder: 'messages',
         resourceType: 'auto',
@@ -305,7 +330,8 @@ const messageUpload = {
 const backgroundUpload = {
   single(fieldName) {
     return [
-      avatarMulter.single(fieldName), 
+      avatarMulter.single(fieldName),
+      moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
       cloudinaryUploadMiddleware({
         folder: 'backgrounds',
         resourceType: 'image',
@@ -321,6 +347,7 @@ module.exports = {
   avatarUpload,
   messageUpload,
   backgroundUpload,
+  moderationUploadMiddleware,
   uploadBufferToCloudinary,
   uploadBufferToLocalDisk,
 }

@@ -7,6 +7,7 @@ const {
   joinUsersToConversation,
 } = require('../../realtime/socket')
 const { sendWebPushToUsers } = require('../../services/push.service')
+const { applyTextModeration } = require('../../services/platformSettings.service')
 const logger = require('../../utils/logger')
 
 const accentColors = ['#14b8a6', '#f97316', '#4f46e5', '#db2777', '#2563eb']
@@ -4055,6 +4056,15 @@ async function createMessage(request, response, next) {
       })
     }
 
+    const moderationResult = await applyTextModeration(text, { isE2ee })
+    if (moderationResult.blocked) {
+      return response.status(422).json({
+        code: 'MODERATION_BLOCKED',
+        message: moderationResult.errorMessage,
+      })
+    }
+    const moderatedText = moderationResult.text
+
     if (parentMessageId !== null && !Number.isInteger(parentMessageId)) {
       return response.status(400).json({
         message: 'Tin nhắn được trả lời không hợp lệ.',
@@ -4125,7 +4135,7 @@ async function createMessage(request, response, next) {
           is_e2ee,
           e2ee_type
         ) VALUES (?, ?, ?, ?, 'text', ?, 'sent', ?, ?)`,
-        [randomUUID(), conversationId, currentUserId, parentMessageId, text, isE2ee, e2eeType],
+        [randomUUID(), conversationId, currentUserId, parentMessageId, moderatedText, isE2ee, e2eeType],
       )
 
       const [conversationRows] = await connection.execute(
@@ -4145,7 +4155,7 @@ async function createMessage(request, response, next) {
           messageId: result.insertId,
           actorUserId: currentUserId,
           actorName: request.user.full_name,
-          text,
+          text: moderatedText,
           members,
         }))
 
@@ -4305,6 +4315,16 @@ async function createAttachmentMessage(request, response, next) {
         : typeof request.body?.text === 'string'
           ? request.body.text.trim()
           : ''
+    const isCaptionE2ee = Boolean(request.body?.isE2ee)
+    const captionModeration = rawCaption ? await applyTextModeration(rawCaption, { isE2ee: isCaptionE2ee }) : { text: '', blocked: false }
+    if (captionModeration.blocked) {
+      await connection.rollback()
+      return response.status(422).json({
+        code: 'MODERATION_BLOCKED',
+        message: captionModeration.errorMessage,
+      })
+    }
+    const moderatedCaption = captionModeration.text
     const viewOnce = request.body?.viewOnce === true || request.body?.viewOnce === 'true' || request.body?.viewOnce === '1'
 
     const normalizedFilename = request.file.cloudinary?.publicId || request.file.originalname
@@ -4316,7 +4336,7 @@ async function createAttachmentMessage(request, response, next) {
         : request.file.mimetype.startsWith('image/')
           ? 'image'
           : 'file'
-    const body = rawCaption || request.file.originalname
+    const body = moderatedCaption || request.file.originalname
 
     const [result] = await connection.execute(
       `INSERT INTO messages (
@@ -4599,7 +4619,7 @@ async function updateMessage(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, sender_id, type, status
+      `SELECT id, sender_id, type, status, is_e2ee
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -4631,11 +4651,21 @@ async function updateMessage(request, response, next) {
       })
     }
 
+    const editModeration = await applyTextModeration(text, { isE2ee: Boolean(message.is_e2ee) })
+    if (editModeration.blocked) {
+      await connection.rollback()
+      return response.status(422).json({
+        code: 'MODERATION_BLOCKED',
+        message: editModeration.errorMessage,
+      })
+    }
+    const moderatedEditText = editModeration.text
+
     await connection.execute(
       `UPDATE messages
       SET body = ?, edited_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
-      [text, messageId],
+      [moderatedEditText, messageId],
     )
 
     const [conversationRows] = await connection.execute(
@@ -4654,7 +4684,7 @@ async function updateMessage(request, response, next) {
         messageId,
         actorUserId: currentUserId,
         actorName: request.user.full_name,
-        text,
+        text: moderatedEditText,
         members,
         notifyNewMentions: true,
       })
@@ -6008,6 +6038,20 @@ async function createPollMessage(request, response, next) {
       return response.status(422).json({ message: 'Bình chọn cần câu hỏi và ít nhất 2 lựa chọn!' })
     }
 
+    const questionMod = await applyTextModeration(question)
+    if (questionMod.blocked) {
+      return response.status(422).json({ code: 'MODERATION_BLOCKED', message: questionMod.errorMessage })
+    }
+    const moderatedQuestion = questionMod.text
+    const moderatedOptions = []
+    for (const optionText of options) {
+      const optMod = await applyTextModeration(optionText)
+      if (optMod.blocked) {
+        return response.status(422).json({ code: 'MODERATION_BLOCKED', message: optMod.errorMessage })
+      }
+      moderatedOptions.push(optMod.text)
+    }
+
     await connection.beginTransaction()
     await ensureConversationSchemaOnce()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
@@ -6041,21 +6085,21 @@ async function createPollMessage(request, response, next) {
     const [msgResult] = await connection.execute(
       `INSERT INTO messages (public_id, conversation_id, sender_id, parent_message_id, type, body, status)
        VALUES (?, ?, ?, ?, 'poll', ?, 'sent')`,
-      [randomUUID(), conversationId, currentUserId, Number.isInteger(parentMessageId) ? parentMessageId : null, question],
+      [randomUUID(), conversationId, currentUserId, Number.isInteger(parentMessageId) ? parentMessageId : null, moderatedQuestion],
     )
     const messageId = msgResult.insertId
 
     const [pollResult] = await connection.execute(
       `INSERT INTO message_polls (message_id, question, allow_multiple, is_closed)
        VALUES (?, ?, ?, 0)`,
-      [messageId, question, allowMultiple ? 1 : 0],
+      [messageId, moderatedQuestion, allowMultiple ? 1 : 0],
     )
     const pollId = pollResult.insertId
 
-    for (let i = 0; i < options.length; i += 1) {
+    for (let i = 0; i < moderatedOptions.length; i += 1) {
       await connection.execute(
         `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES (?, ?, ?)`,
-        [pollId, options[i].slice(0, 120), i],
+        [pollId, moderatedOptions[i].slice(0, 120), i],
       )
     }
 

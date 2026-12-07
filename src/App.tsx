@@ -20,7 +20,8 @@ import {
   type AuthUser,
   verifyAccountSession,
 } from './services/api/authApi'
-import { onSessionExpired } from './services/api/apiClient'
+import { onMaintenanceMode, onSessionExpired } from './services/api/apiClient'
+import { fetchPublicSystemStatus, type PublicSystemStatus } from './services/api/adminApi'
 import {
   extractGroupJoinToken,
   isAppRoute,
@@ -222,6 +223,61 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     storedAuthSession?.user ?? null,
   )
+  const [systemStatus, setSystemStatus] = useState<PublicSystemStatus>({
+    maintenanceMode: false,
+    allowRegistration: true,
+  })
+  const [maintenanceMessage, setMaintenanceMessage] = useState<string>('')
+
+  useEffect(() => {
+    fetchPublicSystemStatus()
+      .then((res) => {
+        if (res?.settings) {
+          setSystemStatus(res.settings)
+        }
+      })
+      .catch(() => undefined)
+
+    const offMaintenance = onMaintenanceMode((detail) => {
+      setSystemStatus((prev) => ({ ...prev, maintenanceMode: detail.active }))
+      if (detail.message) {
+        setMaintenanceMessage(detail.message)
+      }
+    })
+
+    const handleSystemSettingsEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ settings?: Partial<PublicSystemStatus> }>).detail
+      if (detail?.settings) {
+        setSystemStatus((prev) => ({
+          maintenanceMode:
+            detail.settings?.maintenanceMode !== undefined ? Boolean(detail.settings.maintenanceMode) : prev.maintenanceMode,
+          allowRegistration:
+            detail.settings?.allowRegistration !== undefined ? Boolean(detail.settings.allowRegistration) : prev.allowRegistration,
+        }))
+      }
+    }
+
+    const handleRoleUpdatedEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ role?: string }>).detail
+      if (detail?.role) {
+        setCurrentUser((prev) => {
+          if (!prev) return prev
+          const updated = { ...prev, role: detail.role as AuthUser['role'] }
+          updateStoredAuthUser(updated)
+          return updated
+        })
+      }
+    }
+
+    window.addEventListener('system:settings-updated', handleSystemSettingsEvent)
+    window.addEventListener('auth:role-updated', handleRoleUpdatedEvent)
+
+    return () => {
+      offMaintenance()
+      window.removeEventListener('system:settings-updated', handleSystemSettingsEvent)
+      window.removeEventListener('auth:role-updated', handleRoleUpdatedEvent)
+    }
+  }, [])
 
   useEffect(() => {
     function handleLocationChange() {
@@ -577,6 +633,33 @@ export function App() {
     }
 
     if (isAuthenticated) {
+      const isPrivilegedAdmin = currentUser?.role === 'admin' || currentUser?.role === 'owner'
+      if (systemStatus.maintenanceMode && !isPrivilegedAdmin) {
+        return (
+          <main className="auth-shell" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: '24px' }}>
+            <section className="auth-card" style={{ maxWidth: '480px', textAlign: 'center', padding: '32px' }}>
+              <span className="section-kicker" style={{ display: 'inline-block', marginBottom: '8px' }}>
+                {t('app.maintenanceBadge', { defaultValue: 'BẢO TRÌ HỆ THỐNG' })}
+              </span>
+              <h1 style={{ margin: '0 0 12px', fontSize: '24px' }}>
+                {t('app.maintenanceTitle', { defaultValue: 'Hệ thống đang tạm bảo trì' })}
+              </h1>
+              <p style={{ color: 'rgba(241, 245, 249, 0.85)', marginBottom: '24px', lineHeight: 1.6 }}>
+                {maintenanceMessage || t('app.maintenanceDesc', { defaultValue: 'Chúng tôi đang nâng cấp hệ thống để phục vụ tốt hơn. Chỉ Quản trị viên mới có thể truy cập trong thời gian này.' })}
+              </p>
+              <button
+                type="button"
+                className="auth-primary"
+                onClick={() => void handleLogout()}
+                style={{ width: '100%' }}
+              >
+                {t('app.logoutToSwitchAccount', { defaultValue: 'Đăng xuất / Đăng nhập tài khoản Quản trị' })}
+              </button>
+            </section>
+          </main>
+        )
+      }
+
       return (
         <ErrorBoundary sectionName="ChatApp">
           <ChatApp
@@ -596,6 +679,7 @@ export function App() {
     if (authScreen === 'register') {
       return (
         <RegisterPage
+          allowRegistration={systemStatus.allowRegistration}
           isSubmitting={isSubmitting}
           onSubmit={handleRegister}
           onSwitchMode={() => navigateAuth('login')}
@@ -614,6 +698,8 @@ export function App() {
 
     return (
       <LoginPage
+        allowRegistration={systemStatus.allowRegistration}
+        maintenanceMode={systemStatus.maintenanceMode}
         errorMessage={authError}
         isSubmitting={isSubmitting}
         onSubmit={handleLogin}

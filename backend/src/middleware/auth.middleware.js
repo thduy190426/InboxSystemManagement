@@ -1,6 +1,7 @@
 const { createHash } = require('crypto')
 const { pool } = require('../config/db')
 const { ensureUserProfileColumns } = require('../utils/userProfileColumns')
+const { getSystemSettings } = require('../services/platformSettings.service')
 
 const sessionCache = new Map()
 const CACHE_TTL = 30000
@@ -41,6 +42,17 @@ async function authenticate(request, response, next) {
     if (sessionCache.has(hashedToken)) {
       const cached = sessionCache.get(hashedToken)
       if (Date.now() - cached.timestamp < CACHE_TTL) {
+        const sysSettings = await getSystemSettings()
+        const canBypassMaintenance =
+          cached.user.role === 'admin' ||
+          cached.user.role === 'owner' ||
+          String(request.originalUrl || '').startsWith('/api/auth/logout')
+        if (sysSettings.maintenanceMode && !canBypassMaintenance) {
+          return response.status(503).json({
+            code: 'MAINTENANCE_MODE',
+            message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+          })
+        }
         request.user = cached.user
         return next()
       } else {
@@ -86,6 +98,18 @@ async function authenticate(request, response, next) {
       user: rows[0],
       timestamp: Date.now()
     })
+
+    const sysSettings = await getSystemSettings()
+    const canBypassMaintenance =
+      rows[0].role === 'admin' ||
+      rows[0].role === 'owner' ||
+      String(request.originalUrl || '').startsWith('/api/auth/logout')
+    if (sysSettings.maintenanceMode && !canBypassMaintenance) {
+      return response.status(503).json({
+        code: 'MAINTENANCE_MODE',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+      })
+    }
 
     request.user = rows[0]
     next()

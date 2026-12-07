@@ -19,6 +19,8 @@ import {
 } from '../../services/storage/authStorage'
 
 type LoginPageProps = AuthPageProps & {
+  allowRegistration?: boolean
+  maintenanceMode?: boolean
   onForgotPassword?: () => void
   twoFactorToken?: string | null
   onLogin2FA?: (code: string) => void
@@ -27,6 +29,8 @@ type LoginPageProps = AuthPageProps & {
 }
 
 export function LoginPage({
+  allowRegistration = true,
+  maintenanceMode = false,
   errorMessage,
   isSubmitting = false,
   onSubmit,
@@ -147,6 +151,11 @@ export function LoginPage({
         className="auth-card" 
         aria-labelledby="login-title"
       >
+        {maintenanceMode ? (
+          <div className="auth-error-notice" role="status" style={{ background: 'rgba(245, 158, 11, 0.16)', borderColor: 'rgba(251, 191, 36, 0.48)', color: '#fef3c7' }}>
+            {t('login.maintenanceNotice', { defaultValue: 'Hệ thống đang bảo trì. Chỉ tài khoản Quản trị viên mới có thể đăng nhập lúc này.' })}
+          </div>
+        ) : null}
         {!twoFactorToken && savedAccounts.length > 0 && !showStandardForm ? (
           <>
             <div className="auth-card-header">
@@ -569,12 +578,18 @@ export function LoginPage({
           </>
         )}
 
-        <p className="auth-switch">
-          {t('login.noAccount')}
-          <button disabled={isSubmitting} onClick={onSwitchMode} type="button">
-            {t('login.createNewAccount')}
-          </button>
-        </p>
+        {allowRegistration ? (
+          <p className="auth-switch">
+            {t('login.noAccount')}
+            <button disabled={isSubmitting} onClick={onSwitchMode} type="button">
+              {t('login.createNewAccount')}
+            </button>
+          </p>
+        ) : (
+          <p className="auth-switch" style={{ opacity: 0.78 }}>
+            {t('login.registrationClosedNotice', { defaultValue: 'Tính năng đăng ký tài khoản mới đang tạm đóng bởi Quản trị viên.' })}
+          </p>
+        )}
       </section>
     </main>
   )

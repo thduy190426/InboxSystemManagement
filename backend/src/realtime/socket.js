@@ -1001,6 +1001,37 @@ function emitToConversation(conversationId, eventName, payload = {}) {
   io.to(getConversationRoom(conversationId)).emit(eventName, payload)
 }
 
+function emitBroadcast(eventName, payload = {}) {
+  if (!io) {
+    return
+  }
+
+  io.emit(eventName, payload)
+}
+
+async function disconnectUserSockets(userIds = [], payload = {}) {
+  if (!io) {
+    return
+  }
+
+  const uniqueIds = [...new Set(userIds.filter(Boolean))]
+  for (const uid of uniqueIds) {
+    const userRoom = getUserRoom(uid)
+    io.to(userRoom).emit('auth:force-logout', {
+      reason: payload.reason || 'session_revoked',
+      message: payload.message || 'Phiên đăng nhập của bạn đã bị thu hồi.',
+    })
+    try {
+      const sockets = await io.in(userRoom).fetchSockets()
+      for (const socketInstance of sockets) {
+        socketInstance.disconnect(true)
+      }
+    } catch {
+      io.in(userRoom).disconnectSockets(true)
+    }
+  }
+}
+
 function evictUsersFromConversation(conversationId, userIds = []) {
   if (!io) return
   const room = getConversationRoom(conversationId)
@@ -1027,6 +1058,8 @@ function getIO() {
 }
 
 module.exports = {
+  disconnectUserSockets,
+  emitBroadcast,
   emitToConversation,
   emitToUsers,
   evictUsersFromConversation,

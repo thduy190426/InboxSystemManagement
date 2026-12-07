@@ -1,7 +1,7 @@
 import { requestJson } from './apiClient'
 import i18n from '../../i18n'
 
-export type AdminUserRole = 'user' | 'agent' | 'owner'
+export type AdminUserRole = 'user' | 'agent' | 'admin' | 'owner'
 export type AdminUserStatus = 'active' | 'inactive' | 'suspended'
 
 export type AdminStats = {
@@ -9,6 +9,8 @@ export type AdminStats = {
   activeUsers: number
   suspendedUsers: number
   onlineUsers: number
+  pendingMessageReports?: number
+  pendingUserReports?: number
   alertCount: number
   userGrowth: AdminChartPoint[]
   messageVolume: AdminChartPoint[]
@@ -28,6 +30,7 @@ export type AdminUser = {
   fullName: string
   displayName: string | null
   email: string
+  phone?: string | null
   role: AdminUserRole
   status: AdminUserStatus
   presence: string
@@ -47,14 +50,25 @@ export type AdminUsersPagination = {
 }
 
 export type MessageReportStatus = 'pending' | 'reviewed' | 'dismissed'
+export type MessageReportAction = 'none' | 'delete_message' | 'lock_user'
+export type UserReportAction = 'none' | 'lock_user'
 
 export type MessageReport = {
   id: string
   status: MessageReportStatus
   reason: string | null
+  resolutionNote?: string | null
+  actionTaken?: string | null
   messageId: string
   messageText: string
   messageType: string
+  messageDeleted?: boolean
+  attachment?: {
+    fileName: string
+    mimeType: string
+    url: string | null
+    viewOnce: boolean
+  } | null
   conversationId: string
   conversationName: string
   reporter: {
@@ -66,6 +80,34 @@ export type MessageReport = {
     id: string
     name: string
     email: string
+    isActive?: boolean
+  }
+  reviewedBy: {
+    id: string
+    name: string
+  } | null
+  reviewedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type UserReport = {
+  id: string
+  status: MessageReportStatus
+  reason: string
+  notes: string | null
+  resolutionNote?: string | null
+  actionTaken?: string | null
+  reporter: {
+    id: string
+    name: string
+    email: string
+  }
+  reportedUser: {
+    id: string
+    name: string
+    email: string
+    isActive?: boolean
   }
   reviewedBy: {
     id: string
@@ -81,6 +123,11 @@ export type FetchMessageReportsResponse = {
   pagination: AdminUsersPagination
 }
 
+export type FetchUserReportsResponse = {
+  reports: UserReport[]
+  pagination: AdminUsersPagination
+}
+
 export type FetchAdminUsersParams = {
   page?: number
   limit?: number
@@ -88,6 +135,8 @@ export type FetchAdminUsersParams = {
   role?: AdminUserRole | 'all'
   status?: AdminUserStatus | 'all'
   gender?: string
+  sortBy?: 'createdAt' | 'lastLogin' | 'name' | 'role'
+  sortDir?: 'asc' | 'desc'
 }
 
 export type FetchAdminUsersResponse = {
@@ -100,12 +149,16 @@ export type UpdateAdminUserPayload = {
   fullName?: string
   displayName?: string | null
   email?: string
+  phone?: string | null
+  gender?: string | null
 }
 
 export type CreateAdminUserPayload = {
   fullName: string
   displayName?: string | null
   email: string
+  phone?: string | null
+  gender?: string | null
   password: string
   role: AdminUserRole
 }
@@ -162,6 +215,14 @@ export function fetchAdminUsers(params: FetchAdminUsersParams = {}) {
     query.set('gender', params.gender)
   }
 
+  if (params.sortBy) {
+    query.set('sortBy', params.sortBy)
+  }
+
+  if (params.sortDir) {
+    query.set('sortDir', params.sortDir)
+  }
+
   const suffix = query.toString() ? `?${query.toString()}` : ''
 
   return requestJson<FetchAdminUsersResponse>(
@@ -172,7 +233,7 @@ export function fetchAdminUsers(params: FetchAdminUsersParams = {}) {
 }
 
 export function fetchMessageReports(
-  params: { page?: number; limit?: number; status?: MessageReportStatus | 'all' } = {},
+  params: { page?: number; limit?: number; status?: MessageReportStatus | 'all'; search?: string } = {},
 ) {
   const query = new URLSearchParams()
 
@@ -188,6 +249,10 @@ export function fetchMessageReports(
     query.set('status', params.status)
   }
 
+  if (params.search?.trim()) {
+    query.set('search', params.search.trim())
+  }
+
   const suffix = query.toString() ? `?${query.toString()}` : ''
 
   return requestJson<FetchMessageReportsResponse>(
@@ -200,14 +265,68 @@ export function fetchMessageReports(
 export function updateMessageReportStatus(
   reportId: string,
   status: Exclude<MessageReportStatus, 'pending'>,
+  options?: { resolutionNote?: string; action?: MessageReportAction },
 ) {
   return requestJson<{ message: string; report: MessageReport }>(
     `/admin/message-reports/${encodeURIComponent(reportId)}`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(options?.resolutionNote ? { resolutionNote: options.resolutionNote } : {}),
+        ...(options?.action ? { action: options.action } : {}),
+      }),
     },
     i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo!' }),
+  )
+}
+
+export function fetchUserReports(
+  params: { page?: number; limit?: number; status?: MessageReportStatus | 'all'; search?: string } = {},
+) {
+  const query = new URLSearchParams()
+
+  if (params.page) {
+    query.set('page', String(params.page))
+  }
+
+  if (params.limit) {
+    query.set('limit', String(params.limit))
+  }
+
+  if (params.status && params.status !== 'all') {
+    query.set('status', params.status)
+  }
+
+  if (params.search?.trim()) {
+    query.set('search', params.search.trim())
+  }
+
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+
+  return requestJson<FetchUserReportsResponse>(
+    `/admin/user-reports${suffix}`,
+    {},
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo người dùng!' }),
+  )
+}
+
+export function updateUserReportStatus(
+  reportId: string,
+  status: Exclude<MessageReportStatus, 'pending'>,
+  options?: { resolutionNote?: string; action?: UserReportAction },
+) {
+  return requestJson<{ message: string; report: UserReport }>(
+    `/admin/user-reports/${encodeURIComponent(reportId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status,
+        ...(options?.resolutionNote ? { resolutionNote: options.resolutionNote } : {}),
+        ...(options?.action ? { action: options.action } : {}),
+      }),
+    },
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo người dùng!' }),
   )
 }
 
@@ -277,12 +396,18 @@ export type AdminUserSession = {
 
 export type AdminUserDetail = {
   user: AdminUser
+  phone?: string | null
+  bio?: string | null
+  isEmailVerified?: boolean
   twoFactorEnabled: boolean
   stats: {
     conversationsCount: number
     messagesCount: number
+    reportsAgainstCount?: number
+    reportsSubmittedCount?: number
   }
   sessions: AdminUserSession[]
+  recentAuditLogs?: AdminAuditLog[]
 }
 
 export type AdminAuditLog = {
@@ -305,9 +430,34 @@ export function fetchAdminUserDetails(userId: string) {
   )
 }
 
-export function fetchAdminAuditLogs() {
-  return requestJson<{ logs: AdminAuditLog[] }>(
-    '/admin/audit-logs',
+export function revokeAdminUserSession(userId: string, sessionId: number) {
+  return requestJson<{ message: string }>(
+    `/admin/users/${encodeURIComponent(userId)}/sessions/${sessionId}/revoke`,
+    { method: 'POST' },
+    i18n.t('api.error', { defaultValue: 'Không thể thu hồi phiên đăng nhập!' }),
+  )
+}
+
+export function revokeAllAdminUserSessions(userId: string) {
+  return requestJson<{ message: string; revokedCount: number }>(
+    `/admin/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
+    { method: 'POST' },
+    i18n.t('api.error', { defaultValue: 'Không thể đăng xuất tất cả phiên!' }),
+  )
+}
+
+export function fetchAdminAuditLogs(
+  params: { page?: number; limit?: number; action?: string; search?: string } = {},
+) {
+  const query = new URLSearchParams()
+  if (params.page) query.set('page', String(params.page))
+  if (params.limit) query.set('limit', String(params.limit))
+  if (params.action && params.action !== 'all') query.set('action', params.action)
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+
+  return requestJson<{ logs: AdminAuditLog[]; pagination: AdminUsersPagination }>(
+    `/admin/audit-logs${suffix}`,
     {},
     i18n.t('api.error', { defaultValue: 'Không thể tải nhật ký hoạt động!' }),
   )
@@ -321,8 +471,23 @@ export type AdminPlatformSystemSettings = {
 
 export type AdminPlatformModerationSettings = {
   bannedWords: string[]
+  bannedWordAction: 'mask' | 'block'
   maxAttachmentSizeMB: number
   blockedExtensions: string[]
+  autoModeration?: boolean
+}
+
+export type PublicSystemStatus = {
+  maintenanceMode: boolean
+  allowRegistration: boolean
+}
+
+export function fetchPublicSystemStatus() {
+  return requestJson<{ settings: PublicSystemStatus }>(
+    '/system/status',
+    { auth: false },
+    i18n.t('api.error', { defaultValue: 'Không thể tải trạng thái hệ thống!' }),
+  )
 }
 
 export function fetchAdminSystemSettings() {
