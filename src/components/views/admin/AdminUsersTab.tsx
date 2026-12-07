@@ -1,22 +1,54 @@
 import { useMemo } from 'react';
-import { Users, Loader2, Download, Plus, Lock, Unlock, Trash2, X, Edit2, CheckCircle2 } from 'lucide-react';
+import {
+  Users,
+  Loader2,
+  Download,
+  Plus,
+  Lock,
+  Unlock,
+  Trash2,
+  X,
+  Edit2,
+  CheckCircle2,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+} from 'lucide-react';
 import type { AdminUser, AdminUserRole, AdminUserStatus, AdminUsersPagination } from '../../../services/api/adminApi';
-import { getRoleLabel, getUserStatusFilterLabel, getGenderFilterLabel, getStatusLabel, getGenderLabel, formatLastLogin, USER_GENDERS, USER_ROLES, USER_STATUSES, type UserGenderFilter } from './AdminUtils';
+import {
+  getRoleLabel,
+  getUserStatusFilterLabel,
+  getGenderFilterLabel,
+  getStatusLabel,
+  getGenderLabel,
+  formatLastLogin,
+  USER_GENDERS,
+  USER_ROLES,
+  USER_STATUSES,
+  type UserGenderFilter,
+} from './AdminUtils';
 import { AvatarFallback } from '../../ui/AvatarFallback';
+
+export type UserSortField = 'createdAt' | 'lastLogin' | 'name' | 'role';
 
 type Props = {
   users: AdminUser[];
   isUsersLoading: boolean;
+  isExporting?: boolean;
   selectedUsers: AdminUser[];
   selectedUserIds: Set<string>;
   selectableUserIds: string[];
   isAllCurrentPageSelected: boolean;
+  canMutateUser: (user: AdminUser) => boolean;
   roleFilter: AdminUserRole | 'all';
   statusFilter: AdminUserStatus | 'all';
   genderFilter: UserGenderFilter;
   hasUserFilters: boolean;
   pagination: AdminUsersPagination;
   page: number;
+  sortBy: UserSortField;
+  sortDir: 'asc' | 'desc';
+  onSortChange: (field: UserSortField) => void;
   busyBulkAction: 'lock' | 'unlock' | 'delete' | null;
   busyLockUserId: string | null;
   debouncedSearch: string;
@@ -37,49 +69,86 @@ type Props = {
   createEditState: (user: AdminUser) => any;
   openLockDialog: (user: AdminUser) => void;
   openDeleteDialog: (user: AdminUser) => void;
-  isLoading: boolean;
   t: any;
   formatNumber: (n: number) => string;
   onSelectUser?: (user: AdminUser) => void;
 };
 
 export function AdminUsersTab({
-  users, isUsersLoading, selectedUsers, selectedUserIds, isAllCurrentPageSelected,
-  roleFilter, statusFilter, genderFilter, hasUserFilters, pagination, page, busyBulkAction,
-  busyLockUserId, debouncedSearch,
-  setRoleFilter, setStatusFilter, setGenderFilter, setPage, refreshUsers, handleExportUsers,
-  setCreateUser, emptyCreateUser, handleUserFilterChange, openBulkLockDialog, openBulkDeleteDialog,
-  toggleCurrentPageSelection, toggleUserSelection, setEditUser, createEditState, openLockDialog,
-  openDeleteDialog, isLoading, t, formatNumber, onSelectUser
+  users,
+  isUsersLoading,
+  isExporting = false,
+  selectedUsers,
+  selectedUserIds,
+  selectableUserIds,
+  isAllCurrentPageSelected,
+  canMutateUser,
+  roleFilter,
+  statusFilter,
+  genderFilter,
+  hasUserFilters,
+  pagination,
+  page,
+  sortBy,
+  sortDir,
+  onSortChange,
+  busyBulkAction,
+  busyLockUserId,
+  debouncedSearch,
+  setRoleFilter,
+  setStatusFilter,
+  setGenderFilter,
+  setPage,
+  refreshUsers,
+  handleExportUsers,
+  setCreateUser,
+  emptyCreateUser,
+  handleUserFilterChange,
+  openBulkLockDialog,
+  openBulkDeleteDialog,
+  toggleCurrentPageSelection,
+  toggleUserSelection,
+  setEditUser,
+  createEditState,
+  openLockDialog,
+  openDeleteDialog,
+  t,
+  formatNumber,
+  onSelectUser,
 }: Props) {
-const tableContent = useMemo(() => {
+  const renderSortIcon = (field: UserSortField) => {
+    if (sortBy !== field) return <ArrowUpDown size={13} style={{ opacity: 0.45 }} />;
+    return sortDir === 'asc' ? <ArrowUp size={13} /> : <ArrowDown size={13} />;
+  };
+
+  const tableContent = useMemo(() => {
     if (isUsersLoading) {
       return Array.from({ length: 5 }).map((_, i) => (
         <tr key={i} className="skeleton-row">
-          <td data-label={t('selectUserLabel')}><div className="skeleton skeleton-icon"></div></td>
+          <td data-label={t('selectUserLabel')}><div className="skeleton skeleton-icon" /></td>
           <td data-label={t('colUser')}>
             <div className="user-cell">
-              <div className="skeleton skeleton-avatar"></div>
+              <div className="skeleton skeleton-avatar" />
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div className="skeleton skeleton-text" style={{ width: '120px', height: '16px' }}></div>
-                <div className="skeleton skeleton-text" style={{ width: '160px', height: '12px' }}></div>
+                <div className="skeleton skeleton-text" style={{ width: '120px', height: '16px' }} />
+                <div className="skeleton skeleton-text" style={{ width: '160px', height: '12px' }} />
               </div>
             </div>
           </td>
-          <td data-label={t('colRole')}><div className="skeleton skeleton-text" style={{ width: '80px', height: '24px', borderRadius: '12px' }}></div></td>
-          <td data-label={t('colAccount')}><div className="skeleton skeleton-text" style={{ width: '100px', height: '24px', borderRadius: '12px' }}></div></td>
-          <td data-label={t('colGender')}><div className="skeleton skeleton-text" style={{ width: '60px', height: '16px' }}></div></td>
-          <td data-label={t('colCreatedAt')}><div className="skeleton skeleton-text" style={{ width: '120px', height: '16px' }}></div></td>
-          <td data-label={t('colLastLogin')}><div className="skeleton skeleton-text" style={{ width: '140px', height: '16px' }}></div></td>
+          <td data-label={t('colRole')}><div className="skeleton skeleton-text" style={{ width: '80px', height: '24px', borderRadius: '12px' }} /></td>
+          <td data-label={t('colAccount')}><div className="skeleton skeleton-text" style={{ width: '100px', height: '24px', borderRadius: '12px' }} /></td>
+          <td data-label={t('colGender')}><div className="skeleton skeleton-text" style={{ width: '60px', height: '16px' }} /></td>
+          <td data-label={t('colCreatedAt')}><div className="skeleton skeleton-text" style={{ width: '120px', height: '16px' }} /></td>
+          <td data-label={t('colLastLogin')}><div className="skeleton skeleton-text" style={{ width: '140px', height: '16px' }} /></td>
           <td data-label={t('colActions')} onClick={(e) => e.stopPropagation()}>
             <div className="action-buttons">
-              <div className="skeleton skeleton-icon"></div>
-              <div className="skeleton skeleton-icon"></div>
-              <div className="skeleton skeleton-icon"></div>
+              <div className="skeleton skeleton-icon" />
+              <div className="skeleton skeleton-icon" />
+              <div className="skeleton skeleton-icon" />
             </div>
           </td>
         </tr>
-      ))
+      ));
     }
 
     if (users.length === 0) {
@@ -91,19 +160,21 @@ const tableContent = useMemo(() => {
             </div>
           </td>
         </tr>
-      )
+      );
     }
 
     return users.map((user) => {
-      const isLocked = !user.isActive
-      const isLockBusy = busyLockUserId === user.id
+      const isLocked = !user.isActive;
+      const isLockBusy = busyLockUserId === user.id;
+      const mutable = canMutateUser(user);
 
       return (
-        <tr key={user.id} className="admin-user-row clickable" onClick={() => onSelectUser?.(user)} style={{ cursor: "pointer" }}>
+        <tr key={user.id} className="admin-user-row clickable" onClick={() => onSelectUser?.(user)} style={{ cursor: 'pointer' }}>
           <td className="admin-select-cell" data-label={t('selectUserLabel')} onClick={(e) => e.stopPropagation()}>
             <input
               aria-label={t('selectUserAria', { name: user.name })}
               checked={selectedUserIds.has(user.id)}
+              disabled={!mutable}
               type="checkbox"
               onChange={(event) => toggleUserSelection(user.id, event.target.checked)}
             />
@@ -119,7 +190,7 @@ const tableContent = useMemo(() => {
           </td>
           <td data-label={t('colRole')}>
             <span className={`role-badge role-${user.role}`}>
-              {user.role}
+              {getRoleLabel(user.role, t)}
             </span>
           </td>
           <td data-label={t('colAccount')}>
@@ -142,7 +213,7 @@ const tableContent = useMemo(() => {
               </button>
               <button
                 className={isLocked ? 'text-success' : 'text-warning'}
-                disabled={isLockBusy}
+                disabled={isLockBusy || !mutable}
                 title={isLocked ? t('unlockAccountTitle') : t('lockAccountTitle')}
                 type="button"
                 onClick={() => openLockDialog(user)}
@@ -152,6 +223,7 @@ const tableContent = useMemo(() => {
               <button
                 title={t('deleteTitle')}
                 className="text-danger"
+                disabled={!mutable}
                 type="button"
                 onClick={() => openDeleteDialog(user)}
               >
@@ -160,147 +232,177 @@ const tableContent = useMemo(() => {
             </div>
           </td>
         </tr>
-      )
-    })
-  }, [busyLockUserId, debouncedSearch, isUsersLoading, onSelectUser, selectedUserIds, users])
+      );
+    });
+  }, [
+    busyLockUserId,
+    canMutateUser,
+    createEditState,
+    debouncedSearch,
+    isUsersLoading,
+    onSelectUser,
+    openDeleteDialog,
+    openLockDialog,
+    selectedUserIds,
+    setEditUser,
+    t,
+    toggleUserSelection,
+    users,
+  ]);
 
   return (
-      <div className="admin-content-section">
-        <div className="section-header">
-          <h2>{t('userListSection')}</h2>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn-secondary" disabled={isUsersLoading} onClick={() => void refreshUsers(true)} type="button" style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--surface-hover)', padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', color: 'var(--text)', cursor: 'pointer' }}>
-              {isUsersLoading ? <Loader2 size={15} /> : <Users size={15} />}
-              {t('refreshBtn')}
-            </button>
-            <button className="btn-secondary" onClick={handleExportUsers} type="button" style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--surface-hover)', padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', color: 'var(--text)', cursor: 'pointer' }}>
-              <Download size={15} />
-              {selectedUsers.length > 0 ? t('exportSelectedBtn') : t('exportCSVBtn')}
-            </button>
-            <button className="btn-primary" onClick={() => setCreateUser(emptyCreateUser)} type="button">
-              <Plus size={16} />
-              {t('addUserBtn')}
-            </button>
-          </div>
-        </div>
-
-        <div className="admin-user-toolbar">
-          <div className="admin-user-filters">
-            <label>
-              <span>{t('roleFilterLabel')}</span>
-              <select
-                value={roleFilter}
-                onChange={(event) => handleUserFilterChange(setRoleFilter, event.target.value as AdminUserRole | 'all')}
-              >
-                {USER_ROLES.map((role) => (
-                  <option key={role} value={role}>{getRoleLabel(role, t)}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>{t('accountFilterLabel')}</span>
-              <select
-                value={statusFilter}
-                onChange={(event) => handleUserFilterChange(setStatusFilter, event.target.value as AdminUserStatus | 'all')}
-              >
-                {USER_STATUSES.map((status) => (
-                  <option key={status} value={status}>{getUserStatusFilterLabel(status, t)}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>{t('genderFilterLabel')}</span>
-              <select
-                value={genderFilter}
-                onChange={(event) => handleUserFilterChange(setGenderFilter, event.target.value as UserGenderFilter)}
-              >
-                {USER_GENDERS.map((gender) => (
-                  <option key={gender} value={gender}>{getGenderFilterLabel(gender, t)}</option>
-                ))}
-              </select>
-            </label>
-            <button
-              disabled={!hasUserFilters}
-              type="button"
-              onClick={() => {
-                setRoleFilter('all')
-                setStatusFilter('all')
-                setGenderFilter('all')
-                setPage(1)
-              }}
-            >
-              <X size={14} />
-              {t('clearFiltersBtn')}
-            </button>
-          </div>
-
-          <div className="admin-bulk-actions">
-            <span>{t('selectedUsersCount', { count: selectedUsers.length })}</span>
-            <button disabled={selectedUsers.length === 0 || Boolean(busyBulkAction)} type="button" onClick={() => openBulkLockDialog(true)}>
-              {busyBulkAction === 'lock' ? <Loader2 size={14} /> : <Lock size={14} />}
-              {t('lockSelectedBtn')}
-            </button>
-            <button disabled={selectedUsers.length === 0 || Boolean(busyBulkAction)} type="button" onClick={() => openBulkLockDialog(false)}>
-              {busyBulkAction === 'unlock' ? <Loader2 size={14} /> : <Unlock size={14} />}
-              {t('unlockSelectedBtn')}
-            </button>
-            <button className="is-danger" disabled={selectedUsers.length === 0 || Boolean(busyBulkAction)} type="button" onClick={openBulkDeleteDialog}>
-              {busyBulkAction === 'delete' ? <Loader2 size={14} /> : <Trash2 size={14} />}
-              {t('deleteSelectedBtn')}
-            </button>
-          </div>
-        </div>
-
-        <div className="admin-table-wrapper">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th className="admin-select-cell">
-                  <input
-                    aria-label={t('selectAllUsersAria')}
-                    checked={isAllCurrentPageSelected}
-                    disabled={users.length === 0}
-                    type="checkbox"
-                    onChange={(event) => toggleCurrentPageSelection(event.target.checked)}
-                  />
-                </th>
-                <th>{t('colUser')}</th>
-                <th>{t('colRole')}</th>
-                <th>{t('colAccount')}</th>
-                <th>{t('colGender')}</th>
-                <th>{t('colCreatedAt')}</th>
-                <th>{t('colLastLogin')}</th>
-                <th>{t('colActions')}</th>
-              </tr>
-            </thead>
-            <tbody>{tableContent}</tbody>
-          </table>
-        </div>
-
-        <div className="admin-pagination">
-          <span>
-            {isLoading ? t('loadingTxt') : t('usersCount', { count: formatNumber(pagination.total) })}
-          </span>
-          <div>
-            <button
-              disabled={isUsersLoading || page <= 1}
-              type="button"
-              onClick={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
-            >
-              {t('prevBtn')}
-            </button>
-            <span>
-              {t('pageIndicator', { page: pagination.page, totalPages: pagination.totalPages })}
-            </span>
-            <button
-              disabled={isUsersLoading || page >= pagination.totalPages}
-              type="button"
-              onClick={() => setPage((currentPage) => currentPage + 1)}
-            >
-              {t('nextBtn')}
-            </button>
-          </div>
+    <div className="admin-content-section">
+      <div className="section-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <h2>{t('userListSection')}</h2>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button className="btn-secondary" disabled={isUsersLoading} onClick={() => void refreshUsers(true)} type="button">
+            {isUsersLoading ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />}
+            {t('refreshBtn')}
+          </button>
+          <button className="btn-secondary" disabled={isExporting || isUsersLoading} onClick={handleExportUsers} type="button">
+            {isExporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+            {selectedUsers.length > 0 ? t('exportSelectedBtn') : t('exportCSVBtn')}
+          </button>
+          <button className="btn-primary" onClick={() => setCreateUser(emptyCreateUser)} type="button">
+            <Plus size={16} />
+            {t('addUserBtn')}
+          </button>
         </div>
       </div>
+
+      <div className="admin-user-toolbar">
+        <div className="admin-user-filters">
+          <label>
+            <span>{t('roleFilterLabel')}</span>
+            <select
+              value={roleFilter}
+              onChange={(event) => handleUserFilterChange(setRoleFilter, event.target.value as AdminUserRole | 'all')}
+            >
+              {USER_ROLES.map((role) => (
+                <option key={role} value={role}>{getRoleLabel(role, t)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>{t('accountFilterLabel')}</span>
+            <select
+              value={statusFilter}
+              onChange={(event) => handleUserFilterChange(setStatusFilter, event.target.value as AdminUserStatus | 'all')}
+            >
+              {USER_STATUSES.map((status) => (
+                <option key={status} value={status}>{getUserStatusFilterLabel(status, t)}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>{t('genderFilterLabel')}</span>
+            <select
+              value={genderFilter}
+              onChange={(event) => handleUserFilterChange(setGenderFilter, event.target.value as UserGenderFilter)}
+            >
+              {USER_GENDERS.map((gender) => (
+                <option key={gender} value={gender}>{getGenderFilterLabel(gender, t)}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            disabled={!hasUserFilters}
+            type="button"
+            onClick={() => {
+              setRoleFilter('all');
+              setStatusFilter('all');
+              setGenderFilter('all');
+              setPage(1);
+            }}
+          >
+            <X size={14} />
+            {t('clearFiltersBtn')}
+          </button>
+        </div>
+
+        <div className="admin-bulk-actions">
+          <span>{t('selectedUsersCount', { count: selectedUsers.length })}</span>
+          <button disabled={selectedUsers.length === 0 || Boolean(busyBulkAction)} type="button" onClick={() => openBulkLockDialog(true)}>
+            {busyBulkAction === 'lock' ? <Loader2 size={14} /> : <Lock size={14} />}
+            {t('lockSelectedBtn')}
+          </button>
+          <button disabled={selectedUsers.length === 0 || Boolean(busyBulkAction)} type="button" onClick={() => openBulkLockDialog(false)}>
+            {busyBulkAction === 'unlock' ? <Loader2 size={14} /> : <Unlock size={14} />}
+            {t('unlockSelectedBtn')}
+          </button>
+          <button className="is-danger" disabled={selectedUsers.length === 0 || Boolean(busyBulkAction)} type="button" onClick={openBulkDeleteDialog}>
+            {busyBulkAction === 'delete' ? <Loader2 size={14} /> : <Trash2 size={14} />}
+            {t('deleteSelectedBtn')}
+          </button>
+        </div>
+      </div>
+
+      <div className="admin-table-wrapper">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th className="admin-select-cell">
+                <input
+                  aria-label={t('selectAllUsersAria')}
+                  checked={isAllCurrentPageSelected}
+                  disabled={selectableUserIds.length === 0}
+                  type="checkbox"
+                  onChange={(event) => toggleCurrentPageSelection(event.target.checked)}
+                />
+              </th>
+              <th>
+                <button type="button" className="admin-sort-btn" onClick={() => onSortChange('name')}>
+                  {t('colUser')} {renderSortIcon('name')}
+                </button>
+              </th>
+              <th>
+                <button type="button" className="admin-sort-btn" onClick={() => onSortChange('role')}>
+                  {t('colRole')} {renderSortIcon('role')}
+                </button>
+              </th>
+              <th>{t('colAccount')}</th>
+              <th>{t('colGender')}</th>
+              <th>
+                <button type="button" className="admin-sort-btn" onClick={() => onSortChange('createdAt')}>
+                  {t('colCreatedAt')} {renderSortIcon('createdAt')}
+                </button>
+              </th>
+              <th>
+                <button type="button" className="admin-sort-btn" onClick={() => onSortChange('lastLogin')}>
+                  {t('colLastLogin')} {renderSortIcon('lastLogin')}
+                </button>
+              </th>
+              <th>{t('colActions')}</th>
+            </tr>
+          </thead>
+          <tbody>{tableContent}</tbody>
+        </table>
+      </div>
+
+      <div className="admin-pagination">
+        <span>
+          {isUsersLoading ? t('loadingTxt') : t('usersCount', { count: formatNumber(pagination.total) as unknown as number })}
+        </span>
+        <div>
+          <button
+            disabled={isUsersLoading || page <= 1}
+            type="button"
+            onClick={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
+          >
+            {t('prevBtn')}
+          </button>
+          <span>
+            {t('pageIndicator', { page: pagination.page, totalPages: pagination.totalPages })}
+          </span>
+          <button
+            disabled={isUsersLoading || page >= pagination.totalPages}
+            type="button"
+            onClick={() => setPage((currentPage) => currentPage + 1)}
+          >
+            {t('nextBtn')}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

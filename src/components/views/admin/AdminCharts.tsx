@@ -5,7 +5,7 @@ import { formatNumber, formatChartLabel } from './AdminUtils';
 export function getTimeSubtitle(timeFilter: string, t: any) {
   if (timeFilter === '7days') return t('last7DaysLabel', { defaultValue: '7 ngày gần nhất' })
   if (timeFilter === '30days') return t('last30DaysLabel', { defaultValue: '30 ngày gần nhất' })
-  return t('allTimeLabel', { defaultValue: 'Toàn bộ thời gian (90 ngày)' })
+  return t('allTimeLabel', { defaultValue: '90 ngày gần nhất' })
 }
 
 export function TrendLineChart({
@@ -95,11 +95,11 @@ export function DistributionChart({
     return <div className="admin-chart-placeholder">{t('chartNoData')}</div>
   }
 
-  const COLORS = tone === 'primary' 
-    ? ['#14b8a6', '#0f766e', '#042f2e', '#99f6e4', '#5eead4'] 
+  const COLORS = tone === 'primary'
+    ? ['#14b8a6', '#0d9488', '#06b6d4', '#34d399', '#5eead4']
     : tone === 'orange'
-    ? ['#f59e0b', '#b45309', '#78350f', '#fde68a', '#fcd34d']
-    : ['#3b82f6', '#1d4ed8', '#1e3a8a', '#bfdbfe', '#93c5fd']
+    ? ['#f59e0b', '#ea580c', '#fbbf24', '#fb923c', '#fde68a']
+    : ['#3b82f6', '#2563eb', '#6366f1', '#60a5fa', '#93c5fd']
 
   const formattedData = data.map(d => ({ ...d, label: formatChartLabel(d.label, t) }))
 
@@ -109,8 +109,8 @@ export function DistributionChart({
         <RechartsPieChart>
           <Tooltip 
             contentStyle={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)', borderRadius: '12px', color: 'var(--text)', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }}
-            itemStyle={{ fontWeight: 'bold' }}
-            formatter={(value: any) => [formatNumber(Number(value)), t('countLabel')]}
+            itemStyle={{ color: 'var(--text)', fontWeight: 'bold' }}
+            formatter={(value: any, name: any) => [formatNumber(Number(value)), String(name || t('countLabel'))]}
           />
           <Legend 
             wrapperStyle={{ fontSize: '12px', color: 'var(--muted)', paddingTop: '10px' }} 

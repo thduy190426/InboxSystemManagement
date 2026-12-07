@@ -1,8 +1,9 @@
-import { USER_ROLES, USER_STATUSES, USER_GENDERS, type UserGenderFilter, formatNumber, getErrorMessage, formatReportTime, getReportStatusLabel, getStatusLabel, getGenderLabel } from './admin/AdminUtils';
-import { AdminUsersTab } from './admin/AdminUsersTab';
+import { USER_ROLES, USER_STATUSES, USER_GENDERS, type UserGenderFilter, formatNumber, getErrorMessage, getStatusLabel, getGenderLabel } from './admin/AdminUtils';
+import { AdminUsersTab, type UserSortField } from './admin/AdminUsersTab';
 import { TrendLineChart, DistributionChart, getTimeSubtitle } from './admin/AdminCharts';
 import { AdminUserDrawer } from './admin/AdminUserDrawer';
 import { AdminAuditLogsTab } from './admin/AdminAuditLogsTab';
+import { AdminReportsSection } from './admin/AdminReportsSection';
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ModerationPanel } from '../panels/ModerationPanel'
 import {
@@ -10,24 +11,23 @@ import {
   AlertCircle,
   BarChart3,
   CheckCircle2,
-
+  Eye,
+  EyeOff,
   Flag,
   KeyRound,
   Lock,
   Loader2,
   Mail,
   MessageSquare,
+  Phone,
   PieChart,
-
+  Radio,
   Search,
   ShieldCheck,
-
   Unlock,
   UserPlus,
   Users,
   X,
-  XCircle,
-  Download,
   Filter,
   FileText,
 } from 'lucide-react'
@@ -36,19 +36,19 @@ import {
   createAdminUser,
   deleteUser,
   fetchAdminStats,
+  fetchAdminUserDetails,
   fetchAdminUsers,
-  fetchMessageReports,
   lockAdminUser,
   unlockAdminUser,
   updateAdminUser,
-  updateMessageReportStatus,
-  type AdminStats,  type AdminUser,
+  type AdminStats,
+  type AdminUser,
   type AdminUserRole,
   type AdminUserStatus,
   type AdminUsersPagination,
-  type MessageReport,
   type MessageReportStatus,
 } from '../../services/api/adminApi'
+import { ApiRequestError } from '../../services/api/apiClient'
 import type { AuthUser } from '../../services/api/authApi'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { useTranslation } from 'react-i18next'
@@ -64,6 +64,8 @@ type EditUserState = {
   fullName: string
   displayName: string
   email: string
+  phone: string
+  gender: string
   role: AdminUserRole
 }
 
@@ -71,12 +73,15 @@ type CreateUserState = {
   fullName: string
   displayName: string
   email: string
+  phone: string
+  gender: string
   password: string
   role: AdminUserRole
 }
 
+const ROLE_RANK: Record<string, number> = { user: 1, agent: 2, admin: 3, owner: 4 }
+
 const USER_PAGE_SIZE = 20
-const REPORT_PAGE_SIZE = 10
 const EDIT_EXIT_DURATION_MS = 140
 
 export type AdminTab = 'dashboard' | 'users' | 'moderation' | 'audit'
@@ -101,11 +106,11 @@ const emptyCreateUser: CreateUserState = {
   fullName: '',
   displayName: '',
   email: '',
+  phone: '',
+  gender: 'unknown',
   password: '',
   role: 'user',
 }
-
-
 
 function createEditState(user: AdminUser): EditUserState {
   return {
@@ -113,6 +118,8 @@ function createEditState(user: AdminUser): EditUserState {
     fullName: user.fullName,
     displayName: user.displayName || '',
     email: user.email,
+    phone: user.phone || '',
+    gender: user.gender || 'unknown',
     role: user.role,
   }
 }
@@ -203,7 +210,6 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   const [genderFilter, setGenderFilter] = useState<UserGenderFilter>(initialQueryParams.gender)
   const [stats, setStats] = useState<AdminStats>(emptyStats)
   const [users, setUsers] = useState<AdminUser[]>([])
-  const [reports, setReports] = useState<MessageReport[]>([])
   const [pagination, setPagination] = useState<AdminUsersPagination>({
     page: 1,
     limit: USER_PAGE_SIZE,
@@ -212,11 +218,9 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   })
   const [isStatsLoading, setIsStatsLoading] = useState(true)
   const [isUsersLoading, setIsUsersLoading] = useState(true)
-  const [isReportsLoading, setIsReportsLoading] = useState(true)
   const [reportStatus, setReportStatus] = useState<MessageReportStatus | 'all'>(
     initialQueryParams.reportStatus,
   )
-  const [busyReportId, setBusyReportId] = useState<string | null>(null)
   const [page, setPage] = useState(initialQueryParams.page)
   const [pageError, setPageError] = useState<string | null>(null)
   const [editUser, setEditUser] = useState<EditUserState | null>(null)
@@ -225,6 +229,12 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   const [isEditExiting, setIsEditExiting] = useState(false)
   const [isSavingUser, setIsSavingUser] = useState(false)
   const [isCreatingUser, setIsCreatingUser] = useState(false)
+  const [isExportingUsers, setIsExportingUsers] = useState(false)
+  const [showCreatePassword, setShowCreatePassword] = useState(false)
+  const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({})
+  const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({})
+  const [sortBy, setSortBy] = useState<UserSortField>('createdAt')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
   const [busyLockUserId, setBusyLockUserId] = useState<string | null>(null)
   const [busyBulkAction, setBusyBulkAction] = useState<'lock' | 'unlock' | 'delete' | null>(null)
   const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(() => new Set())
@@ -233,29 +243,99 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   const hasMountedSearchEffectRef = useRef(false)
   const suppressSearchEffectRef = useRef(false)
 
-  const isLoading = isStatsLoading || isUsersLoading
+  const actorRank = ROLE_RANK[currentUser?.role || ''] || 0
+  const canMutateUser = (user: AdminUser) =>
+    user.id !== currentUser?.id && (ROLE_RANK[user.role] || 0) < actorRank
+
   const selectedUsers = useMemo(
-    () => users.filter((user) => selectedUserIds.has(user.id)),
-    [selectedUserIds, users],
+    () => users.filter((user) => selectedUserIds.has(user.id) && canMutateUser(user)),
+    [selectedUserIds, users, currentUser?.id, actorRank],
   )
-  const selectableUserIds = useMemo(() => users.map((user) => user.id), [users])
+  const selectableUserIds = useMemo(
+    () => users.filter((user) => canMutateUser(user)).map((user) => user.id),
+    [users, currentUser?.id, actorRank],
+  )
   const isAllCurrentPageSelected =
     selectableUserIds.length > 0 && selectableUserIds.every((userId) => selectedUserIds.has(userId))
   const hasUserFilters = roleFilter !== 'all' || statusFilter !== 'all' || genderFilter !== 'all'
 
-  const handleExportUsers = () => {
-    const sourceUsers = selectedUsers.length > 0 ? selectedUsers : users
-    const headers = ['ID', t('colUser'), t('displayNameLabel'), t('emailLabel'), t('colRole'), t('colAccount'), t('colGender'), t('colLastLogin'), t('colCreatedAt')]
-    const data = sourceUsers.map(u => [u.id, u.fullName, u.displayName, u.email, u.role, getStatusLabel(u.status, t), getGenderLabel(u.gender, t), u.lastLogin, u.createdAt])
-    exportToCSV('users_export.csv', headers, data)
-    pushToast?.(selectedUsers.length > 0 ? t('exportSelectedUsersSuccess', { count: selectedUsers.length }) : t('exportUsersSuccess'), 'info')
+  const handleSortChange = (field: UserSortField) => {
+    if (sortBy === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortBy(field)
+      setSortDir(field === 'name' || field === 'role' ? 'asc' : 'desc')
+    }
+    setPage(1)
   }
 
-  const handleExportReports = () => {
-    const headers = ['ID', t('reporterCol'), t('contentPreviewCol'), t('reasonCol'), t('colAccount'), t('reportedAtCol')]
-    const data = reports.map(r => [r.id, r.reporter.name, r.messageText.substring(0, 50), r.reason, r.status, r.createdAt])
-    exportToCSV('reports_export.csv', headers, data)
-    pushToast?.(t('exportReportsSuccess'), 'info')
+  const handleExportUsers = async () => {
+    const headers = [
+      'ID',
+      t('colUser'),
+      t('displayNameLabel'),
+      t('emailLabel'),
+      t('phoneLabel', { defaultValue: 'Số điện thoại' }),
+      t('colRole'),
+      t('colAccount'),
+      t('colGender'),
+      t('colLastLogin'),
+      t('colCreatedAt'),
+    ]
+
+    let sourceUsers = selectedUsers
+    if (sourceUsers.length === 0) {
+      if (pagination.total <= users.length) {
+        sourceUsers = users
+      } else {
+        setIsExportingUsers(true)
+        try {
+          const allCollected: AdminUser[] = []
+          const totalExportPages = Math.min(10, Math.ceil(pagination.total / 100))
+          for (let p = 1; p <= totalExportPages; p += 1) {
+            const res = await fetchAdminUsers({
+              page: p,
+              limit: 100,
+              search: debouncedSearch,
+              role: roleFilter,
+              status: statusFilter,
+              gender: genderFilter,
+              sortBy,
+              sortDir,
+            })
+            allCollected.push(...res.users)
+            if (p >= res.pagination.totalPages) break
+          }
+          sourceUsers = allCollected
+        } catch (error) {
+          pushToast?.(getErrorMessage(error, t('usersLoadErr')), 'error')
+          setIsExportingUsers(false)
+          return
+        } finally {
+          setIsExportingUsers(false)
+        }
+      }
+    }
+
+    const data = sourceUsers.map((u) => [
+      u.id,
+      u.fullName,
+      u.displayName,
+      u.email,
+      u.phone || '',
+      u.role,
+      getStatusLabel(u.status, t),
+      getGenderLabel(u.gender, t),
+      u.lastLogin,
+      u.createdAt,
+    ])
+    exportToCSV('users_export.csv', headers, data)
+    pushToast?.(
+      selectedUsers.length > 0
+        ? t('exportSelectedUsersSuccess', { count: selectedUsers.length })
+        : t('exportUsersSuccess'),
+      'info',
+    )
   }
 
   useEffect(() => {
@@ -299,6 +379,21 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
     return () => window.clearTimeout(timer)
   }, [editUser, visibleEditUser])
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (createUser && !isCreatingUser) {
+        setCreateUser(null)
+        setCreateFieldErrors({})
+      } else if (editUser && !isSavingUser && !isEditExiting) {
+        setEditUser(null)
+        setEditFieldErrors({})
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [createUser, editUser, isCreatingUser, isEditExiting, isSavingUser])
 
   useEffect(() => {
     if (!hasMountedSearchEffectRef.current) {
@@ -382,6 +477,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           role: roleFilter,
           status: statusFilter,
           gender: genderFilter,
+          sortBy,
+          sortDir,
         })
 
         if (isMounted) {
@@ -409,113 +506,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     return () => {
       isMounted = false
     }
-  }, [debouncedSearch, genderFilter, page, pushToast, roleFilter, statusFilter])
-
-  useEffect(() => {
-    let isMounted = true
-
-    async function loadReports() {
-      setIsReportsLoading(true)
-
-      try {
-        const response = await fetchMessageReports({
-          page: 1,
-          limit: REPORT_PAGE_SIZE,
-          status: reportStatus,
-        })
-
-        if (isMounted) {
-          setReports(response.reports)
-          setPageError(null)
-        }
-      } catch (error) {
-        const message = getErrorMessage(error, t('reportsLoadErr'))
-
-        if (isMounted) {
-          setReports([])
-          setPageError(message)
-          pushToast?.(message, 'error')
-        }
-      } finally {
-        if (isMounted) {
-          setIsReportsLoading(false)
-        }
-      }
-    }
-
-    void loadReports()
-
-    return () => {
-      isMounted = false
-    }
-  }, [pushToast, reportStatus])
-
-  const reportsContent = useMemo(() => {
-    if (isReportsLoading) {
-      return Array.from({ length: 3 }).map((_, i) => (
-        <article className="message-report-row" key={`skeleton-${i}`}>
-          <div className="message-report-main">
-            <div className="message-report-topline">
-              <div className="skeleton skeleton-text" style={{ width: '80px', height: '20px', borderRadius: '10px' }}></div>
-              <div className="skeleton skeleton-text" style={{ width: '100px', height: '12px' }}></div>
-            </div>
-            <div className="skeleton skeleton-text" style={{ width: '120px', height: '16px', margin: '8px 0' }}></div>
-            <div className="skeleton skeleton-text" style={{ width: '100%', height: '16px', marginBottom: '8px' }}></div>
-            <div className="skeleton skeleton-text" style={{ width: '80%', height: '16px' }}></div>
-          </div>
-          <div className="message-report-actions">
-            <div className="skeleton skeleton-text" style={{ width: '80px', height: '32px', borderRadius: '6px' }}></div>
-            <div className="skeleton skeleton-text" style={{ width: '80px', height: '32px', borderRadius: '6px' }}></div>
-          </div>
-        </article>
-      ))
-    }
-
-    if (reports.length === 0) {
-      return (
-        <div className="admin-empty-row">
-          {reportStatus === 'pending' ? t('noPendingReports') : t('noMatchingReports')}
-        </div>
-      )
-    }
-
-    return reports.map((report) => (
-      <article className="message-report-row" key={report.id}>
-        <div className="message-report-main">
-          <div className="message-report-topline">
-            <span className={`report-status-badge status-${report.status}`}>
-              {getReportStatusLabel(report.status, t)}
-            </span>
-            <small>{formatReportTime(report.createdAt, t)}</small>
-          </div>
-          <strong>{report.reportedUser.name}</strong>
-          <p>{report.messageText || `[${report.messageType}]`}</p>
-          <small>
-            {t('reportedBy', { reporter: report.reporter.name, conversation: report.conversationName })}
-          </small>
-        </div>
-        <div className="message-report-actions">
-          <button
-            disabled={busyReportId === report.id || report.status === 'reviewed'}
-            onClick={() => void handleUpdateReportStatus(report, 'reviewed')}
-            type="button"
-          >
-            {busyReportId === report.id ? <Loader2 size={15} /> : <CheckCircle2 size={15} />}
-            {t('actionReview')}
-          </button>
-          <button
-            disabled={busyReportId === report.id || report.status === 'dismissed'}
-            onClick={() => void handleUpdateReportStatus(report, 'dismissed')}
-            type="button"
-          >
-            <XCircle size={15} />
-            {t('actionDismiss')}
-          </button>
-        </div>
-      </article>
-    ))
-  }, [busyReportId, isReportsLoading, reportStatus, reports])
-
+  }, [debouncedSearch, genderFilter, page, pushToast, roleFilter, sortBy, sortDir, statusFilter])
 
   async function refreshStats() {
     try {
@@ -525,17 +516,19 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     }
   }
 
-  async function refreshReports() {
+  async function handleOpenUserById(publicId: string) {
+    const inList = users.find((item) => item.id === publicId)
+    if (inList) {
+      setSelectedDetailUser(inList)
+      setIsDrawerOpen(true)
+      return
+    }
     try {
-      const response = await fetchMessageReports({
-        page: 1,
-        limit: REPORT_PAGE_SIZE,
-        status: reportStatus,
-      })
-
-      setReports(response.reports)
+      const detail = await fetchAdminUserDetails(publicId)
+      setSelectedDetailUser(detail.user)
+      setIsDrawerOpen(true)
     } catch (error) {
-      pushToast?.(getErrorMessage(error, t('reportsRefreshErr')), 'error')
+      pushToast?.(getErrorMessage(error, t('usersLoadErr')), 'error')
     }
   }
 
@@ -550,6 +543,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         role: roleFilter,
         status: statusFilter,
         gender: genderFilter,
+        sortBy,
+        sortDir,
       })
 
       setUsers(response.users)
@@ -608,30 +603,12 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     setPage(1)
   }
 
-  async function handleUpdateReportStatus(
-    report: MessageReport,
-    status: Exclude<MessageReportStatus, 'pending'>,
-  ) {
-    setBusyReportId(report.id)
-
-    try {
-      const response = await updateMessageReportStatus(report.id, status)
-
-      setReports((currentReports) =>
-        currentReports.map((item) => (item.id === response.report.id ? response.report : item)),
-      )
-      pushToast?.(status === 'reviewed' ? t('reportReviewedSuccess') : t('reportDismissedSuccess'), 'info')
-      void refreshStats()
-    } catch (error) {
-      pushToast?.(getErrorMessage(error, t('reportUpdateErr')), 'error')
-    } finally {
-      setBusyReportId(null)
-    }
-  }
-
   function updateUserInList(updatedUser: AdminUser) {
     setUsers((currentUsers) =>
       currentUsers.map((user) => (user.id === updatedUser.id ? updatedUser : user)),
+    )
+    setSelectedDetailUser((currentSelected) =>
+      currentSelected && currentSelected.id === updatedUser.id ? updatedUser : currentSelected,
     )
   }
 
@@ -643,23 +620,27 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     const fullName = createUser.fullName.trim()
     const displayName = createUser.displayName.trim()
     const email = createUser.email.trim()
+    const phone = createUser.phone.trim()
     const password = createUser.password
+    const nextErrors: Record<string, string> = {}
 
     if (fullName.length < 2) {
-      pushToast?.(t('nameMinLenErr'), 'error')
-      return
+      nextErrors.fullName = t('nameMinLenErr')
     }
-
     if (!email) {
-      pushToast?.(t('emailEmptyErr'), 'error')
-      return
+      nextErrors.email = t('emailEmptyErr')
     }
-
     if (password.length < 8) {
-      pushToast?.(t('passwordMinErr'), 'error')
+      nextErrors.password = t('passwordMinErr')
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setCreateFieldErrors(nextErrors)
+      pushToast?.(Object.values(nextErrors)[0], 'error')
       return
     }
 
+    setCreateFieldErrors({})
     setIsCreatingUser(true)
 
     try {
@@ -667,6 +648,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         fullName,
         displayName: displayName || null,
         email,
+        phone: phone || null,
+        gender: createUser.gender === 'unknown' ? null : createUser.gender,
         password,
         role: createUser.role,
       })
@@ -678,9 +661,14 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         totalPages: Math.max(1, Math.ceil((currentPagination.total + 1) / currentPagination.limit)),
       }))
       setCreateUser(null)
+      setCreateFieldErrors({})
+      setShowCreatePassword(false)
       pushToast?.(t('createUserSuccess'))
       void refreshStats()
     } catch (error) {
+      if (error instanceof ApiRequestError && error.errors) {
+        setCreateFieldErrors(error.errors)
+      }
       pushToast?.(getErrorMessage(error, t('createUserErr')), 'error')
     } finally {
       setIsCreatingUser(false)
@@ -695,17 +683,23 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     const fullName = visibleEditUser.fullName.trim()
     const displayName = visibleEditUser.displayName.trim()
     const email = visibleEditUser.email.trim()
+    const phone = visibleEditUser.phone.trim()
+    const nextErrors: Record<string, string> = {}
 
     if (fullName.length < 2) {
-      pushToast?.(t('nameMinLenErr'), 'error')
-      return
+      nextErrors.fullName = t('nameMinLenErr')
     }
-
     if (!email) {
-      pushToast?.(t('emailEmptyErr'), 'error')
+      nextErrors.email = t('emailEmptyErr')
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setEditFieldErrors(nextErrors)
+      pushToast?.(Object.values(nextErrors)[0], 'error')
       return
     }
 
+    setEditFieldErrors({})
     setIsSavingUser(true)
 
     try {
@@ -713,14 +707,20 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         fullName,
         displayName: displayName || null,
         email,
+        phone: phone || null,
+        gender: visibleEditUser.gender === 'unknown' ? null : visibleEditUser.gender,
         role: visibleEditUser.role,
       })
 
       updateUserInList(response.user)
       setEditUser(null)
+      setEditFieldErrors({})
       pushToast?.(t('updateUserSuccess'))
       void refreshStats()
     } catch (error) {
+      if (error instanceof ApiRequestError && error.errors) {
+        setEditFieldErrors(error.errors)
+      }
       pushToast?.(getErrorMessage(error, t('updateUserErr')), 'error')
     } finally {
       setIsSavingUser(false)
@@ -761,11 +761,18 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       tone: 'danger',
       onConfirm: async () => {
         await deleteUser(user.id)
+        if (selectedDetailUser?.id === user.id) {
+          setIsDrawerOpen(false)
+          setSelectedDetailUser(null)
+        }
         setUsers((currentUsers) => currentUsers.filter((item) => item.id !== user.id))
         setPagination((currentPagination) => ({
           ...currentPagination,
           total: Math.max(0, currentPagination.total - 1),
         }))
+        if (users.length === 1 && page > 1) {
+          setPage(page - 1)
+        }
         pushToast?.(t('deleteAccountSuccess'))
         void refreshStats()
       },
@@ -792,13 +799,34 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         setBusyBulkAction(shouldLock ? 'lock' : 'unlock')
 
         try {
-          const responses = await Promise.all(
-            targetUsers.map((user) => shouldLock ? lockAdminUser(user.id) : unlockAdminUser(user.id)),
+          const results = await Promise.allSettled(
+            targetUsers.map((user) => (shouldLock ? lockAdminUser(user.id) : unlockAdminUser(user.id))),
           )
 
-          responses.forEach((response) => updateUserInList(response.user))
+          let succeeded = 0
+          let failed = 0
+          results.forEach((result) => {
+            if (result.status === 'fulfilled') {
+              succeeded += 1
+              updateUserInList(result.value.user)
+            } else {
+              failed += 1
+            }
+          })
+
           setSelectedUserIds(new Set())
-          pushToast?.(shouldLock ? t('bulkLockSuccess', { count: responses.length }) : t('bulkUnlockSuccess', { count: responses.length }))
+          if (succeeded > 0) {
+            pushToast?.(
+              shouldLock
+                ? t('bulkLockSuccess', { count: succeeded })
+                : t('bulkUnlockSuccess', { count: succeeded }),
+              'info',
+            )
+          }
+          if (failed > 0) {
+            pushToast?.(t('bulkPartialFailed', { defaultValue: '{{count}} thao tác thất bại hoặc không đủ quyền.', count: failed }), 'error')
+          }
+          void refreshUsers(false)
           void refreshStats()
         } finally {
           setBusyBulkAction(null)
@@ -822,18 +850,38 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         setBusyBulkAction('delete')
 
         try {
-          await Promise.all(selectedUsers.map((user) => deleteUser(user.id)))
-          const deletedIds = new Set(selectedUsers.map((user) => user.id))
+          const results = await Promise.allSettled(selectedUsers.map((user) => deleteUser(user.id)))
+          const deletedIds = new Set<string>()
+          let failed = 0
+
+          results.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+              deletedIds.add(selectedUsers[index].id)
+            } else {
+              failed += 1
+            }
+          })
+
+          if (selectedDetailUser && deletedIds.has(selectedDetailUser.id)) {
+            setIsDrawerOpen(false)
+            setSelectedDetailUser(null)
+          }
 
           setUsers((currentUsers) => currentUsers.filter((item) => !deletedIds.has(item.id)))
-          setPagination((currentPagination) => ({
-            ...currentPagination,
-            total: Math.max(0, currentPagination.total - deletedIds.size),
-            totalPages: Math.max(1, Math.ceil(Math.max(0, currentPagination.total - deletedIds.size) / currentPagination.limit)),
-          }))
           setSelectedUserIds(new Set())
-          pushToast?.(t('bulkDeleteSuccess', { count: deletedIds.size }))
-          void refreshStats()
+
+          if (deletedIds.size > 0) {
+            pushToast?.(t('bulkDeleteSuccess', { count: deletedIds.size }), 'info')
+            if (deletedIds.size >= users.length && page > 1) {
+              setPage(page - 1)
+            } else {
+              void refreshUsers(false)
+            }
+            void refreshStats()
+          }
+          if (failed > 0) {
+            pushToast?.(t('bulkPartialFailed', { defaultValue: '{{count}} thao tác thất bại hoặc không đủ quyền.', count: failed }), 'error')
+          }
         } finally {
           setBusyBulkAction(null)
         }
@@ -866,27 +914,31 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           <p>{t('welcomeMsg', { name: currentUser?.displayName || currentUser?.fullName || 'Admin' })}</p>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
-          <div className="admin-search">
-            <Search size={18} className="search-icon" />
-            <input
-              type="text"
-              placeholder={t('searchPlaceholder')}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-          <div className="admin-filter" style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--surface)', padding: '8px 12px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-            <Filter size={16} color="var(--muted)" />
-            <select 
-              value={timeFilter} 
-              onChange={(e) => setTimeFilter(e.target.value)}
-              style={{ background: 'transparent', border: 'none', color: 'var(--text)', outline: 'none' }}
-            >
-              <option value="7days">{t('filter7Days')}</option>
-              <option value="30days">{t('filter30Days')}</option>
-              <option value="all">{t('filterAllTime')}</option>
-            </select>
-          </div>
+          {activeTab === 'users' ? (
+            <div className="admin-search">
+              <Search size={18} className="search-icon" />
+              <input
+                type="text"
+                placeholder={t('searchPlaceholder')}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+          ) : null}
+          {activeTab === 'dashboard' ? (
+            <div className="admin-filter" style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--surface)', padding: '8px 12px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+              <Filter size={16} color="var(--muted)" />
+              <select
+                value={timeFilter}
+                onChange={(e) => setTimeFilter(e.target.value)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text)', outline: 'none' }}
+              >
+                <option value="7days">{t('filter7Days')}</option>
+                <option value="30days">{t('filter30Days')}</option>
+                <option value="all">{t('filterAllTime')}</option>
+              </select>
+            </div>
+          ) : null}
         </div>
       </header>
 
@@ -956,6 +1008,14 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                 <h3>{t('unlockedUsersTitle')}</h3>
                 <div className="stat-value">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'block', width: '80px', height: '28px', marginTop: '4px' }} /> : formatNumber(stats.activeUsers)}</div>
                 <span className="stat-trend positive">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'inline-block', width: '100px', height: '14px', marginTop: '4px' }} /> : t('unlockedStatusSubtitle', { defaultValue: 'Hoạt động bình thường' })}</span>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-icon online-icon"><Radio size={24} /></div>
+              <div className="stat-info">
+                <h3>{t('onlineUsersTitle', { defaultValue: 'Đang trực tuyến' })}</h3>
+                <div className="stat-value">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'block', width: '80px', height: '28px', marginTop: '4px' }} /> : formatNumber(stats.onlineUsers)}</div>
+                <span className="stat-trend positive">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'inline-block', width: '100px', height: '14px', marginTop: '4px' }} /> : t('onlineCount', { count: formatNumber(stats.onlineUsers) as unknown as number })}</span>
               </div>
             </div>
             <div className="stat-card">
@@ -1042,19 +1102,24 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       {/* Tab 2: User Management */}
       {activeTab === 'users' && (
         <div className="admin-tab-pane admin-tab-users">
-          <AdminUsersTab 
+          <AdminUsersTab
             users={users}
             isUsersLoading={isUsersLoading}
+            isExporting={isExportingUsers}
             selectedUsers={selectedUsers}
             selectedUserIds={selectedUserIds}
             selectableUserIds={selectableUserIds}
             isAllCurrentPageSelected={isAllCurrentPageSelected}
+            canMutateUser={canMutateUser}
             roleFilter={roleFilter}
             statusFilter={statusFilter}
             genderFilter={genderFilter}
             hasUserFilters={hasUserFilters}
             pagination={pagination}
             page={page}
+            sortBy={sortBy}
+            sortDir={sortDir}
+            onSortChange={handleSortChange}
             busyBulkAction={busyBulkAction}
             busyLockUserId={busyLockUserId}
             debouncedSearch={debouncedSearch}
@@ -1063,19 +1128,25 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             setGenderFilter={setGenderFilter}
             setPage={setPage}
             refreshUsers={refreshUsers}
-            handleExportUsers={handleExportUsers}
-            setCreateUser={setCreateUser}
+            handleExportUsers={() => void handleExportUsers()}
+            setCreateUser={(next: CreateUserState | null) => {
+              setCreateFieldErrors({})
+              setShowCreatePassword(false)
+              setCreateUser(next)
+            }}
             emptyCreateUser={emptyCreateUser}
             handleUserFilterChange={handleUserFilterChange}
             openBulkLockDialog={openBulkLockDialog}
             openBulkDeleteDialog={openBulkDeleteDialog}
             toggleCurrentPageSelection={toggleCurrentPageSelection}
             toggleUserSelection={toggleUserSelection}
-            setEditUser={setEditUser}
+            setEditUser={(next: EditUserState | null) => {
+              setEditFieldErrors({})
+              setEditUser(next)
+            }}
             createEditState={createEditState}
             openLockDialog={openLockDialog}
             openDeleteDialog={openDeleteDialog}
-            isLoading={isLoading}
             t={t}
             formatNumber={formatNumber}
             onSelectUser={(u) => {
@@ -1086,41 +1157,22 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         </div>
       )}
 
-      {/* Tab 3: Moderation & Message Reports */}
+      {/* Tab 3: Moderation & Message/User Reports */}
       {activeTab === 'moderation' && (
         <div className="admin-tab-pane admin-tab-moderation">
           <ModerationPanel pushToast={pushToast} />
 
-          <div className="admin-content-section message-report-section" style={{ marginTop: '24px' }}>
-            <div className="section-header">
-              <h2>
-                <Flag size={18} />
-                {t('messageReportsSection')}
-              </h2>
-              <div className="report-toolbar">
-                <select
-                  value={reportStatus}
-                  onChange={(event) => setReportStatus(event.target.value as MessageReportStatus | 'all')}
-                >
-                  <option value="pending">{t('filterPending')}</option>
-                  <option value="reviewed">{t('filterReviewed')}</option>
-                  <option value="dismissed">{t('filterDismissed')}</option>
-                  <option value="all">{t('filterAll')}</option>
-                </select>
-                <button className="btn-secondary" disabled={isReportsLoading} onClick={handleExportReports} type="button" style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--surface-hover)', padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--border-color)', color: 'var(--text)', cursor: 'pointer' }}>
-                  <Download size={15} />
-                  {t('exportCSVBtn')}
-                </button>
-                <button disabled={isReportsLoading} onClick={() => void refreshReports()} type="button">
-                  {isReportsLoading ? <Loader2 size={15} /> : <Flag size={15} />}
-                  {t('refreshBtn')}
-                </button>
-              </div>
-            </div>
-            <div className="message-report-list">
-              {reportsContent}
-            </div>
-          </div>
+          <AdminReportsSection
+            reportStatus={reportStatus}
+            onChangeReportStatus={setReportStatus}
+            pendingMessageReports={stats.pendingMessageReports}
+            pendingUserReports={stats.pendingUserReports}
+            currentUserId={currentUser?.id}
+            onStatsRefresh={() => void refreshStats()}
+            onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
+            onUserLocked={() => void refreshUsers(false)}
+            pushToast={pushToast}
+          />
         </div>
       )}
 
@@ -1135,11 +1187,14 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       <AdminUserDrawer
         isOpen={isDrawerOpen}
         user={selectedDetailUser}
+        currentUserId={currentUser?.id}
+        currentUserRole={currentUser?.role}
         onClose={() => {
           setIsDrawerOpen(false)
           setSelectedDetailUser(null)
         }}
         onEditUser={(u) => {
+          setEditFieldErrors({})
           setEditUser(createEditState(u))
         }}
         onLockUser={(u) => {
@@ -1148,19 +1203,39 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         onDeleteUser={(u) => {
           openDeleteDialog(u)
         }}
+        onSessionsRevoked={() => void refreshUsers(false)}
+        pushToast={pushToast}
         isLockBusy={busyLockUserId === selectedDetailUser?.id}
       />
 
 
       {createUser ? (
-        <div className="admin-edit-backdrop" role="presentation">
-          <section aria-labelledby="admin-create-title" aria-modal="true" className="admin-edit-modal" role="dialog">
+        <div
+          className="admin-edit-backdrop"
+          role="presentation"
+          onClick={() => {
+            if (!isCreatingUser) {
+              setCreateUser(null)
+              setCreateFieldErrors({})
+            }
+          }}
+        >
+          <section
+            aria-labelledby="admin-create-title"
+            aria-modal="true"
+            className="admin-edit-modal"
+            role="dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               className="admin-edit-close"
               disabled={isCreatingUser}
               title={t('closeBtnTitle')}
               type="button"
-              onClick={() => setCreateUser(null)}
+              onClick={() => {
+                setCreateUser(null)
+                setCreateFieldErrors({})
+              }}
             >
               <X size={18} />
             </button>
@@ -1181,24 +1256,28 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                 {t('fullNameLabel')}
                 <input
                   value={createUser.fullName}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setCreateFieldErrors((prev) => ({ ...prev, fullName: '' }))
                     setCreateUser((current) =>
                       current ? { ...current, fullName: event.target.value } : current,
                     )
-                  }
+                  }}
                 />
+                {createFieldErrors.fullName ? <span className="admin-field-error">{createFieldErrors.fullName}</span> : null}
               </label>
               <label>
                 {t('displayNameLabel')}
                 <input
                   placeholder={t('displayNamePlaceholder')}
                   value={createUser.displayName}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setCreateFieldErrors((prev) => ({ ...prev, displayName: '' }))
                     setCreateUser((current) =>
                       current ? { ...current, displayName: event.target.value } : current,
                     )
-                  }
+                  }}
                 />
+                {createFieldErrors.displayName ? <span className="admin-field-error">{createFieldErrors.displayName}</span> : null}
               </label>
               <label>
                 {t('emailLabel')}
@@ -1207,13 +1286,33 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                   <input
                     type="email"
                     value={createUser.email}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      setCreateFieldErrors((prev) => ({ ...prev, email: '' }))
                       setCreateUser((current) =>
                         current ? { ...current, email: event.target.value } : current,
                       )
-                    }
+                    }}
                   />
                 </span>
+                {createFieldErrors.email ? <span className="admin-field-error">{createFieldErrors.email}</span> : null}
+              </label>
+              <label>
+                {t('phoneLabel', { defaultValue: 'Số điện thoại' })}
+                <span className="admin-input-with-icon">
+                  <Phone size={16} />
+                  <input
+                    type="tel"
+                    placeholder={t('phonePlaceholder', { defaultValue: 'Tùy chọn' })}
+                    value={createUser.phone}
+                    onChange={(event) => {
+                      setCreateFieldErrors((prev) => ({ ...prev, phone: '' }))
+                      setCreateUser((current) =>
+                        current ? { ...current, phone: event.target.value } : current,
+                      )
+                    }}
+                  />
+                </span>
+                {createFieldErrors.phone ? <span className="admin-field-error">{createFieldErrors.phone}</span> : null}
               </label>
               <label>
                 {t('passwordLabel')}
@@ -1221,17 +1320,46 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                   <KeyRound size={16} />
                   <input
                     autoComplete="new-password"
-                    type="password"
+                    type={showCreatePassword ? 'text' : 'password'}
+                    style={{ paddingRight: '38px' }}
                     value={createUser.password}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      setCreateFieldErrors((prev) => ({ ...prev, password: '' }))
                       setCreateUser((current) =>
                         current ? { ...current, password: event.target.value } : current,
                       )
-                    }
+                    }}
                   />
+                  <button
+                    type="button"
+                    className="admin-password-eye"
+                    onClick={() => setShowCreatePassword((prev) => !prev)}
+                    aria-label={showCreatePassword ? t('hidePassword', { defaultValue: 'Ẩn mật khẩu' }) : t('showPassword', { defaultValue: 'Hiện mật khẩu' })}
+                  >
+                    {showCreatePassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
                 </span>
+                {createFieldErrors.password ? <span className="admin-field-error">{createFieldErrors.password}</span> : null}
               </label>
               <label>
+                {t('genderFilterLabel')}
+                <select
+                  value={createUser.gender}
+                  onChange={(event) =>
+                    setCreateUser((current) =>
+                      current ? { ...current, gender: event.target.value } : current,
+                    )
+                  }
+                >
+                  <option value="unknown">{t('genderUnknown')}</option>
+                  <option value="male">{t('genderMale')}</option>
+                  <option value="female">{t('genderFemale')}</option>
+                  <option value="other">{t('genderOther')}</option>
+                  <option value="prefer_not_to_say">{t('genderHidden')}</option>
+                </select>
+                {createFieldErrors.gender ? <span className="admin-field-error">{createFieldErrors.gender}</span> : null}
+              </label>
+              <label style={{ gridColumn: '1 / -1' }}>
                 {t('roleLabel')}
                 <span className="admin-input-with-icon">
                   <ShieldCheck size={16} />
@@ -1245,9 +1373,10 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                   >
                     <option value="user">user</option>
                     <option value="agent">agent</option>
-                    <option value="owner">owner</option>
+                    {currentUser?.role === 'owner' ? <option value="admin">admin</option> : null}
                   </select>
                 </span>
+                {createFieldErrors.role ? <span className="admin-field-error">{createFieldErrors.role}</span> : null}
               </label>
             </div>
 
@@ -1256,7 +1385,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             </div>
 
             <div className="admin-edit-actions">
-              <button disabled={isCreatingUser} type="button" onClick={() => setCreateUser(null)}>
+              <button disabled={isCreatingUser} type="button" onClick={() => { setCreateUser(null); setCreateFieldErrors({}) }}>
                 <X size={16} />
                 {t('cancelBtn')}
               </button>
@@ -1270,14 +1399,32 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       ) : null}
 
       {visibleEditUser ? (
-        <div className={isEditExiting ? 'admin-edit-backdrop is-exiting' : 'admin-edit-backdrop'} role="presentation">
-          <section aria-labelledby="admin-edit-title" aria-modal="true" className="admin-edit-modal" role="dialog">
+        <div
+          className={isEditExiting ? 'admin-edit-backdrop is-exiting' : 'admin-edit-backdrop'}
+          role="presentation"
+          onClick={() => {
+            if (!isSavingUser && !isEditExiting) {
+              setEditUser(null)
+              setEditFieldErrors({})
+            }
+          }}
+        >
+          <section
+            aria-labelledby="admin-edit-title"
+            aria-modal="true"
+            className="admin-edit-modal"
+            role="dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               className="admin-edit-close"
               disabled={isSavingUser || isEditExiting}
               title={t('closeBtnTitle')}
               type="button"
-              onClick={() => setEditUser(null)}
+              onClick={() => {
+                setEditUser(null)
+                setEditFieldErrors({})
+              }}
             >
               <X size={18} />
             </button>
@@ -1298,24 +1445,28 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                 {t('fullNameLabel')}
                 <input
                   value={visibleEditUser.fullName}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setEditFieldErrors((prev) => ({ ...prev, fullName: '' }))
                     setVisibleEditUser((current) =>
                       current ? { ...current, fullName: event.target.value } : current,
                     )
-                  }
+                  }}
                 />
+                {editFieldErrors.fullName ? <span className="admin-field-error">{editFieldErrors.fullName}</span> : null}
               </label>
               <label>
                 {t('displayNameLabel')}
                 <input
                   placeholder={t('displayNamePlaceholder')}
                   value={visibleEditUser.displayName}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setEditFieldErrors((prev) => ({ ...prev, displayName: '' }))
                     setVisibleEditUser((current) =>
                       current ? { ...current, displayName: event.target.value } : current,
                     )
-                  }
+                  }}
                 />
+                {editFieldErrors.displayName ? <span className="admin-field-error">{editFieldErrors.displayName}</span> : null}
               </label>
               <label>
                 {t('emailLabel')}
@@ -1324,19 +1475,61 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                   <input
                     type="email"
                     value={visibleEditUser.email}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      setEditFieldErrors((prev) => ({ ...prev, email: '' }))
                       setVisibleEditUser((current) =>
                         current ? { ...current, email: event.target.value } : current,
                       )
-                    }
+                    }}
                   />
                 </span>
+                {editFieldErrors.email ? <span className="admin-field-error">{editFieldErrors.email}</span> : null}
+              </label>
+              <label>
+                {t('phoneLabel', { defaultValue: 'Số điện thoại' })}
+                <span className="admin-input-with-icon">
+                  <Phone size={16} />
+                  <input
+                    type="tel"
+                    placeholder={t('phonePlaceholder', { defaultValue: 'Tùy chọn' })}
+                    value={visibleEditUser.phone}
+                    onChange={(event) => {
+                      setEditFieldErrors((prev) => ({ ...prev, phone: '' }))
+                      setVisibleEditUser((current) =>
+                        current ? { ...current, phone: event.target.value } : current,
+                      )
+                    }}
+                  />
+                </span>
+                {editFieldErrors.phone ? <span className="admin-field-error">{editFieldErrors.phone}</span> : null}
+              </label>
+              <label>
+                {t('genderFilterLabel')}
+                <select
+                  value={visibleEditUser.gender}
+                  onChange={(event) =>
+                    setVisibleEditUser((current) =>
+                      current ? { ...current, gender: event.target.value } : current,
+                    )
+                  }
+                >
+                  <option value="unknown">{t('genderUnknown')}</option>
+                  <option value="male">{t('genderMale')}</option>
+                  <option value="female">{t('genderFemale')}</option>
+                  <option value="other">{t('genderOther')}</option>
+                  <option value="prefer_not_to_say">{t('genderHidden')}</option>
+                </select>
+                {editFieldErrors.gender ? <span className="admin-field-error">{editFieldErrors.gender}</span> : null}
               </label>
               <label>
                 {t('roleLabel')}
                 <span className="admin-input-with-icon">
                   <ShieldCheck size={16} />
                   <select
+                    disabled={
+                      visibleEditUser.user.id === currentUser?.id ||
+                      (currentUser?.role !== 'owner' && (visibleEditUser.user.role === 'admin' || visibleEditUser.user.role === 'owner'))
+                    }
                     value={visibleEditUser.role}
                     onChange={(event) =>
                       setVisibleEditUser((current) =>
@@ -1346,9 +1539,13 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
                   >
                     <option value="user">user</option>
                     <option value="agent">agent</option>
-                    <option value="owner">owner</option>
+                    {currentUser?.role === 'owner' || visibleEditUser.role === 'admin' ? (
+                      <option value="admin">admin</option>
+                    ) : null}
+                    {visibleEditUser.role === 'owner' ? <option value="owner">owner</option> : null}
                   </select>
                 </span>
+                {editFieldErrors.role ? <span className="admin-field-error">{editFieldErrors.role}</span> : null}
               </label>
             </div>
 
@@ -1359,7 +1556,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             </div>
 
             <div className="admin-edit-actions">
-              <button disabled={isSavingUser || isEditExiting} type="button" onClick={() => setEditUser(null)}>
+              <button disabled={isSavingUser || isEditExiting} type="button" onClick={() => { setEditUser(null); setEditFieldErrors({}) }}>
                 <X size={16} />
                 {t('cancelBtn')}
               </button>
