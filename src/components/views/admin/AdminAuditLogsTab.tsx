@@ -29,7 +29,13 @@ import {
   updateAdminSystemSettings,
 } from '../../../services/api/adminApi'
 import { exportToCSV } from '../../../utils/exportUtils'
-import { formatLastLogin, formatNumber, getErrorMessage } from './AdminUtils'
+import {
+  formatAuditDetailsText,
+  formatLastLogin,
+  formatNumber,
+  getAuditDetailEntries,
+  getErrorMessage,
+} from './AdminUtils'
 import { useTranslation } from 'react-i18next'
 
 type AdminAuditLogsTabProps = {
@@ -177,7 +183,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
       l.adminId,
       l.action,
       `${l.targetType}:${l.targetId || ''}`,
-      l.details || '',
+      formatAuditDetailsText(l.details, t),
       l.ipAddress || '',
       l.createdAt,
     ])
@@ -450,36 +456,55 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                   </td>
                 </tr>
               ) : (
-                logs.map((log) => (
-                  <tr key={log.id}>
-                    <td data-label={t('colAdmin')}>
-                      <div className="audit-admin-cell">
-                        <div className="admin-badge-circle">
-                          <CheckCircle size={14} />
+                logs.map((log) => {
+                  const detailEntries = getAuditDetailEntries(log.details, t)
+                  return (
+                    <tr key={log.id}>
+                      <td data-label={t('colAdmin')}>
+                        <div className="audit-admin-cell">
+                          <div className="admin-badge-circle">
+                            <CheckCircle size={14} />
+                          </div>
+                          <div>
+                            <strong>{log.adminName}</strong>
+                            <span className="text-muted">ID: {log.adminId}</span>
+                          </div>
                         </div>
-                        <div>
-                          <strong>{log.adminName}</strong>
-                          <span className="text-muted">ID: {log.adminId}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label={t('colAction')}>{renderActionBadge(log.action)}</td>
-                    <td data-label={t('colTarget')}>
-                      <span className="audit-target-pill">
-                        {log.targetType} {log.targetId ? `#${log.targetId}` : ''}
-                      </span>
-                    </td>
-                    <td className="audit-details-cell" data-label={t('colDetails')}>
-                      <span>{log.details || '—'}</span>
-                    </td>
-                    <td className="text-muted" data-label={t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}>
-                      <code>{log.ipAddress || '—'}</code>
-                    </td>
-                    <td className="text-muted" data-label={t('colTime')}>
-                      {log.createdAt ? formatLastLogin(log.createdAt, t) : '—'}
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td data-label={t('colAction')}>{renderActionBadge(log.action)}</td>
+                      <td data-label={t('colTarget')}>
+                        <span className="audit-target-pill">
+                          {log.targetType} {log.targetId ? `#${log.targetId}` : ''}
+                        </span>
+                      </td>
+                      <td className="audit-details-cell" data-label={t('colDetails')}>
+                        {detailEntries && detailEntries.length > 0 ? (
+                          <div className="audit-detail-chips">
+                            {detailEntries.map((entry) => (
+                              <span
+                                key={entry.key}
+                                className={`audit-detail-chip tone-${entry.tone || 'neutral'}`}
+                              >
+                                <strong>{entry.label}:</strong> {entry.value}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="audit-details-text">{log.details || '—'}</span>
+                        )}
+                      </td>
+                      <td
+                        className="audit-ip-cell text-muted"
+                        data-label={t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}
+                      >
+                        <code>{log.ipAddress || '—'}</code>
+                      </td>
+                      <td className="audit-time-cell text-muted" data-label={t('colTime')}>
+                        {log.createdAt ? formatLastLogin(log.createdAt, t) : '—'}
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>

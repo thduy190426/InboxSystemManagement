@@ -114,3 +114,142 @@ export function formatChartLabel(label: string, t: any) {
 
   return labels[label] || label
 }
+
+export type AuditDetailChipTone = 'success' | 'warning' | 'danger' | 'primary' | 'neutral'
+
+export type AuditDetailEntry = {
+  key: string
+  label: string
+  value: string
+  tone?: AuditDetailChipTone
+}
+
+function parseAuditJsonObject(details: string | null | undefined): Record<string, unknown> | null {
+  if (typeof details !== 'string') return null
+  const trimmed = details.trim()
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null
+  try {
+    const parsed = JSON.parse(trimmed)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function getAuditDetailEntries(
+  details: string | null | undefined,
+  t: any,
+): AuditDetailEntry[] | null {
+  const parsed = parseAuditJsonObject(details)
+  if (!parsed) return null
+
+  if (
+    'maintenanceMode' in parsed ||
+    'allowRegistration' in parsed ||
+    'autoModeration' in parsed
+  ) {
+    const entries: AuditDetailEntry[] = []
+    if ('maintenanceMode' in parsed) {
+      const enabled = Boolean(parsed.maintenanceMode)
+      entries.push({
+        key: 'maintenanceMode',
+        label: t('maintenanceModeShort', { defaultValue: 'Bảo trì' }),
+        value: enabled
+          ? t('settingStateOn', { defaultValue: 'Bật' })
+          : t('settingStateOff', { defaultValue: 'Tắt' }),
+        tone: enabled ? 'warning' : 'neutral',
+      })
+    }
+    if ('allowRegistration' in parsed) {
+      const enabled = Boolean(parsed.allowRegistration)
+      entries.push({
+        key: 'allowRegistration',
+        label: t('allowRegistrationShort', { defaultValue: 'Đăng ký' }),
+        value: enabled
+          ? t('settingStateOpen', { defaultValue: 'Mở' })
+          : t('settingStateClosed', { defaultValue: 'Đóng' }),
+        tone: enabled ? 'success' : 'danger',
+      })
+    }
+    if ('autoModeration' in parsed) {
+      const enabled = Boolean(parsed.autoModeration)
+      entries.push({
+        key: 'autoModeration',
+        label: t('autoModerationShort', { defaultValue: 'Tự kiểm duyệt' }),
+        value: enabled
+          ? t('settingStateOn', { defaultValue: 'Bật' })
+          : t('settingStateOff', { defaultValue: 'Tắt' }),
+        tone: enabled ? 'primary' : 'neutral',
+      })
+    }
+    return entries
+  }
+
+  if (
+    'bannedWords' in parsed ||
+    'bannedWordAction' in parsed ||
+    'maxAttachmentSizeMB' in parsed ||
+    'blockedExtensions' in parsed
+  ) {
+    const entries: AuditDetailEntry[] = []
+    if (Array.isArray(parsed.bannedWords)) {
+      entries.push({
+        key: 'bannedWords',
+        label: t('modAuditBannedWords', { defaultValue: 'Từ cấm' }),
+        value: t('modAuditWordsCount', {
+          defaultValue: '{{count}} từ',
+          count: parsed.bannedWords.length,
+        }),
+        tone: parsed.bannedWords.length > 0 ? 'primary' : 'neutral',
+      })
+    }
+    if (typeof parsed.bannedWordAction === 'string') {
+      const isBlock = parsed.bannedWordAction === 'block'
+      entries.push({
+        key: 'bannedWordAction',
+        label: t('modAuditWordAction', { defaultValue: 'Xử lý' }),
+        value: isBlock
+          ? t('modAuditActionBlock', { defaultValue: 'Chặn gửi' })
+          : t('modAuditActionMask', { defaultValue: 'Che ***' }),
+        tone: isBlock ? 'warning' : 'neutral',
+      })
+    }
+    if (parsed.maxAttachmentSizeMB !== undefined) {
+      entries.push({
+        key: 'maxAttachmentSizeMB',
+        label: t('modAuditMaxFileSize', { defaultValue: 'Tệp tối đa' }),
+        value: `${parsed.maxAttachmentSizeMB} MB`,
+        tone: 'neutral',
+      })
+    }
+    if (Array.isArray(parsed.blockedExtensions)) {
+      entries.push({
+        key: 'blockedExtensions',
+        label: t('modAuditBlockedExtensions', { defaultValue: 'Đuôi tệp chặn' }),
+        value: t('modAuditExtensionsCount', {
+          defaultValue: '{{count}} định dạng',
+          count: parsed.blockedExtensions.length,
+        }),
+        tone: parsed.blockedExtensions.length > 0 ? 'danger' : 'neutral',
+      })
+    }
+    return entries
+  }
+
+  return Object.entries(parsed).map(([key, val]) => ({
+    key,
+    label: key,
+    value: Array.isArray(val) ? val.join(', ') : String(val ?? '—'),
+    tone: 'neutral' as const,
+  }))
+}
+
+export function formatAuditDetailsText(details: string | null | undefined, t: any): string {
+  const entries = getAuditDetailEntries(details, t)
+  if (entries && entries.length > 0) {
+    return entries.map((entry) => `${entry.label}: ${entry.value}`).join(' • ')
+  }
+  return details || '—'
+}

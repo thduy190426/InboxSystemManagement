@@ -34,6 +34,7 @@ import {
 } from '../../../services/api/adminApi'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import {
+  formatAuditDetailsText,
   formatLastLogin,
   getErrorMessage,
   getGenderLabel,
@@ -432,8 +433,8 @@ export function AdminUserDrawer({
                               <strong>{log.action}</strong>
                               <span style={{ color: 'var(--muted)' }}>{formatLastLogin(log.createdAt, t)}</span>
                             </div>
-                            <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                              {log.adminName}: {log.details || '—'}
+                            <span style={{ fontSize: '12px', color: 'var(--muted)', overflowWrap: 'anywhere' }}>
+                              {log.adminName}: {formatAuditDetailsText(log.details, t)}
                             </span>
                           </div>
                         ))}
