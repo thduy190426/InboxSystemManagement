@@ -1,6 +1,11 @@
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
-const { emitToConversation, emitToUsers } = require('../../realtime/socket')
+const {
+  emitToConversation,
+  emitToUsers,
+  evictUsersFromConversation,
+  joinUsersToConversation,
+} = require('../../realtime/socket')
 const { sendWebPushToUsers } = require('../../services/push.service')
 const logger = require('../../utils/logger')
 
@@ -197,15 +202,21 @@ const conversationParticipantHiddenAtReady = withSchemaLock('inbox:cp:hidden_at'
 const messagesE2EEReady = withSchemaLock('inbox_system_management:messages:e2ee', async (connection) => {
   try {
     await connection.execute('SET FOREIGN_KEY_CHECKS=0')
-    await executeSchemaChangeWithRetry(
-      connection,
-      `ALTER TABLE messages
-        ADD COLUMN is_e2ee BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN e2ee_type TINYINT NULL`
-    )
+    for (const ddl of [
+      `ALTER TABLE messages ADD COLUMN is_e2ee BOOLEAN NOT NULL DEFAULT FALSE`,
+      `ALTER TABLE messages ADD COLUMN e2ee_type TINYINT NULL`,
+      `ALTER TABLE conversations ADD COLUMN backgroundImage VARCHAR(700) NULL`,
+    ]) {
+      try {
+        await executeSchemaChangeWithRetry(connection, ddl)
+      } catch (err) {
+        if (!err || err.code !== 'ER_DUP_FIELDNAME') {
+          throw err
+        }
+      }
+    }
   } catch (error) {
-    if (error && error.code === 'ER_DUP_FIELDNAME') return
-    logger.error('Không thể đảm bảo cột e2ee cho tin nhắn:', error)
+    logger.error('Không thể đảm bảo cột e2ee/background cho tin nhắn:', error)
     throw error
   } finally {
     await connection.execute('SET FOREIGN_KEY_CHECKS=1')
@@ -332,6 +343,31 @@ async function ensureConversationParticipantMessageRequestStatusColumn() {
   await conversationParticipantMessageRequestStatusReady
 }
 
+async function ensureSafeColumn(connection, tableName, columnName, columnDef) {
+  try {
+    await executeSchemaChangeWithRetry(
+      connection,
+      `ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`,
+    )
+  } catch (error) {
+    if (error && error.code === 'ER_DUP_FIELDNAME') return
+    throw error
+  }
+}
+
+const messengerEnhancedColumnsReady = withSchemaLock('inbox_system_management:messenger_v2_columns', async (connection) => {
+  await ensureSafeColumn(connection, 'conversation_participants', 'archived_at', 'DATETIME NULL')
+  await ensureSafeColumn(connection, 'conversation_participants', 'cleared_at', 'DATETIME NULL')
+  await ensureSafeColumn(connection, 'conversation_participants', 'muted_until', 'DATETIME NULL')
+  await ensureSafeColumn(connection, 'conversation_participants', 'is_marked_unread', 'TINYINT(1) NOT NULL DEFAULT 0')
+  await ensureSafeColumn(connection, 'conversation_participants', 'is_restricted', 'TINYINT(1) NOT NULL DEFAULT 0')
+  await ensureSafeColumn(connection, 'conversations', 'theme_color', 'VARCHAR(32) NULL')
+  await ensureSafeColumn(connection, 'conversations', 'require_join_approval', 'TINYINT(1) NOT NULL DEFAULT 1')
+  await ensureSafeColumn(connection, 'conversations', 'only_admins_can_send', 'TINYINT(1) NOT NULL DEFAULT 0')
+  await ensureSafeColumn(connection, 'message_attachments', 'view_once', 'TINYINT(1) NOT NULL DEFAULT 0')
+  await ensureSafeColumn(connection, 'message_attachments', 'viewed_at', 'DATETIME NULL')
+})
+
 let isConversationSchemaEnsured = false
 async function ensureConversationSchemaOnce() {
   if (isConversationSchemaEnsured) return
@@ -340,6 +376,7 @@ async function ensureConversationSchemaOnce() {
     ensureConversationParticipantHiddenAtColumn(),
     ensureConversationParticipantMessageRequestStatusColumn(),
     ensureConversationQuickEmojiColumn(),
+    messengerEnhancedColumnsReady,
   ])
   isConversationSchemaEnsured = true
 }
@@ -662,7 +699,78 @@ function canManageMemberRole(actorRole, targetRole) {
   return false
 }
 
-async function emitConversationChanged(connection, conversationId, actorUserId, eventType) {
+function isCurrentlyMuted(isMuted, mutedUntil) {
+  if (!isMuted) {
+    return false
+  }
+  if (mutedUntil) {
+    const untilTs = new Date(mutedUntil).getTime()
+    if (Number.isFinite(untilTs) && untilTs <= Date.now()) {
+      return false
+    }
+  }
+  return true
+}
+
+function isAllowedGifOrStickerUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') {
+    return false
+  }
+  const trimmed = rawUrl.trim()
+  if (!trimmed) {
+    return false
+  }
+  if (trimmed.startsWith('/uploads/') && !trimmed.includes('..')) {
+    return true
+  }
+  try {
+    const parsedUrl = new URL(trimmed)
+    if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+      return false
+    }
+    const hostname = parsedUrl.hostname.toLowerCase()
+    const allowedDomains = [
+      'giphy.com',
+      'tenor.com',
+      'i.pinimg.com',
+      'upload.wikimedia.org',
+      'e7.pngegg.com',
+      'res.cloudinary.com',
+    ]
+    return allowedDomains.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`))
+  } catch {
+    return false
+  }
+}
+
+async function isGroupSendRestricted(connection, conversationId, participantRole) {
+  const [rows] = await connection.execute(
+    `SELECT type, only_admins_can_send
+    FROM conversations
+    WHERE id = ?
+    LIMIT 1`,
+    [conversationId],
+  )
+  const conv = rows[0]
+  if (!conv) {
+    return false
+  }
+  return conv.type === 'group' && Boolean(conv.only_admins_can_send) && !canManageGroup(participantRole)
+}
+
+async function unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId) {
+  await connection.execute(
+    `UPDATE conversation_participants
+    SET archived_at = NULL,
+      hidden_at = IF(COALESCE(message_request_status, 'none') = 'pending', hidden_at, NULL)
+    WHERE conversation_id = ?
+      AND left_at IS NULL
+      AND (hidden_at IS NOT NULL OR archived_at IS NOT NULL)`,
+    [conversationId],
+  )
+}
+
+async function emitConversationChanged(connection, conversationId, actorUserId, eventType, extraUserIds = []) {
   try {
     await ensureMessageHiddenEntriesTable()
     const [rows] = await connection.execute(
@@ -672,7 +780,7 @@ async function emitConversationChanged(connection, conversationId, actorUserId, 
       [conversationId],
     )
 
-    const userIds = rows.map((row) => Number(row.user_id))
+    const userIds = [...new Set([...rows.map((row) => Number(row.user_id)), ...extraUserIds.map(Number).filter(Boolean)])]
     const payload = {
       conversationId: String(conversationId),
       actorUserId: String(actorUserId),
@@ -680,7 +788,7 @@ async function emitConversationChanged(connection, conversationId, actorUserId, 
       userIds,
     }
 
-    emitToConversation(conversationId, 'conversation:changed', payload)
+    // Emit once per connected user via their dedicated user room (avoids duplicate room+user delivery)
     emitToUsers(userIds, 'conversation:changed', payload)
   } catch (error) {
     logger.error('Không thể phát ra sự kiện thời gian thực của cuộc trò chuyện:', error)
@@ -693,7 +801,13 @@ async function loadConversationPushRecipientIds(connection, conversationId, acto
     FROM conversation_participants
     WHERE conversation_id = ?
       AND user_id <> ?
-      AND left_at IS NULL`,
+      AND left_at IS NULL
+      AND COALESCE(is_restricted, 0) = 0
+      AND COALESCE(message_request_status, 'none') <> 'pending'
+      AND (
+        is_muted = 0
+        OR (muted_until IS NOT NULL AND muted_until <= CURRENT_TIMESTAMP)
+      )`,
     [conversationId, actorUserId],
   )
 
@@ -973,6 +1087,22 @@ function resolveMentionedMembers(text, members, currentUserId) {
       return
     }
 
+    if (
+      normalizedCandidate === 'all' ||
+      normalizedCandidate === 'everyone' ||
+      normalizedCandidate === 'moi nguoi' ||
+      normalizedCandidate.startsWith('all ') ||
+      normalizedCandidate.startsWith('everyone ') ||
+      normalizedCandidate.startsWith('moi nguoi ')
+    ) {
+      members.forEach((member) => {
+        if (member.userId !== currentUserId) {
+          mentionedByUserId.set(member.userId, member)
+        }
+      })
+      return
+    }
+
     const matchingMembers = members
       .map((member) => {
         if (member.userId === currentUserId) {
@@ -1200,6 +1330,8 @@ async function loadConversationMessages(
     beforeCreatedAt = cursorRows[0].created_at
   }
 
+  const halfAroundLimit = Math.max(10, Math.floor(limit / 2))
+  const olderAroundLimit = limit - halfAroundLimit + 1
   const messageFilterClause = hasTargetMessageId
     ? 'AND messages.id = ?'
     : hasAroundMessageId
@@ -1222,13 +1354,13 @@ async function loadConversationMessages(
       : []
   const messageQueryParams = [
     currentUserId,
+    currentUserId,
     conversationId,
     ...messageFilterParams,
   ]
-  const queryLimit = hasTargetMessageId ? 1 : limit + 1
+  const queryLimit = hasTargetMessageId ? 1 : hasAroundMessageId ? olderAroundLimit : limit + 1
 
-  const [messageRows] = await connection.execute(
-    `SELECT
+  const baseSelectSql = `SELECT
       messages.id,
       messages.parent_message_id,
       messages.sender_id,
@@ -1252,6 +1384,9 @@ async function loadConversationMessages(
       MAX(message_receipts.read_at) AS latest_read_at
     FROM messages
     INNER JOIN users ON users.id = messages.sender_id
+    LEFT JOIN conversation_participants AS viewer_participant
+      ON viewer_participant.conversation_id = messages.conversation_id
+      AND viewer_participant.user_id = ?
     LEFT JOIN messages AS parent_messages
       ON parent_messages.id = messages.parent_message_id
       AND parent_messages.conversation_id = messages.conversation_id
@@ -1264,12 +1399,9 @@ async function loadConversationMessages(
       AND (message_pins.conversation_id = messages.conversation_id OR message_pins.conversation_id IS NULL)
     LEFT JOIN message_hidden_entries
       ON message_hidden_entries.message_id = messages.id
-      AND message_hidden_entries.user_id = ?
-    WHERE messages.conversation_id = ?
-      AND messages.deleted_at IS NULL
-      AND message_hidden_entries.id IS NULL
-      ${messageFilterClause}
-    GROUP BY
+      AND message_hidden_entries.user_id = ?`
+
+  const baseGroupBySql = `GROUP BY
       messages.id,
       messages.parent_message_id,
       messages.sender_id,
@@ -1287,15 +1419,49 @@ async function loadConversationMessages(
       parent_messages.type,
       parent_messages.body,
       parent_messages.deleted_at,
-      parent_users.full_name
+      parent_users.full_name`
+
+  const [messageRows] = await connection.execute(
+    `${baseSelectSql}
+    WHERE messages.conversation_id = ?
+      AND messages.deleted_at IS NULL
+      AND message_hidden_entries.id IS NULL
+      AND (viewer_participant.cleared_at IS NULL OR messages.created_at > viewer_participant.cleared_at)
+      ${messageFilterClause}
+    ${baseGroupBySql}
     ORDER BY messages.created_at DESC, messages.id DESC
     LIMIT ${queryLimit}`,
     messageQueryParams,
   )
 
-  const hasMore = !hasTargetMessageId && !hasAroundMessageId && messageRows.length > limit
-  const visibleMessageRows = hasMore ? messageRows.slice(0, limit) : messageRows
-  visibleMessageRows.reverse()
+  let hasMore = false
+  let visibleMessageRows = []
+
+  if (hasAroundMessageId) {
+    hasMore = messageRows.length > limit - halfAroundLimit
+    const olderRows = hasMore ? messageRows.slice(0, limit - halfAroundLimit) : messageRows
+    olderRows.reverse()
+    const [newerRows] = await connection.execute(
+      `${baseSelectSql}
+      WHERE messages.conversation_id = ?
+        AND messages.deleted_at IS NULL
+        AND message_hidden_entries.id IS NULL
+        AND (viewer_participant.cleared_at IS NULL OR messages.created_at > viewer_participant.cleared_at)
+        AND (
+          messages.created_at > ?
+          OR (messages.created_at = ? AND messages.id > ?)
+        )
+      ${baseGroupBySql}
+      ORDER BY messages.created_at ASC, messages.id ASC
+      LIMIT ${halfAroundLimit}`,
+      [currentUserId, currentUserId, conversationId, aroundCreatedAt, aroundCreatedAt, aroundMessageId],
+    )
+    visibleMessageRows = [...olderRows, ...newerRows]
+  } else {
+    hasMore = !hasTargetMessageId && messageRows.length > limit
+    visibleMessageRows = hasMore ? messageRows.slice(0, limit) : messageRows
+    visibleMessageRows.reverse()
+  }
 
   const messageIds = visibleMessageRows.map((row) => row.id)
   let attachmentRows = []
@@ -1307,11 +1473,14 @@ async function loadConversationMessages(
 
     ;[attachmentRows] = await connection.execute(
       `SELECT
+        id,
         message_id,
         original_name,
         mime_type,
         file_size_bytes,
-        storage_url
+        storage_url,
+        view_once,
+        viewed_at
       FROM message_attachments
       WHERE message_id IN (${placeholders})
       ORDER BY created_at ASC`,
@@ -1320,15 +1489,17 @@ async function loadConversationMessages(
 
     ;[reactionRows] = await connection.execute(
       `SELECT
-        message_id,
-        emoji,
-        COUNT(*) AS reaction_count,
-        MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS reacted_by_me
-      FROM message_reactions
-      WHERE message_id IN (${placeholders})
-      GROUP BY message_id, emoji
-      ORDER BY MIN(created_at) ASC`,
-      [currentUserId, ...messageIds],
+        mr.message_id,
+        mr.emoji,
+        mr.user_id,
+        u.public_id AS user_public_id,
+        COALESCE(NULLIF(u.display_name, ''), u.full_name) AS user_name,
+        u.avatar_url AS user_avatar_url
+      FROM message_reactions mr
+      INNER JOIN users u ON u.id = mr.user_id
+      WHERE mr.message_id IN (${placeholders})
+      ORDER BY mr.created_at ASC`,
+      messageIds,
     )
 
     ;[mentionRows] = await connection.execute(
@@ -1349,16 +1520,40 @@ async function loadConversationMessages(
 
   const attachmentsByMessage = attachmentRows.reduce((result, row) => {
     result[row.message_id] = result[row.message_id] || []
-    result[row.message_id].push(mapAttachment(row))
+    const mapped = mapAttachment(row)
+    const isViewOnce = Boolean(row.view_once)
+    const isViewed = Boolean(row.viewed_at)
+    result[row.message_id].push({
+      ...mapped,
+      id: row.id ? String(row.id) : undefined,
+      messageId: row.message_id ? String(row.message_id) : undefined,
+      viewOnce: isViewOnce,
+      viewedAt: row.viewed_at || null,
+      url: isViewOnce && isViewed ? '' : mapped.url,
+    })
     return result
   }, {})
 
   const reactionsByMessage = reactionRows.reduce((result, row) => {
-    result[row.message_id] = result[row.message_id] || []
-    result[row.message_id].push({
-      emoji: row.emoji,
-      count: Number(row.reaction_count || 0),
-      reactedByMe: Boolean(row.reacted_by_me),
+    const list = (result[row.message_id] = result[row.message_id] || [])
+    let bucket = list.find((item) => item.emoji === row.emoji)
+    if (!bucket) {
+      bucket = {
+        emoji: row.emoji,
+        count: 0,
+        reactedByMe: false,
+        reactors: [],
+      }
+      list.push(bucket)
+    }
+    bucket.count += 1
+    if (Number(row.user_id) === Number(currentUserId)) {
+      bucket.reactedByMe = true
+    }
+    bucket.reactors.push({
+      id: String(row.user_public_id),
+      fullName: row.user_name,
+      avatarUrl: row.user_avatar_url || null,
     })
     return result
   }, {})
@@ -1374,9 +1569,77 @@ async function loadConversationMessages(
     return result
   }, {})
 
-  const messages = visibleMessageRows.map((row) =>
-    mapMessage(row, currentUserId, attachmentsByMessage, reactionsByMessage, mentionsByMessage),
-  )
+  const pollsByMessage = {}
+  const pollMessageIds = visibleMessageRows
+    .filter((row) => row.type === 'poll')
+    .map((row) => row.id)
+
+  if (pollMessageIds.length > 0) {
+    await ensureMessagePollsTables()
+    const pollPlaceholders = pollMessageIds.map(() => '?').join(', ')
+    const [pollRows] = await connection.execute(
+      `SELECT id, message_id, question, allow_multiple, is_closed
+       FROM message_polls
+       WHERE message_id IN (${pollPlaceholders})`,
+      pollMessageIds,
+    )
+    const pollIds = pollRows.map((p) => p.id)
+    let optionRows = []
+    let voteRows = []
+    if (pollIds.length > 0) {
+      const optPlaceholders = pollIds.map(() => '?').join(', ')
+      ;[optionRows] = await connection.execute(
+        `SELECT id, poll_id, option_text, position
+         FROM message_poll_options
+         WHERE poll_id IN (${optPlaceholders})
+         ORDER BY position ASC, id ASC`,
+        pollIds,
+      )
+      ;[voteRows] = await connection.execute(
+        `SELECT v.option_id, u.public_id AS voter_public_id
+         FROM message_poll_votes v
+         INNER JOIN message_poll_options o ON o.id = v.option_id
+         INNER JOIN users u ON u.id = v.user_id
+         WHERE o.poll_id IN (${optPlaceholders})`,
+        pollIds,
+      )
+    }
+
+    const votersByOption = voteRows.reduce((acc, row) => {
+      acc[row.option_id] = acc[row.option_id] || []
+      acc[row.option_id].push(String(row.voter_public_id))
+      return acc
+    }, {})
+
+    for (const pollRow of pollRows) {
+      const opts = optionRows
+        .filter((o) => Number(o.poll_id) === Number(pollRow.id))
+        .map((o) => ({
+          id: String(o.id),
+          text: o.option_text,
+          voterIds: votersByOption[o.id] || [],
+        }))
+      const uniqueVoters = new Set(opts.flatMap((o) => o.voterIds))
+      pollsByMessage[pollRow.message_id] = {
+        id: String(pollRow.id),
+        question: pollRow.question,
+        options: opts,
+        allowMultipleAnswers: Boolean(pollRow.allow_multiple),
+        isAnonymous: false,
+        hideResultsUntilEnd: false,
+        isClosed: Boolean(pollRow.is_closed),
+        totalVotes: uniqueVoters.size,
+      }
+    }
+  }
+
+  const messages = visibleMessageRows.map((row) => {
+    const mapped = mapMessage(row, currentUserId, attachmentsByMessage, reactionsByMessage, mentionsByMessage)
+    if (pollsByMessage[row.id]) {
+      mapped.poll = pollsByMessage[row.id]
+    }
+    return mapped
+  })
 
   return {
     messages,
@@ -1404,9 +1667,7 @@ async function touchDeliveredReceipts(connection, conversationId, currentUserId)
 }
 
 async function loadConversationSummary(connection, conversationId, currentUserId) {
-  await ensureMessageHiddenEntriesTable()
-  await ensureConversationParticipantHiddenAtColumn()
-  await ensureConversationParticipantMessageRequestStatusColumn()
+  await ensureConversationSchemaOnce()
 
   const [conversationRows] = await connection.execute(
     `SELECT
@@ -1415,12 +1676,18 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       conversations.type,
       conversations.title,
       conversations.avatar_url,
-          conversations.quick_emoji,
+      conversations.quick_emoji,
       conversations.backgroundImage,
+      conversations.theme_color,
+      conversations.require_join_approval,
+      conversations.only_admins_can_send,
       last_messages.created_at AS visible_last_message_at,
-      conversations.is_archived,
+      participant_settings.archived_at,
       participant_settings.is_pinned,
       participant_settings.is_muted,
+      participant_settings.muted_until,
+      participant_settings.is_marked_unread,
+      participant_settings.is_restricted,
       participant_settings.message_request_status,
       participant_settings.last_read_message_id,
       last_messages.body AS last_message_body,
@@ -1439,6 +1706,24 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       direct_contacts.status AS direct_friendship_status,
       direct_contacts.nickname AS direct_nickname,
       member_counts.member_count,
+      (
+        SELECT COUNT(unread_msgs.id)
+        FROM messages AS unread_msgs
+        LEFT JOIN message_hidden_entries AS unread_hidden
+          ON unread_hidden.message_id = unread_msgs.id
+          AND unread_hidden.user_id = participant_settings.user_id
+        WHERE unread_msgs.conversation_id = conversations.id
+          AND unread_msgs.sender_id <> participant_settings.user_id
+          AND unread_msgs.deleted_at IS NULL
+          AND unread_msgs.type <> 'system'
+          AND unread_hidden.id IS NULL
+          AND (participant_settings.joined_at IS NULL OR unread_msgs.created_at >= participant_settings.joined_at)
+          AND (participant_settings.cleared_at IS NULL OR unread_msgs.created_at > participant_settings.cleared_at)
+          AND (
+            participant_settings.last_read_message_id IS NULL
+            OR unread_msgs.id > participant_settings.last_read_message_id
+          )
+      ) AS unread_count,
       CASE
         WHEN other_users.show_activity_status = 1
           AND other_users.presence = 'online'
@@ -1464,6 +1749,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
         WHERE visible_messages.conversation_id = conversations.id
           AND visible_messages.deleted_at IS NULL
           AND hidden_messages.id IS NULL
+          AND (participant_settings.cleared_at IS NULL OR visible_messages.created_at > participant_settings.cleared_at)
         ORDER BY visible_messages.created_at DESC, visible_messages.id DESC
         LIMIT 1
       )
@@ -1515,6 +1801,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
   const memberCount = Number(row.member_count || 0)
   const lastMessagePreview = getConversationLastMessagePreview(row)
   const directActivityVisible = row.direct_show_activity_status === undefined || Boolean(row.direct_show_activity_status)
+  const computedUnread = Math.max(Number(row.unread_count || 0), row.is_marked_unread ? 1 : 0)
 
   return {
     id: String(row.id),
@@ -1528,18 +1815,24 @@ async function loadConversationSummary(connection, conversationId, currentUserId
         ? 'Đang xử lý hỗ trợ'
         : `${memberCount} thành viên`,
     avatar: avatar || null,
-      quickEmoji: row.quick_emoji || '👍',
+    quickEmoji: row.quick_emoji || '👍',
     backgroundImage: row.backgroundImage || null,
+    themeColor: row.theme_color || null,
+    requireJoinApproval: row.require_join_approval === undefined || row.require_join_approval === null ? true : Boolean(row.require_join_approval),
+    onlyAdminsCanSend: Boolean(row.only_admins_can_send),
     accent: accentColors[0],
     lastMessage: lastMessagePreview.text,
     lastMessageByMe: row.last_message_sender_id === currentUserId,
     lastMessageIsAttachment: lastMessagePreview.isAttachment,
     lastTime: formatRelativeTime(row.visible_last_message_at),
     lastMessageAt: row.visible_last_message_at || null,
-    unread: 0,
+    unread: computedUnread,
+    markedUnread: Boolean(row.is_marked_unread),
     pinned: Boolean(row.is_pinned),
-    muted: Boolean(row.is_muted),
-    archived: Boolean(row.is_archived),
+    muted: isCurrentlyMuted(row.is_muted, row.muted_until),
+    mutedUntil: row.muted_until || null,
+    restricted: Boolean(row.is_restricted),
+    archived: Boolean(row.archived_at),
     messageRequestStatus: row.message_request_status || 'none',
     contactId: row.direct_contact_id ? String(row.direct_contact_id) : null,
     userId: isDirect ? row.direct_user_id : undefined,
@@ -1568,11 +1861,18 @@ async function listConversations(request, response, next) {
         conversations.type,
         conversations.title,
         conversations.avatar_url,
-          conversations.quick_emoji,
+        conversations.quick_emoji,
+        conversations.backgroundImage,
+        conversations.theme_color,
+        conversations.require_join_approval,
+        conversations.only_admins_can_send,
         last_messages.created_at AS visible_last_message_at,
-        conversations.is_archived,
+        participant_settings.archived_at,
         participant_settings.is_pinned,
         participant_settings.is_muted,
+        participant_settings.muted_until,
+        participant_settings.is_marked_unread,
+        participant_settings.is_restricted,
         participant_settings.message_request_status,
         participant_settings.last_read_message_id,
         last_messages.body AS last_message_body,
@@ -1617,6 +1917,7 @@ async function listConversations(request, response, next) {
           WHERE visible_messages.conversation_id = conversations.id
             AND visible_messages.deleted_at IS NULL
             AND hidden_messages.id IS NULL
+            AND (participant_settings.cleared_at IS NULL OR visible_messages.created_at > participant_settings.cleared_at)
           ORDER BY visible_messages.created_at DESC, visible_messages.id DESC
           LIMIT 1
         )
@@ -1651,9 +1952,9 @@ async function listConversations(request, response, next) {
       ) AS member_counts
         ON member_counts.conversation_id = conversations.id
       WHERE conversations.deleted_at IS NULL
-        AND conversations.is_archived = ?
+        AND ${includeArchived ? 'participant_settings.archived_at IS NOT NULL' : 'participant_settings.archived_at IS NULL'}
       ORDER BY participant_settings.is_pinned DESC, visible_last_message_at DESC, conversations.updated_at DESC`,
-      [currentUserId, currentUserId, currentUserId, currentUserId, includeArchived ? 1 : 0],
+      [currentUserId, currentUserId, currentUserId, currentUserId],
     )
 
     const conversationIds = conversationRows.map((row) => row.id)
@@ -1672,20 +1973,30 @@ async function listConversations(request, response, next) {
         pool.execute(
           `SELECT
             messages.conversation_id,
+            message_attachments.id,
+            message_attachments.message_id,
             message_attachments.original_name,
             message_attachments.mime_type,
             message_attachments.file_size_bytes,
-            message_attachments.storage_url
+            message_attachments.storage_url,
+            message_attachments.view_once,
+            message_attachments.viewed_at
           FROM message_attachments
           INNER JOIN messages ON messages.id = message_attachments.message_id
+          INNER JOIN conversation_participants AS viewer_cp
+            ON viewer_cp.conversation_id = messages.conversation_id
+            AND viewer_cp.user_id = ?
           LEFT JOIN message_hidden_entries
             ON message_hidden_entries.message_id = messages.id
             AND message_hidden_entries.user_id = ?
           WHERE messages.conversation_id IN (${placeholders})
             AND messages.deleted_at IS NULL
             AND message_hidden_entries.id IS NULL
-          ORDER BY message_attachments.created_at DESC`,
-          [currentUserId, ...conversationIds],
+            AND (viewer_cp.cleared_at IS NULL OR messages.created_at > viewer_cp.cleared_at)
+            AND (COALESCE(message_attachments.view_once, 0) = 0 OR message_attachments.viewed_at IS NULL)
+          ORDER BY message_attachments.created_at DESC
+          LIMIT 200`,
+          [currentUserId, currentUserId, ...conversationIds],
         ),
         pool.execute(
           `SELECT
@@ -1696,6 +2007,9 @@ async function listConversations(request, response, next) {
             ON messages.conversation_id = conversation_participants.conversation_id
             AND messages.sender_id <> conversation_participants.user_id
             AND messages.deleted_at IS NULL
+            AND messages.type <> 'system'
+            AND (conversation_participants.joined_at IS NULL OR messages.created_at >= conversation_participants.joined_at)
+            AND (conversation_participants.cleared_at IS NULL OR messages.created_at > conversation_participants.cleared_at)
             AND (
               conversation_participants.last_read_message_id IS NULL
               OR messages.id > conversation_participants.last_read_message_id
@@ -1730,6 +2044,9 @@ async function listConversations(request, response, next) {
             ON messages.conversation_id = conversation_participants.conversation_id
             AND messages.sender_id <> conversation_participants.user_id
             AND messages.deleted_at IS NULL
+            AND messages.type <> 'system'
+            AND (conversation_participants.joined_at IS NULL OR messages.created_at >= conversation_participants.joined_at)
+            AND (conversation_participants.cleared_at IS NULL OR messages.created_at > conversation_participants.cleared_at)
             AND (
               conversation_participants.last_read_message_id IS NULL
               OR messages.id > conversation_participants.last_read_message_id
@@ -1790,6 +2107,7 @@ async function listConversations(request, response, next) {
       const memberCount = Number(row.member_count || 0)
       const lastMessagePreview = getConversationLastMessagePreview(row)
       const directActivityVisible = row.direct_show_activity_status === undefined || Boolean(row.direct_show_activity_status)
+      const unreadCount = Math.max(unreadByConversation[row.id] || 0, row.is_marked_unread ? 1 : 0)
 
       return {
         id: String(row.id),
@@ -1803,18 +2121,24 @@ async function listConversations(request, response, next) {
             ? 'Đang xử lý hỗ trợ'
             : `${memberCount} thành viên`,
         avatar: avatar || null,
-      quickEmoji: row.quick_emoji || '👍',
+        quickEmoji: row.quick_emoji || '👍',
         backgroundImage: row.backgroundImage || null,
+        themeColor: row.theme_color || null,
+        requireJoinApproval: row.require_join_approval === undefined || row.require_join_approval === null ? true : Boolean(row.require_join_approval),
+        onlyAdminsCanSend: Boolean(row.only_admins_can_send),
         accent: accentColors[index % accentColors.length],
         lastMessage: lastMessagePreview.text,
         lastMessageByMe: row.last_message_sender_id === currentUserId,
         lastMessageIsAttachment: lastMessagePreview.isAttachment,
         lastTime: formatRelativeTime(row.visible_last_message_at),
         lastMessageAt: row.visible_last_message_at || null,
-        unread: unreadByConversation[row.id] || 0,
+        unread: unreadCount,
+        markedUnread: Boolean(row.is_marked_unread),
         pinned: Boolean(row.is_pinned),
-        muted: Boolean(row.is_muted),
-        archived: Boolean(row.is_archived),
+        muted: isCurrentlyMuted(row.is_muted, row.muted_until),
+        mutedUntil: row.muted_until || null,
+        restricted: Boolean(row.is_restricted),
+        archived: Boolean(row.archived_at),
         messageRequestStatus: row.message_request_status || 'none',
         contactId: row.direct_contact_id ? String(row.direct_contact_id) : null,
         userId: isDirect ? row.direct_user_id : undefined,
@@ -2200,7 +2524,9 @@ async function requestGroupJoin(request, response, next) {
       `SELECT
         group_invite_tokens.id,
         group_invite_tokens.conversation_id,
-        conversations.title
+        conversations.title,
+        conversations.require_join_approval,
+        conversations.last_message_id
       FROM group_invite_tokens
       INNER JOIN conversations ON conversations.id = group_invite_tokens.conversation_id
       WHERE group_invite_tokens.token = ?
@@ -2238,22 +2564,88 @@ async function requestGroupJoin(request, response, next) {
       })
     }
 
-    await connection.execute(
-      `INSERT INTO group_join_requests (
-        public_id,
-        conversation_id,
-        user_id,
-        invite_token_id,
-        status
-      ) VALUES (?, ?, ?, ?, 'pending')
-      ON DUPLICATE KEY UPDATE
-        invite_token_id = VALUES(invite_token_id),
-        status = 'pending',
-        reviewed_by = NULL,
-        reviewed_at = NULL,
-        updated_at = CURRENT_TIMESTAMP`,
-      [randomUUID(), invite.conversation_id, currentUserId, invite.id],
+    const requireApproval =
+      invite.require_join_approval === undefined || invite.require_join_approval === null
+        ? true
+        : Boolean(invite.require_join_approval)
+
+    if (!requireApproval) {
+      await connection.execute(
+        `INSERT INTO conversation_participants (
+          conversation_id,
+          user_id,
+          role,
+          joined_at,
+          left_at,
+          hidden_at,
+          archived_at,
+          is_muted,
+          muted_until,
+          is_pinned,
+          is_marked_unread,
+          last_read_message_id,
+          last_read_at
+        ) VALUES (?, ?, 'member', CURRENT_TIMESTAMP, NULL, NULL, NULL, 0, NULL, 0, 0, ?, CURRENT_TIMESTAMP)
+        ON DUPLICATE KEY UPDATE
+          role = 'member',
+          left_at = NULL,
+          hidden_at = NULL,
+          archived_at = NULL,
+          is_muted = 0,
+          muted_until = NULL,
+          is_pinned = 0,
+          is_marked_unread = 0,
+          last_read_message_id = VALUES(last_read_message_id),
+          joined_at = CURRENT_TIMESTAMP`,
+        [invite.conversation_id, currentUserId, invite.last_message_id || null],
+      )
+
+      await createSystemMessage(
+        connection,
+        invite.conversation_id,
+        currentUserId,
+        `${request.user.full_name} đã tham gia nhóm qua link mời!`,
+      )
+      const conversation = await loadConversationSummary(connection, invite.conversation_id, currentUserId)
+      await connection.commit()
+      await joinUsersToConversation(invite.conversation_id, [currentUserId])
+      await emitConversationChanged(connection, invite.conversation_id, currentUserId, 'group:members')
+      return response.json({
+        status: 'joined',
+        conversation,
+      })
+    }
+
+    const [existingPendingRows] = await connection.execute(
+      `SELECT id
+      FROM group_join_requests
+      WHERE conversation_id = ? AND user_id = ? AND status = 'pending'
+      LIMIT 1`,
+      [invite.conversation_id, currentUserId],
     )
+
+    if (existingPendingRows[0]) {
+      await connection.execute(
+        `UPDATE group_join_requests
+        SET invite_token_id = ?,
+          reviewed_by = NULL,
+          reviewed_at = NULL,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?`,
+        [invite.id, existingPendingRows[0].id],
+      )
+    } else {
+      await connection.execute(
+        `INSERT INTO group_join_requests (
+          public_id,
+          conversation_id,
+          user_id,
+          invite_token_id,
+          status
+        ) VALUES (?, ?, ?, ?, 'pending')`,
+        [randomUUID(), invite.conversation_id, currentUserId, invite.id],
+      )
+    }
 
     await connection.commit()
     await emitConversationChanged(connection, invite.conversation_id, currentUserId, 'group:join:requested')
@@ -2392,16 +2784,34 @@ async function reviewGroupJoinRequest(request, response, next) {
       })
     }
 
+    const nextStatus = action === 'approve' ? 'approved' : 'declined'
+
+    // Prevent unique key collision if this user had a prior approved/declined request row
+    await connection.execute(
+      `DELETE FROM group_join_requests
+      WHERE conversation_id = ?
+        AND user_id = ?
+        AND status = ?
+        AND id <> ?`,
+      [conversationId, joinRequest.user_id, nextStatus, joinRequest.id],
+    )
+
     await connection.execute(
       `UPDATE group_join_requests
       SET status = ?,
         reviewed_by = ?,
         reviewed_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
-      [action === 'approve' ? 'approved' : 'declined', currentUserId, joinRequest.id],
+      [nextStatus, currentUserId, joinRequest.id],
     )
 
     if (action === 'approve') {
+      const [convRows] = await connection.execute(
+        `SELECT last_message_id FROM conversations WHERE id = ? LIMIT 1`,
+        [conversationId],
+      )
+      const currentLastMessageId = convRows[0]?.last_message_id ?? null
+
       await connection.execute(
         `INSERT INTO conversation_participants (
           conversation_id,
@@ -2409,13 +2819,27 @@ async function reviewGroupJoinRequest(request, response, next) {
           role,
           joined_at,
           left_at,
+          hidden_at,
+          archived_at,
+          is_muted,
+          muted_until,
+          is_pinned,
+          is_marked_unread,
+          last_read_message_id,
           last_read_at
-        ) VALUES (?, ?, 'member', CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP)
+        ) VALUES (?, ?, 'member', CURRENT_TIMESTAMP, NULL, NULL, NULL, 0, NULL, 0, 0, ?, CURRENT_TIMESTAMP)
         ON DUPLICATE KEY UPDATE
-          role = IF(role = 'owner', role, 'member'),
+          role = 'member',
           left_at = NULL,
+          hidden_at = NULL,
+          archived_at = NULL,
+          is_muted = 0,
+          muted_until = NULL,
+          is_pinned = 0,
+          is_marked_unread = 0,
+          last_read_message_id = VALUES(last_read_message_id),
           joined_at = CURRENT_TIMESTAMP`,
-        [conversationId, joinRequest.user_id],
+        [conversationId, joinRequest.user_id, currentLastMessageId],
       )
 
       await createSystemMessage(connection, conversationId, currentUserId, `${joinRequest.full_name} đã tham gia nhóm chat!`)
@@ -2424,7 +2848,16 @@ async function reviewGroupJoinRequest(request, response, next) {
     const members = await loadConversationMembers(connection, conversationId, currentUserId)
 
     await connection.commit()
-    await emitConversationChanged(connection, conversationId, currentUserId, 'group:join:reviewed')
+    if (action === 'approve') {
+      await joinUsersToConversation(conversationId, [joinRequest.user_id])
+    }
+    await emitConversationChanged(
+      connection,
+      conversationId,
+      currentUserId,
+      'group:join:reviewed',
+      [joinRequest.user_id],
+    )
 
     response.json({
       members,
@@ -2773,6 +3206,12 @@ async function addGroupMember(request, response, next) {
       })
     }
 
+    const [convLastRows] = await connection.execute(
+      `SELECT last_message_id FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    const currentLastMessageId = convLastRows[0]?.last_message_id ?? null
+
     await connection.execute(
       `INSERT INTO conversation_participants (
         conversation_id,
@@ -2780,18 +3219,34 @@ async function addGroupMember(request, response, next) {
         role,
         joined_at,
         left_at,
+        hidden_at,
+        archived_at,
+        is_muted,
+        muted_until,
+        is_pinned,
+        is_marked_unread,
+        last_read_message_id,
         last_read_at
-      ) VALUES (?, ?, 'member', CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, 'member', CURRENT_TIMESTAMP, NULL, NULL, NULL, 0, NULL, 0, 0, ?, CURRENT_TIMESTAMP)
       ON DUPLICATE KEY UPDATE
+        role = 'member',
         left_at = NULL,
+        hidden_at = NULL,
+        archived_at = NULL,
+        is_muted = 0,
+        muted_until = NULL,
+        is_pinned = 0,
+        is_marked_unread = 0,
+        last_read_message_id = VALUES(last_read_message_id),
         joined_at = CURRENT_TIMESTAMP`,
-      [conversationId, targetUser.id],
+      [conversationId, targetUser.id, currentLastMessageId],
     )
 
     await createSystemMessage(connection, conversationId, currentUserId, `${targetUser.full_name} đã tham gia nhóm`)
     const members = await loadConversationMembers(connection, conversationId, currentUserId)
 
     await connection.commit()
+    await joinUsersToConversation(conversationId, [targetUser.id])
     await emitConversationChanged(connection, conversationId, currentUserId, 'group:members')
 
     response.json({
@@ -2887,16 +3342,18 @@ async function removeGroupMember(request, response, next) {
 
     await connection.execute(
       `UPDATE conversation_participants
-      SET left_at = CURRENT_TIMESTAMP
+      SET left_at = CURRENT_TIMESTAMP,
+        role = 'member'
       WHERE conversation_id = ? AND user_id = ?`,
       [conversationId, targetUser.id],
     )
 
-    await createSystemMessage(connection, conversationId, currentUserId, `${targetUser.full_name} đã rời nhóm!`)
+    await createSystemMessage(connection, conversationId, currentUserId, `${targetUser.full_name} đã bị xóa khỏi nhóm!`)
     const members = await loadConversationMembers(connection, conversationId, currentUserId)
 
     await connection.commit()
-    await emitConversationChanged(connection, conversationId, currentUserId, 'group:members')
+    await evictUsersFromConversation(conversationId, [targetUser.id])
+    await emitConversationChanged(connection, conversationId, currentUserId, 'group:members', [targetUser.id])
 
     response.json({
       members,
@@ -2933,7 +3390,7 @@ async function updateGroupMemberNickname(request, response, next) {
     await connection.beginTransaction()
 
     const [groupRows] = await connection.execute(
-      `SELECT conversations.id
+      `SELECT conversations.id, conversation_participants.role AS caller_role
       FROM conversations
       INNER JOIN conversation_participants
         ON conversation_participants.conversation_id = conversations.id
@@ -2970,6 +3427,13 @@ async function updateGroupMemberNickname(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy thành viên trong nhóm!',
+      })
+    }
+
+    if (targetUser.id !== currentUserId && !canManageGroup(groupRows[0].caller_role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Chỉ Owner, Admin hoặc chính thành viên đó mới có thể đổi biệt danh!',
       })
     }
 
@@ -3013,7 +3477,7 @@ async function leaveGroupConversation(request, response, next) {
     await connection.beginTransaction()
 
     const [memberRows] = await connection.execute(
-      `SELECT users.full_name
+      `SELECT users.full_name, conversation_participants.role
       FROM conversations
       INNER JOIN conversation_participants
         ON conversation_participants.conversation_id = conversations.id
@@ -3035,17 +3499,54 @@ async function leaveGroupConversation(request, response, next) {
       })
     }
 
+    const [remainingRows] = await connection.execute(
+      `SELECT user_id
+      FROM conversation_participants
+      WHERE conversation_id = ?
+        AND user_id <> ?
+        AND left_at IS NULL
+      ORDER BY FIELD(role, 'admin', 'moderator', 'member'), joined_at ASC
+      LIMIT 1`,
+      [conversationId, currentUserId],
+    )
+
+    if (currentMember.role === 'owner' && remainingRows[0]) {
+      await connection.execute(
+        `UPDATE conversation_participants
+        SET role = 'owner'
+        WHERE conversation_id = ? AND user_id = ?`,
+        [conversationId, remainingRows[0].user_id],
+      )
+    }
+
     await connection.execute(
       `UPDATE conversation_participants
-      SET left_at = CURRENT_TIMESTAMP
+      SET left_at = CURRENT_TIMESTAMP,
+        role = 'member'
       WHERE conversation_id = ? AND user_id = ?`,
       [conversationId, currentUserId],
     )
 
-    await createSystemMessage(connection, conversationId, currentUserId, `${currentMember.full_name} đã rời nhóm!`)
+    if (!remainingRows[0]) {
+      await connection.execute(
+        `UPDATE conversations
+        SET deleted_at = CURRENT_TIMESTAMP
+        WHERE id = ?`,
+        [conversationId],
+      )
+      await connection.execute(
+        `UPDATE group_invite_tokens
+        SET revoked_at = CURRENT_TIMESTAMP
+        WHERE conversation_id = ? AND revoked_at IS NULL`,
+        [conversationId],
+      )
+    } else {
+      await createSystemMessage(connection, conversationId, currentUserId, `${currentMember.full_name} đã rời nhóm!`)
+    }
 
     await connection.commit()
-    await emitConversationChanged(connection, conversationId, currentUserId, 'group:members')
+    await evictUsersFromConversation(conversationId, [currentUserId])
+    await emitConversationChanged(connection, conversationId, currentUserId, 'group:members', [currentUserId])
 
     response.status(204).send()
   } catch (error) {
@@ -3112,7 +3613,7 @@ async function disbandGroupConversation(request, response, next) {
       connection,
       conversationId,
       currentUserId,
-      `${group.title || 'Nhóm'} đã bị giải tán bởi ${request.user.fullName}!`,
+      `${group.title || 'Nhóm'} đã bị giải tán bởi ${request.user.full_name || 'Chủ nhóm'}!`,
     )
 
     await connection.execute(
@@ -3130,6 +3631,7 @@ async function disbandGroupConversation(request, response, next) {
     )
 
     await connection.commit()
+    await evictUsersFromConversation(conversationId, participantUserIds)
     emitToUsers(participantUserIds, 'conversation:changed', {
       conversationId: String(conversationId),
       actorUserId: String(currentUserId),
@@ -3499,12 +4001,19 @@ async function updateTypingStatus(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
     const key = getTypingKey(conversationId, currentUserId)
 
     if (isTyping) {
       typingIndicators.set(key, {
         conversationId,
         userId: currentUserId,
+        userName: request.user.display_name || request.user.full_name || 'Thành viên',
         expiresAt: Date.now() + TYPING_TTL_MS,
       })
     } else {
@@ -3514,6 +4023,7 @@ async function updateTypingStatus(request, response, next) {
     emitToConversation(conversationId, 'conversation:typing', {
       conversationId: String(conversationId),
       userId: currentUserId,
+      userName: request.user.display_name || request.user.full_name || 'Thành viên',
       isTyping,
     })
 
@@ -3552,7 +4062,7 @@ async function createMessage(request, response, next) {
     }
 
     const [participantRows] = await pool.execute(
-      `SELECT id FROM conversation_participants
+      `SELECT id, role FROM conversation_participants
       WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
       LIMIT 1`,
       [conversationId, currentUserId],
@@ -3568,13 +4078,19 @@ async function createMessage(request, response, next) {
 
     try {
       await connection.beginTransaction()
-      await ensureConversationParticipantMessageRequestStatusColumn()
-    await ensureConversationQuickEmojiColumn()
+      await ensureConversationSchemaOnce()
 
       if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
         await connection.rollback()
         return response.status(403).json({
           message: 'Hội thoại đã bị chặn!',
+        })
+      }
+
+      if (await isGroupSendRestricted(connection, conversationId, participantRows[0].role)) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
         })
       }
 
@@ -3642,10 +4158,13 @@ async function createMessage(request, response, next) {
         [result.insertId, conversationId],
       )
 
+      await unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId)
+
       await connection.execute(
         `UPDATE conversation_participants
         SET last_read_message_id = ?,
           last_read_at = CURRENT_TIMESTAMP,
+          is_marked_unread = 0,
           message_request_status = 'none'
         WHERE conversation_id = ? AND user_id = ?`,
         [result.insertId, conversationId, currentUserId],
@@ -3735,6 +4254,7 @@ async function createAttachmentMessage(request, response, next) {
     }
 
     await connection.beginTransaction()
+    await ensureConversationSchemaOnce()
 
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
 
@@ -3752,25 +4272,63 @@ async function createAttachmentMessage(request, response, next) {
       })
     }
 
+    if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+      })
+    }
+
+    const rawParentId = request.body?.parentMessageId
+    const parentMessageId =
+      rawParentId === null || rawParentId === undefined || rawParentId === ''
+        ? null
+        : Number(rawParentId)
+    if (parentMessageId !== null) {
+      if (!Number.isInteger(parentMessageId)) {
+        await connection.rollback()
+        return response.status(400).json({ message: 'Tin nhắn được trả lời không hợp lệ.' })
+      }
+      const [parentRows] = await connection.execute(
+        `SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL LIMIT 1`,
+        [parentMessageId, conversationId],
+      )
+      if (!parentRows[0]) {
+        await connection.rollback()
+        return response.status(404).json({ message: 'Không tìm thấy tin nhắn được trả lời.' })
+      }
+    }
+
+    const rawCaption =
+      typeof request.body?.caption === 'string'
+        ? request.body.caption.trim()
+        : typeof request.body?.text === 'string'
+          ? request.body.text.trim()
+          : ''
+    const viewOnce = request.body?.viewOnce === true || request.body?.viewOnce === 'true' || request.body?.viewOnce === '1'
+
     const normalizedFilename = request.file.cloudinary?.publicId || request.file.originalname
     const storageUrl = request.file.cloudinary?.secureUrl || request.file.cloudinary?.url
     const messageType = request.file.mimetype.startsWith('audio/')
       ? 'audio'
       : request.file.mimetype.startsWith('video/')
         ? 'video'
-        : 'image'
-    const body = request.file.originalname
+        : request.file.mimetype.startsWith('image/')
+          ? 'image'
+          : 'file'
+    const body = rawCaption || request.file.originalname
 
     const [result] = await connection.execute(
       `INSERT INTO messages (
         public_id,
         conversation_id,
         sender_id,
+        parent_message_id,
         type,
         body,
         status
-      ) VALUES (?, ?, ?, ?, ?, 'sent')`,
-      [randomUUID(), conversationId, currentUserId, messageType, body],
+      ) VALUES (?, ?, ?, ?, ?, ?, 'sent')`,
+      [randomUUID(), conversationId, currentUserId, parentMessageId, messageType, body],
     )
 
     await connection.execute(
@@ -3782,8 +4340,9 @@ async function createAttachmentMessage(request, response, next) {
         mime_type,
         file_size_bytes,
         storage_url,
-        thumbnail_url
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        thumbnail_url,
+        view_once
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         result.insertId,
         currentUserId,
@@ -3793,6 +4352,7 @@ async function createAttachmentMessage(request, response, next) {
         request.file.size,
         storageUrl,
         messageType === 'image' || messageType === 'video' ? storageUrl : null,
+        viewOnce && (messageType === 'image' || messageType === 'video') ? 1 : 0,
       ],
     )
 
@@ -3803,9 +4363,14 @@ async function createAttachmentMessage(request, response, next) {
       [result.insertId, conversationId],
     )
 
+    await unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId)
+
     await connection.execute(
       `UPDATE conversation_participants
-      SET last_read_message_id = ?, last_read_at = CURRENT_TIMESTAMP
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0,
+        message_request_status = 'none'
       WHERE conversation_id = ? AND user_id = ?`,
       [result.insertId, conversationId, currentUserId],
     )
@@ -3869,34 +4434,20 @@ async function createGifMessage(request, response, next) {
       ? Math.max(0, Math.floor(Number(request.body.sizeBytes)))
       : 0
 
-    let parsedUrl
-
-    try {
-      parsedUrl = new URL(gifUrl)
-    } catch {
-      return response.status(422).json({
-        message: 'Duong dan GIF khong hop le!',
-      })
-    }
-
-    const hostname = parsedUrl.hostname.toLowerCase()
-    const isGiphyUrl =
-      (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') &&
-      (hostname === 'giphy.com' || hostname.endsWith('.giphy.com'))
-
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
         message: 'Đường dẫn hội thoại không hợp lệ!',
       })
     }
 
-    if (!isGiphyUrl) {
+    if (!isAllowedGifOrStickerUrl(gifUrl)) {
       return response.status(422).json({
-        message: 'Chỉ hỗ trợ GIF từ GIPHY!',
+        message: 'Đường dẫn GIF hoặc Sticker không được hỗ trợ!',
       })
     }
 
     await connection.beginTransaction()
+    await ensureConversationSchemaOnce()
 
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
 
@@ -3914,6 +4465,13 @@ async function createGifMessage(request, response, next) {
       })
     }
 
+    if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+      })
+    }
+
     const [result] = await connection.execute(
       `INSERT INTO messages (
         public_id,
@@ -3926,6 +4484,9 @@ async function createGifMessage(request, response, next) {
       [randomUUID(), conversationId, currentUserId, title],
     )
 
+    const isPngOrWebp = /\.(png|webp)(\?|$)/i.test(gifUrl)
+    const mimeType = isPngOrWebp ? (gifUrl.toLowerCase().includes('.webp') ? 'image/webp' : 'image/png') : 'image/gif'
+
     await connection.execute(
       `INSERT INTO message_attachments (
         message_id,
@@ -3936,8 +4497,8 @@ async function createGifMessage(request, response, next) {
         file_size_bytes,
         storage_url,
         thumbnail_url
-      ) VALUES (?, ?, ?, ?, 'image/gif', ?, ?, ?)`,
-      [result.insertId, currentUserId, `giphy-${result.insertId}.gif`, title, sizeBytes, gifUrl, gifUrl],
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [result.insertId, currentUserId, `media-${result.insertId}`, title, mimeType, sizeBytes, gifUrl, gifUrl],
     )
 
     await connection.execute(
@@ -3947,9 +4508,14 @@ async function createGifMessage(request, response, next) {
       [result.insertId, conversationId],
     )
 
+    await unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId)
+
     await connection.execute(
       `UPDATE conversation_participants
-      SET last_read_message_id = ?, last_read_at = CURRENT_TIMESTAMP
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0,
+        message_request_status = 'none'
       WHERE conversation_id = ? AND user_id = ?`,
       [result.insertId, conversationId, currentUserId],
     )
@@ -4025,8 +4591,15 @@ async function updateMessage(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
     const [messageRows] = await connection.execute(
-      `SELECT id, sender_id, status
+      `SELECT id, sender_id, type, status
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -4041,6 +4614,13 @@ async function updateMessage(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (message.type !== 'text') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Chỉ có thể chỉnh sửa tin nhắn văn bản!',
       })
     }
 
@@ -4193,6 +4773,13 @@ async function recallMessage(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
     const [messageRows] = await connection.execute(
       `SELECT id, sender_id, type
       FROM messages
@@ -4273,8 +4860,15 @@ async function toggleMessagePin(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
     const [messageRows] = await connection.execute(
-      `SELECT id
+      `SELECT id, type
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -4287,6 +4881,13 @@ async function toggleMessagePin(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (messageRows[0].type === 'system') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Không thể ghim tin nhắn hệ thống!',
       })
     }
 
@@ -4319,11 +4920,7 @@ async function toggleMessagePin(request, response, next) {
     const message = messages.find((item) => item.id === String(messageId))
 
     await connection.commit()
-    emitToConversation(conversationId, 'conversation:changed', {
-      conversationId: String(conversationId),
-      actorUserId: String(currentUserId),
-      eventType: 'message:pinned',
-    })
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:pinned')
 
     response.json({
       message,
@@ -4375,6 +4972,13 @@ async function forwardMessage(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         message: 'Hội thoại đích đã bị chặn!',
+      })
+    }
+
+    if (await isGroupSendRestricted(connection, targetConversationId, targetParticipant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Nhóm đích chỉ cho phép Quản trị viên gửi tin nhắn!',
       })
     }
 
@@ -4437,9 +5041,34 @@ async function forwardMessage(request, response, next) {
         storage_url,
         thumbnail_url
       FROM message_attachments
-      WHERE message_id = ?`,
+      WHERE message_id = ?
+        AND COALESCE(view_once, 0) = 0`,
       [result.insertId, currentUserId, messageId],
     )
+
+    if (sourceMessage.type === 'poll') {
+      await ensureMessagePollsTables()
+      const [sourcePolls] = await connection.execute(
+        `SELECT id, question, allow_multiple FROM message_polls WHERE message_id = ? LIMIT 1`,
+        [messageId],
+      )
+      if (sourcePolls[0]) {
+        const [newPollRes] = await connection.execute(
+          `INSERT INTO message_polls (message_id, question, allow_multiple, is_closed) VALUES (?, ?, ?, 0)`,
+          [result.insertId, sourcePolls[0].question, sourcePolls[0].allow_multiple ? 1 : 0],
+        )
+        const [sourceOpts] = await connection.execute(
+          `SELECT option_text, position FROM message_poll_options WHERE poll_id = ? ORDER BY position ASC, id ASC`,
+          [sourcePolls[0].id],
+        )
+        for (const opt of sourceOpts) {
+          await connection.execute(
+            `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES (?, ?, ?)`,
+            [newPollRes.insertId, opt.option_text, opt.position],
+          )
+        }
+      }
+    }
 
     await connection.execute(
       `UPDATE conversations
@@ -4448,9 +5077,14 @@ async function forwardMessage(request, response, next) {
       [result.insertId, targetConversationId],
     )
 
+    await unhideAndUnarchiveParticipantsOnNewMessage(connection, targetConversationId)
+
     await connection.execute(
       `UPDATE conversation_participants
-      SET last_read_message_id = ?, last_read_at = CURRENT_TIMESTAMP
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0,
+        message_request_status = 'none'
       WHERE conversation_id = ? AND user_id = ?`,
       [result.insertId, targetConversationId, currentUserId],
     )
@@ -4522,8 +5156,15 @@ async function toggleMessageReaction(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
     const [messageRows] = await connection.execute(
-      `SELECT id
+      `SELECT id, type
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -4536,6 +5177,13 @@ async function toggleMessageReaction(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (messageRows[0].type === 'system') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Không thể bày tỏ cảm xúc với tin nhắn hệ thống!',
       })
     }
 
@@ -4587,7 +5235,14 @@ async function removeMessageReaction(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     const messageId = Number(request.params.messageId)
-    const emoji = typeof request.params.emoji === 'string' ? decodeURIComponent(request.params.emoji) : ''
+    let emoji = ''
+    try {
+      emoji = typeof request.params.emoji === 'string' ? decodeURIComponent(request.params.emoji) : ''
+    } catch {
+      return response.status(400).json({
+        message: 'Biểu cảm không hợp lệ!',
+      })
+    }
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId) || !emoji) {
       return response.status(400).json({
@@ -4606,10 +5261,18 @@ async function removeMessageReaction(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
     await connection.execute(
-      `DELETE FROM message_reactions
-      WHERE message_id = ? AND user_id = ? AND emoji = ?`,
-      [messageId, currentUserId, emoji],
+      `DELETE mr FROM message_reactions mr
+      INNER JOIN messages m ON m.id = mr.message_id
+      WHERE mr.message_id = ? AND m.conversation_id = ? AND mr.user_id = ? AND mr.emoji = ?`,
+      [messageId, conversationId, currentUserId, emoji],
     )
 
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
@@ -4704,10 +5367,7 @@ async function reportMessage(request, response, next) {
       )
       VALUES (?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
-        reason = VALUES(reason),
-        status = 'pending',
-        reviewed_by = NULL,
-        reviewed_at = NULL,
+        reason = IF(status = 'pending', VALUES(reason), reason),
         updated_at = CURRENT_TIMESTAMP`,
       [randomUUID(), messageId, conversationId, currentUserId, message.sender_id, reason],
     )
@@ -4778,7 +5438,9 @@ async function markConversationRead(request, response, next) {
 
     await connection.execute(
       `UPDATE conversation_participants
-      SET last_read_message_id = ?, last_read_at = CURRENT_TIMESTAMP
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0
       WHERE conversation_id = ? AND user_id = ?`,
       [lastMessageId, conversationId, currentUserId],
     )
@@ -4855,10 +5517,16 @@ async function updateConversationSettings(request, response, next) {
   const connection = await pool.getConnection()
 
   try {
+    await ensureConversationSchemaOnce()
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     const hasPinned = typeof request.body.pinned === 'boolean'
     const hasMuted = typeof request.body.muted === 'boolean'
+    const hasMutedUntil = Object.prototype.hasOwnProperty.call(request.body || {}, 'mutedUntil')
+    const hasRestricted = typeof request.body.restricted === 'boolean'
+    const hasThemeColor = Object.prototype.hasOwnProperty.call(request.body || {}, 'themeColor')
+    const hasRequireJoinApproval = typeof request.body.requireJoinApproval === 'boolean'
+    const hasOnlyAdminsCanSend = typeof request.body.onlyAdminsCanSend === 'boolean'
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
@@ -4866,7 +5534,15 @@ async function updateConversationSettings(request, response, next) {
       })
     }
 
-    if (!hasPinned && !hasMuted) {
+    if (
+      !hasPinned &&
+      !hasMuted &&
+      !hasMutedUntil &&
+      !hasRestricted &&
+      !hasThemeColor &&
+      !hasRequireJoinApproval &&
+      !hasOnlyAdminsCanSend
+    ) {
       return response.status(422).json({
         message: 'Cần chọn thiết lập cần cập nhật!',
       })
@@ -4883,29 +5559,124 @@ async function updateConversationSettings(request, response, next) {
       })
     }
 
-    const updates = []
-    const params = []
+    const [convRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    const convType = convRows[0]?.type
+
+    if (
+      (hasRequireJoinApproval || hasOnlyAdminsCanSend) &&
+      (convType !== 'group' || !canManageGroup(participant.role))
+    ) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Chỉ Owner hoặc Admin nhóm mới có quyền thay đổi cài đặt nhóm!',
+      })
+    }
+
+    if (hasThemeColor && convType === 'group' && !canManageGroup(participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Chỉ Owner hoặc Admin nhóm mới có quyền đổi chủ đề màu!',
+      })
+    }
+
+    const participantUpdates = []
+    const participantParams = []
 
     if (hasPinned) {
-      updates.push('is_pinned = ?')
-      params.push(request.body.pinned ? 1 : 0)
+      participantUpdates.push('is_pinned = ?')
+      participantParams.push(request.body.pinned ? 1 : 0)
     }
 
-    if (hasMuted) {
-      updates.push('is_muted = ?')
-      params.push(request.body.muted ? 1 : 0)
+    if (hasMuted || hasMutedUntil) {
+      const nextMuted = hasMuted ? request.body.muted : Boolean(request.body.mutedUntil)
+      participantUpdates.push('is_muted = ?')
+      participantParams.push(nextMuted ? 1 : 0)
+      if (!nextMuted) {
+        participantUpdates.push('muted_until = NULL')
+      } else if (hasMutedUntil) {
+        const rawUntil = request.body.mutedUntil
+        if (!rawUntil) {
+          participantUpdates.push('muted_until = NULL')
+        } else {
+          const parsedDate = new Date(rawUntil)
+          if (Number.isNaN(parsedDate.getTime())) {
+            await connection.rollback()
+            return response.status(422).json({ message: 'Thời gian tắt thông báo không hợp lệ!' })
+          }
+          participantUpdates.push('muted_until = ?')
+          participantParams.push(parsedDate)
+        }
+      }
     }
 
-    await connection.execute(
-      `UPDATE conversation_participants
-      SET ${updates.join(', ')}
-      WHERE conversation_id = ? AND user_id = ?`,
-      [...params, conversationId, currentUserId],
-    )
+    if (hasRestricted) {
+      participantUpdates.push('is_restricted = ?')
+      participantParams.push(request.body.restricted ? 1 : 0)
+      if (request.body.restricted) {
+        participantUpdates.push('is_muted = 1')
+      }
+    }
+
+    if (participantUpdates.length > 0) {
+      await connection.execute(
+        `UPDATE conversation_participants
+        SET ${participantUpdates.join(', ')}
+        WHERE conversation_id = ? AND user_id = ?`,
+        [...participantParams, conversationId, currentUserId],
+      )
+    }
+
+    const convUpdates = []
+    const convParams = []
+
+    if (hasThemeColor) {
+      const rawColor = request.body.themeColor
+      if (rawColor === null || rawColor === '') {
+        convUpdates.push('theme_color = NULL')
+      } else if (typeof rawColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawColor.trim())) {
+        convUpdates.push('theme_color = ?')
+        convParams.push(rawColor.trim())
+      } else {
+        await connection.rollback()
+        return response.status(422).json({ message: 'Mã màu chủ đề không hợp lệ!' })
+      }
+    }
+
+    if (hasRequireJoinApproval) {
+      convUpdates.push('require_join_approval = ?')
+      convParams.push(request.body.requireJoinApproval ? 1 : 0)
+    }
+
+    if (hasOnlyAdminsCanSend) {
+      convUpdates.push('only_admins_can_send = ?')
+      convParams.push(request.body.onlyAdminsCanSend ? 1 : 0)
+    }
+
+    if (convUpdates.length > 0) {
+      await connection.execute(
+        `UPDATE conversations
+        SET ${convUpdates.join(', ')}
+        WHERE id = ?`,
+        [...convParams, conversationId],
+      )
+    }
 
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
 
     await connection.commit()
+
+    if (convUpdates.length > 0) {
+      await emitConversationChanged(connection, conversationId, currentUserId, 'conversation:settings')
+    } else {
+      emitToUsers([currentUserId], 'conversation:changed', {
+        conversationId: String(conversationId),
+        actorUserId: String(currentUserId),
+        eventType: 'conversation:settings',
+      })
+    }
 
     response.json({
       conversation,
@@ -4922,6 +5693,7 @@ async function archiveConversation(request, response, next) {
   const connection = await pool.getConnection()
 
   try {
+    await ensureConversationSchemaOnce()
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
 
@@ -4943,15 +5715,21 @@ async function archiveConversation(request, response, next) {
     }
 
     await connection.execute(
-      `UPDATE conversations
-      SET is_archived = 1
-      WHERE id = ?`,
-      [conversationId],
+      `UPDATE conversation_participants
+      SET archived_at = CURRENT_TIMESTAMP,
+        is_pinned = 0
+      WHERE conversation_id = ? AND user_id = ?`,
+      [conversationId, currentUserId],
     )
 
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
 
     await connection.commit()
+    emitToUsers([currentUserId], 'conversation:changed', {
+      conversationId: String(conversationId),
+      actorUserId: String(currentUserId),
+      eventType: 'conversation:archived',
+    })
 
     response.json({
       conversation,
@@ -4968,7 +5746,7 @@ async function hideConversation(request, response, next) {
   const connection = await pool.getConnection()
 
   try {
-    await ensureConversationParticipantHiddenAtColumn()
+    await ensureConversationSchemaOnce()
 
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
@@ -4993,7 +5771,9 @@ async function hideConversation(request, response, next) {
     await connection.execute(
       `UPDATE conversation_participants
       SET hidden_at = CURRENT_TIMESTAMP,
-        is_pinned = 0
+        cleared_at = CURRENT_TIMESTAMP,
+        is_pinned = 0,
+        is_marked_unread = 0
       WHERE conversation_id = ? AND user_id = ?`,
       [conversationId, currentUserId],
     )
@@ -5019,6 +5799,7 @@ async function unarchiveConversation(request, response, next) {
   const connection = await pool.getConnection()
 
   try {
+    await ensureConversationSchemaOnce()
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
 
@@ -5040,15 +5821,20 @@ async function unarchiveConversation(request, response, next) {
     }
 
     await connection.execute(
-      `UPDATE conversations
-      SET is_archived = 0
-      WHERE id = ?`,
-      [conversationId],
+      `UPDATE conversation_participants
+      SET archived_at = NULL
+      WHERE conversation_id = ? AND user_id = ?`,
+      [conversationId, currentUserId],
     )
 
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
 
     await connection.commit()
+    emitToUsers([currentUserId], 'conversation:changed', {
+      conversationId: String(conversationId),
+      actorUserId: String(currentUserId),
+      eventType: 'conversation:unarchived',
+    })
 
     response.json({
       conversation,
@@ -5094,18 +5880,28 @@ async function updateConversationBackground(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [convTypeRows] = await connection.execute('SELECT type FROM conversations WHERE id = ? LIMIT 1', [conversationId])
+    if (convTypeRows[0]?.type === 'group' && participant.role !== 'owner' && participant.role !== 'admin') {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi ảnh nền!',
+      })
+    }
+
     const newBg = isRemoving ? null : backgroundImage
     await connection.execute('UPDATE conversations SET backgroundImage = ? WHERE id = ?', [newBg, conversationId])
 
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
 
     await connection.commit()
-
-    emitToConversation(conversationId, 'conversation:changed', {
-      conversationId: String(conversationId),
-      actorUserId: String(currentUserId),
-      eventType: 'background:changed'
-    })
+    await emitConversationChanged(connection, conversationId, currentUserId, 'background:changed')
 
     response.json({
       message: isRemoving ? 'Đã xoá ảnh nền hội thoại' : 'Cập nhật ảnh nền thành công!',
@@ -5133,7 +5929,7 @@ async function updateConversationQuickEmoji(request, response, next) {
       })
     }
 
-    if (!emoji || typeof emoji !== 'string') {
+    if (!emoji || typeof emoji !== 'string' || emoji.trim().length === 0 || emoji.trim().length > 20) {
       return response.status(422).json({
         message: 'Thiếu emoji hợp lệ!',
       })
@@ -5150,20 +5946,32 @@ async function updateConversationQuickEmoji(request, response, next) {
       })
     }
 
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [convTypeRows] = await connection.execute('SELECT type FROM conversations WHERE id = ? LIMIT 1', [conversationId])
+    if (convTypeRows[0]?.type === 'group' && participant.role !== 'owner' && participant.role !== 'admin') {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi emoji nhanh!',
+      })
+    }
+
     await connection.execute(
       `UPDATE conversations
       SET quick_emoji = ?
       WHERE id = ?`,
-      [emoji, conversationId],
+      [emoji.trim(), conversationId],
     )
 
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
 
     await connection.commit()
-    await emitConversationChanged(connection, conversationId, currentUserId, 'conversation:updated', {
-      actorUserId: String(currentUserId),
-      eventType: 'quick_emoji:changed'
-    })
+    await emitConversationChanged(connection, conversationId, currentUserId, 'quick_emoji:changed')
 
     response.json({
       message: 'Cập nhật emoji thành công!',
@@ -5177,12 +5985,512 @@ async function updateConversationQuickEmoji(request, response, next) {
   }
 }
 
+async function createPollMessage(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureMessagePollsTables()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const pollBody = request.body?.poll && typeof request.body.poll === 'object' ? request.body.poll : request.body || {}
+    const question = typeof pollBody.question === 'string' ? pollBody.question.trim() : ''
+    const rawOptions = Array.isArray(pollBody.options) ? pollBody.options : []
+    const options = rawOptions
+      .map((item) => (typeof item === 'object' && item !== null ? String(item.text || '').trim() : String(item || '').trim()))
+      .filter(Boolean)
+      .slice(0, 10)
+    const allowMultiple = Boolean(pollBody.allowMultipleAnswers ?? pollBody.allowMultiple)
+    const parentMessageId = request.body?.parentMessageId ? Number(request.body.parentMessageId) : null
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    if (!question || question.length > 255 || options.length < 2) {
+      return response.status(422).json({ message: 'Bình chọn cần câu hỏi và ít nhất 2 lựa chọn!' })
+    }
+
+    await connection.beginTransaction()
+    await ensureConversationSchemaOnce()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({ message: 'Hội thoại đã bị chặn!' })
+    }
+    if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({ message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!' })
+    }
+    if (parentMessageId !== null) {
+      if (!Number.isInteger(parentMessageId)) {
+        await connection.rollback()
+        return response.status(400).json({ message: 'Tin nhắn được trả lời không hợp lệ.' })
+      }
+      const [parentRows] = await connection.execute(
+        `SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL LIMIT 1`,
+        [parentMessageId, conversationId],
+      )
+      if (!parentRows[0]) {
+        await connection.rollback()
+        return response.status(404).json({ message: 'Không tìm thấy tin nhắn được trả lời.' })
+      }
+    }
+
+    const [msgResult] = await connection.execute(
+      `INSERT INTO messages (public_id, conversation_id, sender_id, parent_message_id, type, body, status)
+       VALUES (?, ?, ?, ?, 'poll', ?, 'sent')`,
+      [randomUUID(), conversationId, currentUserId, Number.isInteger(parentMessageId) ? parentMessageId : null, question],
+    )
+    const messageId = msgResult.insertId
+
+    const [pollResult] = await connection.execute(
+      `INSERT INTO message_polls (message_id, question, allow_multiple, is_closed)
+       VALUES (?, ?, ?, 0)`,
+      [messageId, question, allowMultiple ? 1 : 0],
+    )
+    const pollId = pollResult.insertId
+
+    for (let i = 0; i < options.length; i += 1) {
+      await connection.execute(
+        `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES (?, ?, ?)`,
+        [pollId, options[i].slice(0, 120), i],
+      )
+    }
+
+    await connection.execute(
+      `UPDATE conversations SET last_message_id = ?, last_message_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [messageId, conversationId],
+    )
+    await unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId)
+    await connection.execute(
+      `UPDATE conversation_participants
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0,
+        message_request_status = 'none'
+      WHERE conversation_id = ? AND user_id = ?`,
+      [messageId, conversationId, currentUserId],
+    )
+    await connection.execute(
+      `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ON DUPLICATE KEY UPDATE
+        delivered_at = COALESCE(delivered_at, VALUES(delivered_at)),
+        read_at = COALESCE(read_at, VALUES(read_at))`,
+      [messageId, currentUserId],
+    )
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, { messageId })
+    const createdMessage = messages.find((m) => m.id === String(messageId))
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
+
+    response.status(201).json({ message: createdMessage })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function votePollMessage(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureMessagePollsTables()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const paramPollId = request.params.pollId ? Number(request.params.pollId) : null
+    const paramMessageId = request.params.messageId ? Number(request.params.messageId) : null
+    const optionIds = Array.isArray(request.body?.optionIds)
+      ? request.body.optionIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+      : Number.isInteger(Number(request.body?.optionId))
+        ? [Number(request.body.optionId)]
+        : []
+
+    if (!Number.isInteger(conversationId) || (!Number.isInteger(paramPollId) && !Number.isInteger(paramMessageId))) {
+      return response.status(400).json({ message: 'Yêu cầu bình chọn không hợp lệ!' })
+    }
+
+    await connection.beginTransaction()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({ message: 'Hội thoại đã bị chặn!' })
+    }
+
+    const [pollRows] = await connection.execute(
+      `SELECT p.id, p.message_id, p.allow_multiple, p.is_closed
+       FROM message_polls p
+       INNER JOIN messages m ON m.id = p.message_id
+       WHERE ${Number.isInteger(paramPollId) ? 'p.id = ?' : 'p.message_id = ?'}
+         AND m.conversation_id = ?
+         AND m.deleted_at IS NULL
+       LIMIT 1`,
+      [Number.isInteger(paramPollId) ? paramPollId : paramMessageId, conversationId],
+    )
+    const poll = pollRows[0]
+    if (!poll) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy bình chọn!' })
+    }
+    const pollId = Number(poll.id)
+    if (poll.is_closed) {
+      await connection.rollback()
+      return response.status(422).json({ message: 'Bình chọn này đã đóng!' })
+    }
+
+    const [validOptions] = await connection.execute(
+      `SELECT id FROM message_poll_options WHERE poll_id = ?`,
+      [pollId],
+    )
+    const validIdSet = new Set(validOptions.map((o) => Number(o.id)))
+    const selectedIds = (poll.allow_multiple ? optionIds : optionIds.slice(0, 1)).filter((id) => validIdSet.has(id))
+
+    await connection.execute(
+      `DELETE v FROM message_poll_votes v
+       INNER JOIN message_poll_options o ON o.id = v.option_id
+       WHERE o.poll_id = ? AND v.user_id = ?`,
+      [pollId, currentUserId],
+    )
+
+    for (const optId of selectedIds) {
+      await connection.execute(
+        `INSERT IGNORE INTO message_poll_votes (option_id, user_id) VALUES (?, ?)`,
+        [optId, currentUserId],
+      )
+    }
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+      messageId: poll.message_id,
+    })
+    const updatedMessage = messages.find((m) => m.id === String(poll.message_id))
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:poll:vote')
+
+    response.json({ message: updatedMessage })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function acceptMessageRequest(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureConversationSchemaOnce()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    await connection.beginTransaction()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    await connection.execute(
+      `UPDATE conversation_participants SET message_request_status = 'none', hidden_at = NULL WHERE conversation_id = ? AND user_id = ?`,
+      [conversationId, currentUserId],
+    )
+    const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
+    await connection.commit()
+    emitToUsers([currentUserId], 'conversation:changed', {
+      conversationId: String(conversationId),
+      actorUserId: String(currentUserId),
+      eventType: 'message_request:accepted',
+    })
+    response.json({ message: 'Đã chấp nhận tin nhắn chờ!', conversation })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function declineMessageRequest(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureConversationSchemaOnce()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    await connection.beginTransaction()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    await connection.execute(
+      `UPDATE conversation_participants
+       SET message_request_status = 'pending',
+         hidden_at = CURRENT_TIMESTAMP,
+         cleared_at = CURRENT_TIMESTAMP,
+         is_pinned = 0,
+         is_marked_unread = 0
+       WHERE conversation_id = ? AND user_id = ?`,
+      [conversationId, currentUserId],
+    )
+    await connection.commit()
+    emitToUsers([currentUserId], 'conversation:changed', {
+      conversationId: String(conversationId),
+      actorUserId: String(currentUserId),
+      eventType: 'message_request:declined',
+    })
+    response.json({ message: 'Đã từ chối và ẩn tin nhắn chờ!' })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function markConversationUnread(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureConversationSchemaOnce()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    await connection.beginTransaction()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    await connection.execute(
+      `UPDATE conversation_participants
+       SET is_marked_unread = 1
+       WHERE conversation_id = ? AND user_id = ?`,
+      [conversationId, currentUserId],
+    )
+    const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
+    await connection.commit()
+    emitToUsers([currentUserId], 'conversation:changed', {
+      conversationId: String(conversationId),
+      actorUserId: String(currentUserId),
+      eventType: 'conversation:unread',
+    })
+    response.json({ conversation })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function closePollMessage(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureMessagePollsTables()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({ message: 'Yêu cầu đóng bình chọn không hợp lệ!' })
+    }
+    await connection.beginTransaction()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    const [rows] = await connection.execute(
+      `SELECT p.id, m.sender_id
+       FROM message_polls p
+       INNER JOIN messages m ON m.id = p.message_id
+       WHERE p.message_id = ?
+         AND m.conversation_id = ?
+         AND m.deleted_at IS NULL
+       LIMIT 1`,
+      [messageId, conversationId],
+    )
+    const poll = rows[0]
+    if (!poll) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy bình chọn!' })
+    }
+    if (Number(poll.sender_id) !== currentUserId && !canManageGroup(participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({ message: 'Chỉ người tạo hoặc Quản trị viên mới có thể đóng bình chọn!' })
+    }
+    await connection.execute(
+      `UPDATE message_polls SET is_closed = 1 WHERE id = ?`,
+      [poll.id],
+    )
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, { messageId })
+    const updatedMessage = messages.find((m) => m.id === String(messageId))
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:poll:closed')
+    response.json({ message: updatedMessage })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function markAttachmentViewedOnce(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureConversationSchemaOnce()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({ message: 'Yêu cầu xem ảnh một lần không hợp lệ!' })
+    }
+    await connection.beginTransaction()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    const [attRows] = await connection.execute(
+      `SELECT ma.id, ma.storage_url, ma.view_once, ma.viewed_at, m.sender_id
+       FROM message_attachments ma
+       INNER JOIN messages m ON m.id = ma.message_id
+       WHERE ma.message_id = ?
+         AND m.conversation_id = ?
+         AND m.deleted_at IS NULL
+       LIMIT 1`,
+      [messageId, conversationId],
+    )
+    const attachment = attRows[0]
+    if (!attachment || !attachment.view_once) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy nội dung xem một lần!' })
+    }
+    if (attachment.viewed_at) {
+      await connection.rollback()
+      return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng!' })
+    }
+    const revealUrl = attachment.storage_url
+    if (Number(attachment.sender_id) !== currentUserId) {
+      await connection.execute(
+        `UPDATE message_attachments
+         SET viewed_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND viewed_at IS NULL`,
+        [attachment.id],
+      )
+    }
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, { messageId })
+    const updatedMessage = messages.find((m) => m.id === String(messageId))
+    await connection.commit()
+    if (Number(attachment.sender_id) !== currentUserId) {
+      await emitConversationChanged(connection, conversationId, currentUserId, 'message:updated')
+    }
+    response.json({ url: revealUrl, message: updatedMessage })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function listConversationLinks(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await ensureConversationSchemaOnce()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    const [rows] = await connection.execute(
+      `SELECT
+        messages.id,
+        messages.body,
+        messages.created_at,
+        users.full_name AS sender_name
+      FROM messages
+      INNER JOIN users ON users.id = messages.sender_id
+      INNER JOIN conversation_participants AS viewer_cp
+        ON viewer_cp.conversation_id = messages.conversation_id
+        AND viewer_cp.user_id = ?
+      LEFT JOIN message_hidden_entries
+        ON message_hidden_entries.message_id = messages.id
+        AND message_hidden_entries.user_id = ?
+      WHERE messages.conversation_id = ?
+        AND messages.deleted_at IS NULL
+        AND message_hidden_entries.id IS NULL
+        AND messages.type = 'text'
+        AND COALESCE(messages.is_e2ee, 0) = 0
+        AND (viewer_cp.cleared_at IS NULL OR messages.created_at > viewer_cp.cleared_at)
+        AND (messages.body LIKE '%https://%' OR messages.body LIKE '%http://%')
+      ORDER BY messages.created_at DESC, messages.id DESC
+      LIMIT 100`,
+      [currentUserId, currentUserId, conversationId],
+    )
+    const urlRegex = /https?:\/\/[^\s<>"'`)\]]+/gi
+    const seen = new Set()
+    const links = []
+    for (const row of rows) {
+      const matches = String(row.body || '').match(urlRegex) || []
+      for (const rawUrl of matches) {
+        const cleaned = rawUrl.replace(/[.,;:!?]+$/, '')
+        if (seen.has(cleaned)) continue
+        try {
+          const parsed = new URL(cleaned)
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue
+          seen.add(cleaned)
+          links.push({
+            id: `${row.id}-${links.length}`,
+            messageId: String(row.id),
+            url: cleaned,
+            hostname: parsed.hostname.replace(/^www\./, ''),
+            senderName: row.sender_name || '',
+            createdAt: row.created_at,
+            time: formatRelativeTime(row.created_at),
+          })
+        } catch {
+          // ignore malformed URL
+        }
+      }
+    }
+    response.json({ links })
+  } catch (error) {
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
 module.exports = {
+  acceptMessageRequest,
   addGroupMember,
   archiveConversation,
+  closePollMessage,
   createAttachmentMessage,
   createDirectConversation,
   createGifMessage,
+  createPollMessage,
+  declineMessageRequest,
+  votePollMessage,
   createGroupConversation,
   createMessage,
   deleteMessage,
@@ -5195,10 +6503,13 @@ module.exports = {
   hideConversation,
   leaveGroupConversation,
   listConversationCalls,
+  listConversationLinks,
   listGroupJoinRequests,
   listConversations,
+  markAttachmentViewedOnce,
   markConversationDelivered,
   markConversationRead,
+  markConversationUnread,
   requestGroupJoin,
   reportMessage,
   resetGroupInvite,
@@ -5212,7 +6523,7 @@ module.exports = {
   transferGroupOwner,
   unarchiveConversation,
   updateConversationSettings,
-    updateConversationQuickEmoji,
+  updateConversationQuickEmoji,
   updateGroupConversation,
   updateGroupMemberNickname,
   updateGroupMemberRole,

@@ -50,6 +50,10 @@ function sanitizeSocketPayload(payload) {
 }
 
 function logSocketEvent(socket, eventName, payload, ack) {
+  const startedAt = process.hrtime.bigint()
+  const isProduction = process.env.NODE_ENV === 'production'
+  const isDebug = process.env.DEBUG === 'true' || process.env.LOG_LEVEL === 'debug'
+
   logger.debug('[BE][SOCKET][START]', {
     socketId: socket.id,
     event: eventName,
@@ -69,7 +73,7 @@ function logSocketEvent(socket, eventName, payload, ack) {
       const level = isError ? 'warn' : 'info'
       const label = isError ? 'ERROR' : 'SUCCESS'
 
-      console[level](`[BE][SOCKET][${label}]`, {
+      logger[level](`[BE][SOCKET][${label}]`, {
         socketId: socket.id,
         event: eventName,
         durationMs: Number(durationMs.toFixed(2)),
@@ -242,7 +246,7 @@ function formatCallDuration(seconds) {
 
 function getCallStatusLabel(status) {
   if (status === 'missed') {
-    return 'Không bắt máy!'
+    return 'Cuộc gọi nhỡ!'
   }
 
   if (status === 'completed') {
@@ -251,10 +255,6 @@ function getCallStatusLabel(status) {
 
   if (status === 'declined') {
     return 'Đã từ chối!'
-  }
-
-  if (status === 'missed') {
-    return 'Cuộc gọi nhỡ!'
   }
 
   if (status === 'cancelled') {
@@ -416,7 +416,8 @@ async function authenticateSocket(socket, next) {
       `SELECT
         users.id,
         users.public_id,
-        users.full_name
+        users.full_name,
+        users.avatar_url
       FROM user_sessions
       INNER JOIN users ON users.id = user_sessions.user_id
       WHERE user_sessions.refresh_token_hash = ?
@@ -424,6 +425,7 @@ async function authenticateSocket(socket, next) {
         AND user_sessions.expires_at > CURRENT_TIMESTAMP
         AND users.is_active = 1
         AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
       LIMIT 1`,
       [hashToken(token)],
     )
@@ -448,8 +450,14 @@ async function joinConversationRooms(socket) {
     [socket.user.id],
   )
 
-  rows.forEach((row) => {
-    socket.join(getConversationRoom(row.conversation_id))
+  const activeRooms = new Set(rows.map((row) => getConversationRoom(row.conversation_id)))
+  for (const room of socket.rooms) {
+    if (room.startsWith('conversation:') && !activeRooms.has(room)) {
+      socket.leave(room)
+    }
+  }
+  activeRooms.forEach((room) => {
+    socket.join(room)
   })
 }
 
@@ -484,7 +492,20 @@ function initRealtime(server, corsOrigin) {
       })
     }
 
+    socket.data.typingConversations = new Set()
+
     socket.on('disconnect', (reason) => {
+      if (socket.data.typingConversations && socket.data.typingConversations.size > 0 && socket.user) {
+        for (const convId of socket.data.typingConversations) {
+          socket.to(getConversationRoom(convId)).emit('conversation:typing', {
+            conversationId: convId,
+            userId: socket.user.id,
+            userName: socket.user.display_name || socket.user.full_name,
+            isTyping: false,
+          })
+        }
+        socket.data.typingConversations.clear()
+      }
       logger.info('[BE][SOCKET][DISCONNECTED]', {
         socketId: socket.id,
         user: getSocketUserContext(socket),
@@ -493,13 +514,22 @@ function initRealtime(server, corsOrigin) {
     })
 
     socket.on('realtime:refresh-conversations', async () => {
-      logSocketEvent(socket, 'realtime:refresh-conversations')
-      await joinConversationRooms(socket)
-      logger.debug('[BE][SOCKET][SUCCESS]', {
-        socketId: socket.id,
-        event: 'realtime:refresh-conversations',
-        user: getSocketUserContext(socket),
-      })
+      try {
+        logSocketEvent(socket, 'realtime:refresh-conversations')
+        await joinConversationRooms(socket)
+        logger.debug('[BE][SOCKET][SUCCESS]', {
+          socketId: socket.id,
+          event: 'realtime:refresh-conversations',
+          user: getSocketUserContext(socket),
+        })
+      } catch (error) {
+        logger.error('[BE][SOCKET][ERROR]', {
+          socketId: socket.id,
+          event: 'realtime:refresh-conversations',
+          user: getSocketUserContext(socket),
+          message: error.message,
+        })
+      }
     })
 
     socket.on('call:start', async (payload = {}, ack) => {
@@ -521,6 +551,29 @@ function initRealtime(server, corsOrigin) {
         if (!participant) {
           await connection.rollback()
           ack?.({ ok: false, message: 'Bạn không có quyền gọi trong hội thoại này!' })
+          return
+        }
+
+        const [blockedRows] = await connection.execute(
+          `SELECT contacts.id
+          FROM conversations
+          INNER JOIN conversation_participants AS other_p
+            ON other_p.conversation_id = conversations.id
+            AND other_p.user_id <> ?
+            AND other_p.left_at IS NULL
+          INNER JOIN contacts
+            ON (contacts.owner_user_id = ? AND contacts.contact_user_id = other_p.user_id)
+            OR (contacts.owner_user_id = other_p.user_id AND contacts.contact_user_id = ?)
+          WHERE conversations.id = ?
+            AND conversations.type = 'direct'
+            AND conversations.deleted_at IS NULL
+            AND contacts.status = 'blocked'
+          LIMIT 1`,
+          [socket.user.id, socket.user.id, socket.user.id, conversationId],
+        )
+        if (blockedRows[0]) {
+          await connection.rollback()
+          ack?.({ ok: false, message: 'Không thể gọi trong hội thoại đã bị chặn!' })
           return
         }
 
@@ -573,7 +626,7 @@ function initRealtime(server, corsOrigin) {
             id: String(socket.user.public_id),
             userId: Number(socket.user.id),
             fullName: socket.user.full_name,
-            avatarUrl: null,
+            avatarUrl: socket.user.avatar_url || null,
           },
           participants: conversationPayload.participants,
           activeParticipants: conversationPayload.participants.filter(
@@ -581,19 +634,31 @@ function initRealtime(server, corsOrigin) {
           ),
         }
 
+        const [eligiblePushRows] = await pool.execute(
+          `SELECT user_id
+          FROM conversation_participants
+          WHERE conversation_id = ?
+            AND user_id <> ?
+            AND left_at IS NULL
+            AND is_muted = 0
+            AND COALESCE(message_request_status, 'none') <> 'pending'`,
+          [conversationId, socket.user.id],
+        )
+        const eligiblePushUserIds = eligiblePushRows.map((row) => Number(row.user_id))
+
         socket.emit('call:ringing', callPayload)
         socket.to(getConversationRoom(conversationId)).emit('call:incoming', callPayload)
-        pushWebNotificationToUsers(
-          conversationPayload.participants
-            .filter((participant) => participant.userId !== Number(socket.user.id))
-            .map((participant) => participant.userId),
-          {
-            title: `Cuộc gọi ${type === 'video' ? 'video' : 'audio'} đến`,
-            body: socket.user.full_name,
-            tag: `call:${callId}`,
-            url: `/chat/${conversationId}`,
-          },
-        )
+        if (eligiblePushUserIds.length > 0) {
+          pushWebNotificationToUsers(
+            eligiblePushUserIds,
+            {
+              title: `Cuộc gọi ${type === 'video' ? 'video' : 'audio'} đến`,
+              body: socket.user.full_name,
+              tag: `call:${callId}`,
+              url: `/chat/${conversationId}`,
+            },
+          )
+        }
         scheduleMissedCall(callId)
         ack?.({ ok: true, call: callPayload })
       } catch (error) {
@@ -698,7 +763,10 @@ function initRealtime(server, corsOrigin) {
           return
         }
 
-        if (call.status === 'ongoing' && status === 'completed') {
+        if (
+          (call.status === 'ongoing' && status === 'completed') ||
+          status === 'declined'
+        ) {
           await connection.execute(
             `UPDATE call_participants
             SET status = ?, left_at = CURRENT_TIMESTAMP
@@ -706,16 +774,27 @@ function initRealtime(server, corsOrigin) {
             [participantStatus, call.id, socket.user.id],
           )
 
+          const [remainingRows] = await connection.execute(
+            `SELECT COUNT(*) AS remaining_count
+            FROM call_participants
+            WHERE call_log_id = ?
+              AND status IN ('joined', 'invited')`,
+            [call.id],
+          )
+          const remainingCount = Number(remainingRows[0]?.remaining_count || 0)
           const activeParticipants = await loadActiveCallParticipants(connection, call.id)
 
-          if (activeParticipants.length >= 2) {
+          if (
+            (status === 'completed' && activeParticipants.length >= 2) ||
+            (status === 'declined' && remainingCount >= 2)
+          ) {
             const updatedCall = {
               ...call,
-              status: 'ongoing',
+              status: call.status,
             }
 
             await connection.commit()
-            await emitCallChanged(connection, updatedCall, 'call:left', {
+            await emitCallChanged(connection, updatedCall, status === 'declined' ? 'call:declined' : 'call:left', {
               leftBy: {
                 id: String(socket.user.public_id),
                 userId: Number(socket.user.id),
@@ -807,7 +886,7 @@ function initRealtime(server, corsOrigin) {
       finishCall(String(payload.callId || ''), 'completed', 'left', ack)
     })
 
-    socket.on('call:signal', (payload = {}) => {
+    socket.on('call:signal', async (payload = {}) => {
       const callId = String(payload.callId || '')
       const conversationId = String(payload.conversationId || '')
 
@@ -817,10 +896,27 @@ function initRealtime(server, corsOrigin) {
         return
       }
 
+      const targetUserId = Number(payload.toUserId) || undefined
+      if (targetUserId) {
+        try {
+          const [memberRows] = await pool.execute(
+            `SELECT 1 FROM conversation_participants
+             WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+             LIMIT 1`,
+            [Number(conversationId), targetUserId],
+          )
+          if (!memberRows[0]) {
+            return
+          }
+        } catch {
+          return
+        }
+      }
+
       const signalPayload = {
         callId,
         conversationId,
-        toUserId: Number(payload.toUserId) || undefined,
+        toUserId: targetUserId,
         from: {
           id: String(socket.user.public_id),
           userId: Number(socket.user.id),
@@ -838,14 +934,32 @@ function initRealtime(server, corsOrigin) {
       socket.to(getConversationRoom(conversationId)).emit('call:signal', signalPayload)
     })
 
-    socket.on('typing:start', (payload = {}) => {
+    socket.on('typing:start', async (payload = {}) => {
       const conversationId = String(payload.conversationId || '')
-      if (!conversationId || !socket.user) return
+      const numericConvId = Number(conversationId)
+      if (!conversationId || !Number.isInteger(numericConvId) || !socket.user) return
+      if (!socket.rooms.has(getConversationRoom(conversationId))) return
 
+      try {
+        const [memberRows] = await pool.execute(
+          `SELECT 1 FROM conversation_participants
+           WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+           LIMIT 1`,
+          [numericConvId, socket.user.id],
+        )
+        if (!memberRows[0]) {
+          socket.leave(getConversationRoom(conversationId))
+          return
+        }
+      } catch {
+        return
+      }
+
+      socket.data.typingConversations?.add(conversationId)
       socket.to(getConversationRoom(conversationId)).emit('conversation:typing', {
         conversationId,
         userId: socket.user.id,
-        userName: socket.user.full_name,
+        userName: socket.user.display_name || socket.user.full_name,
         isTyping: true,
       })
     })
@@ -853,10 +967,13 @@ function initRealtime(server, corsOrigin) {
     socket.on('typing:stop', (payload = {}) => {
       const conversationId = String(payload.conversationId || '')
       if (!conversationId || !socket.user) return
+      socket.data.typingConversations?.delete(conversationId)
+      if (!socket.rooms.has(getConversationRoom(conversationId))) return
 
       socket.to(getConversationRoom(conversationId)).emit('conversation:typing', {
         conversationId,
         userId: socket.user.id,
+        userName: socket.user.display_name || socket.user.full_name,
         isTyping: false,
       })
     })
@@ -884,6 +1001,24 @@ function emitToConversation(conversationId, eventName, payload = {}) {
   io.to(getConversationRoom(conversationId)).emit(eventName, payload)
 }
 
+function evictUsersFromConversation(conversationId, userIds = []) {
+  if (!io) return
+  const room = getConversationRoom(conversationId)
+  const uniqueIds = [...new Set(userIds.filter(Boolean))]
+  for (const uid of uniqueIds) {
+    io.in(getUserRoom(uid)).socketsLeave(room)
+  }
+}
+
+function joinUsersToConversation(conversationId, userIds = []) {
+  if (!io) return
+  const room = getConversationRoom(conversationId)
+  const uniqueIds = [...new Set(userIds.filter(Boolean))]
+  for (const uid of uniqueIds) {
+    io.in(getUserRoom(uid)).socketsJoin(room)
+  }
+}
+
 function getIO() {
   if (!io) {
     throw new Error('Socket.io is not initialized!')
@@ -894,6 +1029,8 @@ function getIO() {
 module.exports = {
   emitToConversation,
   emitToUsers,
+  evictUsersFromConversation,
+  joinUsersToConversation,
   initRealtime,
   getIO,
 }

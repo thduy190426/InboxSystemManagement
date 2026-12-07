@@ -673,6 +673,24 @@ async function blockContact(request, response, next) {
       WHERE owner_user_id = ? AND contact_user_id = ?`,
       [currentUserId, contact.contact_user_id],
     )
+    const { evictUsersFromConversation } = require('../../realtime/socket')
+    const [directRows] = await pool.execute(
+      `SELECT c.id
+      FROM conversations c
+      INNER JOIN conversation_participants p1 ON p1.conversation_id = c.id AND p1.user_id = ? AND p1.left_at IS NULL
+      INNER JOIN conversation_participants p2 ON p2.conversation_id = c.id AND p2.user_id = ? AND p2.left_at IS NULL
+      WHERE c.type = 'direct' AND c.deleted_at IS NULL
+      LIMIT 1`,
+      [currentUserId, contact.contact_user_id],
+    )
+    if (directRows[0]) {
+      evictUsersFromConversation(directRows[0].id, [contact.contact_user_id])
+      emitToUsers([currentUserId, contact.contact_user_id], 'conversation:changed', {
+        conversationId: String(directRows[0].id),
+        actorUserId: String(currentUserId),
+        eventType: 'contact:blocked',
+      })
+    }
     emitToUsers([currentUserId, contact.contact_user_id], 'contacts:changed', {
       eventType: 'contact:blocked',
       actorUserId: String(currentUserId),
@@ -817,8 +835,8 @@ async function unfriend(request, response, next) {
 
     await pool.execute(
       `DELETE FROM contacts
-      WHERE (owner_user_id = ? AND contact_user_id = ?)
-        OR (owner_user_id = ? AND contact_user_id = ?)`,
+      WHERE (owner_user_id = ? AND contact_user_id = ? AND status <> 'blocked')
+         OR (owner_user_id = ? AND contact_user_id = ? AND status <> 'blocked')`,
       [currentUserId, contact.contact_user_id, contact.contact_user_id, currentUserId],
     )
     emitToUsers([currentUserId, contact.contact_user_id], 'contacts:changed', {
@@ -841,11 +859,33 @@ async function listMutualFriends(request, response, next) {
 
     let targetUserId = Number(targetIdParam)
     if (Number.isNaN(targetUserId)) {
-      const [uRows] = await pool.execute('SELECT id FROM users WHERE public_id = ? LIMIT 1', [targetIdParam])
+      const [uRows] = await pool.execute(
+        'SELECT id FROM users WHERE public_id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1',
+        [targetIdParam],
+      )
       if (!uRows[0]) {
         return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
       }
       targetUserId = uRows[0].id
+    } else {
+      const [uRows] = await pool.execute(
+        'SELECT id FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1',
+        [targetUserId],
+      )
+      if (!uRows[0]) {
+        return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      }
+    }
+
+    const [blockRows] = await pool.execute(
+      `SELECT 1 FROM contacts
+       WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+         AND status = 'blocked'
+       LIMIT 1`,
+      [currentUserId, targetUserId, targetUserId, currentUserId],
+    )
+    if (blockRows[0]) {
+      return response.json({ totalCount: 0, mutualFriends: [] })
     }
 
     const mutualFriends = await getMutualFriendsList(currentUserId, targetUserId)

@@ -1,4 +1,5 @@
 const { pool } = require('../../config/db')
+const { ensureConversationSchemaOnce } = require('./conversation.controller')
 
 function formatRelativeTime(value) {
   if (!value) {
@@ -28,6 +29,8 @@ async function globalSearch(request, response, next) {
       })
     }
 
+    await ensureConversationSchemaOnce()
+
     const likeKeyword = `%${keyword}%`
     const fullTextKeyword = keyword
       .split(/\s+/)
@@ -52,6 +55,7 @@ async function globalSearch(request, response, next) {
         ON participant.conversation_id = conversations.id
         AND participant.user_id = ?
         AND participant.left_at IS NULL
+        AND participant.hidden_at IS NULL
       LEFT JOIN messages AS last_messages ON last_messages.id = conversations.last_message_id
       LEFT JOIN (
         SELECT conversation_id, MIN(user_id) AS user_id
@@ -65,7 +69,7 @@ async function globalSearch(request, response, next) {
         ON direct_contacts.owner_user_id = ?
         AND direct_contacts.contact_user_id = other_users.id
       WHERE conversations.deleted_at IS NULL
-        AND conversations.is_archived = 0
+        AND participant.archived_at IS NULL
         AND (
           conversations.title LIKE ?
           OR other_users.full_name LIKE ?
@@ -96,8 +100,12 @@ async function globalSearch(request, response, next) {
             ON participant.conversation_id = messages.conversation_id
             AND participant.user_id = ?
             AND participant.left_at IS NULL
+            AND participant.hidden_at IS NULL
           INNER JOIN conversations ON conversations.id = messages.conversation_id
           INNER JOIN users ON users.id = messages.sender_id
+          LEFT JOIN message_hidden_entries
+            ON message_hidden_entries.message_id = messages.id
+            AND message_hidden_entries.user_id = ?
           LEFT JOIN (
             SELECT conversation_id, MIN(user_id) AS user_id
             FROM conversation_participants
@@ -110,8 +118,11 @@ async function globalSearch(request, response, next) {
             ON direct_contacts.owner_user_id = ?
             AND direct_contacts.contact_user_id = other_users.id
           WHERE conversations.deleted_at IS NULL
-            AND conversations.is_archived = 0
+            AND participant.archived_at IS NULL
+            AND (participant.cleared_at IS NULL OR messages.created_at > participant.cleared_at)
             AND messages.deleted_at IS NULL
+            AND message_hidden_entries.id IS NULL
+            AND COALESCE(messages.is_e2ee, 0) = 0
             AND messages.type <> 'system'
             AND messages.body IS NOT NULL
             AND (
@@ -122,6 +133,7 @@ async function globalSearch(request, response, next) {
           LIMIT 12`,
           [
             fullTextKeyword,
+            currentUserId,
             currentUserId,
             currentUserId,
             currentUserId,
@@ -146,8 +158,12 @@ async function globalSearch(request, response, next) {
             ON participant.conversation_id = messages.conversation_id
             AND participant.user_id = ?
             AND participant.left_at IS NULL
+            AND participant.hidden_at IS NULL
           INNER JOIN conversations ON conversations.id = messages.conversation_id
           INNER JOIN users ON users.id = messages.sender_id
+          LEFT JOIN message_hidden_entries
+            ON message_hidden_entries.message_id = messages.id
+            AND message_hidden_entries.user_id = ?
           LEFT JOIN (
             SELECT conversation_id, MIN(user_id) AS user_id
             FROM conversation_participants
@@ -160,13 +176,16 @@ async function globalSearch(request, response, next) {
             ON direct_contacts.owner_user_id = ?
             AND direct_contacts.contact_user_id = other_users.id
           WHERE conversations.deleted_at IS NULL
-            AND conversations.is_archived = 0
+            AND participant.archived_at IS NULL
+            AND (participant.cleared_at IS NULL OR messages.created_at > participant.cleared_at)
             AND messages.deleted_at IS NULL
+            AND message_hidden_entries.id IS NULL
+            AND COALESCE(messages.is_e2ee, 0) = 0
             AND messages.type <> 'system'
             AND messages.body LIKE ?
           ORDER BY messages.created_at DESC
           LIMIT 12`,
-          [currentUserId, currentUserId, currentUserId, likeKeyword],
+          [currentUserId, currentUserId, currentUserId, currentUserId, likeKeyword],
         )
 
     const userPromise = pool.execute(
@@ -186,6 +205,12 @@ async function globalSearch(request, response, next) {
       WHERE users.id <> ?
         AND users.deleted_at IS NULL
         AND users.is_active = 1
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts AS blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
+              OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
         AND (
           users.full_name LIKE ?
           OR users.handle LIKE ?
@@ -196,7 +221,7 @@ async function globalSearch(request, response, next) {
         CASE WHEN contacts.status = 'accepted' THEN 0 ELSE 1 END,
         users.full_name ASC
       LIMIT 8`,
-      [currentUserId, currentUserId, likeKeyword, likeKeyword, likeKeyword, likeKeyword],
+      [currentUserId, currentUserId, currentUserId, currentUserId, likeKeyword, likeKeyword, likeKeyword, likeKeyword],
     )
 
     const [[conversationRows], [messageRows], [userRows]] = await Promise.all([
@@ -233,7 +258,7 @@ async function globalSearch(request, response, next) {
         id: row.public_id,
         fullName: row.full_name,
         handle: row.handle,
-        email: row.email,
+        email: row.friendship_status === 'accepted' ? row.email : null,
         avatarUrl: row.avatar_url,
         bio: row.bio,
         friendshipStatus: row.friendship_status || 'none',

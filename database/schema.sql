@@ -15,6 +15,9 @@ CREATE TABLE users (
   handle VARCHAR(32) NULL,
   email VARCHAR(190) NOT NULL,
   phone VARCHAR(32) NULL,
+  gender ENUM('male', 'female', 'other', 'prefer_not_to_say', 'unknown') NULL,
+  address VARCHAR(255) NULL,
+  birth_date DATE NULL,
   password_hash VARCHAR(255) NOT NULL,
   avatar_url VARCHAR(500) NULL,
   bio VARCHAR(255) NULL,
@@ -23,9 +26,13 @@ CREATE TABLE users (
   role ENUM('user', 'agent', 'admin', 'owner') NOT NULL DEFAULT 'user',
   is_email_verified TINYINT(1) NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  two_factor_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  two_factor_secret VARCHAR(255) NULL,
+  two_factor_backup_codes JSON NULL,
   last_seen_at DATETIME NULL,
   online_since DATETIME NULL,
   show_activity_status TINYINT(1) NOT NULL DEFAULT 1,
+  deactivated_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   deleted_at DATETIME NULL,
@@ -126,6 +133,11 @@ CREATE TABLE conversations (
   type ENUM('direct', 'group', 'support', 'secret') NOT NULL DEFAULT 'direct',
   title VARCHAR(150) NULL,
   avatar_url VARCHAR(500) NULL,
+  backgroundImage VARCHAR(700) NULL,
+  quick_emoji VARCHAR(20) NULL,
+  theme_color VARCHAR(32) NULL,
+  require_join_approval TINYINT(1) NOT NULL DEFAULT 1,
+  only_admins_can_send TINYINT(1) NOT NULL DEFAULT 0,
   description VARCHAR(255) NULL,
   created_by BIGINT UNSIGNED NOT NULL,
   last_message_id BIGINT UNSIGNED NULL,
@@ -152,7 +164,14 @@ CREATE TABLE conversation_participants (
   role ENUM('member', 'moderator', 'admin', 'owner') NOT NULL DEFAULT 'member',
   custom_title VARCHAR(80) NULL,
   is_muted TINYINT(1) NOT NULL DEFAULT 0,
+  muted_until DATETIME NULL,
   is_pinned TINYINT(1) NOT NULL DEFAULT 0,
+  is_marked_unread TINYINT(1) NOT NULL DEFAULT 0,
+  is_restricted TINYINT(1) NOT NULL DEFAULT 0,
+  message_request_status ENUM('none', 'pending') NOT NULL DEFAULT 'none',
+  hidden_at DATETIME NULL,
+  archived_at DATETIME NULL,
+  cleared_at DATETIME NULL,
   joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   left_at DATETIME NULL,
   last_read_message_id BIGINT UNSIGNED NULL,
@@ -177,10 +196,11 @@ CREATE TABLE messages (
   conversation_id BIGINT UNSIGNED NOT NULL,
   sender_id BIGINT UNSIGNED NOT NULL,
   parent_message_id BIGINT UNSIGNED NULL,
-  type ENUM('text', 'image', 'file', 'audio', 'video', 'system') NOT NULL DEFAULT 'text',
+  type ENUM('text', 'image', 'file', 'audio', 'video', 'system', 'poll') NOT NULL DEFAULT 'text',
   body TEXT NULL,
   status ENUM('sending', 'sent', 'delivered', 'seen', 'failed', 'deleted') NOT NULL DEFAULT 'sent',
   is_e2ee TINYINT(1) NOT NULL DEFAULT 0,
+  e2ee_type TINYINT NULL,
   e2ee_sender_device_id INT UNSIGNED NULL,
   edited_at DATETIME NULL,
   deleted_at DATETIME NULL,
@@ -227,6 +247,8 @@ CREATE TABLE message_attachments (
   width INT UNSIGNED NULL,
   height INT UNSIGNED NULL,
   duration_seconds INT UNSIGNED NULL,
+  view_once TINYINT(1) NOT NULL DEFAULT 0,
+  viewed_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -390,118 +412,7 @@ CREATE TABLE audit_logs (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
-USE inbox_system_management;
-
-SET NAMES utf8mb4;
-SET time_zone = '+00:00';
-
-DROP PROCEDURE IF EXISTS rename_seen_at_to_read_at;
-DROP PROCEDURE IF EXISTS add_index_if_missing;
-DROP PROCEDURE IF EXISTS add_column_if_missing;
-
-DELIMITER $$
-
-CREATE PROCEDURE add_column_if_missing(
-  IN table_name_value VARCHAR(64),
-  IN column_name_value VARCHAR(64),
-  IN column_definition_value TEXT
-)
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1
-    FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = table_name_value
-      AND COLUMN_NAME = column_name_value
-  ) THEN
-    SET @ddl = CONCAT('ALTER TABLE `', table_name_value, '` ADD COLUMN ', column_definition_value);
-    PREPARE statement FROM @ddl;
-    EXECUTE statement;
-    DEALLOCATE PREPARE statement;
-  END IF;
-END$$
-
-CREATE PROCEDURE add_index_if_missing(
-  IN table_name_value VARCHAR(64),
-  IN index_name_value VARCHAR(64),
-  IN index_definition_value TEXT
-)
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1
-    FROM INFORMATION_SCHEMA.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = table_name_value
-      AND INDEX_NAME = index_name_value
-  ) THEN
-    SET @ddl = CONCAT('ALTER TABLE `', table_name_value, '` ADD ', index_definition_value);
-    PREPARE statement FROM @ddl;
-    EXECUTE statement;
-    DEALLOCATE PREPARE statement;
-  END IF;
-END$$
-
-CREATE PROCEDURE rename_seen_at_to_read_at()
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = 'message_receipts'
-      AND COLUMN_NAME = 'seen_at'
-  ) AND NOT EXISTS (
-    SELECT 1
-    FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = 'message_receipts'
-      AND COLUMN_NAME = 'read_at'
-  ) THEN
-    ALTER TABLE message_receipts CHANGE COLUMN seen_at read_at DATETIME NULL;
-  END IF;
-END$$
-
-DELIMITER ;
-
-CALL add_column_if_missing('user_sessions', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-CALL add_column_if_missing('password_reset_tokens', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-CALL add_column_if_missing('conversation_participants', 'created_at', 'created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER last_read_at');
-CALL add_column_if_missing('conversation_participants', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-CALL add_column_if_missing('message_attachments', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-
-CALL rename_seen_at_to_read_at();
-CALL add_column_if_missing('message_receipts', 'read_at', 'read_at DATETIME NULL AFTER delivered_at');
-CALL add_column_if_missing('message_receipts', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-CALL add_index_if_missing('message_receipts', 'idx_message_receipts_read_at', 'KEY idx_message_receipts_read_at (read_at)');
-
-CALL add_column_if_missing('message_reactions', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-CALL add_column_if_missing('notifications', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-CALL add_column_if_missing('call_logs', 'created_at', 'created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER duration_seconds');
-CALL add_column_if_missing('call_logs', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-CALL add_column_if_missing('call_participants', 'created_at', 'created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER left_at');
-CALL add_column_if_missing('call_participants', 'updated_at', 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at');
-
-DROP PROCEDURE rename_seen_at_to_read_at;
-DROP PROCEDURE add_index_if_missing;
-DROP PROCEDURE add_column_if_missing;
-
-USE inbox_system_management;
-
-SET NAMES utf8mb4;
-SET time_zone = '+00:00';
-
-ALTER TABLE users
-  ADD COLUMN IF NOT EXISTS online_since DATETIME NULL AFTER last_seen_at;
-
-
-
-USE inbox_system_management;
-
-ALTER TABLE call_logs
-MODIFY COLUMN status ENUM('ringing', 'ongoing', 'missed', 'declined', 'completed', 'cancelled') NOT NULL;
-
-
-USE inbox_system_management;
-
+-- Additional platform tables (MySQL 8.0 compatible, idempotent)
 CREATE TABLE IF NOT EXISTS message_pins (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   message_id BIGINT UNSIGNED NOT NULL,
@@ -523,11 +434,6 @@ CREATE TABLE IF NOT EXISTS message_pins (
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-
-USE inbox_system_management;
-
-ALTER TABLE messages
-  MODIFY type ENUM('text', 'image', 'file', 'audio', 'video', 'system', 'poll') NOT NULL DEFAULT 'text';
 
 CREATE TABLE IF NOT EXISTS message_polls (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -576,27 +482,6 @@ CREATE TABLE IF NOT EXISTS message_poll_votes (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
-USE inbox_system_management;
-
-CREATE TABLE IF NOT EXISTS user_verification_tokens (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id BIGINT UNSIGNED NOT NULL,
-  channel ENUM('email') NOT NULL,
-  token_hash VARCHAR(255) NOT NULL,
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_user_verification_tokens_token_hash (token_hash),
-  KEY idx_user_verification_tokens_user_channel (user_id, channel),
-  KEY idx_user_verification_tokens_expires_at (expires_at),
-  CONSTRAINT fk_user_verification_tokens_user
-    FOREIGN KEY (user_id) REFERENCES users (id)
-    ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
 CREATE TABLE IF NOT EXISTS message_reports (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   public_id CHAR(36) NOT NULL,
@@ -634,20 +519,7 @@ CREATE TABLE IF NOT EXISTS message_reports (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
-ALTER TABLE users
-  ADD COLUMN IF NOT EXISTS show_activity_status TINYINT(1) NOT NULL DEFAULT 1 AFTER online_since;
-
-
-ALTER TABLE conversation_participants
-  ADD COLUMN message_request_status ENUM('none', 'pending') NOT NULL DEFAULT 'none';
-
-
-ALTER TABLE users
-  ADD COLUMN handle VARCHAR(32) NULL AFTER display_name,
-  ADD UNIQUE KEY uq_users_handle (handle);
-
-
-CREATE TABLE stories (
+CREATE TABLE IF NOT EXISTS stories (
   id CHAR(36) NOT NULL,
   user_id BIGINT UNSIGNED NOT NULL,
   media_url VARCHAR(500) NOT NULL,
@@ -735,12 +607,148 @@ CREATE TABLE e2ee_signed_prekeys (
   CONSTRAINT fk_e2ee_signed_prekeys_device FOREIGN KEY (user_id, device_id) REFERENCES e2ee_devices (user_id, device_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE e2ee_onetime_prekeys (
+CREATE TABLE IF NOT EXISTS e2ee_onetime_prekeys (
   user_id BIGINT UNSIGNED NOT NULL,
   device_id INT UNSIGNED NOT NULL,
   key_id INT UNSIGNED NOT NULL,
   public_key TEXT NOT NULL,
   PRIMARY KEY (user_id, device_id, key_id),
   CONSTRAINT fk_e2ee_onetime_prekeys_device FOREIGN KEY (user_id, device_id) REFERENCES e2ee_devices (user_id, device_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS message_hidden_entries (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  message_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_message_hidden_user (message_id, user_id),
+  CONSTRAINT fk_message_hidden_message FOREIGN KEY (message_id) REFERENCES messages (id) ON DELETE CASCADE,
+  CONSTRAINT fk_message_hidden_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS group_invite_tokens (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  conversation_id BIGINT UNSIGNED NOT NULL,
+  token CHAR(36) NOT NULL,
+  created_by BIGINT UNSIGNED NOT NULL,
+  revoked_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_group_invite_tokens_token (token),
+  INDEX idx_group_invite_tokens_conversation (conversation_id, revoked_at),
+  CONSTRAINT fk_group_invite_conversation FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS group_join_requests (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  public_id CHAR(36) NOT NULL,
+  conversation_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  invite_token_id BIGINT UNSIGNED NULL,
+  status ENUM('pending', 'approved', 'declined') NOT NULL DEFAULT 'pending',
+  reviewed_by BIGINT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_group_join_requests_public_id (public_id),
+  KEY idx_group_join_requests_conversation (conversation_id, status, created_at),
+  CONSTRAINT fk_group_join_conv FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE CASCADE,
+  CONSTRAINT fk_group_join_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  endpoint TEXT NOT NULL,
+  endpoint_hash CHAR(64) NOT NULL,
+  p256dh_key TEXT NOT NULL,
+  auth_key TEXT NOT NULL,
+  user_agent VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_push_subscriptions_endpoint (endpoint_hash),
+  INDEX idx_push_subscriptions_user (user_id),
+  CONSTRAINT fk_push_subscriptions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_highlights (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  title VARCHAR(100) NOT NULL,
+  cover_url VARCHAR(500) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_story_highlights_user (user_id),
+  CONSTRAINT fk_story_highlights_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_highlight_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  highlight_id CHAR(36) NOT NULL,
+  story_id CHAR(36) NOT NULL,
+  order_index INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_story_highlight_items_hl (highlight_id, order_index),
+  CONSTRAINT fk_story_hl_items_hl FOREIGN KEY (highlight_id) REFERENCES story_highlights (id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_hl_items_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_poll_votes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  story_id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  option_idx TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_story_user_poll (story_id, user_id),
+  KEY idx_poll_story (story_id),
+  KEY idx_poll_user (user_id),
+  CONSTRAINT fk_story_poll_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_poll_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_slider_votes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  story_id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  value FLOAT NOT NULL DEFAULT 50,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_story_user_slider (story_id, user_id),
+  KEY idx_slider_story (story_id),
+  KEY idx_slider_user (user_id),
+  CONSTRAINT fk_story_slider_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_slider_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  admin_id VARCHAR(64) NOT NULL,
+  admin_name VARCHAR(255) NOT NULL,
+  action VARCHAR(64) NOT NULL,
+  target_type VARCHAR(64) NOT NULL,
+  target_id VARCHAR(64) NULL,
+  details TEXT NULL,
+  ip_address VARCHAR(45) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_admin_created_at (created_at DESC),
+  INDEX idx_admin_action (action)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_platform_settings (
+  setting_key VARCHAR(64) NOT NULL PRIMARY KEY,
+  setting_value JSON NOT NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_reports (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  reporter_id BIGINT UNSIGNED NOT NULL,
+  reported_user_id BIGINT UNSIGNED NOT NULL,
+  reason VARCHAR(120) NOT NULL,
+  notes VARCHAR(500) NULL,
+  status ENUM('pending', 'reviewed', 'dismissed') NOT NULL DEFAULT 'pending',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_user_reports_reported (reported_user_id, created_at),
+  INDEX idx_user_reports_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
