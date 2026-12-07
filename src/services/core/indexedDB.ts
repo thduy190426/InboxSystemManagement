@@ -42,7 +42,12 @@ export async function getCachedMessages(conversationId: string): Promise<Message
 
 export async function savePendingMessage(message: QueuedMessage) {
   const pending = await getPendingMessages()
-  pending.push(message)
+  const index = pending.findIndex((item) => item.message.id === message.message.id)
+  if (index >= 0) {
+    pending[index] = message
+  } else {
+    pending.push(message)
+  }
   await pendingMessagesStore.setItem('queue', pending)
 }
 
@@ -66,6 +71,14 @@ export async function cacheAuthToken(token: string) {
 
 export async function getCachedAuthToken(): Promise<string | null> {
   return await authStore.getItem<string>('refreshToken')
+}
+
+export async function clearOfflineUserCaches() {
+  await Promise.allSettled([
+    conversationsStore.clear(),
+    messagesStore.clear(),
+    pendingMessagesStore.clear(),
+  ])
 }
 
 export async function registerBackgroundSync() {

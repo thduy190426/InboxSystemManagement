@@ -132,19 +132,45 @@ export type CallHistoryItem = {
   caller: CallParticipant
 }
 
+export type MessageReactionReactor = {
+  id: string
+  fullName: string
+  avatarUrl: string | null
+}
+
 export type MessageReaction = {
   emoji: string
   count: number
   reactedByMe: boolean
+  reactors?: MessageReactionReactor[]
 }
 
 export type MessageAttachment = {
+  id?: string
+  messageId?: string
   name: string
   meta: string
   type: 'image' | 'file' | 'audio' | 'video' | 'link'
   url: string
   mimeType: string
   sizeBytes: number
+  viewOnce?: boolean
+  viewedAt?: string | null
+}
+
+export type ConversationLink = {
+  id: string
+  messageId: string
+  url: string
+  hostname: string
+  senderName: string
+  createdAt: string
+  time: string
+}
+
+export type TypingUser = {
+  userId: string
+  userName: string
 }
 
 export type Attachment = {
@@ -162,6 +188,9 @@ export type Conversation = {
   status: string
   avatar: string | null
   backgroundImage?: string | null
+  themeColor?: string | null
+  requireJoinApproval?: boolean
+  onlyAdminsCanSend?: boolean
   accent: string
   lastMessage: string
   lastMessageByMe?: boolean
@@ -169,8 +198,10 @@ export type Conversation = {
   lastTime: string
   lastMessageAt?: string | null
   unread: number
+  markedUnread?: boolean
   pinned: boolean
   muted: boolean
+  mutedUntil?: string | null
   archived: boolean
   messageRequestStatus?: 'none' | 'pending'
   contactId: string | null

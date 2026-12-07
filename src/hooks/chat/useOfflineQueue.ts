@@ -1,16 +1,30 @@
 import { useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getQueuedMessagesForUser, removeQueuedMessage, mergeQueuedMessages, type QueuedMessage } from '../../services/core/offlineQueue'
+import {
+  dedupeMessagesById,
+  getQueuedMessagesForUser,
+  removeQueuedMessage,
+  mergeQueuedMessages,
+  type QueuedMessage,
+} from '../../services/core/offlineQueue'
 import { sendMessage } from '../../services/api/chatApi'
-import type { Message } from '../../types'
+import type { Conversation, ConversationMember, Message } from '../../types'
 
 type UseOfflineQueueProps = {
   currentUserId: string | undefined;
+  conversationsRef?: React.MutableRefObject<Conversation[]>;
+  membersByConversationRef?: React.MutableRefObject<Record<string, ConversationMember[]>>;
   setMessagesByConversation: React.Dispatch<React.SetStateAction<Record<string, Message[]>>>;
   pushToast: (text: string, tone?: 'info' | 'error') => void;
 }
 
-export function useOfflineQueue({ currentUserId, setMessagesByConversation, pushToast }: UseOfflineQueueProps) {
+export function useOfflineQueue({
+  currentUserId,
+  conversationsRef,
+  membersByConversationRef,
+  setMessagesByConversation,
+  pushToast,
+}: UseOfflineQueueProps) {
   const { t } = useTranslation('chatapp')
   const isFlushingOfflineQueueRef = useRef(false)
 
@@ -54,17 +68,40 @@ export function useOfflineQueue({ currentUserId, setMessagesByConversation, push
             ),
           }))
 
+          let sendText = queuedItem.message.text
+          let isE2ee = false
+          let e2eeType: number | undefined
+
+          const conv = conversationsRef?.current.find((c) => c.id === queuedItem.conversationId)
+          if (conv?.type === 'secret') {
+            const members = membersByConversationRef?.current[queuedItem.conversationId] || []
+            const remoteUser = members.find((m) => String(m.userId) !== String(currentUserId) && m.id !== currentUserId)
+            if (!remoteUser) {
+              // Skip secret conversation flush until members/keys are loaded so plaintext is never leaked
+              continue
+            }
+            const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
+            const cipherResult = await e2eeEngine.encryptMessage(remoteUser.userId, sendText)
+            sendText = cipherResult.body ?? ''
+            isE2ee = true
+            e2eeType = cipherResult.type
+          }
+
           const createdMessage = await sendMessage(
             queuedItem.conversationId,
-            queuedItem.message.text,
+            sendText,
             queuedItem.parentMessageId,
+            isE2ee,
+            e2eeType,
           )
 
           await removeQueuedMessage(queuedItem.message.id)
           setMessagesByConversation((current) => ({
             ...current,
-            [queuedItem.conversationId]: (current[queuedItem.conversationId] ?? []).map((message) =>
-              message.id === queuedItem.message.id ? createdMessage : message,
+            [queuedItem.conversationId]: dedupeMessagesById(
+              (current[queuedItem.conversationId] ?? []).map((message) =>
+                message.id === queuedItem.message.id ? createdMessage : message,
+              ),
             ),
           }))
         } catch {
@@ -74,7 +111,7 @@ export function useOfflineQueue({ currentUserId, setMessagesByConversation, push
               message.id === queuedItem.message.id ? { ...message, state: 'failed' } : message,
             ),
           }))
-          break
+          continue
         }
       }
     } finally {
@@ -88,10 +125,12 @@ export function useOfflineQueue({ currentUserId, setMessagesByConversation, push
     flushOfflineMessageQueue().catch(() => undefined)
 
     function handleOnline() {
-      flushOfflineMessageQueue()
-        .then(async () => {
+      getQueuedMessagesForUser(currentUserId as string)
+        .then(async (queuedBefore) => {
+          if (queuedBefore.length === 0) return
+          await flushOfflineMessageQueue()
           const remaining = await getQueuedMessagesForUser(currentUserId as string)
-          if (remaining.length === 0) {
+          if (remaining.length < queuedBefore.length) {
             pushToast(t('offlineMessagesSent'), 'info')
           }
         })

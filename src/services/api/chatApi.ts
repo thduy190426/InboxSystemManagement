@@ -1,5 +1,6 @@
-import type { CallHistoryItem, Conversation, ConversationMember, GroupJoinRequest, Message } from '../../types'
-import { apiFetch } from './apiClient'
+import type { CallHistoryItem, Conversation, ConversationLink, ConversationMember, GroupJoinRequest, Message } from '../../types'
+import { API_BASE_URL, apiFetch, expireSession } from './apiClient'
+import { getStoredRefreshToken } from '../storage/authStorage'
 import i18n from '../../i18n'
 import { cacheConversations, getCachedConversations, cacheMessages, getCachedMessages } from '../core/indexedDB'
 
@@ -257,25 +258,7 @@ export async function sendPoll(
       method: 'POST',
       body: JSON.stringify({ poll: pollData, parentMessageId }),
     },
-  ).catch(async () => {
-    const mockPollId = Math.random().toString(36).substring(7);
-    const message: Message = {
-      id: Math.random().toString(36).substring(7),
-      author: 'me',
-      text: i18n.t('api.error', { defaultValue: 'Đã tạo một bình chọn' }),
-      type: 'poll',
-      poll: {
-        ...pollData,
-        id: mockPollId,
-        totalVotes: 0,
-        isClosed: false
-      },
-      time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
-    return { message }
-  })
+  )
 
   return response.message
 }
@@ -291,20 +274,127 @@ export async function votePoll(
       method: 'POST',
       body: JSON.stringify({ optionIds }),
     },
-  ).catch(async () => {
-    return { message: null as any }
-  })
-  
+  )
+
   return response.message
 }
 
-export async function uploadMessageAttachment(conversationId: string, file: File) {
+export async function closePoll(conversationId: string, messageId: string) {
+  const response = await request<CreateMessageResponse>(
+    `/conversations/${conversationId}/polls/${messageId}/close`,
+    {
+      method: 'POST',
+    },
+  )
+
+  return response.message
+}
+
+export async function markAttachmentViewedOnce(conversationId: string, messageId: string) {
+  const response = await request<{ url: string; message: Message }>(
+    `/conversations/${conversationId}/messages/${messageId}/view-once`,
+    {
+      method: 'POST',
+    },
+  )
+
+  return response
+}
+
+export async function fetchConversationLinks(conversationId: string) {
+  const response = await request<{ links: ConversationLink[] }>(
+    `/conversations/${conversationId}/links`,
+  )
+
+  return response.links
+}
+
+export async function uploadMessageAttachment(
+  conversationId: string,
+  file: File,
+  options?: {
+    caption?: string
+    parentMessageId?: string | null
+    viewOnce?: boolean
+    signal?: AbortSignal
+    onProgress?: (percent: number) => void
+  },
+) {
   const formData = new FormData()
   formData.append('attachment', file)
+  if (options?.caption?.trim()) {
+    formData.append('caption', options.caption.trim())
+  }
+  if (options?.parentMessageId) {
+    formData.append('parentMessageId', options.parentMessageId)
+  }
+  if (options?.viewOnce) {
+    formData.append('viewOnce', 'true')
+  }
+
+  if (options?.onProgress) {
+    const token = getStoredRefreshToken()
+    if (!token) {
+      expireSession()
+      throw new Error(i18n.t('app.sessionExpired'))
+    }
+
+    return new Promise<Message>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', `${API_BASE_URL}/conversations/${conversationId}/messages/attachments`)
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+
+      const handleAbort = () => {
+        xhr.abort()
+        reject(new DOMException('Upload cancelled', 'AbortError'))
+      }
+
+      if (options.signal) {
+        if (options.signal.aborted) {
+          handleAbort()
+          return
+        }
+        options.signal.addEventListener('abort', handleAbort, { once: true })
+      }
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          options.onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)))
+        }
+      }
+
+      xhr.onload = () => {
+        options.signal?.removeEventListener('abort', handleAbort)
+        let body: any = {}
+        try {
+          body = JSON.parse(xhr.responseText || '{}')
+        } catch {
+          body = {}
+        }
+        if (xhr.status === 401) {
+          expireSession()
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          options.onProgress?.(100)
+          resolve((body as UploadAttachmentResponse).message)
+        } else {
+          reject(new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể tải file lên!' })))
+        }
+      }
+
+      xhr.onerror = () => {
+        options.signal?.removeEventListener('abort', handleAbort)
+        reject(new Error(i18n.t('api.error', { defaultValue: 'Không thể tải file lên!' })))
+      }
+
+      xhr.send(formData)
+    })
+  }
 
   const response = await apiFetch(`/conversations/${conversationId}/messages/attachments`, {
     method: 'POST',
     body: formData,
+    signal: options?.signal,
   })
 
   const body = await response.json().catch(() => ({}))
@@ -443,6 +533,39 @@ export async function markConversationRead(conversationId: string) {
   return response
 }
 
+export async function markConversationUnread(conversationId: string) {
+  const response = await request<ConversationResponse>(
+    `/conversations/${conversationId}/unread`,
+    {
+      method: 'POST',
+    },
+  )
+
+  return response.conversation
+}
+
+export async function acceptMessageRequest(conversationId: string) {
+  const response = await request<{ message: string; conversation: Conversation }>(
+    `/conversations/${conversationId}/message-request/accept`,
+    {
+      method: 'POST',
+    },
+  )
+
+  return response
+}
+
+export async function declineMessageRequest(conversationId: string) {
+  const response = await request<{ message: string }>(
+    `/conversations/${conversationId}/message-request/decline`,
+    {
+      method: 'POST',
+    },
+  )
+
+  return response
+}
+
 export async function markConversationDelivered(conversationId: string) {
   const response = await request<MarkConversationDeliveredResponse>(
     `/conversations/${conversationId}/delivered`,
@@ -456,7 +579,16 @@ export async function markConversationDelivered(conversationId: string) {
 
 export async function updateConversationSettings(
   conversationId: string,
-  settings: { pinned?: boolean; muted?: boolean; quickEmoji?: string },
+  settings: {
+    pinned?: boolean
+    muted?: boolean
+    mutedUntil?: string | null
+    restricted?: boolean
+    themeColor?: string | null
+    requireJoinApproval?: boolean
+    onlyAdminsCanSend?: boolean
+    quickEmoji?: string
+  },
 ) {
   const response = await request<ConversationResponse>(`/conversations/${conversationId}/settings`, {
     method: 'PATCH',

@@ -93,12 +93,31 @@ export function isAuthRoute(location: RouteLocation = window.location) {
   )
 }
 
+export const PENDING_GROUP_JOIN_TOKEN_KEY = 'pending_group_join_token'
+
+export function extractGroupJoinToken(location: Pick<Location, 'pathname' | 'search'> = window.location): string | null {
+  const fromQuery = new URLSearchParams(location.search).get('join')?.trim()
+  if (fromQuery) {
+    return fromQuery
+  }
+  const segments = location.pathname.split('/').map((s) => s.trim()).filter(Boolean)
+  if (segments[0] === 'join' && segments[1]) {
+    try {
+      return decodeURIComponent(segments[1]).trim() || null
+    } catch {
+      return segments[1].trim() || null
+    }
+  }
+  return null
+}
+
 export function isAppRoute(location: RouteLocation = window.location) {
   const [firstSegment] = getPathSegments(location)
   const legacyHash = getLegacyHash(location)
 
   return (
     firstSegment === 'chat' ||
+    firstSegment === 'join' ||
     firstSegment === 'contacts' ||
     firstSegment === 'notifications' ||
     firstSegment === 'profile' ||
@@ -124,6 +143,7 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     'verify-account',
     'reset-password',
     'chat',
+    'join',
     'contacts',
     'notifications',
     'profile',
@@ -157,7 +177,7 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     return false
   }
 
-  if (firstSegment === 'chat') {
+  if (firstSegment === 'chat' || firstSegment === 'join') {
     return segments.length <= 2
   }
 

@@ -14,17 +14,30 @@ export type QueuedMessage = {
   userId: string
 }
 
+export function dedupeMessagesById(messages: Message[]) {
+  const seen = new Map<string, Message>()
+  for (const msg of messages) {
+    if (!msg?.id) continue
+    seen.set(msg.id, msg)
+  }
+  return Array.from(seen.values())
+}
+
 export function mergeLatestMessages(existingMessages: Message[], incomingMessages: Message[]) {
   const incomingById = new Map(incomingMessages.map((message) => [message.id, message]))
   const existingIds = new Set(existingMessages.map((message) => message.id))
   const updatedMessages = existingMessages.map((message) => incomingById.get(message.id) ?? message)
   const newMessages = incomingMessages.filter((message) => !existingIds.has(message.id))
 
-  const merged = [...updatedMessages, ...newMessages]
+  const merged = dedupeMessagesById([...updatedMessages, ...newMessages])
   return merged.sort((a, b) => {
     const aTime = new Date(a.createdAt || a.updatedAt || 0).getTime()
     const bTime = new Date(b.createdAt || b.updatedAt || 0).getTime()
-    return aTime - bTime
+    if (aTime !== bTime) return aTime - bTime
+    const aNum = Number(a.id)
+    const bNum = Number(b.id)
+    if (Number.isFinite(aNum) && Number.isFinite(bNum)) return aNum - bNum
+    return a.id.localeCompare(b.id)
   })
 }
 
@@ -32,11 +45,15 @@ export function prependOlderMessages(existingMessages: Message[], olderMessages:
   const existingIds = new Set(existingMessages.map((message) => message.id))
   const newOlderMessages = olderMessages.filter((message) => !existingIds.has(message.id))
 
-  const merged = [...newOlderMessages, ...existingMessages]
+  const merged = dedupeMessagesById([...newOlderMessages, ...existingMessages])
   return merged.sort((a, b) => {
     const aTime = new Date(a.createdAt || a.updatedAt || 0).getTime()
     const bTime = new Date(b.createdAt || b.updatedAt || 0).getTime()
-    return aTime - bTime
+    if (aTime !== bTime) return aTime - bTime
+    const aNum = Number(a.id)
+    const bNum = Number(b.id)
+    if (Number.isFinite(aNum) && Number.isFinite(bNum)) return aNum - bNum
+    return a.id.localeCompare(b.id)
   })
 }
 
@@ -66,13 +83,8 @@ export async function getQueuedMessagesForUser(userId: string) {
 }
 
 export async function upsertQueuedMessage(item: QueuedMessage) {
-  const queue = await getPendingMessages()
-  const exists = queue.some((queuedItem) => queuedItem.message.id === item.message.id)
-  
-  if (!exists) {
-    await savePendingMessage(item)
-    await registerBackgroundSync()
-  }
+  await savePendingMessage(item)
+  await registerBackgroundSync()
 }
 
 export async function removeQueuedMessage(messageId: string) {

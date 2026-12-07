@@ -8,6 +8,11 @@ type CreatePollModalProps = {
   onSubmit: (pollData: Omit<MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) => void
 }
 
+function toLocalDateTimeInputValue(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
   const { t } = useTranslation('panels')
   const [question, setQuestion] = useState('')
@@ -18,6 +23,8 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
   const [endTimeValue, setEndTimeValue] = useState('')
   const [hasEndTime, setHasEndTime] = useState(false)
   const [isExiting, setIsExiting] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [validationError, setValidationError] = useState('')
 
   const handleClose = () => {
     setIsExiting(true)
@@ -42,18 +49,26 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSubmitting) return
 
     const validOptions = options.filter(opt => opt.text.trim() !== '')
     if (question.trim() === '' || validOptions.length < 2) {
-      alert(t('pollValidationErr'))
+      setValidationError(t('pollValidationErr'))
       return
     }
 
     let endTime: string | undefined
     if (hasEndTime && endTimeValue) {
-      endTime = new Date(endTimeValue).toISOString()
+      const parsedEnd = new Date(endTimeValue)
+      if (Number.isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= Date.now()) {
+        setValidationError(t('pollEndTimeInvalid', { defaultValue: 'Thời gian kết thúc phải ở tương lai!' }))
+        return
+      }
+      endTime = parsedEnd.toISOString()
     }
 
+    setValidationError('')
+    setIsSubmitting(true)
     setIsExiting(true)
     setTimeout(() => {
       onSubmit({
@@ -87,6 +102,11 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
         </header>
         
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', padding: '24px', gap: '24px', maxHeight: '75vh', overflowY: 'auto' }}>
+          {validationError ? (
+            <div role="alert" style={{ padding: '10px 14px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--sp-danger, #dc2626)', fontSize: '13px', fontWeight: 500 }}>
+              {validationError}
+            </div>
+          ) : null}
           <div className="poll-input-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <label style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-color)' }}>{t('pollQuestionLabel')}</label>
             <input
@@ -192,7 +212,7 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
                     value={endTimeValue}
                     onChange={(e) => setEndTimeValue(e.target.value)}
                     style={{ width: '100%', padding: '12px', borderRadius: '12px', border: '2px solid var(--accent-color)', background: 'var(--background-color)', color: 'var(--text-color)', fontSize: '14px', outline: 'none' }}
-                    min={new Date(Date.now() + 5 * 60000).toISOString().slice(0, 16)}
+                    min={toLocalDateTimeInputValue(new Date(Date.now() + 5 * 60000))}
                     required
                   />
                 </div>
@@ -201,10 +221,10 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
           </div>
 
           <div style={{ display: 'flex', gap: '12px', marginTop: '12px' }}>
-            <button type="button" onClick={handleClose} style={{ flex: 1, padding: '12px', borderRadius: '12px', background: 'var(--input-bg)', border: '1px solid var(--border-color)', cursor: 'pointer', color: 'var(--text-color)', fontWeight: 600, fontSize: '15px', transition: 'all 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = 'var(--border-color)'} onMouseOut={(e) => e.currentTarget.style.background = 'var(--input-bg)'}>
+            <button type="button" onClick={handleClose} disabled={isSubmitting} style={{ flex: 1, padding: '12px', borderRadius: '12px', background: 'var(--input-bg)', border: '1px solid var(--border-color)', cursor: 'pointer', color: 'var(--text-color)', fontWeight: 600, fontSize: '15px', transition: 'all 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = 'var(--border-color)'} onMouseOut={(e) => e.currentTarget.style.background = 'var(--input-bg)'}>
               {t('cancelBtn')}
             </button>
-            <button type="submit" style={{ flex: 2, padding: '12px', borderRadius: '12px', background: 'linear-gradient(135deg, var(--accent-color) 0%, #a855f7 100%)', color: 'white', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(147, 51, 234, 0.3)', transition: 'all 0.2s' }} onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}>
+            <button type="submit" disabled={isSubmitting} style={{ flex: 2, padding: '12px', borderRadius: '12px', background: 'linear-gradient(135deg, var(--accent-color) 0%, #a855f7 100%)', color: 'white', border: 'none', cursor: isSubmitting ? 'wait' : 'pointer', fontWeight: 600, fontSize: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(147, 51, 234, 0.3)', transition: 'all 0.2s', opacity: isSubmitting ? 0.7 : 1 }} onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}>
               <ListPlus size={18} />
               <span>{t('createPollTitle')}</span>
             </button>

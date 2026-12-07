@@ -1,6 +1,8 @@
 import {
+  closePoll,
   fetchConversations,
   fetchMessagesPage,
+  markAttachmentViewedOnce,
   searchConversationMessages,
   sendMessage,
   sendPoll,
@@ -20,6 +22,7 @@ import {
 } from '../../services/api/chatApi'
 import type { Conversation, Message } from '../../types'
 import {
+  dedupeMessagesById,
   upsertQueuedMessage,
   removeQueuedMessage,
   prependOlderMessages,
@@ -27,7 +30,6 @@ import {
   MESSAGE_PAGE_LIMIT,
   type QueuedMessage,
 } from '../../services/core/offlineQueue'
-import { e2eeEngine } from '../../lib/e2ee/E2EEEngine'
 import type { AuthUser } from '../../services/api/authApi'
 import type { GifSearchResult } from '../../services/api/gifApi'
 import { emitTypingStop } from '../../services/realtime/realtime'
@@ -302,6 +304,7 @@ export function useChatMessageActions({
         const activeMembers = membersByConversation[activeConversation.id] || []
         const remoteUser = activeMembers.find((m: any) => String(m.userId) !== String(currentUser?.id))
         if (remoteUser) {
+          const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
           const cipherResult = await e2eeEngine.encryptMessage(remoteUser.userId, text)
           sendText = cipherResult.body ?? ''
           isE2ee = true
@@ -331,8 +334,10 @@ export function useChatMessageActions({
 
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
-          message.id === temporaryMessage.id ? createdMessage : message,
+        [activeConversation.id]: dedupeMessagesById(
+          (current[activeConversation.id] ?? []).map((message: Message) =>
+            message.id === temporaryMessage.id ? createdMessage : message,
+          ),
         ),
       }))
     } catch (error) {
@@ -366,7 +371,7 @@ export function useChatMessageActions({
       const createdMessage = await sendPoll(activeConversation.id, pollData, replyingTo?.id)
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: [...(current[activeConversation.id] ?? []), createdMessage],
+        [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
       }))
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
@@ -422,9 +427,62 @@ export function useChatMessageActions({
         }
       })
 
-      await votePoll(activeConversation.id, messageId, optionIds)
+      const updatedMessage = await votePoll(activeConversation.id, messageId, optionIds)
+      if (updatedMessage) {
+        setMessagesByConversation((current: any) => ({
+          ...current,
+          [activeConversation.id]: (current[activeConversation.id] ?? []).map((msg: Message) =>
+            msg.id === messageId ? updatedMessage : msg,
+          ),
+        }))
+      }
     } catch (error) {
       pushToast(error instanceof Error ? error.message : t('votePollErr'))
+      fetchMessagesPage(activeConversation.id, { limit: MESSAGE_PAGE_LIMIT })
+        .then((page) => {
+          setMessagesByConversation((current: any) => ({
+            ...current,
+            [activeConversation.id]: mergeLatestMessages(current[activeConversation.id] ?? [], page.messages),
+          }))
+        })
+        .catch(() => undefined)
+    }
+  }
+
+  async function handleClosePoll(messageId: string) {
+    if (!activeConversation) return
+    try {
+      const updatedMessage = await closePoll(activeConversation.id, messageId)
+      if (updatedMessage) {
+        setMessagesByConversation((current: any) => ({
+          ...current,
+          [activeConversation.id]: (current[activeConversation.id] ?? []).map((msg: Message) =>
+            msg.id === messageId ? updatedMessage : msg,
+          ),
+        }))
+      }
+      pushToast(t('pollClosedSuccess', { defaultValue: 'Đã đóng bình chọn!' }), 'info')
+    } catch (error) {
+      pushToast(getErrorMessage(error, t('pollCloseErr', { defaultValue: 'Không thể đóng bình chọn!' })))
+    }
+  }
+
+  async function handleMarkAttachmentViewedOnce(messageId: string): Promise<string | null> {
+    if (!activeConversation) return null
+    try {
+      const result = await markAttachmentViewedOnce(activeConversation.id, messageId)
+      if (result.message) {
+        setMessagesByConversation((current: any) => ({
+          ...current,
+          [activeConversation.id]: (current[activeConversation.id] ?? []).map((msg: Message) =>
+            msg.id === messageId ? result.message : msg,
+          ),
+        }))
+      }
+      return result.url || null
+    } catch (error) {
+      pushToast(getErrorMessage(error, t('viewOnceExpired', { defaultValue: 'Nội dung xem một lần không còn khả dụng!' })))
+      return null
     }
   }
 
@@ -432,8 +490,22 @@ export function useChatMessageActions({
     await sendActiveConversationMessage(message.text, false, message)
   }
 
-  async function handleUploadAttachment(file: File) {
-    if (!activeConversation || isUploadingAttachment) return
+  async function handleDiscardFailedMessage(messageId: string) {
+    if (!activeConversation) return
+    await removeQueuedMessage(messageId).catch(() => undefined)
+    setMessagesByConversation((current: any) => ({
+      ...current,
+      [activeConversation.id]: (current[activeConversation.id] ?? []).filter(
+        (msg: Message) => msg.id !== messageId,
+      ),
+    }))
+  }
+
+  async function handleUploadAttachment(
+    file: File,
+    options?: { caption?: string; viewOnce?: boolean; signal?: AbortSignal; onProgress?: (percent: number) => void },
+  ) {
+    if (!activeConversation) return
 
     if (activeConversation.blocked) {
       pushToast(t('blockedUser'))
@@ -449,27 +521,34 @@ export function useChatMessageActions({
       setIsUploadingAttachment(true)
 
       let uploadFile = file
-      if (file.type.startsWith('image/')) {
+      if (file.type.startsWith('image/') && file.type !== 'image/gif') {
         const imageCompression = (await import('browser-image-compression')).default
-        const options = {
+        const compressOptions = {
           maxSizeMB: 1,
           maxWidthOrHeight: 1920,
           useWebWorker: true
         }
         try {
-          const compressedFile = await imageCompression(file, options)
+          const compressedFile = await imageCompression(file, compressOptions)
           uploadFile = new File([compressedFile], file.name, { type: compressedFile.type })
         } catch (e) {
           console.warn('Image compression failed', e)
         }
       }
 
-      const createdMessage = await uploadMessageAttachment(activeConversation.id, uploadFile)
+      const createdMessage = await uploadMessageAttachment(activeConversation.id, uploadFile, {
+        caption: options?.caption,
+        parentMessageId: replyingTo?.id,
+        viewOnce: options?.viewOnce,
+        signal: options?.signal,
+        onProgress: options?.onProgress,
+      })
 
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: [...(current[activeConversation.id] ?? []), createdMessage],
+        [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
       }))
+      setReplyingTo(null)
 
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
@@ -490,7 +569,12 @@ export function useChatMessageActions({
         ),
       )
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        pushToast(t('uploadCancelled', { defaultValue: 'Đã hủy tải tệp lên.' }), 'info')
+        return
+      }
       pushToast(getErrorMessage(error, t('sendFileErr')))
+      throw error
     } finally {
       setIsUploadingAttachment(false)
     }
@@ -517,7 +601,7 @@ export function useChatMessageActions({
 
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: [...(current[activeConversation.id] ?? []), createdMessage],
+        [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
       }))
 
       setConversations((current: Conversation[] = []) =>
@@ -564,7 +648,7 @@ export function useChatMessageActions({
 
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: [...(current[activeConversation.id] ?? []), createdMessage],
+        [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
       }))
 
       setConversations((current: Conversation[] = []) =>
@@ -639,18 +723,21 @@ export function useChatMessageActions({
 
       await deleteMessage(activeConversation.id, messageId)
 
-      const nextMessages = (messagesByConversation[activeConversation.id] ?? []).filter(
-        (message: Message) => message.id !== messageId,
-      )
-      const nextLastMessageItem = nextMessages.at(-1)
+      let nextLastMessageItem: Message | undefined
+      setMessagesByConversation((current: any) => {
+        const nextList = (current[activeConversation.id] ?? []).filter(
+          (message: Message) => message.id !== messageId,
+        )
+        nextLastMessageItem = nextList.at(-1)
+        return {
+          ...current,
+          [activeConversation.id]: nextList,
+        }
+      })
+      setReplyingTo((current: any) => (current?.id === messageId ? null : current))
+
       const nextLastMessage = getAttachmentPreview(nextLastMessageItem, t)
       const nextLastTime = nextLastMessageItem?.time ?? ''
-
-      setMessagesByConversation((current: any) => ({
-        ...current,
-        [activeConversation.id]: nextMessages,
-      }))
-      setReplyingTo((current: any) => (current?.id === messageId ? null : current))
 
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
@@ -689,6 +776,7 @@ export function useChatMessageActions({
       setConversations(nextConversations)
     } catch (error) {
       pushToast(getErrorMessage(error, t('deleteMsgErr')))
+      throw error
     } finally {
       setBusyMessageId('')
     }
@@ -702,19 +790,23 @@ export function useChatMessageActions({
 
       const updatedConversation = await recallMessage(activeConversation.id, messageId)
 
-      const nextMessages = (messagesByConversation[activeConversation.id] ?? []).filter(
-        (message: Message) => message.id !== messageId,
-      )
-
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: nextMessages,
+        [activeConversation.id]: (current[activeConversation.id] ?? []).filter(
+          (message: Message) => message.id !== messageId,
+        ),
       }))
       setReplyingTo((current: any) => (current?.id === messageId ? null : current))
 
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
-          conversation.id === activeConversation.id ? updatedConversation : conversation,
+          conversation.id === activeConversation.id
+            ? {
+              ...conversation,
+              ...updatedConversation,
+              attachments: conversation.attachments,
+            }
+            : conversation,
         ),
       )
 
@@ -740,6 +832,7 @@ export function useChatMessageActions({
       setConversations(nextConversations)
     } catch (error) {
       pushToast(getErrorMessage(error, t('recallMsgErr')))
+      throw error
     } finally {
       setBusyMessageId('')
     }
@@ -779,7 +872,7 @@ export function useChatMessageActions({
 
         return {
           ...current,
-          [targetConversationId]: [...current[targetConversationId], response.message],
+          [targetConversationId]: dedupeMessagesById([...current[targetConversationId], response.message]),
         }
       })
 
@@ -873,7 +966,10 @@ export function useChatMessageActions({
     handleSendQuickMessage,
     handleSendPoll,
     handleVotePoll,
+    handleClosePoll,
+    handleMarkAttachmentViewedOnce,
     handleRetryMessage,
+    handleDiscardFailedMessage,
     handleUploadAttachment,
     handleSendGif,
     handleSendSticker,

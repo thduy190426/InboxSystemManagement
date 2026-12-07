@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Check, Clock, Users, PieChart, AlertCircle, CheckSquare, EyeOff } from 'lucide-react'
+import { Check, Clock, Users, PieChart, AlertCircle, CheckSquare, EyeOff, Lock } from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { useTranslation } from 'react-i18next'
@@ -8,45 +8,60 @@ type PollMessageProps = {
   message: Message
   currentUserId: string
   members: { id: string; userId: number; fullName: string; avatarUrl: string | null }[]
+  canClosePoll?: boolean
   onVote: (messageId: string, optionIds: string[]) => void
+  onClosePoll?: (messageId: string) => void
 }
 
-export function PollMessage({ message, currentUserId, members, onVote }: PollMessageProps) {
+export function PollMessage({ message, currentUserId, members, canClosePoll, onVote, onClosePoll }: PollMessageProps) {
   const { t, i18n } = useTranslation('panels')
   const poll = message.poll
-  if (!poll) return null
-
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([])
-  
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
   const currentUserIdStr = currentUserId
+  const pollOptions = poll?.options ?? []
 
   const userPreviousVotes = useMemo(() => {
     const votes: string[] = []
-    poll.options.forEach(opt => {
+    pollOptions.forEach(opt => {
       if (opt.voterIds.includes(currentUserIdStr)) {
         votes.push(opt.id)
       }
     })
     return votes
-  }, [poll.options, currentUserIdStr])
+  }, [pollOptions, currentUserIdStr])
 
   useEffect(() => {
     setSelectedOptionIds(userPreviousVotes)
   }, [userPreviousVotes])
 
+  useEffect(() => {
+    if (!poll?.endTime || poll.isClosed) return
+    const endMs = new Date(poll.endTime).getTime()
+    if (!Number.isFinite(endMs) || endMs <= Date.now()) return
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [poll?.endTime, poll?.isClosed])
+
   const isPollEnded = useMemo(() => {
+    if (!poll) return true
     if (poll.isClosed) return true
-    if (poll.endTime && new Date(poll.endTime).getTime() <= Date.now()) return true
+    if (poll.endTime && new Date(poll.endTime).getTime() <= nowMs) return true
     return false
-  }, [poll.isClosed, poll.endTime])
+  }, [poll, nowMs])
 
   const totalVotes = useMemo(() => {
     const uniqueVoters = new Set<string>()
-    poll.options.forEach(opt => {
+    pollOptions.forEach(opt => {
       opt.voterIds.forEach(vid => uniqueVoters.add(vid))
     })
     return uniqueVoters.size
-  }, [poll.options])
+  }, [pollOptions])
+
+  if (!poll) return null
 
   const hasVoted = userPreviousVotes.length > 0
   const canViewResults = isPollEnded || (!poll.hideResultsUntilEnd && hasVoted)
@@ -80,7 +95,9 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
     if (poll.isAnonymous) return null
     if (voterIds.length === 0) return null
 
-    const voters = voterIds.map(vid => members.find(m => m.userId.toString() === vid)).filter(Boolean)
+    const voters = voterIds
+      .map((vid) => members.find((m) => m.id === vid || String(m.userId) === String(vid)))
+      .filter(Boolean)
     
     return (
       <div className="poll-voters-list" style={{ display: 'flex', gap: '4px', marginTop: '6px', paddingLeft: '28px', flexWrap: 'wrap' }}>
@@ -100,33 +117,38 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
     )
   }
 
+  const isVoteUnchanged =
+    selectedOptionIds.length === 0 ||
+    JSON.stringify([...selectedOptionIds].sort()) === JSON.stringify([...userPreviousVotes].sort())
+
   return (
     <div className="poll-message-card" style={{ 
-      background: 'rgba(24, 28, 38, 0.95)', 
-      border: '1px solid rgba(255, 255, 255, 0.16)', 
+      background: 'var(--surface)', 
+      border: '1px solid var(--line)', 
       borderRadius: '16px', 
       padding: '20px',
-      minWidth: '300px',
+      minWidth: 'min(300px, 100%)',
       maxWidth: '380px',
-      boxShadow: '0 8px 24px -8px rgba(0,0,0,0.35)',
+      boxShadow: 'var(--shadow)',
       overflow: 'hidden',
-      position: 'relative'
+      position: 'relative',
+      color: 'var(--text)'
     }}>
       <div className="poll-header" style={{ marginBottom: '20px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(147, 51, 234, 0.2)', color: '#c084fc', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 600 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(147, 51, 234, 0.14)', color: '#9333ea', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 600 }}>
             <PieChart size={14} />
             <span>{t('pollTitle')}</span>
           </div>
           {isPollEnded && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', padding: '4px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 600 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(239, 68, 68, 0.14)', color: 'var(--sp-danger, #dc2626)', padding: '4px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 600 }}>
               <AlertCircle size={12} />
               {t('pollEnded')}
             </div>
           )}
         </div>
-        <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 600, lineHeight: 1.4, color: '#ffffff' }}>{poll.question}</h3>
-        <div style={{ display: 'flex', gap: '12px', marginTop: '10px', fontSize: '12px', color: 'rgba(255, 255, 255, 0.8)' }}>
+        <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 600, lineHeight: 1.4, color: 'var(--text)' }}>{poll.question}</h3>
+        <div style={{ display: 'flex', gap: '12px', marginTop: '10px', fontSize: '12px', color: 'var(--muted)' }}>
           {poll.allowMultipleAnswers && <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><CheckSquare size={12} /> {t('multipleChoiceLabel')}</span>}
           {poll.isAnonymous && <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Users size={12} /> {t('anonymousLabel')}</span>}
         </div>
@@ -157,24 +179,25 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
                   alignItems: 'center',
                   padding: '12px 14px',
                   borderRadius: '12px',
-                  border: isSelected ? '2px solid #a855f7' : isWinner ? '2px solid #f59e0b' : '2px solid rgba(255, 255, 255, 0.12)',
-                  background: isSelected ? 'rgba(147, 51, 234, 0.25)' : 'rgba(255, 255, 255, 0.07)',
-                  boxShadow: isSelected ? '0 4px 12px rgba(147, 51, 234, 0.25)' : 'inset 0 0 0 1px rgba(255, 255, 255, 0.08)',
+                  border: isSelected ? '2px solid #9333ea' : isWinner ? '2px solid #d97706' : '1.5px solid var(--line)',
+                  background: isSelected ? 'rgba(147, 51, 234, 0.14)' : 'var(--surface-soft)',
+                  boxShadow: isSelected ? '0 4px 12px rgba(147, 51, 234, 0.2)' : 'none',
                   cursor: isPollEnded ? 'default' : 'pointer',
                   position: 'relative',
                   overflow: 'hidden',
-                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                  textAlign: 'left'
+                  transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                  textAlign: 'left',
+                  color: 'var(--text)'
                 }}
                 onMouseOver={(e) => {
                   if (!isPollEnded && !isSelected) {
-                    e.currentTarget.style.boxShadow = 'inset 0 0 0 1px #a855f7';
+                    e.currentTarget.style.borderColor = '#a855f7';
                     e.currentTarget.style.transform = 'translateY(-1px)';
                   }
                 }}
                 onMouseOut={(e) => {
                   if (!isPollEnded && !isSelected) {
-                    e.currentTarget.style.boxShadow = isWinner ? 'none' : 'inset 0 0 0 1px rgba(255, 255, 255, 0.08)';
+                    e.currentTarget.style.borderColor = isWinner ? '#d97706' : 'var(--line)';
                     e.currentTarget.style.transform = 'translateY(0)';
                   }
                 }}
@@ -187,7 +210,7 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
                       top: 0,
                       bottom: 0,
                       width: `${percentage}%`,
-                      background: isWinner ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.25) 0%, rgba(245, 158, 11, 0.1) 100%)' : isVotedByMe ? 'linear-gradient(90deg, rgba(147, 51, 234, 0.3) 0%, rgba(147, 51, 234, 0.08) 100%)' : 'rgba(255, 255, 255, 0.1)',
+                      background: isWinner ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.08) 100%)' : isVotedByMe ? 'linear-gradient(90deg, rgba(147, 51, 234, 0.22) 0%, rgba(147, 51, 234, 0.06) 100%)' : 'rgba(148, 163, 184, 0.16)',
                       transition: 'width 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)'
                     }} 
                   />
@@ -198,8 +221,8 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
                     width: '20px', 
                     height: '20px', 
                     borderRadius: poll.allowMultipleAnswers ? '6px' : '50%', 
-                    border: isSelected ? 'none' : isWinner ? '2px solid #f59e0b' : '2px solid rgba(255, 255, 255, 0.4)',
-                    backgroundColor: isSelected ? '#a855f7' : isWinner ? '#f59e0b' : 'transparent',
+                    border: isSelected ? 'none' : isWinner ? '2px solid #d97706' : '2px solid var(--muted)',
+                    backgroundColor: isSelected ? '#9333ea' : isWinner ? '#d97706' : 'transparent',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -210,12 +233,12 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
                     {!isSelected && isWinner && <Check size={14} color="white" strokeWidth={3} />}
                   </div>
                   
-                  <span style={{ flex: 1, fontSize: '14px', fontWeight: isSelected || isWinner ? 600 : 400, color: isWinner ? '#f59e0b' : '#ffffff' }}>{option.text}</span>
+                  <span style={{ flex: 1, fontSize: '14px', fontWeight: isSelected || isWinner ? 600 : 400, color: isWinner ? '#d97706' : 'var(--text)' }}>{option.text}</span>
                   
                   {canViewResults && (
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', minWidth: '40px' }}>
-                      <span style={{ fontSize: '14px', fontWeight: 700, color: isWinner ? '#f59e0b' : '#ffffff' }}>{percentage}%</span>
-                      <span style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.75)' }}>{voteCount} {t('pollVotes', { count: voteCount }).split(' ')[1] || 'votes'}</span>
+                      <span style={{ fontSize: '14px', fontWeight: 700, color: isWinner ? '#d97706' : 'var(--text)' }}>{percentage}%</span>
+                      <span style={{ fontSize: '11px', color: 'var(--muted)' }}>{voteCount} {t('pollVotes', { count: voteCount }).split(' ')[1] || 'votes'}</span>
                     </div>
                   )}
                 </div>
@@ -227,25 +250,25 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
         })}
       </div>
 
-      <div className="poll-footer" style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px dashed rgba(255, 255, 255, 0.2)' }}>
+      <div className="poll-footer" style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px dashed var(--line)' }}>
         {!isPollEnded ? (
           <div style={{ display: 'flex', gap: '10px' }}>
             <button
               type="button"
               onClick={handleSubmitVote}
-              disabled={selectedOptionIds.length === 0 || JSON.stringify(selectedOptionIds.sort()) === JSON.stringify(userPreviousVotes.sort())}
+              disabled={isVoteUnchanged}
               style={{
                 flex: 1,
                 padding: '10px 16px',
                 borderRadius: '10px',
-                background: (selectedOptionIds.length === 0 || JSON.stringify(selectedOptionIds.sort()) === JSON.stringify(userPreviousVotes.sort())) ? 'rgba(255, 255, 255, 0.1)' : 'linear-gradient(135deg, #9333ea 0%, #a855f7 100%)',
-                color: (selectedOptionIds.length === 0 || JSON.stringify(selectedOptionIds.sort()) === JSON.stringify(userPreviousVotes.sort())) ? 'rgba(255, 255, 255, 0.4)' : '#ffffff',
-                border: 'none',
+                background: isVoteUnchanged ? 'var(--surface-soft)' : 'linear-gradient(135deg, #9333ea 0%, #a855f7 100%)',
+                color: isVoteUnchanged ? 'var(--muted)' : '#ffffff',
+                border: isVoteUnchanged ? '1px solid var(--line)' : 'none',
                 fontWeight: 600,
                 fontSize: '14px',
-                cursor: (selectedOptionIds.length === 0 || JSON.stringify(selectedOptionIds.sort()) === JSON.stringify(userPreviousVotes.sort())) ? 'default' : 'pointer',
+                cursor: isVoteUnchanged ? 'default' : 'pointer',
                 transition: 'all 0.2s',
-                boxShadow: (selectedOptionIds.length === 0 || JSON.stringify(selectedOptionIds.sort()) === JSON.stringify(userPreviousVotes.sort())) ? 'none' : '0 4px 12px rgba(147, 51, 234, 0.35)'
+                boxShadow: isVoteUnchanged ? 'none' : '0 4px 12px rgba(147, 51, 234, 0.32)'
               }}
             >
               {hasVoted ? t('changeVoteBtn') : t('voteBtn')}
@@ -258,7 +281,7 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
                   padding: '10px 16px',
                   borderRadius: '10px',
                   background: 'rgba(239, 68, 68, 0.12)',
-                  color: '#f87171',
+                  color: 'var(--sp-danger, #dc2626)',
                   border: '1px solid rgba(239, 68, 68, 0.35)',
                   fontWeight: 600,
                   fontSize: '14px',
@@ -274,17 +297,41 @@ export function PollMessage({ message, currentUserId, members, onVote }: PollMes
           </div>
         ) : null}
         
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: !isPollEnded ? '16px' : '0', fontSize: '13px', color: 'rgba(255, 255, 255, 0.8)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: !isPollEnded ? '16px' : '0', fontSize: '13px', color: 'var(--muted)', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 500 }}>{t('totalVoters', { count: totalVotes })}</span>
-          {poll.endTime && !isPollEnded && (
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(255, 255, 255, 0.12)', padding: '4px 8px', borderRadius: '6px', color: '#ffffff' }}>
-              <Clock size={12} />
-              {new Date(poll.endTime).toLocaleTimeString(i18n.language === 'vi' ? 'vi-VN' : 'en-US', { hour: '2-digit', minute: '2-digit' })}
-            </span>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {!isPollEnded && canClosePoll && onClosePoll && (
+              <button
+                type="button"
+                onClick={() => onClosePoll(message.id)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '4px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--line)',
+                  background: 'var(--surface-soft)',
+                  color: 'var(--text)',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <Lock size={12} />
+                <span>{t('closePollBtn', { defaultValue: 'Đóng bình chọn' })}</span>
+              </button>
+            )}
+            {poll.endTime && !isPollEnded && (
+              <span style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--surface-soft)', border: '1px solid var(--line)', padding: '4px 8px', borderRadius: '6px', color: 'var(--text)' }}>
+                <Clock size={12} />
+                {new Date(poll.endTime).toLocaleTimeString(i18n.language === 'vi' ? 'vi-VN' : 'en-US', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
+          </div>
         </div>
         {poll.hideResultsUntilEnd && !isPollEnded && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '12px', fontSize: '12px', color: '#f59e0b', justifyContent: 'center', background: 'rgba(245, 158, 11, 0.15)', padding: '8px', borderRadius: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '12px', fontSize: '12px', color: '#b45309', justifyContent: 'center', background: 'rgba(245, 158, 11, 0.14)', padding: '8px', borderRadius: '8px' }}>
             <EyeOff size={14} />
             <span style={{ fontWeight: 500 }}>{t('pollResultsHidden')}</span>
           </div>

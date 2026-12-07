@@ -22,9 +22,11 @@ import {
 } from './services/api/authApi'
 import { onSessionExpired } from './services/api/apiClient'
 import {
+  extractGroupJoinToken,
   isAppRoute,
   isAuthRoute,
   isKnownRoute,
+  PENDING_GROUP_JOIN_TOKEN_KEY,
   readAuthScreenFromLocation,
   readAppRouteFromLocation,
   toAppPath,
@@ -41,6 +43,8 @@ import {
   type SavedAccount,
 } from './services/storage/authStorage'
 import { disconnectRealtimeSocket } from './services/realtime/realtime'
+import { clearAllUserCaches } from './services/core/queryClient'
+import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import type { AuthScreen } from './types'
 
 const ROUTE_TRANSITION_EVENT = 'app:route-transition'
@@ -214,6 +218,7 @@ export function App() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [authError, setAuthError] = useState<string>('')
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
+  const twoFactorRememberRef = useRef<boolean>(true)
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     storedAuthSession?.user ?? null,
   )
@@ -244,6 +249,12 @@ export function App() {
 
   useEffect(() => {
     if (isRouteKnown && !isAuthenticated && isAppRoute()) {
+      const joinToken = extractGroupJoinToken(window.location)
+      if (joinToken) {
+        try {
+          sessionStorage.setItem(PENDING_GROUP_JOIN_TOKEN_KEY, joinToken)
+        } catch {}
+      }
       window.history.replaceState(null, '', toAuthPath('login'))
       setIsRouteKnown(true)
       setAuthScreen('login')
@@ -252,6 +263,8 @@ export function App() {
 
   useEffect(() => {
     return onSessionExpired(() => {
+      disconnectRealtimeSocket()
+      void clearAllUserCaches()
       window.history.replaceState(null, '', toAuthPath('login'))
       setIsRouteKnown(true)
       setIsAuthenticated(false)
@@ -304,7 +317,9 @@ export function App() {
       invalidateSavedAccountToken(currentUser.id)
     }
     await logout().catch(() => undefined)
+    disconnectRealtimeSocket()
     clearStoredAuthSession()
+    void clearAllUserCaches()
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -314,7 +329,12 @@ export function App() {
   }
 
   function handleAccountDeactivated() {
+    if (currentUser?.id) {
+      invalidateSavedAccountToken(currentUser.id)
+    }
+    disconnectRealtimeSocket()
     clearStoredAuthSession()
+    void clearAllUserCaches()
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -324,7 +344,12 @@ export function App() {
   }
 
   function handleAccountDeleted() {
+    if (currentUser?.id) {
+      invalidateSavedAccountToken(currentUser.id)
+    }
+    disconnectRealtimeSocket()
     clearStoredAuthSession()
+    void clearAllUserCaches()
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -377,6 +402,7 @@ export function App() {
     }
 
     disconnectRealtimeSocket()
+    await clearAllUserCaches()
     setCurrentUser(verifiedUser)
     setIsAuthenticated(true)
     pushToast(
@@ -391,7 +417,9 @@ export function App() {
   }
 
   function handleAddAccount() {
+    disconnectRealtimeSocket()
     clearStoredAuthSession()
+    void clearAllUserCaches()
     setIsAuthenticated(false)
     setCurrentUser(null)
     setAuthScreen('login')
@@ -406,10 +434,11 @@ export function App() {
       const response = await login({
         email: payload.email,
         password: payload.password,
-        recaptchaToken: payload.recaptchaToken,
+        ...(payload.recaptchaToken ? { recaptchaToken: payload.recaptchaToken } : {}),
       })
 
       if (response.requires2FA) {
+        twoFactorRememberRef.current = payload.rememberLogin === 'true'
         setTwoFactorToken(response.tempToken!)
         return
       }
@@ -431,7 +460,7 @@ export function App() {
     try {
       const response = await login2FA({ tempToken: twoFactorToken, token: code })
       setTwoFactorToken(null)
-      handleAuthSuccess(response, true)
+      handleAuthSuccess(response, twoFactorRememberRef.current)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('loginErr')
       setAuthError(message)
@@ -447,6 +476,11 @@ export function App() {
 
     try {
       const response = await loginWithGoogle(token)
+      if (response.requires2FA) {
+        twoFactorRememberRef.current = true
+        setTwoFactorToken(response.tempToken!)
+        return
+      }
       handleAuthSuccess(response, true)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('googleLoginErr')
@@ -463,6 +497,11 @@ export function App() {
 
     try {
       const response = await loginWithFacebook(token)
+      if (response.requires2FA) {
+        twoFactorRememberRef.current = true
+        setTwoFactorToken(response.tempToken!)
+        return
+      }
       handleAuthSuccess(response, true)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('facebookLoginErr')
@@ -481,6 +520,7 @@ export function App() {
         fullName: payload.fullName,
         email: payload.email,
         phone: payload.phone,
+        gender: payload.gender,
         password: payload.password,
         confirmPassword: payload.confirmPassword,
       })
@@ -527,26 +567,29 @@ export function App() {
       )
     }
 
-    if (window.location.pathname === '/terms') {
+    const legacyHash = window.location.hash.replace(/^#\/?/, '').trim()
+    if (window.location.pathname === '/terms' || legacyHash === 'terms') {
       return <TermsPage />
     }
 
-    if (window.location.pathname === '/privacy') {
+    if (window.location.pathname === '/privacy' || legacyHash === 'privacy') {
       return <PrivacyPolicyPage />
     }
 
     if (isAuthenticated) {
       return (
-        <ChatApp
-          key={currentUser?.id}
-          currentUser={currentUser}
-          onAccountDeactivated={handleAccountDeactivated}
-          onAccountDeleted={handleAccountDeleted}
-          onLogout={handleLogout}
-          onUserChange={handleUserChange}
-          onSwitchAccount={handleSwitchAccount}
-          onAddAccount={handleAddAccount}
-        />
+        <ErrorBoundary sectionName="ChatApp">
+          <ChatApp
+            key={currentUser?.id}
+            currentUser={currentUser}
+            onAccountDeactivated={handleAccountDeactivated}
+            onAccountDeleted={handleAccountDeleted}
+            onLogout={handleLogout}
+            onUserChange={handleUserChange}
+            onSwitchAccount={handleSwitchAccount}
+            onAddAccount={handleAddAccount}
+          />
+        </ErrorBoundary>
       )
     }
 
@@ -561,7 +604,7 @@ export function App() {
       )
     }
 
-    if (authScreen === 'forgot-password') {
+    if (authScreen === 'forgot-password' || authScreen === 'reset-password') {
       return (
         <ForgotPasswordPage
           onBackToLogin={() => navigateAuth('login')}
