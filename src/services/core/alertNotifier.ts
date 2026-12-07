@@ -1,4 +1,5 @@
 let titleFlashInterval: number | null = null;
+let incomingRingAudio: HTMLAudioElement | null = null;
 const originalTitle = document.title || 'Inbox';
 
 export function playAlertSound() {
@@ -8,8 +9,30 @@ export function playAlertSound() {
 }
 
 export function playCallRing() {
+  startIncomingRingLoop();
+}
+
+export function startIncomingRingLoop() {
+  if (incomingRingAudio) {
+    return;
+  }
   const audio = new Audio('/audio/TDuy.mp3');
-  audio.play().catch(() => {});
+  audio.loop = true;
+  audio.play().catch(() => {
+    if (incomingRingAudio === audio) {
+      incomingRingAudio = null;
+    }
+  });
+  incomingRingAudio = audio;
+}
+
+export function stopIncomingRingLoop() {
+  if (!incomingRingAudio) {
+    return;
+  }
+  incomingRingAudio.pause();
+  incomingRingAudio.currentTime = 0;
+  incomingRingAudio = null;
 }
 
 export function flashDocumentTitle(message: string) {

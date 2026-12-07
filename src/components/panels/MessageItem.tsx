@@ -10,6 +10,7 @@ import { PollMessage } from './PollMessage'
 import { useTranslation } from 'react-i18next'
 import { LinkPreview } from '../ui/LinkPreview'
 import { StoryReplyCard } from '../chat/StoryReplyCard'
+import { isCallSystemText } from '../../utils/callFormatters'
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
 export type MessageItemProps = {
@@ -128,14 +129,17 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
             const previousMessage = displayMessages[index - 1]
             const nextMessage = displayMessages[index + 1]
             const dateDividerLabel = getDateDividerLabel(message, previousMessage)
-            const isCallMsg = (msg: Message | undefined) => msg?.author === 'system' && Boolean(msg.text?.startsWith('Cuộc gọi') || msg.text?.includes('cuộc gọi'))
+            const myNumericUserId = members?.find((m) => m.id === currentUserId)?.userId
+            const isCallMsg = (msg: Message | undefined) => msg?.author === 'system' && isCallSystemText(msg.text)
+            const isCallMessage = isCallMsg(message)
             const getEffectiveAuthor = (msg: Message | undefined) => {
               if (!msg) return undefined
               if (isCallMsg(msg)) {
+                if (typeof msg.senderId === 'number' && typeof myNumericUserId === 'number') {
+                  return msg.senderId === myNumericUserId ? 'me' : 'them'
+                }
                 const text = msg.text || ''
-                const isMyCall = (msg as any).senderId 
-                  ? (msg as any).senderId === currentUserId 
-                  : (text.includes('hủy') || text.includes('Không bắt máy') || text.includes('gọi đi'))
+                const isMyCall = text.includes('Đã hủy') || text.includes('gọi đi')
                 return isMyCall ? 'me' : 'them'
               }
               return msg.author
@@ -199,7 +203,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                 ) : null}
                 <div
                   onClick={() => {
-                    if (isMultiSelectMode && !isSystem) {
+                    if (isMultiSelectMode && !isSystem && !isCallMessage) {
                       onToggleSelectMessage?.(message.id)
                     }
                   }}
@@ -244,7 +248,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                       </div>
                   ) : (
                     <>
-                      {isMultiSelectMode ? (
+                      {isMultiSelectMode && !isCallMessage ? (
                         <button
                           type="button"
                           className={`message-select-checkbox ${isSelectedForMulti ? 'is-checked' : ''}`}
@@ -450,7 +454,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         </div>
                       ) : null}
 
-                      {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') ? (
+                      {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && !isCallMessage ? (
                         <span className="message-actions">
                           <button
                             className="message-more-button"

@@ -356,6 +356,7 @@ CREATE TABLE call_logs (
   type ENUM('audio', 'video') NOT NULL,
   status ENUM('ringing', 'ongoing', 'missed', 'declined', 'completed', 'cancelled') NOT NULL,
   started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  answered_at DATETIME NULL,
   ended_at DATETIME NULL,
   duration_seconds INT UNSIGNED NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

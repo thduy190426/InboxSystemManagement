@@ -15,6 +15,8 @@ const {
   votePollMessage,
   disbandGroupConversation,
   forwardMessage,
+  getActiveConversationCall,
+  getCallIceServers,
   getConversationMembers,
   getGroupInvite,
   hideConversation,
@@ -66,8 +68,10 @@ const {
 const router = express.Router()
 
 router.get('/', listConversations)
+router.get('/calls/ice-servers', getCallIceServers)
 router.post('/direct', createConversationRateLimit, createDirectConversation)
 router.post('/groups', createGroupRateLimit, avatarUpload.single('avatar'), createGroupConversation)
+router.get('/:conversationId/calls/active', getActiveConversationCall)
 router.get('/:conversationId/calls', listConversationCalls)
 router.get('/:conversationId/links', listConversationLinks)
 router.get('/:conversationId/invite', getGroupInvite)

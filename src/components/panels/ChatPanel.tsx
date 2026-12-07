@@ -136,6 +136,9 @@ export type ChatPanelProps = {
   onOpenContactProfile: () => void
   onOpenConversationList: () => void
   onStartCall: (type: 'audio' | 'video') => void
+  hasActiveCall?: boolean
+  activeConversationCall?: import('../../types').CallSession | null
+  onJoinActiveCall?: () => void
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   showReadReceipts?: boolean
   currentUserId?: string
@@ -273,8 +276,14 @@ export function ChatPanel(props: ChatPanelProps) {
   } = useChatPanelController(props)
 
   const {
-    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, showReadReceipts = true
+    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, hasActiveCall = false, activeConversationCall = null, onJoinActiveCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, showReadReceipts = true
   } = props
+  const canInitiateCall =
+    !isBlocked &&
+    !activeConversation.restricted &&
+    activeConversation.messageRequestStatus !== 'pending' &&
+    socketStatus === 'connected' &&
+    !hasActiveCall
 
   const isGroup = activeConversation.type === 'group'
   const isSendRestrictedByGroup = isGroup && Boolean(activeConversation.onlyAdminsCanSend) && !canManageGroup
@@ -537,7 +546,7 @@ export function ChatPanel(props: ChatPanelProps) {
         <div className="header-actions" data-tour="chat-header-actions">
           <button
             className="icon-button"
-            disabled={isBlocked || activeConversation.restricted}
+            disabled={!canInitiateCall}
             onClick={() => onStartCall('video')}
             title={t('callVideoBtn')}
             type="button"
@@ -546,7 +555,7 @@ export function ChatPanel(props: ChatPanelProps) {
           </button>
           <button
             className="icon-button"
-            disabled={isBlocked || activeConversation.restricted}
+            disabled={!canInitiateCall}
             onClick={() => onStartCall('audio')}
             title={t('callAudioBtn')}
             type="button"
@@ -573,6 +582,27 @@ export function ChatPanel(props: ChatPanelProps) {
               ? t('socketReconnecting', { defaultValue: 'Đang kết nối lại máy chủ tin nhắn...' })
               : t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Tin nhắn sẽ tự đồng bộ khi có mạng.' })}
           </span>
+        </div>
+      ) : null}
+
+      {activeConversationCall && !hasActiveCall && activeConversation.type === 'group' && !activeConversation.restricted ? (
+        <div className="chat-active-call-banner" role="region">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            {activeConversationCall.type === 'video' ? <Video size={16} /> : <Phone size={16} />}
+            <span style={{ fontWeight: 600, fontSize: '13.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {t('ongoingGroupCallBanner', {
+                count: activeConversationCall.activeParticipants?.length || 1,
+                defaultValue: `Cuộc gọi nhóm đang diễn ra (${activeConversationCall.activeParticipants?.length || 1} người)`,
+              })}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="chat-active-call-join-btn"
+            onClick={() => onJoinActiveCall?.()}
+          >
+            {t('joinCallBtn', { defaultValue: 'Tham gia' })}
+          </button>
         </div>
       ) : null}
 

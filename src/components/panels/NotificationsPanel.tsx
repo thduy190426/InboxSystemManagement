@@ -7,6 +7,7 @@ import {
   HelpCircle,
   Inbox,
   MessageCircle,
+  PhoneMissed,
   RefreshCw,
   ShieldAlert,
   Trash2,
@@ -91,6 +92,10 @@ function formatNotificationDisplay(
     notification.type === 'reaction' ||
     /đã thả cảm xúc|reacted to/i.test(notification.title)
 
+  const isCallNotification =
+    notification.type === 'call' ||
+    /cuộc gọi.*nhỡ|missed.*call/i.test(notification.title)
+
   let title = notification.title
   if (isContactReq) {
     title = actorName ? t('contactRequestTitle', { name: actorName }) : t('friendRequestsTitle')
@@ -98,6 +103,10 @@ function formatNotificationDisplay(
     title = actorName ? t('mentionTitle', { name: actorName }) : t('mentionsTitle')
   } else if (isReaction) {
     title = actorName ? t('reactionTitle', { name: actorName }) : notification.title
+  } else if (isCallNotification) {
+    title = actorName
+      ? t('missedCallNotifTitle', { name: actorName, defaultValue: `${actorName} — Cuộc gọi nhỡ` })
+      : notification.title
   }
 
   let body = notification.body
@@ -360,6 +369,11 @@ export function NotificationsPanel({
           </small>
         </div>
         <div className="np-row-actions">
+          {notification.type === 'call' && (
+            <span className="np-call-badge" title={t('missedCallNotifBadge', { defaultValue: 'Cuộc gọi nhỡ' })}>
+              <PhoneMissed size={13} />
+            </span>
+          )}
           {!notification.readAt && (
             <span className="np-badge" title={t('tabUnread')}>
               1

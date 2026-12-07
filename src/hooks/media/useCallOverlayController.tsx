@@ -10,7 +10,7 @@ import {
   sendCallSignal,
 } from '../../services/realtime/callRealtime'
 import type { CallSignalPayload } from '../../services/realtime/callRealtime'
-import { rtcPeerConfig } from '../../services/realtime/rtcConfig'
+import { loadRtcPeerConfig, rtcPeerConfig } from '../../services/realtime/rtcConfig'
 import type { CallParticipant, CallSession } from '../../types'
 import type { CallOverlayProps } from '../../components/media/CallOverlay'
 
@@ -31,6 +31,8 @@ type PeerEntry = {
   stream: MediaStream
   pendingCandidates: RTCIceCandidateInit[]
   isMakingOffer: boolean
+  iceRestartTimer: number | null
+  didAttemptIceRestart: boolean
 }
 
 const FINISHED_CALL_STATUSES: CallSession['status'][] = ['declined', 'missed', 'cancelled', 'completed', 'failed']
@@ -49,8 +51,11 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   const callShellRef = useRef<HTMLDivElement | null>(null)
   const peersRef = useRef(new Map<number, PeerEntry>())
+  const rtcConfigRef = useRef<RTCConfiguration>(rtcPeerConfig)
   const prevNetworkStatsRef = useRef<{ timestamp: number; packetsLost: number; packetsReceived: number } | null>(null)
   const finishedLocallyRef = useRef(false)
+  const closeOverlayTimerRef = useRef<number | null>(null)
+  const removeOverlayTimerRef = useRef<number | null>(null)
 
   const currentUser = call.participants.find((p) => p.id === currentUserId)
   const currentUserNumericId = currentUser?.userId
@@ -87,10 +92,32 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   useEffect(() => {
     mediaHooks.refreshMediaDevices().catch(() => undefined)
+    loadRtcPeerConfig()
+      .then((cfg) => {
+        rtcConfigRef.current = cfg
+      })
+      .catch(() => undefined)
     return () => {
+      if (closeOverlayTimerRef.current) window.clearTimeout(closeOverlayTimerRef.current)
+      if (removeOverlayTimerRef.current) window.clearTimeout(removeOverlayTimerRef.current)
+      peersRef.current.forEach((entry) => {
+        if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer)
+        entry.peer.close()
+        entry.stream.getTracks().forEach((track) => track.stop())
+      })
+      peersRef.current.clear()
+      tonesHooks.stopRingbackTone()
       mediaHooks.stopMedia()
     }
   }, [])
+
+  function scheduleCloseOverlay() {
+    if (closeOverlayTimerRef.current) return
+    closeOverlayTimerRef.current = window.setTimeout(() => {
+      closeOverlayTimerRef.current = null
+      closeOverlay()
+    }, 760)
+  }
 
   useEffect(() => {
     setCallStatus(call.status)
@@ -101,9 +128,10 @@ export function useCallOverlayController(props: CallOverlayProps) {
       })
     }
     if (FINISHED_CALL_STATUSES.includes(call.status)) {
+      windowHooks.closePiP()
       tonesHooks.playFinishTone(finishedLocallyRef.current ? 'local' : 'remote')
       stopAllMedia()
-      window.setTimeout(closeOverlay, 760)
+      scheduleCloseOverlay()
     }
   }, [call.status])
 
@@ -234,8 +262,16 @@ export function useCallOverlayController(props: CallOverlayProps) {
     setNetworkQuality('good')
   }
 
+  function isOffererRole(participantUserId: number) {
+    return Boolean(currentUserNumericId && currentUserNumericId < participantUserId)
+  }
+
+  function isPolitePeer(participantUserId: number) {
+    return Boolean(currentUserNumericId && currentUserNumericId > participantUserId)
+  }
+
   function shouldCreateOfferTo(participantUserId: number) {
-    return Boolean(currentUserNumericId && currentUserNumericId < participantUserId && !peersRef.current.has(participantUserId))
+    return isOffererRole(participantUserId) && !peersRef.current.has(participantUserId)
   }
 
   function upsertRemotePeer(participant: CallParticipant, patch: Partial<RemotePeerState>) {
@@ -250,6 +286,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
           stream: nextStream,
           hasVideo: patch.hasVideo ?? (hasActiveVideo || existing?.hasVideo || false),
           connectionState: patch.connectionState ?? existing?.connectionState ?? 'new',
+          isAudioMuted: patch.isAudioMuted ?? existing?.isAudioMuted,
         },
       }
     })
@@ -259,16 +296,25 @@ export function useCallOverlayController(props: CallOverlayProps) {
     const existing = peersRef.current.get(participant.userId)
     if (existing) return existing
 
-    const peer = new RTCPeerConnection(rtcPeerConfig)
+    const peer = new RTCPeerConnection(rtcConfigRef.current)
     const stream = new MediaStream()
-    const entry: PeerEntry = { peer, stream, pendingCandidates: [], isMakingOffer: false }
+    const entry: PeerEntry = {
+      peer,
+      stream,
+      pendingCandidates: [],
+      isMakingOffer: false,
+      iceRestartTimer: null,
+      didAttemptIceRestart: false,
+    }
 
     upsertRemotePeer(participant, { stream, connectionState: peer.connectionState })
 
     peer.onnegotiationneeded = () => {
-      if (!shouldCreateOfferTo(participant.userId)) return
+      if (!isOffererRole(participant.userId) && entry.peer.connectionState !== 'connected') {
+        return
+      }
       makeOffer(participant, entry).catch((error) => {
-        onError(error instanceof Error ? error.message : 'Không thể kết nối cuộc gọi!')
+        onError(error instanceof Error ? error.message : t('errCallConnect', { defaultValue: 'Không thể kết nối cuộc gọi!' }))
       })
     }
 
@@ -294,10 +340,42 @@ export function useCallOverlayController(props: CallOverlayProps) {
       }
     }
 
+    peer.oniceconnectionstatechange = () => {
+      if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') {
+        entry.didAttemptIceRestart = false
+        if (entry.iceRestartTimer) {
+          window.clearTimeout(entry.iceRestartTimer)
+          entry.iceRestartTimer = null
+        }
+        return
+      }
+
+      if (peer.iceConnectionState === 'disconnected' && !entry.iceRestartTimer && !entry.didAttemptIceRestart) {
+        entry.iceRestartTimer = window.setTimeout(() => {
+          entry.iceRestartTimer = null
+          if (
+            peersRef.current.has(participant.userId) &&
+            ['disconnected', 'failed'].includes(peer.iceConnectionState) &&
+            !entry.didAttemptIceRestart
+          ) {
+            entry.didAttemptIceRestart = true
+            makeOffer(participant, entry, { iceRestart: true }).catch(() => undefined)
+          }
+        }, 2500)
+      }
+    }
+
     peer.onconnectionstatechange = () => {
       upsertRemotePeer(participant, { connectionState: peer.connectionState })
-      if (peer.connectionState === 'connected') setCallStatus('ongoing')
-      if (['failed', 'closed'].includes(peer.connectionState)) removePeer(participant.userId)
+      if (peer.connectionState === 'connected') {
+        entry.didAttemptIceRestart = false
+        setCallStatus('ongoing')
+      } else if (peer.connectionState === 'failed' && !entry.didAttemptIceRestart) {
+        entry.didAttemptIceRestart = true
+        makeOffer(participant, entry, { iceRestart: true }).catch(() => removePeer(participant.userId))
+      } else if (peer.connectionState === 'closed' || (peer.connectionState === 'failed' && entry.didAttemptIceRestart)) {
+        removePeer(participant.userId)
+      }
     }
 
     peersRef.current.set(participant.userId, entry)
@@ -326,13 +404,13 @@ export function useCallOverlayController(props: CallOverlayProps) {
     if (shouldCreateOffer) await makeOffer(participant, entry)
   }
 
-  async function makeOffer(participant: CallParticipant, entry: PeerEntry) {
+  async function makeOffer(participant: CallParticipant, entry: PeerEntry, options?: RTCOfferOptions) {
     if (entry.isMakingOffer || entry.peer.signalingState !== 'stable') return
     entry.isMakingOffer = true
     try {
-      const offer = await entry.peer.createOffer()
+      const offer = await entry.peer.createOffer(options)
       await entry.peer.setLocalDescription(offer)
-      sendCallSignal(call.callId, call.conversationId, offer, participant.userId)
+      sendCallSignal(call.callId, call.conversationId, entry.peer.localDescription || offer, participant.userId)
     } finally {
       entry.isMakingOffer = false
     }
@@ -340,6 +418,8 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   async function handleAccept() {
     try {
+      const latestConfig = await loadRtcPeerConfig()
+      rtcConfigRef.current = latestConfig
       await mediaHooks.ensureLocalStream()
       await acceptRealtimeCall(call.callId)
       setCallStatus('ongoing')
@@ -379,12 +459,19 @@ export function useCallOverlayController(props: CallOverlayProps) {
           return
         }
 
+        if (payloadData.type === 'video-state') {
+          upsertRemotePeer(participant, { hasVideo: Boolean(payloadData.hasVideo) })
+          return
+        }
+
         await addLocalTracks(entry.peer)
         const isOffer = payload.data.type === 'offer'
-        const shouldIgnoreOffer = isOffer && (entry.isMakingOffer || entry.peer.signalingState !== 'stable') && !shouldCreateOfferTo(participant.userId)
+        const polite = isPolitePeer(participant.userId)
+        const offerCollision = isOffer && (entry.isMakingOffer || entry.peer.signalingState !== 'stable')
+        const shouldIgnoreOffer = offerCollision && !polite
         if (shouldIgnoreOffer) return
 
-        if (isOffer && entry.peer.signalingState !== 'stable') {
+        if (offerCollision && entry.peer.signalingState !== 'stable') {
           await Promise.all([
             entry.peer.setLocalDescription({ type: 'rollback' }),
             entry.peer.setRemoteDescription(payload.data as RTCSessionDescriptionInit),
@@ -423,6 +510,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   function removePeer(participantUserId: number) {
     const entry = peersRef.current.get(participantUserId)
+    if (entry?.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer)
     entry?.peer.close()
     entry?.stream.getTracks().forEach((track) => track.stop())
     peersRef.current.delete(participantUserId)
@@ -435,6 +523,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   function stopAllMedia() {
     peersRef.current.forEach((entry) => {
+      if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer)
       entry.peer.close()
       entry.stream.getTracks().forEach((track) => track.stop())
     })
@@ -445,17 +534,24 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   function finishCall(status: CallSession['status'], source: 'local' | 'remote' = 'remote') {
     if (source === 'local') finishedLocallyRef.current = true
+    windowHooks.closePiP()
     tonesHooks.playFinishTone(source)
     tonesHooks.stopRingbackTone()
     stopAllMedia()
     setCallStatus(status)
-    window.setTimeout(closeOverlay, 760)
+    scheduleCloseOverlay()
   }
 
   function closeOverlay() {
     tonesHooks.stopRingbackTone()
+    windowHooks.closePiP()
     setIsOverlayClosing(true)
-    window.setTimeout(onClear, 140)
+    if (!removeOverlayTimerRef.current) {
+      removeOverlayTimerRef.current = window.setTimeout(() => {
+        removeOverlayTimerRef.current = null
+        onClear()
+      }, 140)
+    }
   }
 
   function rejectCall() {
@@ -479,7 +575,12 @@ export function useCallOverlayController(props: CallOverlayProps) {
       track.enabled = nextEnabled
     })
     mediaHooks.setIsMicOn(nextEnabled)
-    sendCallSignal(call.callId, call.conversationId, { type: 'mute-state', isMuted: !nextEnabled } as any)
+    sendCallSignal(call.callId, call.conversationId, { type: 'mute-state', isMuted: !nextEnabled })
+  }
+
+  async function handleToggleCamera() {
+    const nextEnabled = await mediaHooks.toggleCamera()
+    sendCallSignal(call.callId, call.conversationId, { type: 'video-state', hasVideo: Boolean(nextEnabled) })
   }
 
   function formatElapsed() {
@@ -509,7 +610,9 @@ export function useCallOverlayController(props: CallOverlayProps) {
             ? t('rejected', { defaultValue: 'Đã từ chối!' })
             : callStatus === 'missed'
               ? t('missedCall', { defaultValue: 'Cuộc gọi nhỡ' })
-              : t('ended', { defaultValue: 'Đã kết thúc!' })
+              : call.reason === 'busy'
+                ? t('recipientBusy', { defaultValue: 'Người nhận đang bận!' })
+                : t('ended', { defaultValue: 'Đã kết thúc!' })
   const displayStatusLabel = callStatus === 'missed' ? t('noAnswer', { defaultValue: 'Không bắt máy' }) : statusLabel
   const fullStatusLabel =
     networkQualityLabel && ['connecting', 'ongoing'].includes(callStatus)
@@ -524,14 +627,20 @@ export function useCallOverlayController(props: CallOverlayProps) {
         )
       : displayStatusLabel
 
-  const isEnded = ['declined', 'missed', 'completed', 'cancelled', 'timeout', 'left'].includes(callStatus)
+  const isEnded = ['declined', 'missed', 'completed', 'cancelled', 'timeout', 'left', 'failed'].includes(callStatus)
+  const canShowVideo =
+    call.type === 'video' ||
+    mediaHooks.isCameraOn ||
+    mediaHooks.isScreenSharing ||
+    remotePeerList.some((peer) => peer.hasVideo)
 
   return {
     ...windowHooks,
     ...tonesHooks,
     ...mediaHooks,
+    toggleCamera: handleToggleCamera,
     activeParticipants,
-    canShowVideo: call.type === 'video',
+    canShowVideo,
     callShellRef,
     callStatus,
     currentUser,

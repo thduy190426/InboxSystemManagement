@@ -738,6 +738,14 @@ export async function fetchConversationCalls(conversationId: string) {
   return response.calls
 }
 
+export async function fetchActiveConversationCall(conversationId: string) {
+  const response = await request<{ activeCall: import('../../types').CallSession | null }>(
+    `/conversations/${conversationId}/calls/active`,
+  )
+
+  return response.activeCall
+}
+
 export async function updateConversationBackground(
   conversationId: string,
   payload: { backgroundImage?: File | null; removeBackground?: boolean },

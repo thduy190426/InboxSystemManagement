@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { startIncomingRingLoop, stopIncomingRingLoop } from '../../../services/core/alertNotifier'
 
 type RingbackTone = {
   context: AudioContext
@@ -23,11 +24,7 @@ export function useCallTones() {
 
   function startRingbackTone(direction: 'incoming' | 'outgoing', callerName: string) {
     if (direction === 'incoming') {
-      const customRingtones: Record<string, string> = {
-        // 'Trần Hoàng Duy': '/audio/TDuy.mp3',
-        // 'Bảo Nghi': '/audio/BNghi.mp3',
-      }
-      
+      const customRingtones: Record<string, string> = {}
       const ringtonePath = customRingtones[callerName]
       if (ringtonePath) {
         if (customRingtoneRef.current) return
@@ -35,7 +32,9 @@ export function useCallTones() {
         audio.loop = true
         audio.play().catch(() => undefined)
         customRingtoneRef.current = audio
+        return
       }
+      startIncomingRingLoop()
       return
     }
 
@@ -81,6 +80,7 @@ export function useCallTones() {
   }
 
   function stopRingbackTone() {
+    stopIncomingRingLoop()
     if (customRingtoneRef.current) {
       customRingtoneRef.current.pause()
       customRingtoneRef.current.currentTime = 0

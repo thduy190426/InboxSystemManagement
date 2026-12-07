@@ -9,10 +9,14 @@ import { fetchNotifications } from '../../services/api/notificationApi'
 import { toAppPath } from '../../services/core/appRoutes'
 import type { Conversation, ConversationMember, ContactUser, AppNotification, CallSession, Message, TypingUser } from '../../types'
 import type { CallSignalPayload } from '../../services/realtime/callRealtime'
+import { declineRealtimeCall } from '../../services/realtime/callRealtime'
 import { MESSAGE_PAGE_LIMIT } from '../../services/core/offlineQueue'
+
+const FINISHED_CALL_STATUSES: CallSession['status'][] = ['declined', 'missed', 'cancelled', 'completed', 'failed']
 
 export type UseChatRealtimeProps = {
   activeIdRef: React.MutableRefObject<string>
+  activeCallRef?: React.MutableRefObject<CallSession | null>
   currentUserIdRef: React.MutableRefObject<string | undefined>
   conversationsRef: React.MutableRefObject<Conversation[]>
   locallyDisbandedConversationIdsRef: React.MutableRefObject<Set<string>>
@@ -28,6 +32,7 @@ export type UseChatRealtimeProps = {
   setFriendRequests: React.Dispatch<React.SetStateAction<ContactUser[]>>
   setNotifications: React.Dispatch<React.SetStateAction<AppNotification[]>>
   setActiveCall: React.Dispatch<React.SetStateAction<CallSession | null>>
+  setActiveConversationCall?: React.Dispatch<React.SetStateAction<CallSession | null>>
   loadCallHistory: (conversationId: string) => Promise<any>
   syncDeliveredReceipts: (conversationId: string) => Promise<void>
   notifyConversationUpdate: (conversationId: string, nextConversations: Conversation[]) => void
@@ -42,6 +47,7 @@ export type UseChatRealtimeProps = {
 
 export function useChatRealtime({
   activeIdRef,
+  activeCallRef,
   currentUserIdRef,
   conversationsRef,
   locallyDisbandedConversationIdsRef,
@@ -57,6 +63,7 @@ export function useChatRealtime({
   setFriendRequests,
   setNotifications,
   setActiveCall,
+  setActiveConversationCall,
   loadCallHistory,
   syncDeliveredReceipts,
   notifyConversationUpdate,
@@ -301,18 +308,59 @@ export function useChatRealtime({
         return
       }
 
+      if (payload.conversationId === activeIdRef.current) {
+        setActiveConversationCall?.(toCallSession(payload, 'incoming'))
+      }
+
+      const currentCall = activeCallRef?.current
+      if (currentCall && !FINISHED_CALL_STATUSES.includes(currentCall.status) && currentCall.callId !== payload.callId) {
+        declineRealtimeCall(payload.callId, 'busy')
+        pushToast(
+          t('incomingCallWhileBusy', {
+            name: payload.caller.fullName,
+            defaultValue: `${payload.caller.fullName} đã gọi trong khi bạn đang bận`,
+          }),
+        )
+        return
+      }
+
       setActiveCall(toCallSession(payload, 'incoming'))
-      showDedupedBrowserNotification(`call:${payload.callId}`, `Cuộc gọi ${payload.type === 'video' ? 'video' : 'audio'} đến`, {
+      showDedupedBrowserNotification(`call:${payload.callId}`, t('incomingCallPushTitle', {
+        type: payload.type === 'video' ? 'video' : 'audio',
+        defaultValue: `Cuộc gọi ${payload.type === 'video' ? 'video' : 'audio'} đến`,
+      }), {
         body: payload.caller.fullName,
         url: toAppPath({ view: 'chat', conversationId: payload.conversationId }),
       })
     }
 
     function handleRingingCall(payload: Omit<CallSession, 'direction'>) {
+      if (payload.callerSocketId && realtimeSocket.id && payload.callerSocketId !== realtimeSocket.id) {
+        return
+      }
       setActiveCall(toCallSession(payload, 'outgoing'))
     }
 
     function handleAcceptedCall(payload: Omit<CallSession, 'direction'>) {
+      if (payload.conversationId === activeIdRef.current) {
+        setActiveConversationCall?.({
+          ...payload,
+          direction: payload.caller.id === currentUserIdRef.current ? 'outgoing' : 'incoming',
+          status: 'ongoing',
+        })
+      }
+
+      const answeredHere =
+        payload.acceptedBy?.id === currentUserIdRef.current &&
+        payload.acceptedSocketId &&
+        realtimeSocket.id &&
+        payload.acceptedSocketId !== realtimeSocket.id
+
+      if (answeredHere) {
+        setActiveCall((current) => (current?.callId === payload.callId ? null : current))
+        return
+      }
+
       setActiveCall((current) =>
         current?.callId === payload.callId
           ? {
@@ -325,6 +373,19 @@ export function useChatRealtime({
     }
 
     function handleFinishedCall(payload: Omit<CallSession, 'direction'>) {
+      const isFinished = FINISHED_CALL_STATUSES.includes(payload.status)
+
+      if (payload.conversationId === activeIdRef.current) {
+        setActiveConversationCall?.((current) => {
+          if (current?.callId !== payload.callId) return current
+          if (isFinished) return null
+          return {
+            ...current,
+            ...payload,
+          }
+        })
+      }
+
       setActiveCall((current) =>
         current?.callId === payload.callId
           ? {

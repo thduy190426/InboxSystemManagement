@@ -487,11 +487,11 @@ function formatCallDuration(seconds) {
 }
 
 function getCallStatusLabel(status, participantStatus) {
-  if (participantStatus === 'missed' || status === 'missed') {
+  if (participantStatus === 'missed') {
     return 'Không bắt máy'
   }
 
-  if (participantStatus === 'missed' || status === 'missed') {
+  if (status === 'missed') {
     return 'Cuộc gọi nhỡ'
   }
 
@@ -610,6 +610,7 @@ function mapMessage(
     return {
       id: String(row.id),
       author: 'system',
+      senderId: row.sender_id,
       text: row.body || '',
       time: formatRelativeTime(row.created_at),
       createdAt: row.created_at,
@@ -617,11 +618,11 @@ function mapMessage(
       readAt: null,
       type: 'system',
       senderAvatar: row.sender_avatar_url,
-    senderName: row.sender_name,
-    replyTo,
-    mentions: [],
-    reactions: [],
-    attachments: [],
+      senderName: row.sender_name,
+      replyTo,
+      mentions: [],
+      reactions: [],
+      attachments: [],
     }
   }
 
@@ -3939,6 +3940,159 @@ async function listConversationCalls(request, response, next) {
   }
 }
 
+async function getCallIceServers(_request, response) {
+  const defaultIceServers = [{ urls: 'stun:stun.l.google.com:19302' }]
+  let iceServers = defaultIceServers
+
+  if (process.env.RTC_ICE_SERVERS) {
+    try {
+      const parsed = JSON.parse(process.env.RTC_ICE_SERVERS)
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const valid = parsed.filter((item) => item && typeof item === 'object' && Boolean(item.urls))
+        if (valid.length > 0) {
+          iceServers = valid
+        }
+      }
+    } catch {
+      // ignore malformed RTC_ICE_SERVERS
+    }
+  } else if (process.env.TURN_URLS) {
+    const turnUrls = process.env.TURN_URLS.split(',')
+      .map((u) => u.trim())
+      .filter(Boolean)
+    if (turnUrls.length > 0) {
+      iceServers = [
+        ...defaultIceServers,
+        {
+          urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
+          ...(process.env.TURN_USERNAME ? { username: process.env.TURN_USERNAME } : {}),
+          ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL } : {}),
+        },
+      ]
+    }
+  }
+
+  response.json({ iceServers })
+}
+
+async function getActiveConversationCall(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ!',
+      })
+    }
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const [rows] = await connection.execute(
+      `SELECT
+        call_logs.id,
+        call_logs.public_id,
+        call_logs.conversation_id,
+        call_logs.started_by,
+        call_logs.type,
+        call_logs.status,
+        call_logs.started_at,
+        conversations.type AS conversation_type,
+        conversations.title AS conversation_title,
+        conversations.avatar_url AS conversation_avatar_url,
+        users.public_id AS caller_public_id,
+        users.full_name AS caller_name,
+        users.avatar_url AS caller_avatar_url
+      FROM call_logs
+      INNER JOIN conversations ON conversations.id = call_logs.conversation_id
+      INNER JOIN users ON users.id = call_logs.started_by
+      WHERE call_logs.conversation_id = ?
+        AND call_logs.status IN ('ringing', 'ongoing')
+      ORDER BY call_logs.id DESC
+      LIMIT 1`,
+      [conversationId],
+    )
+
+    const call = rows[0]
+    if (!call) {
+      return response.json({ activeCall: null })
+    }
+
+    const [participantRows] = await connection.execute(
+      `SELECT users.id, users.public_id, users.full_name, users.avatar_url
+      FROM conversation_participants
+      INNER JOIN users ON users.id = conversation_participants.user_id
+      WHERE conversation_participants.conversation_id = ?
+        AND conversation_participants.left_at IS NULL
+        AND users.is_active = 1
+        AND users.deleted_at IS NULL`,
+      [conversationId],
+    )
+
+    const [activeRows] = await connection.execute(
+      `SELECT users.id, users.public_id, users.full_name, users.avatar_url
+      FROM call_participants
+      INNER JOIN users ON users.id = call_participants.user_id
+      WHERE call_participants.call_log_id = ?
+        AND call_participants.status = 'joined'
+        AND users.is_active = 1
+        AND users.deleted_at IS NULL`,
+      [call.id],
+    )
+
+    let conversationName = call.conversation_title || 'Nhóm chat'
+    let conversationAvatar = call.conversation_avatar_url || null
+    if (call.conversation_type === 'direct') {
+      const other = participantRows.find((row) => Number(row.id) !== Number(currentUserId))
+      conversationName = other?.full_name || 'Hội thoại'
+      conversationAvatar = other?.avatar_url || null
+    }
+
+    response.json({
+      activeCall: {
+        callId: String(call.public_id),
+        conversationId: String(call.conversation_id),
+        conversationName,
+        conversationAvatar,
+        type: call.type,
+        status: call.status,
+        startedAt: call.started_at,
+        direction: Number(call.started_by) === Number(currentUserId) ? 'outgoing' : 'incoming',
+        caller: {
+          id: String(call.caller_public_id),
+          userId: Number(call.started_by),
+          fullName: call.caller_name,
+          avatarUrl: call.caller_avatar_url || null,
+        },
+        participants: participantRows.map((row) => ({
+          id: String(row.public_id),
+          userId: Number(row.id),
+          fullName: row.full_name,
+          avatarUrl: row.avatar_url || null,
+        })),
+        activeParticipants: activeRows.map((row) => ({
+          id: String(row.public_id),
+          userId: Number(row.id),
+          fullName: row.full_name,
+          avatarUrl: row.avatar_url || null,
+        })),
+      },
+    })
+  } catch (error) {
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
 async function getTypingStatus(request, response, next) {
   const connection = await pool.getConnection()
 
@@ -6540,6 +6694,8 @@ module.exports = {
   deleteMessage,
   disbandGroupConversation,
   forwardMessage,
+  getActiveConversationCall,
+  getCallIceServers,
   getConversationMembers,
   getGroupInvite,
   getMessages,

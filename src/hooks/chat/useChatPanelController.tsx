@@ -10,11 +10,13 @@ import {
   FileText,
   Phone,
   PhoneMissed,
+  PhoneOff,
   Play,
   Pause,
   Users,
   Video,
 } from 'lucide-react'
+import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
 import type { Message, MessageAttachment } from '../../types'
 import { useModerationSettings } from '../useModerationSettings'
 import type { MessageSearchType } from '../../services/api/chatApi'
@@ -145,7 +147,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     onStartCall,
     showReadReceipts = true  } = props
 
-  const { t } = useTranslation('panels')
+  const { t, i18n } = useTranslation('panels')
   const { settings: moderationSettings, isFileBlocked } = useModerationSettings()
   const maxAttachmentBytes = Math.min(100, Math.max(1, moderationSettings.maxAttachmentSizeMB || 10)) * 1024 * 1024
   const [editingMessageId, setEditingMessageId] = useState('')
@@ -1228,46 +1230,70 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function renderCallMessage(message: Message) {
-    if (!message.text) return null
-    const text = message.text
-    
+    const parsed = parseCallSummaryText(message.text)
+    if (!parsed) return null
+
+    const isEnglish = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en')
+    const isVideo = parsed.isVideo
+    const typeLabel = isVideo ? t('callTypeVideo') : t('callTypeVoice')
+    const isMissed = parsed.status === 'missed'
+    const isCanceled = parsed.status === 'canceled'
+    const isDeclined = parsed.status === 'declined'
+
     let title = t('callTitle')
-    let subtitle = ''
-    let isMissed = false
-    let isCanceled = false
-    let isVideo = false
-    
-    if (text.includes('video')) isVideo = true
-    
-    if (text.includes('Không bắt máy') || text.includes('nhỡ') || text.toLowerCase().includes('missed')) {
-      title = t('missedCall', { type: isVideo ? t('callTypeVideo') : t('callTypeVoice') })
-      subtitle = formatMessageTime(message, t)
-      isMissed = true
-    } else if (text.includes('Thời lượng') || text.toLowerCase().includes('duration')) {
-      title = t('callDurationTitle', { type: isVideo ? t('callTypeVideo') : t('callTypeVoice') })
-      const match = text.match(/Thời lượng:\s*(.+)/) || text.match(/Thời lượng\s*(.+)/) || text.match(/Duration:\s*(.+)/i)
-      subtitle = match ? match[1] : formatMessageTime(message, t)
-    } else if (text.includes('Đã hủy') || text.toLowerCase().includes('hủy') || text.toLowerCase().includes('canceled') || text.toLowerCase().includes('cancelled')) {
-      title = t('canceledCall', { type: isVideo ? t('callTypeVideo') : t('callTypeVoice') })
-      subtitle = formatMessageTime(message, t)
-      isCanceled = true
+    let subtitle = formatMessageTime(message, t)
+
+    if (isMissed) {
+      title = t('missedCall', { type: typeLabel })
+    } else if (isDeclined) {
+      title = t('declinedCallTitle', {
+        type: typeLabel,
+        defaultValue: isEnglish ? `Declined ${typeLabel} call` : `Cuộc gọi ${typeLabel} bị từ chối`,
+      })
+    } else if (isCanceled) {
+      title = t('canceledCall', { type: typeLabel })
+    } else if (parsed.status === 'ongoing') {
+      title = t('callDurationTitle', { type: typeLabel })
+      if (parsed.durationRaw) {
+        subtitle = formatLocalizedCallDuration(parsed.durationRaw, isEnglish)
+      }
+    } else if (parsed.status === 'ended') {
+      title = t('callDurationTitle', { type: typeLabel })
+      if (parsed.durationRaw) {
+        subtitle = formatLocalizedCallDuration(parsed.durationRaw, isEnglish)
+      }
     }
-    
-    const isFailed = isMissed || isCanceled
-    
+
+    const isFailed = isMissed || isCanceled || isDeclined
+    const canCallback =
+      !props.isBlocked &&
+      !props.activeConversation.restricted &&
+      props.activeConversation.messageRequestStatus !== 'pending' &&
+      (props.socketStatus ?? 'connected') === 'connected' &&
+      !props.hasActiveCall
+
     return (
-      <div className={`message-call-card ${isMissed ? 'is-missed' : ''} ${isCanceled ? 'is-canceled' : ''} ${isFailed ? 'is-failed' : ''}`}>
+      <div className={`message-call-card ${isMissed ? 'is-missed' : ''} ${isCanceled ? 'is-canceled' : ''} ${isDeclined ? 'is-declined' : ''} ${isFailed ? 'is-failed' : ''}`}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div className={`call-icon ${isFailed ? 'is-danger' : ''}`}>
-            {isMissed ? <PhoneMissed size={20} /> : (isVideo ? <Video size={20} /> : <Phone size={20} />)}
+            {isMissed ? (
+              <PhoneMissed size={20} />
+            ) : isDeclined ? (
+              <PhoneOff size={20} />
+            ) : isVideo ? (
+              <Video size={20} />
+            ) : (
+              <Phone size={20} />
+            )}
           </div>
           <div className="call-info">
             <strong>{title}</strong>
             <small>{subtitle}</small>
           </div>
         </div>
-        <button 
+        <button
           className="call-action-btn"
+          disabled={!canCallback}
           onClick={() => onStartCall(isVideo ? 'video' : 'audio')}
           type="button"
         >

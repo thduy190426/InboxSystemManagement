@@ -33,14 +33,24 @@ import {
   Link2,
   Palette,
   Clock,
+  Phone,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
+  Video,
 } from 'lucide-react'
-import type { ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message } from '../../types'
+import type { CallHistoryItem, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
+import { formatLocalizedCallDuration } from '../../utils/callFormatters'
+import i18n from '../../i18n'
 
 export type DetailPanelProps = {
   activeConversation: Conversation
   busyAction?: string
+  callHistory?: CallHistoryItem[]
+  hasActiveCall?: boolean
+  onStartCall?: (type: CallType) => void
   currentUserId?: string
   friends: ContactUser[]
   groupInviteToken?: string
@@ -163,7 +173,13 @@ export function DetailPanel(props: DetailPanelProps) {
 
   const { theme: appTheme } = useTheme()
   const {
-    activeConversation, busyAction, currentUserId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji  } = props
+    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, currentUserId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji  } = props
+  const canCallInDetail =
+    !activeConversation.blocked &&
+    !activeConversation.restricted &&
+    activeConversation.messageRequestStatus !== 'pending' &&
+    !hasActiveCall
+  const isEnglishLocale = (i18n.resolvedLanguage || i18n.language || 'vi').toLowerCase().startsWith('en')
 
   const muteDurations = [
     { label: t('mute15m', { defaultValue: '15 phút' }), ms: 15 * 60 * 1000 },
@@ -210,6 +226,28 @@ export function DetailPanel(props: DetailPanelProps) {
       </div>
 
       <div className="detail-actions">
+        {onStartCall ? (
+          <>
+            <button
+              disabled={Boolean(busyAction) || !canCallInDetail}
+              onClick={() => onStartCall('audio')}
+              type="button"
+              title={t('callAudioBtn')}
+            >
+              <Phone size={18} />
+              <span>{t('callAudioBtn')}</span>
+            </button>
+            <button
+              disabled={Boolean(busyAction) || !canCallInDetail}
+              onClick={() => onStartCall('video')}
+              type="button"
+              title={t('callVideoBtn')}
+            >
+              <Video size={18} />
+              <span>{t('callVideoBtn')}</span>
+            </button>
+          </>
+        ) : null}
         <button
           className={activeConversation.pinned ? 'is-active' : ''}
           disabled={Boolean(busyAction)}
@@ -613,6 +651,72 @@ export function DetailPanel(props: DetailPanelProps) {
         </div>
       </section>
       ) : null}
+
+      <section className="detail-section detail-call-history-section">
+        <div className="detail-section-title">
+          <h3 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Phone size={16} /> {t('callHistoryTitle', { defaultValue: 'Lịch sử cuộc gọi' })}
+          </h3>
+          <span>{callHistory.length}</span>
+        </div>
+        <div className="detail-call-history-list">
+          {callHistory.slice(0, 10).map((item) => {
+            const isVideo = item.type === 'video'
+            const isMissedOrFailed = item.isMissed || item.status === 'declined' || item.status === 'cancelled'
+            const statusText =
+              item.isMissed
+                ? t('missedCallShort', { defaultValue: 'Cuộc gọi nhỡ' })
+                : item.status === 'declined'
+                  ? t('inboxDeclined', { defaultValue: 'Đã từ chối!' })
+                  : item.status === 'cancelled'
+                    ? t('inboxCanceled', { defaultValue: 'Đã hủy!' })
+                    : item.durationSeconds > 0
+                      ? formatLocalizedCallDuration(item.durationLabel, isEnglishLocale)
+                      : item.statusLabel
+
+            return (
+              <div className={`detail-call-history-row ${isMissedOrFailed ? 'is-missed' : ''}`} key={item.id}>
+                <span className={`detail-call-history-icon ${isMissedOrFailed ? 'is-danger' : ''}`}>
+                  {isMissedOrFailed ? (
+                    <PhoneMissed size={15} />
+                  ) : item.direction === 'outgoing' ? (
+                    <PhoneOutgoing size={15} />
+                  ) : (
+                    <PhoneIncoming size={15} />
+                  )}
+                </span>
+                <div className="detail-call-history-meta">
+                  <strong>
+                    {isVideo ? t('callVideoBtn') : t('callAudioBtn')} · {item.caller.fullName}
+                  </strong>
+                  <small>
+                    {statusText} · {item.time}
+                  </small>
+                </div>
+                {onStartCall ? (
+                  <button
+                    type="button"
+                    className="detail-call-redial-btn"
+                    disabled={!canCallInDetail}
+                    onClick={() => onStartCall(item.type)}
+                    title={t('callAgain')}
+                  >
+                    {isVideo ? <Video size={14} /> : <Phone size={14} />}
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
+          {callHistory.length === 0 ? (
+            <div className="detail-empty-state">
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                <Phone size={22} strokeWidth={1.5} style={{ opacity: 0.45 }} />
+                <span>{t('noCallHistory', { defaultValue: 'Chưa có cuộc gọi nào' })}</span>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </section>
 
       <section className="detail-section pinned-messages-section">
         <div className="detail-section-title">

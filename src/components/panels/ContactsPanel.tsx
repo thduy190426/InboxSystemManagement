@@ -19,6 +19,7 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  Video,
   X,
 } from 'lucide-react'
 import {
@@ -33,7 +34,7 @@ import {
   unfriend,
 } from '../../services/api/contactApi'
 import { getRealtimeSocket } from '../../services/realtime/realtime'
-import type { ContactUser } from '../../types'
+import type { CallType, ContactUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import { MutualFriendsBadge } from '../ui/MutualFriendsBadge'
@@ -42,6 +43,7 @@ import { MutualFriendsModal, clearMutualFriendsCache } from '../ui/MutualFriends
 type ContactsPanelProps = {
   contactToOpen?: ContactUser | null
   onAccepted: (conversationId: string) => void
+  onCallContact?: (user: ContactUser, type: CallType) => Promise<void> | void
   onMessage: (user: ContactUser) => Promise<void> | void
   onProfileOpened?: () => void
   onViewFullProfile?: (user: ContactUser) => void
@@ -87,11 +89,12 @@ type ContactProfileProps = {
   user: ContactUser
   isClosing: boolean
   onClose: () => void
+  onCallContact?: (user: ContactUser, type: CallType) => Promise<void> | void
   onOpenMutualModal?: (targetUserId: string, targetName: string) => void
   onViewFullProfile?: (user: ContactUser) => void
 }
 
-export function ContactProfile({ user, isClosing, onClose, onOpenMutualModal, onViewFullProfile }: ContactProfileProps) {
+export function ContactProfile({ user, isClosing, onClose, onCallContact, onOpenMutualModal, onViewFullProfile }: ContactProfileProps) {
   const { t } = useTranslation('panels')
   const safePresence = ['online', 'away', 'busy'].includes(user.presence) ? user.presence : 'offline'
   const presenceLabel =
@@ -208,17 +211,47 @@ export function ContactProfile({ user, isClosing, onClose, onOpenMutualModal, on
           </div>
         )}
 
-        {onViewFullProfile && (
-          <div style={{ padding: '0 20px 20px', display: 'flex', justifyContent: 'center' }}>
-            <button
-              className="cp-btn cp-btn--primary"
-              onClick={() => onViewFullProfile(user)}
-              style={{ width: '100%', justifyContent: 'center', gap: '8px', padding: '10px 16px', borderRadius: '12px' }}
-              type="button"
-            >
-              <User size={15} />
-              <span>{t('viewFullProfile', { defaultValue: 'Xem trang cá nhân đầy đủ' })}</span>
-            </button>
+        {(onViewFullProfile || onCallContact) && (
+          <div style={{ padding: '0 20px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {onCallContact && user.friendshipStatus !== 'blocked' && (
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  className="cp-btn cp-btn--ghost"
+                  onClick={() => {
+                    onClose()
+                    void onCallContact(user, 'audio')
+                  }}
+                  style={{ flex: 1, justifyContent: 'center', gap: '6px', padding: '9px 12px', borderRadius: '10px' }}
+                  type="button"
+                >
+                  <Phone size={14} />
+                  <span>{t('callAudioBtn')}</span>
+                </button>
+                <button
+                  className="cp-btn cp-btn--ghost"
+                  onClick={() => {
+                    onClose()
+                    void onCallContact(user, 'video')
+                  }}
+                  style={{ flex: 1, justifyContent: 'center', gap: '6px', padding: '9px 12px', borderRadius: '10px' }}
+                  type="button"
+                >
+                  <Video size={14} />
+                  <span>{t('callVideoBtn')}</span>
+                </button>
+              </div>
+            )}
+            {onViewFullProfile && (
+              <button
+                className="cp-btn cp-btn--primary"
+                onClick={() => onViewFullProfile(user)}
+                style={{ width: '100%', justifyContent: 'center', gap: '8px', padding: '10px 16px', borderRadius: '12px' }}
+                type="button"
+              >
+                <User size={15} />
+                <span>{t('viewFullProfile', { defaultValue: 'Xem trang cá nhân đầy đủ' })}</span>
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -231,11 +264,12 @@ type ContactCardProps = {
   busyId: string
   onProfile: (user: ContactUser) => void
   onMessage: (user: ContactUser) => void
+  onCallContact?: (user: ContactUser, type: CallType) => void
   action: React.ReactNode
   onOpenMutualModal?: (targetUserId: string, targetName: string) => void
 }
 
-function ContactCard({ user, busyId, onProfile, onMessage, action, onOpenMutualModal }: ContactCardProps) {
+function ContactCard({ user, busyId, onProfile, onMessage, onCallContact, action, onOpenMutualModal }: ContactCardProps) {
   const { t } = useTranslation('panels')
   const safePresence = ['online', 'away', 'busy'].includes(user.presence) ? user.presence : 'offline'
   const isFriend = user.friendshipStatus === 'accepted'
@@ -311,6 +345,26 @@ function ContactCard({ user, busyId, onProfile, onMessage, action, onOpenMutualM
           <MessageCircle size={14} />
           <span>{busyId === `message:${user.id}` ? t('messageBusy') : t('messageBtn')}</span>
         </button>
+        {onCallContact && isFriend && user.friendshipStatus !== 'blocked' ? (
+          <>
+            <button
+              className="cp-btn cp-btn--ghost cp-btn--sm"
+              onClick={() => onCallContact(user, 'audio')}
+              title={t('callAudioBtn')}
+              type="button"
+            >
+              <Phone size={14} />
+            </button>
+            <button
+              className="cp-btn cp-btn--ghost cp-btn--sm"
+              onClick={() => onCallContact(user, 'video')}
+              title={t('callVideoBtn')}
+              type="button"
+            >
+              <Video size={14} />
+            </button>
+          </>
+        ) : null}
         {action}
       </div>
     </article>
@@ -349,6 +403,7 @@ function ContactSection({ icon, title, count, emptyIcon, emptyText, children }: 
 export function ContactsPanel({
   contactToOpen = null,
   onAccepted,
+  onCallContact,
   onMessage,
   onProfileOpened,
   onViewFullProfile,
@@ -847,6 +902,7 @@ export function ContactsPanel({
                   busyId={busyId}
                   onProfile={openContactProfile}
                   onMessage={handleMessageUser}
+                  onCallContact={onCallContact ? (u, type) => void onCallContact(u, type) : undefined}
                   action={
                     <button
                       className="cp-btn cp-btn--danger cp-btn--sm"
@@ -979,6 +1035,7 @@ export function ContactsPanel({
           user={selectedUser}
           isClosing={isProfileClosing}
           onClose={closeContactProfile}
+          onCallContact={onCallContact}
           onOpenMutualModal={openMutualModal}
           onViewFullProfile={handleViewFullProfile}
         />

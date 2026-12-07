@@ -110,6 +110,9 @@ export type CallSession = {
   status: CallStatus
   startedAt?: string
   direction: 'incoming' | 'outgoing'
+  callerSocketId?: string
+  acceptedSocketId?: string
+  reason?: string
   caller: CallParticipant
   participants: CallParticipant[]
   activeParticipants?: CallParticipant[]

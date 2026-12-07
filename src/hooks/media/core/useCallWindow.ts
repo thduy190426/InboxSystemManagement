@@ -179,6 +179,23 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
     }
   }
 
+  function closePiP() {
+    if (pipWindowRef.current) {
+      pipWindowRef.current.close()
+      pipWindowRef.current = null
+      setIsPiPMode(false)
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (pipWindowRef.current) {
+        pipWindowRef.current.close()
+        pipWindowRef.current = null
+      }
+    }
+  }, [])
+
   async function togglePiP(onError: (msg: string) => void, t: any) {
     if (!('documentPictureInPicture' in window)) {
       onError(t('pipNotSupported', { defaultValue: 'Trình duyệt không hỗ trợ Document Picture-in-Picture!' }))
@@ -253,6 +270,7 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
     startResizingOverlay,
     resizeOverlay,
     stopResizingOverlay,
-    togglePiP
+    togglePiP,
+    closePiP
   }
 }

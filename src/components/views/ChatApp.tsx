@@ -106,6 +106,7 @@ export function ChatApp(props: ChatAppProps) {
     return ctrl.activeCall && props.currentUser ? (
       <Suspense fallback={null}>
         <CallOverlay
+          key={ctrl.activeCall.callId}
           call={ctrl.activeCall}
           currentUserId={props.currentUser.id}
           onClear={() => ctrl.setActiveCall(null)}
@@ -130,313 +131,315 @@ export function ChatApp(props: ChatAppProps) {
     '--inbox-width': ctrl.inboxWidth === 100 ? '100px' : `clamp(320px, ${ctrl.inboxWidth}px, 45vw)`
   } as React.CSSProperties
 
-  if (ctrl.activeView === 'contacts') {
-    return (
-      <main className={`${shellClassName} contacts-shell`} style={shellStyle}>
-        {renderNavRail()}
-        <ContactsPanel
-          onAccepted={ctrl.handleAcceptedFriend}
-          onMessage={ctrl.handleStartDirectMessage}
-          onViewFullProfile={(user) => {
-            ctrl.setProfileContactToOpen(user)
-            ctrl.handleChangeView('profile')
-          }}
-          pushToast={ctrl.pushToast}
-        />
-        {renderCallOverlay()}
-        {renderConfirmDialog()}
-      </main>
-    )
-  }
-
-  if (ctrl.activeView === 'profile') {
-    return (
-      <main className={`${shellClassName} profile-shell`} style={shellStyle}>
-        {renderNavRail()}
-        <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
-          <ProfilePage
-            currentUser={props.currentUser}
-            onBackToMyProfile={() => ctrl.setProfileContactToOpen(null)}
-            onSendMessage={(user) => {
-              void ctrl.handleStartDirectMessage({
-                id: user.id,
-                fullName: user.fullName,
-                friendshipStatus: 'friendshipStatus' in user ? user.friendshipStatus : 'none',
-                contactId: 'contactId' in user ? user.contactId : null,
-              })
-            }}
-            onUserChange={props.onUserChange}
-            onViewUserProfile={(user) => {
-              ctrl.setProfileContactToOpen(user as ContactUser)
+  function renderMainShell() {
+    if (ctrl.activeView === 'contacts') {
+      return (
+        <main className={`${shellClassName} contacts-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <ContactsPanel
+            onAccepted={ctrl.handleAcceptedFriend}
+            onCallContact={ctrl.handleStartDirectCall}
+            onMessage={ctrl.handleStartDirectMessage}
+            onViewFullProfile={(user) => {
+              ctrl.setProfileContactToOpen(user)
+              ctrl.handleChangeView('profile')
             }}
             pushToast={ctrl.pushToast}
-            targetUser={ctrl.profileContactToOpen}
           />
-        </Suspense>
-        {renderCallOverlay()}
-        {renderConfirmDialog()}
-      </main>
-    )
-  }
+        </main>
+      )
+    }
 
-  if (ctrl.activeView === 'settings') {
-    return (
-      <main className={`${shellClassName} profile-shell settings-shell`} style={shellStyle}>
-        {renderNavRail()}
-        <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
-          <SettingsPage
-            currentUser={props.currentUser}
-            onAccountDeactivated={props.onAccountDeactivated}
-            onAccountDeleted={props.onAccountDeleted}
-            onLogout={ctrl.handleLogout}
-            onUserChange={props.onUserChange}
-            pushToast={ctrl.pushToast}
-            onChangeView={ctrl.handleChangeView}
-            onSwitchAccount={props.onSwitchAccount}
-            onAddAccount={props.onAddAccount}
+    if (ctrl.activeView === 'profile') {
+      return (
+        <main className={`${shellClassName} profile-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+            <ProfilePage
+              currentUser={props.currentUser}
+              onBackToMyProfile={() => ctrl.setProfileContactToOpen(null)}
+              onSendMessage={(user) => {
+                void ctrl.handleStartDirectMessage({
+                  id: user.id,
+                  fullName: user.fullName,
+                  friendshipStatus: 'friendshipStatus' in user ? user.friendshipStatus : 'none',
+                  contactId: 'contactId' in user ? user.contactId : null,
+                })
+              }}
+              onUserChange={props.onUserChange}
+              onViewUserProfile={(user) => {
+                ctrl.setProfileContactToOpen(user as ContactUser)
+              }}
+              pushToast={ctrl.pushToast}
+              targetUser={ctrl.profileContactToOpen}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
+    if (ctrl.activeView === 'settings') {
+      return (
+        <main className={`${shellClassName} profile-shell settings-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+            <SettingsPage
+              currentUser={props.currentUser}
+              onAccountDeactivated={props.onAccountDeactivated}
+              onAccountDeleted={props.onAccountDeleted}
+              onLogout={ctrl.handleLogout}
+              onUserChange={props.onUserChange}
+              pushToast={ctrl.pushToast}
+              onChangeView={ctrl.handleChangeView}
+              onSwitchAccount={props.onSwitchAccount}
+              onAddAccount={props.onAddAccount}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
+    if (ctrl.activeView === 'admin') {
+      const canAccessAdmin = props.currentUser?.role === 'admin' || props.currentUser?.role === 'owner'
+      if (!canAccessAdmin) {
+        return (
+          <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
+            {renderNavRail()}
+            <section className="loading-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', justifyContent: 'center' }}>
+              <p>Bạn không có quyền truy cập khu vực quản trị.</p>
+              <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('chat')}>
+                Quay lại hội thoại
+              </button>
+            </section>
+          </main>
+        )
+      }
+
+      return (
+        <main className={`${shellClassName} admin-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+            <AdminPage
+              currentUser={props.currentUser}
+              pushToast={ctrl.pushToast}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
+    if (ctrl.activeView === 'notifications') {
+      return (
+        <main className={`${shellClassName} notifications-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <NotificationsPanel
+            browserNotificationPermission={ctrl.browserNotificationPermission}
+            conversations={ctrl.conversations}
+            friendRequests={ctrl.friendRequests}
+            notifications={ctrl.notifications}
+            onEnableBrowserNotifications={ctrl.handleEnableBrowserNotifications}
+            onOpenContacts={ctrl.handleOpenContacts}
+            onOpenConversation={ctrl.handleSelectConversation}
+            onOpenNotification={ctrl.handleOpenNotification}
+            onMarkAllAsRead={ctrl.handleMarkAllNotificationsRead}
+            onDeleteNotification={ctrl.handleDeleteNotification}
+            onClearAllNotifications={ctrl.handleClearAllNotifications}
           />
-        </Suspense>
-        {renderCallOverlay()}
-        {renderConfirmDialog()}
-      </main>
-    )
-  }
+        </main>
+      )
+    }
 
-  if (ctrl.activeView === 'admin') {
-    const canAccessAdmin = props.currentUser?.role === 'admin' || props.currentUser?.role === 'owner'
-    if (!canAccessAdmin) {
+    if (ctrl.isLoading) {
+      return (
+        <main className={shellClassName} style={shellStyle}>
+          {renderNavRail()}
+          <InboxSkeleton />
+          <ChatSkeleton />
+        </main>
+      )
+    }
+
+    if (!ctrl.activeConversation) {
       return (
         <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
           {renderNavRail()}
+          {renderInboxPanel()}
           <section className="loading-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', justifyContent: 'center' }}>
-            <p>Bạn không có quyền truy cập khu vực quản trị.</p>
-            <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('chat')}>
-              Quay lại hội thoại
-            </button>
+            <p>{ctrl.pageErrorMessage || ctrl.t('noConversations')}</p>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('contacts')}>
+                Mở danh bạ
+              </button>
+              {ctrl.pageErrorMessage ? (
+                <button type="button" className="secondary-btn" onClick={() => window.location.reload()}>
+                  Thử lại
+                </button>
+              ) : null}
+            </div>
           </section>
-          {renderCallOverlay()}
-          {renderConfirmDialog()}
         </main>
       )
     }
 
     return (
-      <main className={`${shellClassName} admin-shell`} style={shellStyle}>
-        {renderNavRail()}
-        <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
-          <AdminPage
-            currentUser={props.currentUser}
-            pushToast={ctrl.pushToast}
-          />
-        </Suspense>
-        {renderCallOverlay()}
-        {renderConfirmDialog()}
-      </main>
-    )
-  }
-
-  if (ctrl.activeView === 'notifications') {
-    return (
-      <main className={`${shellClassName} notifications-shell`} style={shellStyle}>
-        {renderNavRail()}
-        <NotificationsPanel
-          browserNotificationPermission={ctrl.browserNotificationPermission}
-          conversations={ctrl.conversations}
-          friendRequests={ctrl.friendRequests}
-          notifications={ctrl.notifications}
-          onEnableBrowserNotifications={ctrl.handleEnableBrowserNotifications}
-          onOpenContacts={ctrl.handleOpenContacts}
-          onOpenConversation={ctrl.handleSelectConversation}
-          onOpenNotification={ctrl.handleOpenNotification}
-          onMarkAllAsRead={ctrl.handleMarkAllNotificationsRead}
-          onDeleteNotification={ctrl.handleDeleteNotification}
-          onClearAllNotifications={ctrl.handleClearAllNotifications}
-        />
-        {renderCallOverlay()}
-        {renderConfirmDialog()}
-      </main>
-    )
-  }
-
-  if (ctrl.isLoading) {
-    return (
       <main className={shellClassName} style={shellStyle}>
         {renderNavRail()}
-        <InboxSkeleton />
-        <ChatSkeleton />
-      </main>
-    )
-  }
-
-  if (!ctrl.activeConversation) {
-    return (
-      <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
-        {renderNavRail()}
         {renderInboxPanel()}
-        <section className="loading-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', justifyContent: 'center' }}>
-          <p>{ctrl.pageErrorMessage || ctrl.t('noConversations')}</p>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('contacts')}>
-              Mở danh bạ
-            </button>
-            {ctrl.pageErrorMessage ? (
-              <button type="button" className="secondary-btn" onClick={() => window.location.reload()}>
-                Thử lại
-              </button>
-            ) : null}
-          </div>
-        </section>
-        {renderCallOverlay()}
-        {renderConfirmDialog()}
+        <ChatPanel
+          showReadReceipts={props.currentUser?.showReadReceipts ?? true}
+          currentUserId={props.currentUser?.id}
+          activeConversation={ctrl.activeConversation}
+          draft={ctrl.draft}
+          busyMessageId={ctrl.busyMessageId}
+          focusedMessageId={ctrl.focusedMessageId}
+          isBlocked={ctrl.activeConversation.blocked}
+          isDetailOpen={ctrl.isDetailOpen}
+          isSending={ctrl.isSending}
+          shouldAutoScrollToLatest={ctrl.shouldAutoScrollToLatest}
+          hasOlderMessages={ctrl.hasOlderMessages}
+          isTyping={Boolean(ctrl.typingByConversation[ctrl.activeConversation.id])}
+          typingUsers={ctrl.typingUsersByConversation[ctrl.activeConversation.id] || []}
+          socketStatus={ctrl.socketStatus}
+          unreadAnchorMessageId={ctrl.unreadAnchorMessageId}
+          canManageGroup={ctrl.canManageActiveGroup}
+          isLoadingOlderMessages={ctrl.isLoadingOlderMessages}
+          isUploadingAttachment={ctrl.isUploadingAttachment}
+          members={ctrl.activeMembers}
+          messages={ctrl.messages}
+          pinnedMessages={ctrl.pinnedMessages}
+          conversations={ctrl.conversations}
+          replyingTo={ctrl.replyingTo}
+          onCancelReply={() => ctrl.setReplyingTo(null)}
+          onDeleteMessage={ctrl.handleDeleteMessage}
+          onRecallMessage={ctrl.handleRecallMessage}
+          onDraftChange={ctrl.handleDraftChange}
+          onEditMessage={ctrl.handleEditMessage}
+          onForwardMessage={ctrl.handleForwardMessage}
+          onReportMessage={ctrl.handleReportMessage}
+          onSendGif={ctrl.handleSendGif}
+          onToggleMessagePin={ctrl.handleToggleMessagePin}
+          onReplyMessage={ctrl.setReplyingTo}
+          onRemoveReaction={ctrl.handleRemoveMessageReaction}
+          onRetryMessage={ctrl.handleRetryMessage}
+          onDiscardFailedMessage={ctrl.handleDiscardFailedMessage}
+          onLoadOlderMessages={ctrl.handleLoadOlderMessages}
+          onSendQuickMessage={ctrl.handleSendQuickMessage}
+          onSendPoll={ctrl.handleSendPoll}
+          onVotePoll={ctrl.handleVotePoll}
+          onClosePoll={ctrl.handleClosePoll}
+          onMarkAttachmentViewedOnce={ctrl.handleMarkAttachmentViewedOnce}
+          onAcceptMessageRequest={ctrl.handleAcceptMessageRequest}
+          onDeclineMessageRequest={ctrl.handleDeclineMessageRequest}
+          onAtBottomChange={(atBottom) => {
+            ctrl.isChatAtBottomRef.current = atBottom
+          }}
+          onAutoScrollComplete={() => ctrl.setShouldAutoScrollToLatest(false)}
+          onToggleReaction={ctrl.handleToggleMessageReaction}
+          onUploadAttachment={ctrl.handleUploadAttachment}
+          onSearchMessages={ctrl.handleSearchMessages}
+          onJumpToMessage={ctrl.handleJumpToMessage}
+          onToggleDetails={() => ctrl.setIsDetailOpen((current) => !current)}
+          onOpenContactProfile={ctrl.handleOpenActiveContactProfile}
+          onOpenMemberProfile={(mention) => {
+            const matchedFriend = ctrl.friends.find((f) => f.id === mention.id)
+            if (matchedFriend) {
+              ctrl.setProfileContactToOpen(matchedFriend)
+              ctrl.setIsProfileClosing(false)
+              return
+            }
+            const matchedMember = ctrl.activeMembers.find((m) => m.id === mention.id)
+            ctrl.setProfileContactToOpen({
+              id: mention.id,
+              userId: matchedMember?.userId || 0,
+              fullName: mention.fullName,
+              handle: mention.handle || matchedMember?.handle || null,
+              email: matchedMember?.email || '',
+              phone: null,
+              avatarUrl: mention.avatarUrl ?? matchedMember?.avatarUrl ?? null,
+              bio: null,
+              statusMessage: null,
+              presence: matchedMember?.presence || 'offline',
+              friendshipStatus: 'none',
+              requestDirection: null,
+              contactId: null,
+            })
+            ctrl.setIsProfileClosing(false)
+          }}
+          onOpenConversationList={() => ctrl.setIsInboxOpen(true)}
+          onStartCall={ctrl.handleStartCall}
+          hasActiveCall={Boolean(ctrl.activeCall)}
+          activeConversationCall={ctrl.activeConversationCall}
+          onJoinActiveCall={() => void ctrl.handleJoinActiveCall()}
+          onSubmit={ctrl.handleSubmit}
+          onSendSticker={ctrl.handleSendSticker}
+        />
+        {ctrl.isDetailOpen ? (
+          <button
+            aria-label={ctrl.t('closeChatInfo')}
+            className="detail-backdrop"
+            onClick={() => ctrl.setIsDetailOpen(false)}
+            type="button"
+          />
+        ) : null}
+        <DetailPanel
+          activeConversation={ctrl.activeConversation}
+          busyAction={ctrl.busyConversationAction}
+          callHistory={ctrl.activeCallHistory}
+          hasActiveCall={Boolean(ctrl.activeCall)}
+          onStartCall={ctrl.handleStartCall}
+          currentUserId={props.currentUser?.id}
+          friends={ctrl.friends}
+          groupInviteToken={ctrl.activeGroupInviteToken}
+          joinRequests={ctrl.activeGroupJoinRequests}
+          isOpen={ctrl.isDetailOpen}
+          members={ctrl.activeMembers}
+          pinnedMessages={ctrl.pinnedMessages}
+          restrictedContacts={ctrl.restrictedContacts}
+          onAddMember={ctrl.handleAddMember}
+          onArchive={ctrl.handleArchiveConversation}
+          onCopyGroupInviteLink={ctrl.handleCopyGroupInviteLink}
+          onDisbandGroup={ctrl.handleDisbandGroup}
+          onLeaveGroup={ctrl.handleLeaveGroup}
+          onRemoveMember={ctrl.handleRemoveMember}
+          onOpenPinnedMessage={ctrl.handleOpenPinnedMessage}
+          onResetGroupInviteLink={ctrl.handleResetGroupInviteLink}
+          onReviewGroupJoinRequest={ctrl.handleReviewGroupJoinRequest}
+          onToggleBlocked={ctrl.handleToggleBlocked}
+          onToggleRestricted={(convId) => ctrl.handleToggleRestricted(convId)}
+          onToggleMuted={(mutedUntil) => ctrl.handleToggleMuted(undefined, mutedUntil)}
+          onTogglePinned={ctrl.handleTogglePinned}
+          onTransferOwner={ctrl.handleTransferOwner}
+          onUpdateContactNickname={ctrl.handleUpdateContactNickname}
+          onUpdateGroup={ctrl.handleUpdateGroup}
+          onUpdateBackground={ctrl.handleUpdateBackground}
+          onUpdateThemeColor={ctrl.handleUpdateThemeColor}
+          onUpdateGroupSettings={ctrl.handleUpdateGroupSettings}
+          onUpdateMemberNickname={ctrl.handleUpdateMemberNickname}
+          onUpdateMemberRole={ctrl.handleUpdateMemberRole}
+          onUpdateQuickEmoji={ctrl.handleUpdateQuickEmoji}
+          onClose={() => ctrl.setIsDetailOpen(false)}
+        />
+        {ctrl.profileContactToOpen && (
+          <ContactProfile
+            isClosing={ctrl.isProfileClosing}
+            onClose={ctrl.closeContactProfile}
+            onCallContact={ctrl.handleStartDirectCall}
+            onViewFullProfile={(user) => {
+              ctrl.setProfileContactToOpen(user)
+              ctrl.handleChangeView('profile')
+            }}
+            user={ctrl.profileContactToOpen}
+          />
+        )}
       </main>
     )
   }
 
   return (
-    <main className={shellClassName} style={shellStyle}>
-      {renderNavRail()}
-      {renderInboxPanel()}
-      <ChatPanel
-        showReadReceipts={props.currentUser?.showReadReceipts ?? true}
-        currentUserId={props.currentUser?.id}
-        activeConversation={ctrl.activeConversation}
-        draft={ctrl.draft}
-        busyMessageId={ctrl.busyMessageId}
-        focusedMessageId={ctrl.focusedMessageId}
-        isBlocked={ctrl.activeConversation.blocked}
-        isDetailOpen={ctrl.isDetailOpen}
-        isSending={ctrl.isSending}
-        shouldAutoScrollToLatest={ctrl.shouldAutoScrollToLatest}
-        hasOlderMessages={ctrl.hasOlderMessages}
-        isTyping={Boolean(ctrl.typingByConversation[ctrl.activeConversation.id])}
-        typingUsers={ctrl.typingUsersByConversation[ctrl.activeConversation.id] || []}
-        socketStatus={ctrl.socketStatus}
-        unreadAnchorMessageId={ctrl.unreadAnchorMessageId}
-        canManageGroup={ctrl.canManageActiveGroup}
-        isLoadingOlderMessages={ctrl.isLoadingOlderMessages}
-        isUploadingAttachment={ctrl.isUploadingAttachment}
-        members={ctrl.activeMembers}
-        messages={ctrl.messages}
-        pinnedMessages={ctrl.pinnedMessages}
-        conversations={ctrl.conversations}
-        replyingTo={ctrl.replyingTo}
-        onCancelReply={() => ctrl.setReplyingTo(null)}
-        onDeleteMessage={ctrl.handleDeleteMessage}
-        onRecallMessage={ctrl.handleRecallMessage}
-        onDraftChange={ctrl.handleDraftChange}
-        onEditMessage={ctrl.handleEditMessage}
-        onForwardMessage={ctrl.handleForwardMessage}
-        onReportMessage={ctrl.handleReportMessage}
-        onSendGif={ctrl.handleSendGif}
-        onToggleMessagePin={ctrl.handleToggleMessagePin}
-        onReplyMessage={ctrl.setReplyingTo}
-        onRemoveReaction={ctrl.handleRemoveMessageReaction}
-        onRetryMessage={ctrl.handleRetryMessage}
-        onDiscardFailedMessage={ctrl.handleDiscardFailedMessage}
-        onLoadOlderMessages={ctrl.handleLoadOlderMessages}
-        onSendQuickMessage={ctrl.handleSendQuickMessage}
-        onSendPoll={ctrl.handleSendPoll}
-        onVotePoll={ctrl.handleVotePoll}
-        onClosePoll={ctrl.handleClosePoll}
-        onMarkAttachmentViewedOnce={ctrl.handleMarkAttachmentViewedOnce}
-        onAcceptMessageRequest={ctrl.handleAcceptMessageRequest}
-        onDeclineMessageRequest={ctrl.handleDeclineMessageRequest}
-        onAtBottomChange={(atBottom) => {
-          ctrl.isChatAtBottomRef.current = atBottom
-        }}
-        onAutoScrollComplete={() => ctrl.setShouldAutoScrollToLatest(false)}
-        onToggleReaction={ctrl.handleToggleMessageReaction}
-        onUploadAttachment={ctrl.handleUploadAttachment}
-        onSearchMessages={ctrl.handleSearchMessages}
-        onJumpToMessage={ctrl.handleJumpToMessage}
-        onToggleDetails={() => ctrl.setIsDetailOpen((current) => !current)}
-        onOpenContactProfile={ctrl.handleOpenActiveContactProfile}
-        onOpenMemberProfile={(mention) => {
-          const matchedFriend = ctrl.friends.find((f) => f.id === mention.id)
-          if (matchedFriend) {
-            ctrl.setProfileContactToOpen(matchedFriend)
-            ctrl.setIsProfileClosing(false)
-            return
-          }
-          const matchedMember = ctrl.activeMembers.find((m) => m.id === mention.id)
-          ctrl.setProfileContactToOpen({
-            id: mention.id,
-            userId: matchedMember?.userId || 0,
-            fullName: mention.fullName,
-            handle: mention.handle || matchedMember?.handle || null,
-            email: matchedMember?.email || '',
-            phone: null,
-            avatarUrl: mention.avatarUrl ?? matchedMember?.avatarUrl ?? null,
-            bio: null,
-            statusMessage: null,
-            presence: matchedMember?.presence || 'offline',
-            friendshipStatus: 'none',
-            requestDirection: null,
-            contactId: null,
-          })
-          ctrl.setIsProfileClosing(false)
-        }}
-        onOpenConversationList={() => ctrl.setIsInboxOpen(true)}
-        onStartCall={ctrl.handleStartCall}
-        onSubmit={ctrl.handleSubmit}
-        onSendSticker={ctrl.handleSendSticker}
-      />
-      {ctrl.isDetailOpen ? (
-        <button
-          aria-label={ctrl.t('closeChatInfo')}
-          className="detail-backdrop"
-          onClick={() => ctrl.setIsDetailOpen(false)}
-          type="button"
-        />
-      ) : null}
-      <DetailPanel
-        activeConversation={ctrl.activeConversation}
-        busyAction={ctrl.busyConversationAction}
-        currentUserId={props.currentUser?.id}
-        friends={ctrl.friends}
-        groupInviteToken={ctrl.activeGroupInviteToken}
-        joinRequests={ctrl.activeGroupJoinRequests}
-        isOpen={ctrl.isDetailOpen}
-        members={ctrl.activeMembers}
-        pinnedMessages={ctrl.pinnedMessages}
-        restrictedContacts={ctrl.restrictedContacts}
-        onAddMember={ctrl.handleAddMember}
-        onArchive={ctrl.handleArchiveConversation}
-        onCopyGroupInviteLink={ctrl.handleCopyGroupInviteLink}
-        onDisbandGroup={ctrl.handleDisbandGroup}
-        onLeaveGroup={ctrl.handleLeaveGroup}
-        onRemoveMember={ctrl.handleRemoveMember}
-        onOpenPinnedMessage={ctrl.handleOpenPinnedMessage}
-        onResetGroupInviteLink={ctrl.handleResetGroupInviteLink}
-        onReviewGroupJoinRequest={ctrl.handleReviewGroupJoinRequest}
-        onToggleBlocked={ctrl.handleToggleBlocked}
-        onToggleRestricted={(convId) => ctrl.handleToggleRestricted(convId)}
-        onToggleMuted={(mutedUntil) => ctrl.handleToggleMuted(undefined, mutedUntil)}
-        onTogglePinned={ctrl.handleTogglePinned}
-        onTransferOwner={ctrl.handleTransferOwner}
-        onUpdateContactNickname={ctrl.handleUpdateContactNickname}
-        onUpdateGroup={ctrl.handleUpdateGroup}
-        onUpdateBackground={ctrl.handleUpdateBackground}
-        onUpdateThemeColor={ctrl.handleUpdateThemeColor}
-        onUpdateGroupSettings={ctrl.handleUpdateGroupSettings}
-        onUpdateMemberNickname={ctrl.handleUpdateMemberNickname}
-        onUpdateMemberRole={ctrl.handleUpdateMemberRole}
-        onUpdateQuickEmoji={ctrl.handleUpdateQuickEmoji}
-        onClose={() => ctrl.setIsDetailOpen(false)}
-      />
-      {ctrl.profileContactToOpen && (
-        <ContactProfile
-          isClosing={ctrl.isProfileClosing}
-          onClose={ctrl.closeContactProfile}
-          onViewFullProfile={(user) => {
-            ctrl.setProfileContactToOpen(user)
-            ctrl.handleChangeView('profile')
-          }}
-          user={ctrl.profileContactToOpen}
-        />
-      )}
+    <>
+      {renderMainShell()}
       {renderCallOverlay()}
       {renderConfirmDialog()}
-    </main>
+    </>
   )
 }

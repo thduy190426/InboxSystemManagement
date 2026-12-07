@@ -6,12 +6,12 @@ import type { AuthUser } from '../../services/api/authApi'
 import { touchPresence } from '../../services/api/authApi'
 import { extractGroupJoinToken, PENDING_GROUP_JOIN_TOKEN_KEY, readAppRouteFromLocation, toAppPath } from '../../services/core/appRoutes'
 import { getBrowserNotificationPermission, registerWebPushSubscription, requestBrowserNotificationPermission, showBrowserNotification, type BrowserNotificationPermission } from '../../services/core/browserNotifications'
-import { fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, markConversationDelivered, markConversationRead, requestGroupJoin, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
-import { startRealtimeCall } from '../../services/realtime/callRealtime'
+import { createDirectConversation, fetchActiveConversationCall, fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, markConversationDelivered, markConversationRead, requestGroupJoin, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
+import { acceptRealtimeCall, startRealtimeCall } from '../../services/realtime/callRealtime'
 import { fetchNotifications, markAllNotificationsRead, markConversationNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../../services/api/notificationApi'
 import { disconnectRealtimeSocket, emitTypingStart, emitTypingStop } from '../../services/realtime/realtime'
 import { playAlertSound, flashDocumentTitle, playCallRing } from '../../services/core/alertNotifier'
-import type { AppNotification, AppView, CallSession, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message, TypingUser } from '../../types'
+import type { AppNotification, AppView, CallHistoryItem, CallSession, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message, TypingUser } from '../../types'
 import { useOfflineQueue } from '../../hooks/chat/useOfflineQueue'
 import { useChatData } from '../../hooks/chat/useChatData'
 import { useGroupManagement } from '../../hooks/chat/useGroupManagement'
@@ -211,12 +211,18 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     return nextConversations
   }, [])
 
+  const [callHistoryByConversation, setCallHistoryByConversation] = useState<Record<string, CallHistoryItem[]>>({})
+
   const loadCallHistory = useCallback(async (conversationId: string) => {
     if (!conversationId) {
       return []
     }
 
     const calls = await fetchConversationCalls(conversationId)
+    setCallHistoryByConversation((current) => ({
+      ...current,
+      [conversationId]: calls,
+    }))
 
     return calls
   }, [])
@@ -253,7 +259,14 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [typingUsersByConversation, setTypingUsersByConversation] = useState<Record<string, TypingUser[]>>({})
   const [socketStatus, setSocketStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('connected')
   const [activeCall, setActiveCall] = useState<CallSession | null>(null)
+  const [activeConversationCall, setActiveConversationCall] = useState<CallSession | null>(null)
+  const activeCallRef = useRef<CallSession | null>(null)
+  const isStartingCallRef = useRef(false)
   const [shouldAutoScrollToLatest, setShouldAutoScrollToLatest] = useState(false)
+
+  useEffect(() => {
+    activeCallRef.current = activeCall
+  }, [activeCall])
 
 
   useEffect(() => {
@@ -459,6 +472,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   useChatRealtime({
     activeIdRef,
+    activeCallRef,
     currentUserIdRef,
     conversationsRef,
     locallyDisbandedConversationIdsRef,
@@ -474,6 +488,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     setFriendRequests,
     setNotifications,
     setActiveCall,
+    setActiveConversationCall,
     loadCallHistory,
     syncDeliveredReceipts,
     notifyConversationUpdate,
@@ -802,6 +817,26 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       isMounted = false
     }
   }, [activeConversation?.id, activeConversation?.type, canManageActiveGroup])
+
+  useEffect(() => {
+    if (!activeId) {
+      setActiveConversationCall(null)
+      return
+    }
+    let mounted = true
+    fetchActiveConversationCall(activeId)
+      .then((call) => {
+        if (mounted) {
+          setActiveConversationCall(call)
+        }
+      })
+      .catch(() => {
+        if (mounted) setActiveConversationCall(null)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [activeId])
 
   useEffect(() => {
     if (!isDetailOpen || !activeId) {
@@ -1268,10 +1303,21 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   }
 
   async function handleStartCall(type: CallType) {
-    if (!activeConversation || activeConversation.blocked || activeCall) {
+    if (!activeConversation) return
+    if (activeConversation.blocked || activeConversation.restricted || activeConversation.messageRequestStatus === 'pending') {
+      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận!' }))
+      return
+    }
+    if (socketStatus !== 'connected') {
+      pushToast(t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Vui lòng thử lại khi có mạng!' }))
+      return
+    }
+    if (activeCallRef.current || isStartingCallRef.current) {
+      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác!' }))
       return
     }
 
+    isStartingCallRef.current = true
     try {
       setErrorMessage('')
       const call = await startRealtimeCall(activeConversation.id, type)
@@ -1281,7 +1327,84 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         direction: 'outgoing',
       })
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : t('startCallErr'))
+      const msg = error instanceof Error ? error.message : t('startCallErr')
+      setErrorMessage(msg)
+      fetchActiveConversationCall(activeConversation.id)
+        .then((existing) => setActiveConversationCall(existing))
+        .catch(() => undefined)
+    } finally {
+      isStartingCallRef.current = false
+    }
+  }
+
+  async function handleStartDirectCall(user: ContactUser, type: CallType) {
+    if (user.friendshipStatus === 'blocked') {
+      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi người dùng đã bị chặn!' }))
+      return
+    }
+    if (socketStatus !== 'connected') {
+      pushToast(t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Vui lòng thử lại khi có mạng!' }))
+      return
+    }
+    if (activeCallRef.current || isStartingCallRef.current) {
+      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác!' }))
+      return
+    }
+
+    isStartingCallRef.current = true
+    try {
+      let targetConversation = conversationsRef.current.find(
+        (conv) => conv.type === 'direct' && (conv.userId === user.userId || conv.contactId === user.contactId),
+      )
+      if (!targetConversation) {
+        const created = await createDirectConversation(user.id)
+        targetConversation = created
+        setConversations((current: Conversation[] = []) => {
+          const filtered = current.filter((item) => item.id !== created.id)
+          return [created, ...filtered]
+        })
+      }
+
+      if (targetConversation.blocked || targetConversation.restricted || targetConversation.messageRequestStatus === 'pending') {
+        pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận!' }))
+        return
+      }
+
+      setActiveView('chat')
+      setActiveId(targetConversation.id)
+      const call = await startRealtimeCall(targetConversation.id, type)
+      setActiveCall({
+        ...call,
+        direction: 'outgoing',
+      })
+    } catch (error) {
+      pushToast(error instanceof Error ? error.message : t('startCallErr'))
+    } finally {
+      isStartingCallRef.current = false
+    }
+  }
+
+  async function handleJoinActiveCall() {
+    if (!activeConversationCall || activeCallRef.current || isStartingCallRef.current) {
+      return
+    }
+
+    isStartingCallRef.current = true
+    try {
+      const joinedCall = await acceptRealtimeCall(activeConversationCall.callId)
+      const sessionBase = joinedCall || activeConversationCall
+      setActiveCall({
+        ...sessionBase,
+        direction: sessionBase.caller.id === currentUser?.id ? 'outgoing' : 'incoming',
+        status: 'ongoing',
+      })
+    } catch (error) {
+      pushToast(error instanceof Error ? error.message : t('errReceiveCall', { defaultValue: 'Không thể tham gia cuộc gọi!' }))
+      if (activeId) {
+        fetchActiveConversationCall(activeId).then(setActiveConversationCall).catch(() => undefined)
+      }
+    } finally {
+      isStartingCallRef.current = false
     }
   }
 
@@ -1408,10 +1531,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     profileContactToOpen, setProfileContactToOpen, isProfileClosing, setIsProfileClosing, browserNotificationPermission, setBrowserNotificationPermission,
     membersByConversation, groupInviteTokensByConversation, groupJoinRequestsByConversation, messagesByConversation,
     messagePaginationByConversation, isSending, isCreatingGroup, setIsCreatingGroup, isUploadingAttachment, busyMessageId, busyConversationAction, confirmDialog, setConfirmDialog, isConfirming,
-    readSyncKey, pageErrorMessage, typingByConversation, typingUsersByConversation, socketStatus, isChatAtBottomRef, restrictedContacts, unreadAnchorMessageId, activeCall, setActiveCall, shouldAutoScrollToLatest, setShouldAutoScrollToLatest,
+    readSyncKey, pageErrorMessage, typingByConversation, typingUsersByConversation, socketStatus, isChatAtBottomRef, restrictedContacts, unreadAnchorMessageId, activeCall, activeConversationCall, setActiveCall, shouldAutoScrollToLatest, setShouldAutoScrollToLatest, handleJoinActiveCall,
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
+    activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
     isLoading, notificationBadgeCount,
-    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleStartCall, handleLogout, handleResizerMouseDown, pushToast,
+    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleStartCall, handleStartDirectCall, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage,

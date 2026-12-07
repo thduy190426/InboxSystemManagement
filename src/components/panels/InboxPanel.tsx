@@ -12,6 +12,7 @@ import type { UserStoryGroup } from '../../types'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
 import { CreateGroupModal } from './modals/CreateGroupModal'
 import { Virtuoso } from 'react-virtuoso'
+import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
 
 export type ConversationFilter = 'all' | 'unread' | 'requests' | 'group' | 'archived'
 type DirectMessageUser = Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>
@@ -121,7 +122,7 @@ export function InboxPanel({
   onTogglePinConversation,
   pushToast,
 }: InboxPanelProps) {
-  const { t } = useTranslation('panels')
+  const { t, i18n } = useTranslation('panels')
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false)
   const [isCreateGroupClosing, setIsCreateGroupClosing] = useState(false)
   const [globalResults, setGlobalResults] = useState<GlobalSearchResponse | null>(null)
@@ -347,31 +348,29 @@ export function InboxPanel({
   function translateConversationPreviewText(message: string) {
     const text = message.trim()
     const normalized = text.replace(/\s+/g, ' ')
+    const isEnglish = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en')
+    const parsedCall = parseCallSummaryText(normalized)
 
-    const endedCallMatch = normalized.match(/^Cuộc gọi:\s*Kết thúc,\s*Thời lượng:\s*(.+)$/i)
-    if (endedCallMatch) {
-      return t('inboxCallEndedDuration', { duration: endedCallMatch[1] })
-    }
-
-    const ongoingCallMatch = normalized.match(/^Cuộc gọi đang diễn ra:\s*Thời lượng\s*(.+)$/i)
-    if (ongoingCallMatch) {
-      return t('inboxCallOngoingDuration', { duration: ongoingCallMatch[1] })
-    }
-
-    if (/^Cuộc gọi:\s*Không bắt máy\.?$/i.test(normalized) || /^Không bắt máy!?$/i.test(normalized)) {
-      return t('inboxCallNoAnswer')
-    }
-
-    if (/^Cuộc gọi:\s*Đã hủy!?$/i.test(normalized) || /^Đã hủy!?$/i.test(normalized)) {
-      return t('inboxCallCanceled')
-    }
-
-    if (/^Cuộc gọi nhỡ!?$/i.test(normalized)) {
-      return t('inboxMissedCall')
-    }
-
-    if (/^Đã từ chối!?$/i.test(normalized)) {
-      return t('inboxDeclined')
+    if (parsedCall) {
+      if (parsedCall.status === 'ended' && parsedCall.durationRaw) {
+        return t('inboxCallEndedDuration', {
+          duration: formatLocalizedCallDuration(parsedCall.durationRaw, isEnglish),
+        })
+      }
+      if (parsedCall.status === 'ongoing' && parsedCall.durationRaw) {
+        return t('inboxCallOngoingDuration', {
+          duration: formatLocalizedCallDuration(parsedCall.durationRaw, isEnglish),
+        })
+      }
+      if (parsedCall.status === 'missed') {
+        return /^Cuộc gọi nhỡ!?$/i.test(normalized) ? t('inboxMissedCall') : t('inboxCallNoAnswer')
+      }
+      if (parsedCall.status === 'canceled') {
+        return t('inboxCallCanceled')
+      }
+      if (parsedCall.status === 'declined') {
+        return t('inboxDeclined')
+      }
     }
 
     const knownPreviews: Record<string, string> = {

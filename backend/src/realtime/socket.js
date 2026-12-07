@@ -9,6 +9,25 @@ const logger = require('../utils/logger')
 let io = null
 const activeCallTimers = new Map()
 const CALL_ANSWER_TIMEOUT_MS = 60_000
+let callLogsSchemaPromise = null
+
+async function ensureCallLogsSchemaOnce() {
+  if (!callLogsSchemaPromise) {
+    callLogsSchemaPromise = (async () => {
+      try {
+        await pool.execute('ALTER TABLE call_logs ADD COLUMN answered_at DATETIME NULL AFTER started_at')
+      } catch (err) {
+        if (err.code !== 'ER_DUP_FIELDNAME') {
+          throw err
+        }
+      }
+    })().catch((err) => {
+      callLogsSchemaPromise = null
+      logger.warn('Không thể cập nhật schema call_logs:', err.message || err)
+    })
+  }
+  await callLogsSchemaPromise
+}
 
 function pushWebNotificationToUsers(userIds, payload) {
   sendWebPushToUsers(userIds, payload).catch((error) => {
@@ -88,9 +107,19 @@ function logSocketEvent(socket, eventName, payload, ack) {
 
 async function findConversationParticipant(connection, conversationId, userId) {
   const [rows] = await connection.execute(
-    `SELECT id
-    FROM conversation_participants
-    WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+    `SELECT
+      cp.id,
+      cp.role,
+      cp.is_restricted,
+      cp.message_request_status,
+      c.type AS conversation_type,
+      c.only_admins_can_send
+    FROM conversation_participants AS cp
+    INNER JOIN conversations AS c ON c.id = cp.conversation_id
+    WHERE cp.conversation_id = ?
+      AND cp.user_id = ?
+      AND cp.left_at IS NULL
+      AND c.deleted_at IS NULL
     LIMIT 1`,
     [conversationId, userId],
   )
@@ -161,6 +190,7 @@ async function loadConversationCallPayload(connection, conversationId, currentUs
 }
 
 async function loadCall(connection, callId) {
+  await ensureCallLogsSchemaOnce()
   const [rows] = await connection.execute(
     `SELECT
       call_logs.id,
@@ -170,6 +200,7 @@ async function loadCall(connection, callId) {
       call_logs.type,
       call_logs.status,
       call_logs.started_at,
+      call_logs.answered_at,
       call_logs.ended_at,
       call_logs.duration_seconds,
       conversations.type AS conversation_type,
@@ -264,22 +295,25 @@ function getCallStatusLabel(status) {
   return status
 }
 
-async function createCallDetailMessage(connection, call, endedAt, durationSeconds, endedByUserId) {
-  if (call.conversation_type !== 'direct') {
-    return null
-  }
+function getCallMediaLabel(type) {
+  return type === 'video' ? 'Cuộc gọi video' : 'Cuộc gọi thoại'
+}
 
+async function createCallDetailMessage(connection, call, endedAt, durationSeconds, endedByUserId) {
+  const mediaLabel = getCallMediaLabel(call.type)
   const durationLabel = formatCallDuration(durationSeconds)
   const body =
     call.status === 'missed'
-      ? 'Cuộc gọi: Không bắt máy.'
+      ? `${mediaLabel}: Không bắt máy.`
       : call.status === 'cancelled'
-        ? 'Cuộc gọi: Đã hủy!'
-        : call.status === 'completed'
-          ? `Cuộc gọi: Kết thúc, Thời lượng: ${durationLabel}`
-          : call.status === 'ongoing'
-            ? `Cuộc gọi đang diễn ra: Thời lượng ${durationLabel}`
-            : getCallStatusLabel(call.status)
+        ? `${mediaLabel}: Đã hủy!`
+        : call.status === 'declined'
+          ? `${mediaLabel}: Đã từ chối!`
+          : call.status === 'completed'
+            ? `${mediaLabel}: Kết thúc, Thời lượng: ${durationLabel}`
+            : call.status === 'ongoing'
+              ? `${mediaLabel} đang diễn ra: Thời lượng ${durationLabel}`
+              : `${mediaLabel}: ${getCallStatusLabel(call.status)}`
   const [result] = await connection.execute(
     `INSERT INTO messages (
       public_id,
@@ -300,6 +334,48 @@ async function createCallDetailMessage(connection, call, endedAt, durationSecond
   )
 
   return result.insertId
+}
+
+async function createMissedCallNotifications(connection, call, messageId) {
+  const [missedRows] = await connection.execute(
+    `SELECT cp.user_id
+    FROM call_participants AS cp
+    INNER JOIN conversation_participants AS member
+      ON member.conversation_id = ?
+      AND member.user_id = cp.user_id
+      AND member.left_at IS NULL
+    WHERE cp.call_log_id = ?
+      AND cp.status = 'missed'
+      AND cp.user_id <> ?
+      AND COALESCE(member.message_request_status, 'none') <> 'pending'`,
+    [call.conversation_id, call.id, call.started_by],
+  )
+
+  const missedUserIds = missedRows.map((row) => Number(row.user_id))
+  if (missedUserIds.length === 0) return []
+
+  const title =
+    call.type === 'video'
+      ? `${call.caller_name || 'Ai đó'} — Cuộc gọi video nhỡ`
+      : `${call.caller_name || 'Ai đó'} — Cuộc gọi thoại nhỡ`
+  const body = 'Cuộc gọi nhỡ'
+
+  for (const uid of missedUserIds) {
+    await connection.execute(
+      `INSERT INTO notifications (
+        user_id,
+        actor_id,
+        conversation_id,
+        message_id,
+        type,
+        title,
+        body
+      ) VALUES (?, ?, ?, ?, 'call', ?, ?)`,
+      [uid, call.started_by, call.conversation_id, messageId || null, title.slice(0, 160), body],
+    )
+  }
+
+  return missedUserIds
 }
 
 async function emitCallChanged(connection, call, eventName, extraPayload = {}) {
@@ -383,10 +459,17 @@ function scheduleMissedCall(callId) {
           duration_seconds: 0,
         }
 
-        await createCallDetailMessage(connection, updatedCall, endedAt, 0, call.started_by)
+        const callMessageId = await createCallDetailMessage(connection, updatedCall, endedAt, 0, call.started_by)
+        const missedNotifiedUserIds = await createMissedCallNotifications(connection, updatedCall, callMessageId)
 
         await connection.commit()
         await emitCallChanged(connection, updatedCall, 'call:missed')
+        if (missedNotifiedUserIds.length > 0) {
+          emitToUsers(missedNotifiedUserIds, 'notifications:changed', {
+            type: 'call',
+            conversationId: String(call.conversation_id),
+          })
+        }
         emitToConversation(call.conversation_id, 'conversation:changed', {
           conversationId: String(call.conversation_id),
           actorUserId: String(call.started_by),
@@ -493,8 +576,9 @@ function initRealtime(server, corsOrigin) {
     }
 
     socket.data.typingConversations = new Set()
+    socket.data.activeCallIds = new Set()
 
-    socket.on('disconnect', (reason) => {
+    socket.on('disconnect', async (reason) => {
       if (socket.data.typingConversations && socket.data.typingConversations.size > 0 && socket.user) {
         for (const convId of socket.data.typingConversations) {
           socket.to(getConversationRoom(convId)).emit('conversation:typing', {
@@ -506,6 +590,39 @@ function initRealtime(server, corsOrigin) {
         }
         socket.data.typingConversations.clear()
       }
+
+      if (socket.data.activeCallIds && socket.data.activeCallIds.size > 0 && socket.user) {
+        const orphanedCallIds = Array.from(socket.data.activeCallIds)
+        socket.data.activeCallIds.clear()
+
+        try {
+          const siblingSockets = await io.in(getUserRoom(socket.user.id)).fetchSockets()
+          for (const callId of orphanedCallIds) {
+            const heldByAnotherTab = siblingSockets.some(
+              (sibling) => sibling.id !== socket.id && sibling.data?.activeCallIds?.has(callId),
+            )
+            if (heldByAnotherTab) continue
+
+            const connection = await pool.getConnection()
+            let call = null
+            try {
+              call = await loadCall(connection, callId)
+            } finally {
+              connection.release()
+            }
+            if (!call || !['ringing', 'ongoing'].includes(call.status)) continue
+
+            if (call.status === 'ringing' && Number(call.started_by) === Number(socket.user.id)) {
+              await finishCall(callId, 'cancelled', 'left')
+            } else if (call.status === 'ongoing') {
+              await finishCall(callId, 'completed', 'left')
+            }
+          }
+        } catch (err) {
+          logger.error('Lỗi dọn cuộc gọi khi socket ngắt kết nối:', err)
+        }
+      }
+
       logger.info('[BE][SOCKET][DISCONNECTED]', {
         socketId: socket.id,
         user: getSocketUserContext(socket),
@@ -537,6 +654,7 @@ function initRealtime(server, corsOrigin) {
       const connection = await pool.getConnection()
 
       try {
+        await ensureCallLogsSchemaOnce()
         const conversationId = Number(payload.conversationId)
         const type = payload.type === 'video' ? 'video' : 'audio'
 
@@ -552,6 +670,44 @@ function initRealtime(server, corsOrigin) {
           await connection.rollback()
           ack?.({ ok: false, message: 'Bạn không có quyền gọi trong hội thoại này!' })
           return
+        }
+
+        if (participant.is_restricted) {
+          await connection.rollback()
+          ack?.({ ok: false, message: 'Bạn đang bị hạn chế nên không thể thực hiện cuộc gọi trong hội thoại này!' })
+          return
+        }
+
+        if (participant.message_request_status === 'pending') {
+          await connection.rollback()
+          ack?.({ ok: false, message: 'Hãy chấp nhận yêu cầu nhắn tin trước khi gọi!' })
+          return
+        }
+
+        if (
+          participant.conversation_type === 'group' &&
+          participant.only_admins_can_send &&
+          participant.role === 'member'
+        ) {
+          await connection.rollback()
+          ack?.({ ok: false, message: 'Chỉ quản trị viên nhóm mới có thể bắt đầu cuộc gọi lúc này!' })
+          return
+        }
+
+        if (participant.conversation_type === 'direct') {
+          const [otherMemberRows] = await connection.execute(
+            `SELECT user_id, is_restricted, message_request_status
+            FROM conversation_participants
+            WHERE conversation_id = ? AND user_id <> ? AND left_at IS NULL
+            LIMIT 1`,
+            [conversationId, socket.user.id],
+          )
+          const otherMember = otherMemberRows[0]
+          if (otherMember && (otherMember.message_request_status === 'pending' || otherMember.is_restricted)) {
+            await connection.rollback()
+            ack?.({ ok: false, message: 'Người nhận chưa chấp nhận yêu cầu nhắn tin hoặc hội thoại đang bị hạn chế!' })
+            return
+          }
         }
 
         const [blockedRows] = await connection.execute(
@@ -577,6 +733,40 @@ function initRealtime(server, corsOrigin) {
           return
         }
 
+        const [existingConvCallRows] = await connection.execute(
+          `SELECT public_id, status
+          FROM call_logs
+          WHERE conversation_id = ? AND status IN ('ringing', 'ongoing')
+          LIMIT 1`,
+          [conversationId],
+        )
+        if (existingConvCallRows[0]) {
+          await connection.rollback()
+          ack?.({
+            ok: false,
+            code: 'CALL_ALREADY_ACTIVE',
+            activeCallId: existingConvCallRows[0].public_id,
+            message: 'Hội thoại này đang có cuộc gọi diễn ra!',
+          })
+          return
+        }
+
+        const [callerBusyRows] = await connection.execute(
+          `SELECT call_logs.public_id
+          FROM call_participants
+          INNER JOIN call_logs ON call_logs.id = call_participants.call_log_id
+          WHERE call_participants.user_id = ?
+            AND call_participants.status = 'joined'
+            AND call_logs.status IN ('ringing', 'ongoing')
+          LIMIT 1`,
+          [socket.user.id],
+        )
+        if (callerBusyRows[0]) {
+          await connection.rollback()
+          ack?.({ ok: false, code: 'CALLER_BUSY', message: 'Bạn đang tham gia một cuộc gọi khác!' })
+          return
+        }
+
         const conversationPayload = await loadConversationCallPayload(
           connection,
           conversationId,
@@ -587,6 +777,29 @@ function initRealtime(server, corsOrigin) {
           await connection.rollback()
           ack?.({ ok: false, message: 'Hội thoại cần ít nhất 2 thành viên để gọi!' })
           return
+        }
+
+        if (participant.conversation_type === 'direct') {
+          const otherParticipant = conversationPayload.participants.find(
+            (p) => Number(p.userId) !== Number(socket.user.id),
+          )
+          if (otherParticipant) {
+            const [calleeBusyRows] = await connection.execute(
+              `SELECT call_logs.public_id
+              FROM call_participants
+              INNER JOIN call_logs ON call_logs.id = call_participants.call_log_id
+              WHERE call_participants.user_id = ?
+                AND call_participants.status = 'joined'
+                AND call_logs.status = 'ongoing'
+              LIMIT 1`,
+              [otherParticipant.userId],
+            )
+            if (calleeBusyRows[0]) {
+              await connection.rollback()
+              ack?.({ ok: false, code: 'USER_BUSY', message: 'Người nhận hiện đang bận trong cuộc gọi khác!' })
+              return
+            }
+          }
         }
 
         const callId = randomUUID()
@@ -622,6 +835,7 @@ function initRealtime(server, corsOrigin) {
           type,
           status: 'ringing',
           startedAt: call.started_at,
+          callerSocketId: socket.id,
           caller: {
             id: String(socket.user.public_id),
             userId: Number(socket.user.id),
@@ -646,8 +860,9 @@ function initRealtime(server, corsOrigin) {
         )
         const eligiblePushUserIds = eligiblePushRows.map((row) => Number(row.user_id))
 
+        socket.data.activeCallIds.add(callId)
         socket.emit('call:ringing', callPayload)
-        socket.to(getConversationRoom(conversationId)).emit('call:incoming', callPayload)
+        socket.to(getConversationRoom(conversationId)).except(getUserRoom(socket.user.id)).emit('call:incoming', callPayload)
         if (eligiblePushUserIds.length > 0) {
           pushWebNotificationToUsers(
             eligiblePushUserIds,
@@ -692,35 +907,49 @@ function initRealtime(server, corsOrigin) {
           socket.user.id,
         )
 
-        if (!participant) {
+        if (!participant || participant.is_restricted || participant.message_request_status === 'pending') {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Bạn không ở trong hội thoại này!' })
+          ack?.({ ok: false, message: 'Bạn không thể tham gia cuộc gọi trong hội thoại này!' })
           return
         }
 
+        const answeredAt = call.answered_at || new Date()
         if (call.status === 'ringing') {
           await connection.execute(
             `UPDATE call_logs
-            SET status = 'ongoing'
+            SET status = 'ongoing', answered_at = COALESCE(answered_at, CURRENT_TIMESTAMP)
             WHERE id = ?`,
             [call.id],
           )
         }
         await connection.execute(
-          `UPDATE call_participants
-          SET status = 'joined', joined_at = COALESCE(joined_at, CURRENT_TIMESTAMP)
-          WHERE call_log_id = ? AND user_id = ?`,
+          `INSERT INTO call_participants (call_log_id, user_id, status, joined_at, left_at)
+          VALUES (?, ?, 'joined', CURRENT_TIMESTAMP, NULL)
+          ON DUPLICATE KEY UPDATE
+            status = 'joined',
+            joined_at = COALESCE(joined_at, CURRENT_TIMESTAMP),
+            left_at = NULL`,
           [call.id, socket.user.id],
         )
 
         const updatedCall = {
           ...call,
           status: 'ongoing',
+          answered_at: answeredAt,
         }
 
+        const conversationPayload = await loadConversationCallPayload(
+          connection,
+          call.conversation_id,
+          socket.user.id,
+        )
+        const activeParticipants = await loadActiveCallParticipants(connection, call.id)
+
         await connection.commit()
+        socket.data.activeCallIds.add(callId)
         clearCallTimer(callId)
         await emitCallChanged(connection, updatedCall, 'call:accepted', {
+          acceptedSocketId: socket.id,
           acceptedBy: {
             id: String(socket.user.public_id),
             userId: Number(socket.user.id),
@@ -728,7 +957,28 @@ function initRealtime(server, corsOrigin) {
             avatarUrl: socket.user.avatar_url || null,
           },
         })
-        ack?.({ ok: true })
+        ack?.({
+          ok: true,
+          call: conversationPayload
+            ? {
+                callId: call.public_id,
+                conversationId: String(call.conversation_id),
+                conversationName: conversationPayload.conversationName,
+                conversationAvatar: conversationPayload.conversationAvatar,
+                type: call.type,
+                status: 'ongoing',
+                startedAt: call.started_at,
+                caller: {
+                  id: String(call.caller_public_id),
+                  userId: Number(call.started_by),
+                  fullName: call.caller_name,
+                  avatarUrl: call.caller_avatar_url || null,
+                },
+                participants: conversationPayload.participants,
+                activeParticipants,
+              }
+            : undefined,
+        })
       } catch (error) {
         await connection.rollback()
         logger.error('Không thể nhận cuộc gọi:', error)
@@ -738,7 +988,7 @@ function initRealtime(server, corsOrigin) {
       }
     })
 
-    async function finishCall(callId, status, participantStatus, ack) {
+    async function finishCall(callId, status, participantStatus, ack, extraOptions = {}) {
       const connection = await pool.getConnection()
 
       try {
@@ -747,6 +997,7 @@ function initRealtime(server, corsOrigin) {
 
         if (!call || !['ringing', 'ongoing'].includes(call.status)) {
           await connection.rollback()
+          socket.data?.activeCallIds?.delete(callId)
           ack?.({ ok: false })
           return
         }
@@ -794,6 +1045,7 @@ function initRealtime(server, corsOrigin) {
             }
 
             await connection.commit()
+            socket.data?.activeCallIds?.delete(callId)
             await emitCallChanged(connection, updatedCall, status === 'declined' ? 'call:declined' : 'call:left', {
               leftBy: {
                 id: String(socket.user.public_id),
@@ -809,17 +1061,18 @@ function initRealtime(server, corsOrigin) {
 
         const nextStatus = call.status === 'ongoing' && status === 'cancelled' ? 'completed' : status
         const endedAt = new Date()
-        const durationSeconds = Math.max(
-          Math.floor((endedAt.getTime() - new Date(call.started_at).getTime()) / 1000),
-          0,
-        )
+        const wasConnected = call.status === 'ongoing' || Boolean(call.answered_at)
+        const durationAnchor = call.answered_at || call.started_at
+        const durationSeconds = wasConnected
+          ? Math.max(Math.floor((endedAt.getTime() - new Date(durationAnchor).getTime()) / 1000), 0)
+          : 0
 
         await connection.execute(
           `UPDATE call_logs
           SET status = ?, ended_at = CURRENT_TIMESTAMP,
-            duration_seconds = GREATEST(TIMESTAMPDIFF(SECOND, started_at, CURRENT_TIMESTAMP), 0)
+            duration_seconds = ?
           WHERE id = ?`,
-          [nextStatus, call.id],
+          [nextStatus, durationSeconds, call.id],
         )
         await connection.execute(
           `UPDATE call_participants
@@ -840,17 +1093,33 @@ function initRealtime(server, corsOrigin) {
           duration_seconds: durationSeconds,
         }
 
-        await createCallDetailMessage(
+        const callMessageId = await createCallDetailMessage(
           connection,
           updatedCall,
           endedAt,
           durationSeconds,
           socket.user.id,
         )
+        const missedNotifiedUserIds =
+          nextStatus === 'missed' || nextStatus === 'cancelled'
+            ? await createMissedCallNotifications(connection, updatedCall, callMessageId)
+            : []
 
         await connection.commit()
+        socket.data?.activeCallIds?.delete(callId)
         clearCallTimer(callId)
-        await emitCallChanged(connection, updatedCall, `call:${nextStatus}`)
+        await emitCallChanged(
+          connection,
+          updatedCall,
+          `call:${nextStatus}`,
+          extraOptions.reason ? { reason: extraOptions.reason } : {},
+        )
+        if (missedNotifiedUserIds.length > 0) {
+          emitToUsers(missedNotifiedUserIds, 'notifications:changed', {
+            type: 'call',
+            conversationId: String(call.conversation_id),
+          })
+        }
         emitToConversation(call.conversation_id, 'conversation:changed', {
           conversationId: String(call.conversation_id),
           actorUserId: String(socket.user.id),
@@ -868,7 +1137,9 @@ function initRealtime(server, corsOrigin) {
 
     socket.on('call:decline', (payload = {}, ack) => {
       ack = logSocketEvent(socket, 'call:decline', payload, ack)
-      finishCall(String(payload.callId || ''), 'declined', 'declined', ack)
+      finishCall(String(payload.callId || ''), 'declined', 'declined', ack, {
+        reason: payload.reason === 'busy' ? 'busy' : undefined,
+      })
     })
 
     socket.on('call:cancel', (payload = {}, ack) => {

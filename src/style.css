@@ -49,6 +49,8 @@
   --accent-color: var(--primary);
   --error-color: var(--sp-danger);
   --danger-color: var(--sp-danger);
+  --warning-color: #f59e0b;
+  --success-color: #22c55e;
   --sp-success: #059669;
   --sp-success-bg: rgba(5, 150, 105, 0.12);
   --color-bg-elevated: var(--surface);
@@ -6018,6 +6020,7 @@ html.dark .chat-pinned-more:hover {
 
 .call-window-shell.is-minimized .call-stage,
 .call-window-shell.is-minimized .call-device-panel,
+.call-window-shell.is-minimized .call-group-status-strip,
 .call-window-shell.is-minimized .call-resize-handle {
   display: none !important;
 }
@@ -6044,11 +6047,11 @@ html.dark .chat-pinned-more:hover {
 .call-window {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(260px, 1fr) auto auto;
+  grid-template-rows: auto minmax(160px, 1fr) auto auto;
   width: 100%;
   height: 100%;
   container-type: inline-size;
-  min-height: 420px;
+  min-height: 360px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 8px;
@@ -6059,7 +6062,7 @@ html.dark .chat-pinned-more:hover {
 
 .call-window.is-video {
   width: 100%;
-  min-height: min(620px, calc(100svh - 24px));
+  min-height: min(560px, calc(100svh - 24px));
 }
 
 .call-window-shell.is-sized .call-window {
@@ -6227,6 +6230,7 @@ html.dark .chat-pinned-more:hover {
   position: absolute;
   left: 10px;
   bottom: 10px;
+  z-index: 2;
   max-width: calc(100% - 20px);
   overflow: hidden;
   border-radius: 999px;
@@ -6285,6 +6289,7 @@ html.dark .chat-pinned-more:hover {
   position: absolute;
   right: 16px;
   bottom: 16px;
+  z-index: 3;
   width: clamp(112px, 24%, 180px);
   aspect-ratio: 4 / 3;
   display: grid;
@@ -6395,8 +6400,195 @@ html.dark .chat-pinned-more:hover {
   white-space: nowrap;
 }
 
+.call-device-panel select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .call-device-panel option {
   color: #111827;
+}
+
+.call-header button.is-active,
+.call-control.is-active {
+  background: var(--primary, #0f9f8e);
+  color: #ffffff;
+}
+
+.call-header button.is-active:hover,
+.call-control.is-active:hover {
+  background: var(--primary-strong, #0a756b);
+}
+
+.call-control.is-muted {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+.call-control.is-muted:hover {
+  background: rgba(239, 68, 68, 0.32);
+}
+
+.call-audio-muted-pill {
+  margin-top: 12px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fecaca;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.call-group-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  background: rgba(17, 24, 39, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.call-group-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.call-group-chip.is-joined {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.call-group-chip.is-ringing {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.chat-active-call-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 16px;
+  background: rgba(15, 159, 142, 0.14);
+  border-bottom: 1px solid rgba(15, 159, 142, 0.32);
+  color: var(--text);
+}
+
+.chat-active-call-join-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--primary, #0f9f8e);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease;
+}
+
+.chat-active-call-join-btn:hover {
+  background: var(--primary-strong, #0a756b);
+}
+
+.detail-call-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detail-call-history-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.detail-call-history-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 159, 142, 0.12);
+  color: var(--primary-strong);
+  flex-shrink: 0;
+}
+
+.detail-call-history-icon.is-danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.detail-call-history-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-call-history-meta strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-call-history-meta small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.detail-call-redial-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.detail-call-redial-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.detail-call-redial-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.np-call-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
 }
 
 .call-control.is-danger {
@@ -7837,7 +8029,8 @@ html.dark .chat-pinned-more:hover {
 
 @media (max-width: 480px) {
   .call-device-panel {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    padding: 8px 10px 0;
   }
 
   .nav-rail,
@@ -19127,6 +19320,8 @@ html[data-theme='dark'] {
   --accent-color: #14b8a6;
   --error-color: #f87171;
   --danger-color: #f87171;
+  --warning-color: #fbbf24;
+  --success-color: #34d399;
   --sp-success: #34d399;
   --sp-success-bg: rgba(16, 185, 129, 0.15);
   --color-bg-elevated: #1e2430;
@@ -19672,7 +19867,11 @@ html:not(.dark) .account-switcher-popover {
   }
 
   .call-window.is-video {
-    min-height: min(620px, calc(100svh - 16px));
+    min-height: min(500px, calc(100svh - 16px));
+  }
+
+  .call-window {
+    min-height: min(340px, calc(100svh - 16px));
   }
 
   .local-video-frame {
