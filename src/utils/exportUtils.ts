@@ -1,7 +1,10 @@
 export function exportToCSV(filename: string, headers: string[], data: (string | number | boolean | null | undefined)[][]) {
   const processCell = (cell: string | number | boolean | null | undefined) => {
     if (cell === null || cell === undefined) return '""'
-    const str = String(cell)
+    let str = String(cell)
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`
+    }
     return '"' + str.replace(/"/g, '""') + '"'
   }
 
@@ -12,7 +15,7 @@ export function exportToCSV(filename: string, headers: string[], data: (string |
 
   const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
-  
+
   const link = document.createElement('a')
   link.setAttribute('href', url)
   link.setAttribute('download', filename)
@@ -20,4 +23,5 @@ export function exportToCSV(filename: string, headers: string[], data: (string |
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -1,9 +1,9 @@
-const SENSITIVE_KEY_PATTERN = /password|token|authorization|cookie|secret|otp|refresh|verification_?code|backup_?codes?/i
+const SENSITIVE_KEY_PATTERN = /password|token|authorization|cookie|secret|otp|refresh|verification_?code|reset_?code|backup_?codes?|two_?factor/i
 const MAX_LOG_STRING_LENGTH = 1000
 
 function isSensitiveKey(key) {
   if (!key || typeof key !== 'string') return false
-  if (key === 'statusCode' || key === 'status' || key === 'code' || key === 'errorCode') {
+  if (key === 'statusCode' || key === 'status' || key === 'errorCode') {
     return false
   }
   return SENSITIVE_KEY_PATTERN.test(key)

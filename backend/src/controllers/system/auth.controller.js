@@ -12,7 +12,31 @@ const {
 } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { sendEmailVerificationCode, sendPasswordResetCode } = require('../../services/mail.service')
+const { invalidateTokenCache, invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const logger = require('../../utils/logger')
+
+async function verifyRecaptchaToken(recaptchaToken, remoteIp) {
+  // Tạm thời vô hiệu hóa reCAPTCHA mặc định; bật lại bằng RECAPTCHA_ENABLED=true + RECAPTCHA_SECRET_KEY
+  if (process.env.RECAPTCHA_ENABLED !== 'true') return true
+  const secret = process.env.RECAPTCHA_SECRET_KEY
+  if (!secret) return true
+  if (!recaptchaToken || typeof recaptchaToken !== 'string') return false
+
+  try {
+    const body = new URLSearchParams({ secret, response: recaptchaToken })
+    if (remoteIp) body.set('remoteip', remoteIp)
+    const response = await fetch('https://www.google.com/recaptcha/api/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    })
+    const result = await response.json()
+    return Boolean(result?.success)
+  } catch (error) {
+    logger.warn('reCAPTCHA verification failed:', error?.message || error)
+    return false
+  }
+}
 
 function toPublicUser(row) {
   return {
@@ -394,6 +418,13 @@ async function login(request, response, next) {
       })
     }
 
+    const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
+    if (!recaptchaOk) {
+      return response.status(400).json({
+        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại!',
+      })
+    }
+
     const { email, password } = validation.data
     const user = await getUserByEmail(email)
 
@@ -419,8 +450,9 @@ async function login(request, response, next) {
 
 
     if (user.two_factor_enabled) {
-      const tempToken = require('crypto').randomBytes(32).toString('hex')
-      twoFactorLoginCache.set(tempToken, { userId: user.id, timestamp: Date.now() })
+      cleanupTwoFactorCaches()
+      const tempToken = randomBytes(32).toString('hex')
+      twoFactorLoginCache.set(tempToken, { userId: user.id, timestamp: Date.now(), attempts: 0 })
       return response.json({
         success: true,
         requires2FA: true,
@@ -736,6 +768,7 @@ async function resetPassword(request, response, next) {
       [resetToken.user_id],
     )
 
+    invalidateUserSessionCache(resetToken.user_id)
     await updateUserPresenceFromSessions(resetToken.user_id)
 
     return response.json({
@@ -757,6 +790,7 @@ async function logout(request, response, next) {
         WHERE refresh_token_hash = ? AND user_id = ?`,
         [hashToken(token), request.user.id],
       )
+      invalidateTokenCache(token)
     }
 
     await updateUserPresenceFromSessions(request.user.id)
@@ -809,11 +843,24 @@ async function googleLogin(req, res, next) {
     if (!token) return res.status(400).json({ error: 'Missing token' });
 
     const response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) return res.status(401).json({ error: 'Invalid Google token' });
     const payload = await response.json();
 
-    if (!payload.email) return res.status(400).json({ error: 'Invalid Google token' });
+    if (!payload.email || payload.email_verified === false) {
+      return res.status(400).json({ error: 'Invalid or unverified Google account email' });
+    }
 
-    let [users] = await pool.execute('SELECT * FROM users WHERE email = ?', [payload.email]);
+    if (process.env.GOOGLE_CLIENT_ID) {
+      const tokenInfoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`);
+      const tokenInfo = tokenInfoRes.ok ? await tokenInfoRes.json() : null;
+      const aud = tokenInfo?.aud || tokenInfo?.azp;
+      if (!aud || aud !== process.env.GOOGLE_CLIENT_ID) {
+        return res.status(401).json({ error: 'Google token audience mismatch' });
+      }
+    }
+
+    await ensureUserProfileColumns();
+    let [users] = await pool.execute('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1', [payload.email]);
     let user = users[0];
 
     if (!user) {
@@ -828,7 +875,24 @@ async function googleLogin(req, res, next) {
       );
       const [newUsers] = await pool.execute('SELECT * FROM users WHERE id = ?', [result.insertId]);
       user = newUsers[0];
-      await ensureUserProfileColumns(pool, user.id);
+    }
+
+    if (!user.is_active) {
+      return res.status(403).json({
+        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+      });
+    }
+
+    if (user.two_factor_enabled) {
+      cleanupTwoFactorCaches();
+      const tempToken = randomBytes(32).toString('hex');
+      twoFactorLoginCache.set(tempToken, { userId: user.id, timestamp: Date.now(), attempts: 0 });
+      return res.json({
+        success: true,
+        requires2FA: true,
+        tempToken,
+        message: 'Yêu cầu xác thực 2 bước.',
+      });
     }
 
     let wasReactivated = false;
@@ -879,14 +943,26 @@ async function facebookLogin(req, res, next) {
     const { token } = req.body;
     if (!token) return res.status(400).json({ error: 'Missing token' });
 
-    const response = await fetch(`https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${token}`);
+    const response = await fetch(`https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(token)}`);
     const payload = await response.json();
 
-    if (payload.error) return res.status(400).json({ error: 'Invalid Facebook token' });
-    
+    if (!response.ok || payload.error || !payload.id) return res.status(400).json({ error: 'Invalid Facebook token' });
+
+    if (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) {
+      const appAccessToken = `${process.env.FACEBOOK_APP_ID}|${process.env.FACEBOOK_APP_SECRET}`;
+      const debugRes = await fetch(
+        `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(appAccessToken)}`,
+      );
+      const debugData = debugRes.ok ? await debugRes.json() : null;
+      if (!debugData?.data?.is_valid || String(debugData?.data?.app_id) !== String(process.env.FACEBOOK_APP_ID)) {
+        return res.status(401).json({ error: 'Facebook token app mismatch' });
+      }
+    }
+
     const email = payload.email || `${payload.id}@facebook.com`;
 
-    let [users] = await pool.execute('SELECT * FROM users WHERE email = ?', [email]);
+    await ensureUserProfileColumns();
+    let [users] = await pool.execute('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1', [email]);
     let user = users[0];
 
     if (!user) {
@@ -903,7 +979,24 @@ async function facebookLogin(req, res, next) {
       );
       const [newUsers] = await pool.execute('SELECT * FROM users WHERE id = ?', [result.insertId]);
       user = newUsers[0];
-      await ensureUserProfileColumns(pool, user.id);
+    }
+
+    if (!user.is_active) {
+      return res.status(403).json({
+        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+      });
+    }
+
+    if (user.two_factor_enabled) {
+      cleanupTwoFactorCaches();
+      const tempToken = randomBytes(32).toString('hex');
+      twoFactorLoginCache.set(tempToken, { userId: user.id, timestamp: Date.now(), attempts: 0 });
+      return res.json({
+        success: true,
+        requires2FA: true,
+        tempToken,
+        message: 'Yêu cầu xác thực 2 bước.',
+      });
     }
 
     let wasReactivated = false;
@@ -950,14 +1043,44 @@ async function facebookLogin(req, res, next) {
 }
 
 const { authenticator } = require('otplib');
-authenticator.options = { window: 2 };
+authenticator.options = { window: 1 };
 const qrcode = require('qrcode');
 const twoFactorLoginCache = new Map();
+const pendingTwoFactorSetupCache = new Map();
+const TWO_FACTOR_LOGIN_TTL_MS = 5 * 60 * 1000;
+const TWO_FACTOR_SETUP_TTL_MS = 10 * 60 * 1000;
+const MAX_TWO_FACTOR_ATTEMPTS = 5;
+
+function cleanupTwoFactorCaches() {
+  const now = Date.now();
+  for (const [key, entry] of twoFactorLoginCache.entries()) {
+    if (now - entry.timestamp > TWO_FACTOR_LOGIN_TTL_MS) {
+      twoFactorLoginCache.delete(key);
+    }
+  }
+  for (const [key, entry] of pendingTwoFactorSetupCache.entries()) {
+    if (now - entry.timestamp > TWO_FACTOR_SETUP_TTL_MS) {
+      pendingTwoFactorSetupCache.delete(key);
+    }
+  }
+  while (twoFactorLoginCache.size > 5000) {
+    const oldest = twoFactorLoginCache.keys().next().value;
+    if (oldest === undefined) break;
+    twoFactorLoginCache.delete(oldest);
+  }
+  while (pendingTwoFactorSetupCache.size > 5000) {
+    const oldest = pendingTwoFactorSetupCache.keys().next().value;
+    if (oldest === undefined) break;
+    pendingTwoFactorSetupCache.delete(oldest);
+  }
+}
 
 async function setup2FA(req, res, next) {
   try {
+    cleanupTwoFactorCaches();
     const user = req.user;
     const secret = authenticator.generateSecret();
+    pendingTwoFactorSetupCache.set(String(user.id), { secret, timestamp: Date.now() });
     const otpauth = authenticator.keyuri(user.email, 'InboxSystem', secret);
     const qrCodeUrl = await qrcode.toDataURL(otpauth);
     res.json({ success: true, secret, qrCodeUrl });
@@ -966,50 +1089,109 @@ async function setup2FA(req, res, next) {
 
 async function verifySetup2FA(req, res, next) {
   try {
-    const { secret, token } = req.body;
-    const isValid = authenticator.verify({ token, secret });
+    const { token } = req.body || {};
+    if (typeof token !== 'string' || !token.trim()) {
+      return res.status(400).json({ success: false, message: 'Mã xác thực không hợp lệ!' });
+    }
+    const pending = pendingTwoFactorSetupCache.get(String(req.user.id));
+    if (!pending || Date.now() - pending.timestamp > TWO_FACTOR_SETUP_TTL_MS) {
+      pendingTwoFactorSetupCache.delete(String(req.user.id));
+      return res.status(400).json({ success: false, message: 'Phiên thiết lập 2FA đã hết hạn. Vui lòng tạo lại mã QR!' });
+    }
+    const secret = pending.secret;
+    const isValid = authenticator.verify({ token: token.trim(), secret });
     if (!isValid) return res.status(400).json({ success: false, message: 'Mã xác thực không đúng!' });
-    const backupCodes = Array.from({length: 8}, () => require('crypto').randomBytes(4).toString('hex'));
-    await pool.execute('UPDATE users SET two_factor_secret = ?, two_factor_enabled = 1, two_factor_backup_codes = ? WHERE id = ?', [secret, JSON.stringify(backupCodes), req.user.id]);
+
+    pendingTwoFactorSetupCache.delete(String(req.user.id));
+    const backupCodes = Array.from({ length: 8 }, () => randomBytes(4).toString('hex'));
+    const hashedBackupCodes = backupCodes.map((code) => hashToken(code));
+    await ensureUserProfileColumns();
+    await pool.execute(
+      'UPDATE users SET two_factor_secret = ?, two_factor_enabled = 1, two_factor_backup_codes = ? WHERE id = ?',
+      [secret, JSON.stringify(hashedBackupCodes), req.user.id],
+    );
     res.json({ success: true, message: 'Đã bật 2FA thành công!', backupCodes });
   } catch(e) { next(e); }
 }
 
 async function disable2FA(req, res, next) {
   try {
-    const { token, password } = req.body;
-    const user = await getUserById(req.user.id);
-    const isPasswordValid = await bcrypt.compare(password, user.password_hash);
+    const { token, password } = req.body || {};
+    if (typeof password !== 'string' || !password) {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại!' });
+    }
+    await ensureUserProfileColumns();
+    const [rows] = await pool.execute(
+      'SELECT id, password_hash, two_factor_secret FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      [req.user.id],
+    );
+    const user = rows[0];
+    if (!user) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản!' });
+
+    const isPasswordValid = user.password_hash
+      ? await bcrypt.compare(password, user.password_hash)
+      : false;
     if (!isPasswordValid) return res.status(401).json({ success: false, message: 'Mật khẩu không đúng!' });
-    const [secretRow] = await pool.execute('SELECT two_factor_secret FROM users WHERE id = ?', [user.id]);
-    const secret = secretRow[0]?.two_factor_secret;
-    if (secret && !authenticator.verify({ token, secret })) return res.status(400).json({ success: false, message: 'Mã xác thực không đúng!' });
-    await pool.execute('UPDATE users SET two_factor_secret = NULL, two_factor_enabled = 0, two_factor_backup_codes = NULL WHERE id = ?', [user.id]);
+
+    const secret = user.two_factor_secret;
+    if (secret) {
+      if (typeof token !== 'string' || !authenticator.verify({ token: token.trim(), secret })) {
+        return res.status(400).json({ success: false, message: 'Mã xác thực không đúng!' });
+      }
+    }
+    await pool.execute(
+      'UPDATE users SET two_factor_secret = NULL, two_factor_enabled = 0, two_factor_backup_codes = NULL WHERE id = ?',
+      [user.id],
+    );
+    invalidateUserSessionCache(user.id);
     res.json({ success: true, message: 'Đã tắt 2FA thành công!' });
   } catch(e) { next(e); }
 }
 
 async function login2FA(req, res, next) {
   try {
-    const { tempToken, token } = req.body;
+    const { tempToken, token } = req.body || {};
+    if (typeof tempToken !== 'string' || typeof token !== 'string' || !tempToken.trim() || !token.trim()) {
+      return res.status(400).json({ message: 'Mã xác thực không hợp lệ!' });
+    }
+    const trimmedToken = token.trim();
     const cached = twoFactorLoginCache.get(tempToken);
-    if (!cached || Date.now() - cached.timestamp > 5 * 60 * 1000) return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn!' });
-    const [userRow] = await pool.execute('SELECT * FROM users WHERE id = ?', [cached.userId]);
+    if (!cached || Date.now() - cached.timestamp > TWO_FACTOR_LOGIN_TTL_MS) {
+      twoFactorLoginCache.delete(tempToken);
+      return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn!' });
+    }
+    if ((cached.attempts || 0) >= MAX_TWO_FACTOR_ATTEMPTS) {
+      twoFactorLoginCache.delete(tempToken);
+      return res.status(429).json({ message: 'Nhập sai mã 2FA quá nhiều lần. Vui lòng đăng nhập lại!' });
+    }
+    await ensureUserProfileColumns();
+    const [userRow] = await pool.execute('SELECT * FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL', [cached.userId]);
     const user = userRow[0];
-    if (!user || !user.two_factor_enabled) return res.status(400).json({ message: 'Lỗi xác thực!' });
+    if (!user || !user.two_factor_enabled) {
+      twoFactorLoginCache.delete(tempToken);
+      return res.status(400).json({ message: 'Lỗi xác thực!' });
+    }
     
     let isValid = false;
-    if (token.length === 6) {
-      isValid = authenticator.verify({ token, secret: user.two_factor_secret });
+    if (trimmedToken.length === 6) {
+      isValid = authenticator.verify({ token: trimmedToken, secret: user.two_factor_secret });
     } else {
       const backupCodes = JSON.parse(user.two_factor_backup_codes || '[]');
-      if (backupCodes.includes(token)) {
+      const hashedInput = hashToken(trimmedToken);
+      const matchedIndex = backupCodes.findIndex((c) => c === hashedInput || c === trimmedToken);
+      if (matchedIndex !== -1) {
         isValid = true;
-        const newBackup = backupCodes.filter(c => c !== token);
+        const newBackup = backupCodes.filter((_, idx) => idx !== matchedIndex);
         await pool.execute('UPDATE users SET two_factor_backup_codes = ? WHERE id = ?', [JSON.stringify(newBackup), user.id]);
       }
     }
-    if (!isValid) return res.status(400).json({ message: 'Mã xác thực không đúng!' });
+    if (!isValid) {
+      cached.attempts = (cached.attempts || 0) + 1;
+      if (cached.attempts >= MAX_TWO_FACTOR_ATTEMPTS) {
+        twoFactorLoginCache.delete(tempToken);
+      }
+      return res.status(400).json({ message: 'Mã xác thực không đúng!' });
+    }
     
     twoFactorLoginCache.delete(tempToken);
 

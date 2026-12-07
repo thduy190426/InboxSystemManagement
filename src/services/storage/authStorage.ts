@@ -175,7 +175,11 @@ export function storeAuthSession(response: AuthResponse, rememberLogin: boolean)
     targetStorage.setItem(REFRESH_TOKEN_KEY, response.session.refreshToken)
     targetStorage.setItem(REFRESH_TOKEN_EXPIRES_AT_KEY, response.session.expiresAt)
     cacheAuthToken(response.session.refreshToken).catch(console.error)
-    saveAccountSession(response.user, response.session)
+    if (rememberLogin) {
+      saveAccountSession(response.user, response.session)
+    } else {
+      saveAccountSession(response.user, { refreshToken: '', expiresAt: '' })
+    }
   }
 }
 

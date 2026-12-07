@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:all": "concurrently -n FE,BE -c cyan,green \"npm run dev\" \"npm --prefix backend run dev\"",
+    "dev:frontend": "vite",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:all": "concurrently -n FE,BE -c cyan,green --prefix \"[{name}]\" \"npm run dev\" \"npm --prefix backend run dev\"",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

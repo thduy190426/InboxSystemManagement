@@ -1,8 +1,11 @@
-const defaultAllowedOrigins = [
+const productionDefaultOrigins = [
   'https://tduyymessage.netlify.app',
+  'https://inboxsystem.netlify.app',
+]
+
+const devDefaultOrigins = [
   'http://127.0.0.1:5173',
   'http://localhost:5173',
-  'https://inboxsystem.netlify.app',
 ]
 
 function normalizeOrigin(origin) {
@@ -19,7 +22,11 @@ function getAllowedOrigins() {
     .map(normalizeOrigin)
     .filter(Boolean)
 
-  return [...new Set([...envOrigins, ...defaultAllowedOrigins.map(normalizeOrigin)])]
+  const defaults = process.env.NODE_ENV === 'production'
+    ? productionDefaultOrigins
+    : [...productionDefaultOrigins, ...devDefaultOrigins]
+
+  return [...new Set([...envOrigins, ...defaults.map(normalizeOrigin)])]
 }
 
 module.exports = {

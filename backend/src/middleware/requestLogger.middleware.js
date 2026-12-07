@@ -1,5 +1,5 @@
 const logger = require('../utils/logger')
-const SENSITIVE_KEY_PATTERN = /password|token|authorization|cookie|secret|otp|refresh|verification_?code|backup_?codes?/i
+const SENSITIVE_KEY_PATTERN = /password|token|authorization|cookie|secret|otp|refresh|verification_?code|reset_?code|backup_?codes?|two_?factor/i
 const MAX_LOG_STRING_LENGTH = 1200
 const MAX_LOG_ARRAY_LENGTH = 20
 
@@ -8,7 +8,7 @@ const isDebug = process.env.DEBUG === 'true' || process.env.LOG_LEVEL === 'debug
 
 function isSensitiveKey(key) {
   if (!key || typeof key !== 'string') return false
-  if (key === 'statusCode' || key === 'status' || key === 'code' || key === 'errorCode') {
+  if (key === 'statusCode' || key === 'status' || key === 'errorCode') {
     return false
   }
   return SENSITIVE_KEY_PATTERN.test(key)
@@ -65,12 +65,6 @@ function sanitizeHeaders(headers) {
 }
 
 function getRequestIp(request) {
-  const forwardedFor = request.headers['x-forwarded-for']
-
-  if (typeof forwardedFor === 'string' && forwardedFor.trim()) {
-    return forwardedFor.split(',')[0].trim()
-  }
-
   return request.ip || request.socket?.remoteAddress || null
 }
 

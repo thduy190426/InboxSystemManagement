@@ -1,12 +1,7 @@
 const buckets = new Map()
+const MAX_BUCKETS = 50000
 
 function getClientIp(request) {
-  const forwardedFor = request.get('x-forwarded-for')
-
-  if (forwardedFor) {
-    return forwardedFor.split(',')[0].trim()
-  }
-
   return request.ip || request.socket?.remoteAddress || 'unknown'
 }
 
@@ -65,6 +60,12 @@ function createRateLimiter({
     }
 
     recentHits.push(now)
+    if (!buckets.has(key) && buckets.size >= MAX_BUCKETS) {
+      const oldestKey = buckets.keys().next().value
+      if (oldestKey !== undefined) {
+        buckets.delete(oldestKey)
+      }
+    }
     buckets.set(key, recentHits)
 
     response.setHeader('X-RateLimit-Limit', String(limit))
@@ -273,7 +274,7 @@ const linkPreviewRateLimit = createRateLimiter({
 const globalRateLimit = createRateLimiter({
   keyPrefix: 'global',
   keyGenerator: (request) => `ip:${getClientIp(request)}`,
-  limit: 10000,
+  limit: Number(process.env.GLOBAL_RATE_LIMIT || 1500),
   windowMs: 15 * 60 * 1000,
   message: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau!',
 })

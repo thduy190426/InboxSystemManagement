@@ -10,18 +10,27 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'push-service-worker.js',
       injectRegister: 'auto',
+      injectManifest: {
+        globIgnores: [
+          '**/mediapipe-vendor*.js',
+          '**/charts-vendor*.js',
+          '**/crypto-vendor*.js',
+          '**/emoji-vendor*.js',
+        ],
+      },
       manifest: {
         name: 'Inbox System Management',
         short_name: 'Inbox',
         description: 'Inbox System Management PWA',
-        theme_color: '#ffffff',
-        background_color: '#ffffff',
+        theme_color: '#0f172a',
+        background_color: '#0f172a',
         display: 'standalone',
         icons: [
           {
             src: '/Favicon.png',
             sizes: '192x192 512x512',
-            type: 'image/png'
+            type: 'image/png',
+            purpose: 'any maskable',
           }
         ]
       }

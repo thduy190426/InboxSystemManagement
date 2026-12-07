@@ -66,5 +66,14 @@ i18n
     }
   });
 
+function syncDocumentLang(lng?: string) {
+  if (typeof document !== 'undefined' && lng) {
+    document.documentElement.lang = lng.split('-')[0]
+  }
+}
+
+syncDocumentLang(i18n.resolvedLanguage || i18n.language || 'vi')
+i18n.on('languageChanged', syncDocumentLang)
+
 export default i18n;
 

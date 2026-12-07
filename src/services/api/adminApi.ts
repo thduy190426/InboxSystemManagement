@@ -312,3 +312,61 @@ export function fetchAdminAuditLogs() {
     i18n.t('api.error', { defaultValue: 'Không thể tải nhật ký hoạt động!' }),
   )
 }
+
+export type AdminPlatformSystemSettings = {
+  maintenanceMode: boolean
+  allowRegistration: boolean
+  autoModeration: boolean
+}
+
+export type AdminPlatformModerationSettings = {
+  bannedWords: string[]
+  maxAttachmentSizeMB: number
+  blockedExtensions: string[]
+}
+
+export function fetchAdminSystemSettings() {
+  return requestJson<{ settings: AdminPlatformSystemSettings }>(
+    '/admin/settings',
+    {},
+    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình hệ thống!' }),
+  )
+}
+
+export function updateAdminSystemSettings(payload: Partial<AdminPlatformSystemSettings>) {
+  return requestJson<{ message: string; settings: AdminPlatformSystemSettings }>(
+    '/admin/settings',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật cấu hình hệ thống!' }),
+  )
+}
+
+export function fetchPublicModerationSettings() {
+  return requestJson<{ settings: AdminPlatformModerationSettings }>(
+    '/moderation/settings',
+    {},
+    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình kiểm duyệt!' }),
+  )
+}
+
+export function fetchAdminModerationSettings() {
+  return requestJson<{ settings: AdminPlatformModerationSettings }>(
+    '/admin/moderation',
+    {},
+    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình kiểm duyệt!' }),
+  )
+}
+
+export function updateAdminModerationSettings(payload: Partial<AdminPlatformModerationSettings>) {
+  return requestJson<{ message: string; settings: AdminPlatformModerationSettings }>(
+    '/admin/moderation',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật cấu hình kiểm duyệt!' }),
+  )
+}

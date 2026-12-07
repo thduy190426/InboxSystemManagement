@@ -43,6 +43,6 @@ router.post('/logout', authenticate, logout)
 router.post('/presence', authenticate, presenceRateLimit, touchPresence)
 router.post('/2fa/setup', authenticate, setup2FA)
 router.post('/2fa/verify-setup', authenticate, verify2FASetupRateLimit, verifySetup2FA)
-router.post('/2fa/disable', authenticate, disable2FA)
+router.post('/2fa/disable', authenticate, verify2FASetupRateLimit, disable2FA)
 
 module.exports = router

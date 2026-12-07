@@ -58,6 +58,7 @@ async function listNotifications(request, response, next) {
       LEFT JOIN conversations ON conversations.id = notifications.conversation_id
       LEFT JOIN conversation_participants AS direct_participants
         ON direct_participants.conversation_id = conversations.id
+        AND conversations.type = 'direct'
         AND direct_participants.user_id <> ?
         AND direct_participants.left_at IS NULL
       LEFT JOIN users AS direct_users ON direct_users.id = direct_participants.user_id
@@ -79,7 +80,7 @@ async function markNotificationRead(request, response, next) {
   try {
     const notificationId = Number(request.params.notificationId)
 
-    if (!Number.isInteger(notificationId)) {
+    if (!Number.isSafeInteger(notificationId) || notificationId <= 0) {
       return response.status(400).json({
         message: 'Thông báo không hợp lệ!',
       })
@@ -142,7 +143,7 @@ async function deleteNotification(request, response, next) {
   try {
     const notificationId = Number(request.params.notificationId)
 
-    if (!Number.isInteger(notificationId)) {
+    if (!Number.isSafeInteger(notificationId) || notificationId <= 0) {
       return response.status(400).json({
         message: 'Thông báo không hợp lệ!',
       })

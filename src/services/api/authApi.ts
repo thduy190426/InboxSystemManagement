@@ -57,13 +57,14 @@ export type VerificationState = {
 export type LoginPayload = {
   email: string
   password: string
-  recaptchaToken: string
+  recaptchaToken?: string
 }
 
 export type RegisterPayload = {
   fullName: string
   email: string
   phone?: string
+  gender?: string
   password: string
   confirmPassword: string
 }

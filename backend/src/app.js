@@ -3,6 +3,7 @@ const compression = require('compression')
 const express = require('express')
 const helmet = require('helmet')
 const adminRoutes = require('./routes/system/admin.routes')
+const { getModerationSettings } = require('./controllers/system/admin.controller')
 const authRoutes = require('./routes/system/auth.routes')
 const contactRoutes = require('./routes/core/contact.routes')
 const conversationRoutes = require('./routes/core/conversation.routes')
@@ -18,8 +19,11 @@ const { notFoundHandler, errorHandler } = require('./middleware/error.middleware
 const { globalRateLimit } = require('./middleware/rateLimit.middleware')
 const { logRequest } = require('./middleware/requestLogger.middleware')
 const { getAllowedOrigins, normalizeOrigin } = require('./utils/allowedOrigins')
+const { LOCAL_UPLOADS_DIR } = require('./config/upload')
+const { pool } = require('./config/db')
 
 const app = express()
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1))
 const allowedOrigins = new Set(getAllowedOrigins())
 const corsOptions = {
   origin(origin, callback) {
@@ -28,7 +32,9 @@ const corsOptions = {
       return
     }
 
-    callback(new Error('Nguon goc khong duoc phep boi CORS!'))
+    const corsError = new Error('Nguồn gốc không được phép bởi CORS!')
+    corsError.statusCode = 403
+    callback(corsError)
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -48,18 +54,44 @@ app.use(compression({
 }))
 app.use(express.json({ limit: '1mb' }))
 app.use(logRequest)
+if (process.env.NODE_ENV !== 'production') {
+  app.use(
+    '/uploads',
+    express.static(LOCAL_UPLOADS_DIR, {
+      dotfiles: 'deny',
+      index: false,
+      maxAge: '1h',
+      setHeaders(res) {
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+      },
+    }),
+  )
+}
 app.use('/api', globalRateLimit)
 
-app.get('/api/health', (_request, response) => {
-  response.json({
-    ok: true,
-    service: 'inbox-system-management-api',
-    timestamp: new Date().toISOString(),
-  })
+app.get('/api/health', async (_request, response) => {
+  try {
+    await pool.query('SELECT 1')
+    response.json({
+      ok: true,
+      db: 'up',
+      service: 'inbox-system-management-api',
+      timestamp: new Date().toISOString(),
+    })
+  } catch {
+    response.status(503).json({
+      ok: false,
+      db: 'down',
+      service: 'inbox-system-management-api',
+      timestamp: new Date().toISOString(),
+    })
+  }
 })
 
 app.use('/api/auth', authRoutes)
 app.use('/api/admin', authenticate, requireAdmin, adminRoutes)
+app.get('/api/moderation/settings', authenticate, getModerationSettings)
 app.use('/api/contacts', authenticate, contactRoutes)
 app.use('/api/conversations', authenticate, conversationRoutes)
 app.use('/api/notifications', authenticate, notificationRoutes)
@@ -68,7 +100,7 @@ app.use('/api/search', authenticate, searchRoutes)
 app.use('/api/users', authenticate, userRoutes)
 app.use('/api/stories', authenticate, storyRoutes)
 app.use('/api/e2ee', authenticate, e2eeRoutes)
-app.use('/api/link-preview', linkRoutes)
+app.use('/api/link-preview', authenticate, linkRoutes)
 
 app.use(notFoundHandler)
 app.use(errorHandler)

@@ -151,6 +151,17 @@ export function deleteAccount(payload: DeleteAccountPayload) {
   )
 }
 
+export function reportUser(userId: string, payload: { reason: string; notes?: string }) {
+  return requestJson<{ message: string }>(
+    `/users/${encodeURIComponent(userId)}/report`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('api.error', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
+  )
+}
+
 export async function uploadAvatar(file: File) {
   const formData = new FormData()
   formData.append('avatar', file)

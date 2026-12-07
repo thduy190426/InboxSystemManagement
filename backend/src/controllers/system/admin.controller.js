@@ -2,9 +2,11 @@ const bcrypt = require('bcryptjs')
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const { validateRegisterPayload } = require('../../utils/validation')
+const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const logger = require('../../utils/logger')
 
-const ALLOWED_ROLES = new Set(['user', 'agent', 'owner'])
+const ALLOWED_ROLES = new Set(['user', 'agent', 'admin', 'owner'])
 const ALLOWED_REPORT_STATUSES = new Set(['pending', 'reviewed', 'dismissed'])
 const ALLOWED_USER_STATUSES = new Set(['active', 'inactive', 'suspended'])
 const ALLOWED_GENDERS = new Set(['male', 'female', 'other', 'prefer_not_to_say', 'unknown'])
@@ -461,6 +463,15 @@ async function createAdminUser(request, response, next) {
       [publicId],
     )
 
+    void logAdminAction(
+      request.user,
+      'create_user',
+      'user',
+      publicId,
+      `Quản trị viên đã tạo tài khoản ${rows[0]?.email || publicId} (vai trò: ${rows[0]?.role || 'user'})`,
+      request,
+    )
+
     response.status(201).json({
       message: 'Tạo người dùng thành công!',
       user: toAdminUser(rows[0]),
@@ -831,6 +842,10 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
       [user.id],
     )
 
+    if (shouldLock && user?.id) {
+      invalidateUserSessionCache(user.id)
+    }
+
     void logAdminAction(
       request.user,
       shouldLock ? 'lock_user' : 'unlock_user',
@@ -865,12 +880,14 @@ async function deleteAdminUser(request, response, next) {
 
   try {
     const userId = String(request.params.id || '').trim()
+    const isOwnerActor = request.user?.role === 'owner'
+    const roleFilter = isOwnerActor ? "role <> 'owner'" : "role NOT IN ('admin', 'owner')"
     const [rows] = await connection.execute(
-      `SELECT id
+      `SELECT id, email, role
       FROM users
       WHERE public_id = ?
         AND deleted_at IS NULL
-        AND role <> 'admin'
+        AND ${roleFilter}
       LIMIT 1`,
       [userId],
     )
@@ -878,49 +895,52 @@ async function deleteAdminUser(request, response, next) {
 
     if (!user) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng!',
+        message: 'Không tìm thấy người dùng hoặc bạn không có quyền xóa tài khoản này!',
       })
     }
 
+    const deletedMarker = `admin-deleted-${user.id}-${Date.now()}`
+
     await connection.beginTransaction()
     await connection.execute(
-      `DELETE FROM conversations
-      WHERE created_by = ?`,
-      [user.id],
-    )
-    await connection.execute(
-      `DELETE FROM message_attachments
-      WHERE uploader_id = ?`,
-      [user.id],
-    )
-    await connection.execute(
-      `DELETE FROM messages
-      WHERE sender_id = ?`,
-      [user.id],
-    )
-    await connection.execute(
-      `DELETE FROM call_logs
-      WHERE started_by = ?`,
-      [user.id],
-    )
-    await connection.execute(
-      `DELETE FROM users
+      `UPDATE users
+      SET
+        full_name = 'Tài khoản đã xoá',
+        display_name = NULL,
+        handle = NULL,
+        email = ?,
+        phone = NULL,
+        avatar_url = NULL,
+        bio = NULL,
+        status_message = NULL,
+        presence = 'offline',
+        online_since = NULL,
+        is_active = 0,
+        deleted_at = CURRENT_TIMESTAMP,
+        updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
+      [`${deletedMarker}@deleted.local`, user.id],
+    )
+    await connection.execute(
+      `UPDATE user_sessions
+      SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE user_id = ? AND revoked_at IS NULL`,
       [user.id],
     )
     await connection.commit()
+    invalidateUserSessionCache(user.id)
 
     void logAdminAction(
       request.user,
       'delete_user',
       'user',
       userId,
-      `Quản trị viên đã xóa vĩnh viễn tài khoản ${user?.email || userId}`,
+      `Quản trị viên đã xóa tài khoản ${user?.email || userId}`,
       request,
     )
 
     response.json({
-      message: 'Đã xóa vĩnh viễn người dùng khỏi hệ thống!',
+      message: 'Đã xóa người dùng khỏi hệ thống!',
       deletedUserId: userId,
     })
   } catch (error) {
@@ -963,7 +983,8 @@ async function logAdminAction(adminUser, action, targetType, targetId, details, 
     await ensureAdminAuditLogsTable()
     const adminId = adminUser?.public_id || String(adminUser?.id || 'admin')
     const adminName = adminUser?.displayName || adminUser?.fullName || adminUser?.full_name || 'Admin'
-    const ipAddress = req?.ip || req?.headers?.['x-forwarded-for'] || null
+    const rawIp = req?.ip || req?.headers?.['x-forwarded-for'] || null
+    const ipAddress = rawIp ? String(rawIp).split(',')[0].trim().slice(0, 45) : null
 
     await pool.execute(
       `INSERT INTO admin_audit_logs (admin_id, admin_name, action, target_type, target_id, details, ip_address)
@@ -1006,7 +1027,12 @@ async function getAdminAuditLogs(_request, response, next) {
 
 async function getAdminUserDetails(request, response, next) {
   try {
+    await ensureUserProfileColumns()
     const userId = String(request.params.id || '').trim()
+    if (!userId) {
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+    }
+    const isNumericId = /^\d+$/.test(userId)
 
     const [userRows] = await pool.execute(
       `SELECT
@@ -1025,10 +1051,11 @@ async function getAdminUserDetails(request, response, next) {
         created_at,
         updated_at
       FROM users
-      WHERE (id = ? OR public_id = ?)
+      WHERE ${isNumericId ? 'id = ?' : 'public_id = ?'}
+        AND role <> 'admin'
         AND deleted_at IS NULL
       LIMIT 1`,
-      [userId, userId],
+      [isNumericId ? Number(userId) : userId],
     )
 
     const user = userRows[0]
@@ -1100,6 +1127,127 @@ async function getAdminUserDetails(request, response, next) {
   }
 }
 
+let platformSettingsTablePromise = null
+
+async function ensurePlatformSettingsTable() {
+  if (!platformSettingsTablePromise) {
+    platformSettingsTablePromise = pool
+      .execute(
+        `CREATE TABLE IF NOT EXISTS admin_platform_settings (
+          setting_key VARCHAR(64) NOT NULL PRIMARY KEY,
+          setting_value JSON NOT NULL,
+          updated_by BIGINT UNSIGNED NULL,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+      )
+      .catch((error) => {
+        platformSettingsTablePromise = null
+        throw error
+      })
+  }
+  await platformSettingsTablePromise
+}
+
+const DEFAULT_MODERATION_SETTINGS = {
+  bannedWords: ['spam', 'scam', 'lừa đảo'],
+  maxAttachmentSizeMB: 10,
+  blockedExtensions: ['exe', 'bat', 'sh', 'js', 'php', 'msi'],
+}
+
+const DEFAULT_SYSTEM_SETTINGS = {
+  maintenanceMode: false,
+  allowRegistration: true,
+  autoModeration: true,
+}
+
+async function getModerationSettings(_request, response, next) {
+  try {
+    await ensurePlatformSettingsTable()
+    const [rows] = await pool.execute(
+      'SELECT setting_value FROM admin_platform_settings WHERE setting_key = ? LIMIT 1',
+      ['moderation'],
+    )
+    const raw = rows[0]?.setting_value
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    response.json({
+      settings: {
+        ...DEFAULT_MODERATION_SETTINGS,
+        ...(parsed && typeof parsed === 'object' ? parsed : {}),
+      },
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function updateModerationSettings(request, response, next) {
+  try {
+    await ensurePlatformSettingsTable()
+    const body = request.body || {}
+    const bannedWords = Array.isArray(body.bannedWords)
+      ? [...new Set(body.bannedWords.map((w) => String(w || '').trim().toLowerCase()).filter(Boolean))].slice(0, 200)
+      : DEFAULT_MODERATION_SETTINGS.bannedWords
+    const blockedExtensions = Array.isArray(body.blockedExtensions)
+      ? [...new Set(body.blockedExtensions.map((e) => String(e || '').trim().toLowerCase().replace(/^\./, '')).filter(Boolean))].slice(0, 100)
+      : DEFAULT_MODERATION_SETTINGS.blockedExtensions
+    const maxAttachmentSizeMB = Math.min(100, Math.max(1, Number(body.maxAttachmentSizeMB) || 10))
+    const nextSettings = { bannedWords, maxAttachmentSizeMB, blockedExtensions }
+
+    await pool.execute(
+      `INSERT INTO admin_platform_settings (setting_key, setting_value, updated_by)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)`,
+      ['moderation', JSON.stringify(nextSettings), request.user.id],
+    )
+    void logAdminAction(request.user, 'update_moderation', 'system', 'moderation', nextSettings, request)
+    response.json({ message: 'Đã lưu cấu hình kiểm duyệt!', settings: nextSettings })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function getAdminSystemSettings(_request, response, next) {
+  try {
+    await ensurePlatformSettingsTable()
+    const [rows] = await pool.execute(
+      'SELECT setting_value FROM admin_platform_settings WHERE setting_key = ? LIMIT 1',
+      ['system'],
+    )
+    const raw = rows[0]?.setting_value
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    response.json({
+      settings: {
+        ...DEFAULT_SYSTEM_SETTINGS,
+        ...(parsed && typeof parsed === 'object' ? parsed : {}),
+      },
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function updateAdminSystemSettings(request, response, next) {
+  try {
+    await ensurePlatformSettingsTable()
+    const body = request.body || {}
+    const nextSettings = {
+      maintenanceMode: Boolean(body.maintenanceMode),
+      allowRegistration: body.allowRegistration === undefined ? true : Boolean(body.allowRegistration),
+      autoModeration: body.autoModeration === undefined ? true : Boolean(body.autoModeration),
+    }
+    await pool.execute(
+      `INSERT INTO admin_platform_settings (setting_key, setting_value, updated_by)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)`,
+      ['system', JSON.stringify(nextSettings), request.user.id],
+    )
+    void logAdminAction(request.user, 'update_settings', 'system', 'system', nextSettings, request)
+    response.json({ message: 'Đã lưu cấu hình hệ thống!', settings: nextSettings })
+  } catch (error) {
+    next(error)
+  }
+}
+
 module.exports = {
   createAdminUser,
   deleteAdminUser,
@@ -1107,9 +1255,13 @@ module.exports = {
   getAdminUsers,
   getAdminUserDetails,
   getAdminAuditLogs,
+  getAdminSystemSettings,
   getMessageReports,
+  getModerationSettings,
   lockAdminUser,
   unlockAdminUser,
+  updateAdminSystemSettings,
   updateMessageReport,
+  updateModerationSettings,
   updateAdminUser,
 }

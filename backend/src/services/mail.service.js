@@ -47,6 +47,15 @@ function initMailClient() {
   return false;
 }
 
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function getSender() {
   if (useNodemailer) {
     return `"${process.env.MAIL_SENDER_NAME || 'Inbox System'}" <${process.env.SMTP_USER}>`;
@@ -54,14 +63,28 @@ function getSender() {
   return `"${process.env.MAIL_SENDER_NAME || 'Inbox System'}" <${process.env.RESEND_SENDER_EMAIL || 'onboarding@resend.dev'}>`;
 }
 
-async function sendMailWrapper(mailOptions) {
+async function sendMailWrapper(mailOptions, devMeta = null) {
   if (!initMailClient()) {
-    logger.warn('[MAIL_SERVICE] Hủy gửi email do không có dịch vụ nào được cấu hình.');
     if (process.env.NODE_ENV === 'production') {
+      logger.warn('[MAIL_SERVICE] Hủy gửi email do không có dịch vụ nào được cấu hình.');
       const error = new Error('Dịch vụ gửi Email chưa được cấu hình!');
       error.statusCode = 503;
       throw error;
     }
+
+    const kind = devMeta?.kind || mailOptions.subject || 'Email';
+    const otpLine = devMeta?.otpCode ? `Mã OTP     : ${devMeta.otpCode}` : `Nội dung   : ${mailOptions.text || '(trống)'}`;
+    console.info(
+      [
+        '',
+        '================ [DEV MAIL FALLBACK - CHƯA CẤU HÌNH SMTP/RESEND] ================',
+        `Loại       : ${kind}`,
+        `Người nhận : ${mailOptions.to}`,
+        otpLine,
+        '=================================================================================',
+        '',
+      ].join('\n'),
+    );
     return { skipped: true };
   }
 
@@ -83,7 +106,7 @@ async function sendMailWrapper(mailOptions) {
     }
   } catch (error) {
     logger.error('[MAIL_SERVICE] Lỗi hệ thống khi gửi Email', error);
-    return { skipped: false, error };
+    return { skipped: false, failed: true, error };
   }
 }
 
@@ -188,7 +211,7 @@ async function sendPasswordResetCode({ email, fullName, code }) {
                       </table>
 
                       <p class="email-text" style="margin: 0 0 12px 0; color: #4b5563; font-size: 15px; line-height: 24px;">
-                        Xin chào <strong style="color: #1f2937;">${fullName || 'bạn'}</strong>,
+                        Xin chào <strong style="color: #1f2937;">${escapeHtml(fullName || 'bạn')}</strong>,
                       </p>
 
                       <p class="email-text" style="margin: 0 0 28px 0; color: #4b5563; font-size: 15px; line-height: 24px;">
@@ -263,7 +286,7 @@ async function sendPasswordResetCode({ email, fullName, code }) {
     </body>
     </html>
   `
-  });
+  }, { kind: 'Đặt lại mật khẩu', otpCode: code });
 }
 
 async function sendEmailVerificationCode({ email, fullName, code }) {
@@ -363,7 +386,7 @@ async function sendEmailVerificationCode({ email, fullName, code }) {
                   </table>
 
                   <p class="email-text" style="margin: 0 0 28px 0; color: #4b5563; font-size: 15px; line-height: 24px;">
-                    Xin chào <strong style="color: #1f2937;">${fullName || 'bạn'}</strong>, hãy nhập mã bên dưới để kích hoạt tài khoản <strong style="color: #1f2937;">Inbox System</strong>.
+                    Xin chào <strong style="color: #1f2937;">${escapeHtml(fullName || 'bạn')}</strong>, hãy nhập mã bên dưới để kích hoạt tài khoản <strong style="color: #1f2937;">Inbox System</strong>.
                   </p>
 
                   <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 24px;">
@@ -433,7 +456,7 @@ async function sendEmailVerificationCode({ email, fullName, code }) {
 </body>
 </html>
   `
-  });
+  }, { kind: 'Xác thực Email', otpCode: code });
 }
 
 module.exports = {

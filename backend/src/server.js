@@ -7,12 +7,14 @@ const http = require('http')
 const app = require('./app')
 const { pool, testConnection } = require('./config/db')
 const { ensureConversationSchemaOnce } = require('./controllers/core/conversation.controller')
-const { initRealtime } = require('./realtime/socket')
+const { ensureUserProfileColumns } = require('./utils/userProfileColumns')
+const { initRealtime, getIO } = require('./realtime/socket')
 const { getAllowedOrigins } = require('./utils/allowedOrigins')
 const logger = require('./utils/logger')
 
 const port = Number(process.env.PORT || 4000)
 const server = http.createServer(app)
+let isShuttingDown = false
 
 async function ensureOptimalIndexes() {
   const connection = await pool.getConnection()
@@ -37,12 +39,57 @@ async function ensureOptimalIndexes() {
   }
 }
 
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return
+  isShuttingDown = true
+  logger.info(`Nhận tín hiệu ${signal}, đang dừng máy chủ an toàn...`)
+
+  const forceTimer = setTimeout(() => {
+    logger.error('Hết thời gian chờ dừng máy chủ an toàn, buộc thoát.')
+    process.exit(1)
+  }, 10000)
+  if (forceTimer.unref) forceTimer.unref()
+
+  try {
+    let io = null
+    try {
+      io = typeof getIO === 'function' ? getIO() : null
+    } catch {
+      io = null
+    }
+    if (io) {
+      await new Promise((resolve) => io.close(() => resolve()))
+    }
+    await new Promise((resolve) => server.close(() => resolve()))
+    await pool.end()
+    clearTimeout(forceTimer)
+    logger.info('Máy chủ đã dừng sạch sẽ.')
+    process.exit(0)
+  } catch (error) {
+    logger.error('Lỗi khi dừng máy chủ an toàn:', error)
+    process.exit(1)
+  }
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
+process.on('SIGINT', () => gracefulShutdown('SIGINT'))
+process.on('unhandledRejection', (reason) => {
+  logger.error('Unhandled Promise Rejection:', reason)
+})
+process.on('uncaughtException', (error) => {
+  logger.error('Uncaught Exception:', error)
+  gracefulShutdown('uncaughtException')
+})
+
 async function startServer() {
   try {
     await testConnection()
     logger.info('Kết nối cơ sở dữ liệu thành công.')
-    await ensureOptimalIndexes()
-    await ensureConversationSchemaOnce()
+    await ensureUserProfileColumns()
+    if (process.env.SKIP_STARTUP_DDL !== 'true') {
+      await ensureOptimalIndexes()
+      await ensureConversationSchemaOnce()
+    }
     initRealtime(server, getAllowedOrigins())
 
     server.listen(port, () => {

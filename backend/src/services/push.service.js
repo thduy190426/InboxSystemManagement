@@ -1,8 +1,10 @@
 const { createHash } = require('crypto')
 const webPush = require('web-push')
 const { pool } = require('../config/db')
+const logger = require('../utils/logger')
 
-let tableReady = false
+let tableReadyPromise = null
+let vapidConfiguredKey = null
 
 function getVapidConfig() {
   const publicKey = process.env.VAPID_PUBLIC_KEY || ''
@@ -15,7 +17,7 @@ function getVapidConfig() {
   return {
     publicKey,
     privateKey,
-    subject: process.env.VAPID_SUBJECT || 'mailto:duyhoangtran2006@gmail.com',
+    subject: process.env.VAPID_SUBJECT || 'mailto:noreply@inboxsystem.local',
   }
 }
 
@@ -26,33 +28,40 @@ function configureWebPush() {
     return null
   }
 
-  webPush.setVapidDetails(config.subject, config.publicKey, config.privateKey)
+  const cacheKey = `${config.subject}:${config.publicKey}`
+  if (vapidConfiguredKey !== cacheKey) {
+    webPush.setVapidDetails(config.subject, config.publicKey, config.privateKey)
+    vapidConfiguredKey = cacheKey
+  }
 
   return config
 }
 
 async function ensurePushSubscriptionsTable() {
-  if (tableReady) {
-    return
+  if (!tableReadyPromise) {
+    tableReadyPromise = pool
+      .execute(
+        `CREATE TABLE IF NOT EXISTS push_subscriptions (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          user_id BIGINT UNSIGNED NOT NULL,
+          endpoint TEXT NOT NULL,
+          endpoint_hash CHAR(64) NOT NULL,
+          p256dh_key TEXT NOT NULL,
+          auth_key TEXT NOT NULL,
+          user_agent VARCHAR(255) NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          UNIQUE KEY uq_push_subscriptions_endpoint (endpoint_hash),
+          INDEX idx_push_subscriptions_user (user_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+      )
+      .catch((error) => {
+        tableReadyPromise = null
+        throw error
+      })
   }
 
-  await pool.execute(
-    `CREATE TABLE IF NOT EXISTS push_subscriptions (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      user_id BIGINT UNSIGNED NOT NULL,
-      endpoint TEXT NOT NULL,
-      endpoint_hash CHAR(64) NOT NULL,
-      p256dh_key TEXT NOT NULL,
-      auth_key TEXT NOT NULL,
-      user_agent VARCHAR(255) NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      UNIQUE KEY uq_push_subscriptions_endpoint (endpoint_hash),
-      INDEX idx_push_subscriptions_user (user_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-  )
-
-  tableReady = true
+  await tableReadyPromise
 }
 
 function hashEndpoint(endpoint) {
@@ -131,26 +140,35 @@ async function sendWebPushToUsers(userIds, payload) {
     uniqueUserIds,
   )
 
-  await Promise.allSettled(
-    subscriptions.map(async (subscription) => {
-      try {
-        await webPush.sendNotification(
-          {
-            endpoint: subscription.endpoint,
-            keys: {
-              p256dh: subscription.p256dh_key,
-              auth: subscription.auth_key,
+  const BATCH_SIZE = 20
+  for (let i = 0; i < subscriptions.length; i += BATCH_SIZE) {
+    const batch = subscriptions.slice(i, i + BATCH_SIZE)
+    await Promise.allSettled(
+      batch.map(async (subscription) => {
+        try {
+          await webPush.sendNotification(
+            {
+              endpoint: subscription.endpoint,
+              keys: {
+                p256dh: subscription.p256dh_key,
+                auth: subscription.auth_key,
+              },
             },
-          },
-          JSON.stringify(payload),
-        )
-      } catch (error) {
-        if (error.statusCode === 404 || error.statusCode === 410) {
-          await removeFailedSubscription(subscription.endpoint)
+            JSON.stringify(payload),
+          )
+        } catch (error) {
+          if (error.statusCode === 404 || error.statusCode === 410) {
+            await removeFailedSubscription(subscription.endpoint)
+          } else {
+            logger.warn('[WEB_PUSH] Gửi thông báo thất bại:', {
+              statusCode: error?.statusCode,
+              message: error?.message,
+            })
+          }
         }
-      }
-    }),
-  )
+      }),
+    )
+  }
 }
 
 module.exports = {

@@ -56,9 +56,14 @@ function errorHandler(error, request, response, _next) {
   const statusCode = error.statusCode || 500
   logRequestError(error, request, statusCode)
 
+  const isProd = process.env.NODE_ENV === 'production'
+  const isServerError = statusCode >= 500
+
   response.status(statusCode).json({
-    message: error.message || 'Internal server error!',
-    details: error.details,
+    message: isProd && isServerError
+      ? 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau!'
+      : error.message || 'Internal server error!',
+    ...(isProd && isServerError ? {} : { details: error.details }),
   })
 }
 

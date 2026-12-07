@@ -1,12 +1,28 @@
 const { createHash } = require('crypto')
 const { pool } = require('../config/db')
+const { ensureUserProfileColumns } = require('../utils/userProfileColumns')
 
 const sessionCache = new Map()
-const CACHE_TTL = 30000 
+const CACHE_TTL = 30000
 const MAX_CACHE_SIZE = 1000
 
 function hashToken(token) {
   return createHash('sha256').update(token).digest('hex')
+}
+
+function invalidateTokenCache(rawToken) {
+  if (!rawToken) return
+  sessionCache.delete(hashToken(rawToken))
+}
+
+function invalidateUserSessionCache(userId) {
+  if (!userId) return
+  const targetId = Number(userId)
+  for (const [key, entry] of sessionCache.entries()) {
+    if (Number(entry?.user?.id) === targetId) {
+      sessionCache.delete(key)
+    }
+  }
 }
 
 async function authenticate(request, response, next) {
@@ -32,6 +48,8 @@ async function authenticate(request, response, next) {
       }
     }
 
+    await ensureUserProfileColumns()
+
     const [rows] = await pool.execute(
       `SELECT
         users.id,
@@ -48,6 +66,7 @@ async function authenticate(request, response, next) {
         AND user_sessions.expires_at > CURRENT_TIMESTAMP
         AND users.is_active = 1
         AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
       LIMIT 1`,
       [hashedToken],
     )
@@ -82,7 +101,7 @@ function requireAdmin(request, response, next) {
     })
   }
 
-  if (request.user.role !== 'admin') {
+  if (request.user.role !== 'admin' && request.user.role !== 'owner') {
     return response.status(403).json({
       message: 'Bạn không có quyền truy cập khu vực quản trị!',
     })
@@ -94,4 +113,6 @@ function requireAdmin(request, response, next) {
 module.exports = {
   authenticate,
   requireAdmin,
+  invalidateTokenCache,
+  invalidateUserSessionCache,
 }

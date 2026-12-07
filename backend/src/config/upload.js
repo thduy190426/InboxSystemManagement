@@ -1,6 +1,11 @@
+const crypto = require('crypto')
+const fs = require('fs')
+const path = require('path')
 const multer = require('multer')
 const { v2: cloudinary } = require('cloudinary')
+const logger = require('../utils/logger')
 
+const LOCAL_UPLOADS_DIR = path.resolve(__dirname, '..', '..', 'uploads')
 const avatarStorage = multer.memoryStorage()
 const messageStorage = multer.memoryStorage()
 const MESSAGE_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024
@@ -12,6 +17,74 @@ cloudinary.config({
   secure: true,
 })
 
+const MIME_EXTENSION_MAP = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/avif': '.avif',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+  'audio/mpeg': '.mp3',
+  'audio/mp4': '.m4a',
+  'audio/ogg': '.ogg',
+  'audio/wav': '.wav',
+  'audio/webm': '.webm',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'text/csv': '.csv',
+  'application/zip': '.zip',
+  'application/x-rar-compressed': '.rar',
+}
+
+function isCloudinaryConfigured() {
+  return Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_API_KEY &&
+      process.env.CLOUDINARY_API_SECRET,
+  )
+}
+
+function shouldUseLocalUploadFallback() {
+  return !isCloudinaryConfigured() && process.env.NODE_ENV !== 'production'
+}
+
+function sanitizeFolderSegment(folderName) {
+  const cleaned = String(folderName || 'misc')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+  return cleaned || 'misc'
+}
+
+function resolveSafeExtension(file) {
+  const rawExt = path.extname(String(file?.originalname || '')).toLowerCase()
+  if (
+    rawExt &&
+    /^\.[a-z0-9]{1,8}$/.test(rawExt) &&
+    !BLOCKED_EXECUTABLE_EXT_PATTERN.test(`file${rawExt}`)
+  ) {
+    return rawExt
+  }
+  return MIME_EXTENSION_MAP[String(file?.mimetype || '').toLowerCase()] || '.bin'
+}
+
+function getLocalPublicBaseUrl(request) {
+  const explicitOrigin = String(process.env.PUBLIC_API_ORIGIN || '').trim().replace(/\/+$/, '')
+  if (explicitOrigin) {
+    return explicitOrigin
+  }
+  if (request && typeof request.get === 'function') {
+    const host = request.get('host')
+    if (host) {
+      return `${request.protocol || 'http'}://${host}`
+    }
+  }
+  const port = Number(process.env.PORT || 4000)
+  return `http://127.0.0.1:${port}`
+}
+
 function getCloudinaryFolder(folderName) {
   const rootFolder = process.env.CLOUDINARY_ROOT_FOLDER || 'inbox-system-management'
 
@@ -19,20 +92,34 @@ function getCloudinaryFolder(folderName) {
 }
 
 function assertCloudinaryConfigured() {
-  if (
-    !process.env.CLOUDINARY_CLOUD_NAME ||
-    !process.env.CLOUDINARY_API_KEY ||
-    !process.env.CLOUDINARY_API_SECRET
-  ) {
+  if (!isCloudinaryConfigured()) {
     const error = new Error('Cloudinary chưa được cấu hình. Vui lòng kiểm tra biến môi trường!')
     error.statusCode = 500
     throw error
   }
 }
 
+const ALLOWED_RASTER_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+])
+
+const BLOCKED_EXECUTABLE_EXT_PATTERN =
+  /\.(exe|bat|cmd|com|msi|sh|bash|ps1|vbs|js|mjs|cjs|html?|xhtml|svg|php|phtml|jar|scr|dll)$/i
+
 function imageFileFilter(_request, file, callback) {
-  if (!file.mimetype.startsWith('image/')) {
-    callback(new Error('Chỉ hỗ trợ upload file ảnh!'))
+  const originalName = String(file.originalname || '').toLowerCase()
+  if (
+    !ALLOWED_RASTER_IMAGE_MIMES.has(file.mimetype) ||
+    BLOCKED_EXECUTABLE_EXT_PATTERN.test(originalName)
+  ) {
+    const error = new Error('Chỉ hỗ trợ upload file ảnh hợp lệ (JPG, PNG, GIF, WEBP, AVIF)!')
+    error.statusCode = 422
+    callback(error)
     return
   }
 
@@ -41,22 +128,87 @@ function imageFileFilter(_request, file, callback) {
 
 function messageFileFilter(_request, file, callback) {
   const originalName = String(file.originalname || '').toLowerCase()
+  if (BLOCKED_EXECUTABLE_EXT_PATTERN.test(originalName) || file.mimetype === 'image/svg+xml') {
+    const error = new Error('Định dạng tệp không được phép tải lên vì lý do bảo mật!')
+    error.statusCode = 422
+    callback(error)
+    return
+  }
+
   const hasSupportedMessageExtension =
-    /\.(jpe?g|png|gif|webp|avif|mp3|m4a|ogg|wav|webm|mp4|mov|m4v)$/i.test(originalName)
-  if (
-    !file.mimetype.startsWith('image/') &&
-    !file.mimetype.startsWith('audio/') &&
-    !file.mimetype.startsWith('video/') &&
-    !hasSupportedMessageExtension
-  ) {
-    callback(new Error('Chỉ hỗ trợ gửi ảnh, tin nhắn thoại hoặc video trong cuộc trò chuyện!'))
+    /\.(jpe?g|png|gif|webp|avif|mp3|m4a|ogg|wav|webm|mp4|mov|m4v|pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar)$/i.test(originalName)
+  const hasSupportedMime =
+    ALLOWED_RASTER_IMAGE_MIMES.has(file.mimetype) ||
+    file.mimetype.startsWith('audio/') ||
+    file.mimetype.startsWith('video/') ||
+    file.mimetype === 'application/pdf' ||
+    file.mimetype === 'text/plain' ||
+    file.mimetype === 'text/csv' ||
+    file.mimetype === 'application/zip' ||
+    file.mimetype === 'application/x-rar-compressed' ||
+    file.mimetype.includes('officedocument') ||
+    file.mimetype === 'application/msword' ||
+    file.mimetype === 'application/vnd.ms-excel' ||
+    file.mimetype === 'application/vnd.ms-powerpoint'
+
+  if (!hasSupportedMime || !hasSupportedMessageExtension) {
+    const error = new Error('Chỉ hỗ trợ gửi ảnh, âm thanh, video hoặc tài liệu hợp lệ trong cuộc trò chuyện!')
+    error.statusCode = 422
+    callback(error)
     return
   }
 
   callback(null, true)
 }
 
-function uploadBufferToCloudinary(file, options) {
+async function uploadBufferToLocalDisk(file, options = {}) {
+  const safeFolder = sanitizeFolderSegment(options.folder)
+  const targetDir = path.resolve(LOCAL_UPLOADS_DIR, safeFolder)
+  if (!targetDir.startsWith(LOCAL_UPLOADS_DIR)) {
+    const error = new Error('Đường dẫn lưu trữ tệp cục bộ không hợp lệ!')
+    error.statusCode = 400
+    throw error
+  }
+
+  await fs.promises.mkdir(targetDir, { recursive: true })
+
+  const ext = resolveSafeExtension(file)
+  const filename = `${Date.now()}-${crypto.randomUUID().slice(0, 12)}${ext}`
+  const targetPath = path.join(targetDir, filename)
+  const buffer = Buffer.isBuffer(file?.buffer) ? file.buffer : Buffer.from(file?.buffer || [])
+
+  await fs.promises.writeFile(targetPath, buffer)
+
+  const relativePath = `${safeFolder}/${filename}`
+  const publicUrl = `${getLocalPublicBaseUrl(options.request)}/uploads/${relativePath}`
+  const mime = String(file?.mimetype || '').toLowerCase()
+  const inferredResourceType =
+    options.resourceType && options.resourceType !== 'auto'
+      ? options.resourceType
+      : mime.startsWith('image/')
+        ? 'image'
+        : mime.startsWith('video/') || mime.startsWith('audio/')
+          ? 'video'
+          : 'raw'
+
+  logger.info(`[LOCAL_UPLOAD] Đã lưu tệp cục bộ tại backend/uploads/${relativePath}`)
+
+  return {
+    public_id: `local/${relativePath}`,
+    resource_type: inferredResourceType,
+    secure_url: publicUrl,
+    url: publicUrl,
+    format: ext.replace(/^\./, '') || null,
+    bytes: buffer.length || file?.size || 0,
+    storage: 'local',
+  }
+}
+
+function uploadBufferToCloudinary(file, options = {}) {
+  if (shouldUseLocalUploadFallback()) {
+    return uploadBufferToLocalDisk(file, options)
+  }
+
   assertCloudinaryConfigured()
 
   return new Promise((resolve, reject) => {
@@ -90,7 +242,10 @@ function cloudinaryUploadMiddleware(options) {
     }
 
     try {
-      const result = await uploadBufferToCloudinary(request.file, options)
+      const result = await uploadBufferToCloudinary(request.file, {
+        ...options,
+        request,
+      })
 
       request.file.cloudinary = {
         publicId: result.public_id,
@@ -160,8 +315,12 @@ const backgroundUpload = {
 }
 
 module.exports = {
+  LOCAL_UPLOADS_DIR,
+  isCloudinaryConfigured,
+  shouldUseLocalUploadFallback,
   avatarUpload,
   messageUpload,
   backgroundUpload,
   uploadBufferToCloudinary,
+  uploadBufferToLocalDisk,
 }

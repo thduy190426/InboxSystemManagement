@@ -4,6 +4,65 @@ const { pool } = require('../../config/db')
 const { emitToUsers } = require('../../realtime/socket')
 const { validateChangePasswordPayload } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
+
+let userReportsTablePromise = null
+
+async function ensureUserReportsTable() {
+  if (!userReportsTablePromise) {
+    userReportsTablePromise = pool
+      .execute(
+        `CREATE TABLE IF NOT EXISTS user_reports (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          reporter_id BIGINT UNSIGNED NOT NULL,
+          reported_user_id BIGINT UNSIGNED NOT NULL,
+          reason VARCHAR(120) NOT NULL,
+          notes VARCHAR(500) NULL,
+          status ENUM('pending', 'reviewed', 'dismissed') NOT NULL DEFAULT 'pending',
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_user_reports_reported (reported_user_id, created_at),
+          INDEX idx_user_reports_status (status, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+      )
+      .catch((error) => {
+        userReportsTablePromise = null
+        throw error
+      })
+  }
+  await userReportsTablePromise
+}
+
+async function updateUserPresenceFromSessions(userId) {
+  const [rows] = await pool.execute(
+    `SELECT COUNT(*) AS active_count
+     FROM user_sessions
+     WHERE user_id = ?
+       AND revoked_at IS NULL
+       AND expires_at > CURRENT_TIMESTAMP`,
+    [userId],
+  )
+  const hasActive = Number(rows[0]?.active_count || 0) > 0
+  if (!hasActive) {
+    await pool.execute(
+      `UPDATE users
+       SET presence = 'offline',
+         last_seen_at = CURRENT_TIMESTAMP,
+         online_since = NULL,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [userId],
+    )
+    const [contactRows] = await pool.execute(
+      `SELECT contact_user_id AS user_id FROM contacts WHERE owner_user_id = ? AND status = 'accepted'`,
+      [userId],
+    )
+    emitToUsers(
+      contactRows.map((row) => Number(row.user_id)),
+      'presence:changed',
+      { userId: String(userId), presence: 'offline' },
+    )
+  }
+}
 
 function toPublicUser(row) {
   return {
@@ -502,6 +561,8 @@ async function changePassword(request, response, next) {
       )
     }
 
+    invalidateUserSessionCache(request.user.id)
+
     response.json({
       message: 'Đổi mật khẩu thành công!',
     })
@@ -587,6 +648,7 @@ async function revokeSession(request, response, next) {
         WHERE id = ? AND user_id = ?`,
         [sessionId, request.user.id],
       )
+      invalidateUserSessionCache(request.user.id)
       await updateUserPresenceFromSessions(request.user.id)
     }
 
@@ -622,6 +684,7 @@ async function revokeOtherSessions(request, response, next) {
       [request.user.id, refreshTokenHash],
     )
 
+    invalidateUserSessionCache(request.user.id)
     await updateUserPresenceFromSessions(request.user.id)
 
     response.json({
@@ -697,7 +760,18 @@ async function deleteAccount(request, response, next) {
       WHERE user_id = ? AND revoked_at IS NULL`,
       [request.user.id],
     )
+    try {
+      await connection.execute(`DELETE FROM push_subscriptions WHERE user_id = ?`, [request.user.id])
+    } catch {
+      // push_subscriptions may not exist yet on fresh DB
+    }
+    try {
+      await connection.execute(`DELETE FROM e2ee_devices WHERE user_id = ?`, [request.user.id])
+    } catch {
+      // ignore if E2EE table absent
+    }
     await connection.commit()
+    invalidateUserSessionCache(request.user.id)
 
     response.json({
       message: 'Tài khoản đã được xoá!',
@@ -712,8 +786,11 @@ async function deleteAccount(request, response, next) {
 
 async function deactivateAccount(request, response, next) {
   const connection = await pool.getConnection()
+  let committed = false
+  let inTransaction = false
 
   try {
+    await ensureUserProfileColumns()
     const user = await getUserPasswordRecord(request.user.id)
 
     if (!user) {
@@ -722,27 +799,31 @@ async function deactivateAccount(request, response, next) {
       })
     }
 
-    const validation = validateDeactivateAccountPayload(request.body)
+    const hasPassword = Boolean(user.password_hash)
+    if (hasPassword) {
+      const validation = validateDeactivateAccountPayload(request.body)
 
-    if (!validation.isValid) {
-      return response.status(422).json({
-        message: 'Dữ liệu xác nhận vô hiệu hoá tài khoản không hợp lệ!',
-        errors: validation.errors,
-      })
-    }
+      if (!validation.isValid) {
+        return response.status(422).json({
+          message: 'Dữ liệu xác nhận vô hiệu hoá tài khoản không hợp lệ!',
+          errors: validation.errors,
+        })
+      }
 
-    const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
+      const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
 
-    if (!isPasswordValid) {
-      return response.status(401).json({
-        message: 'Mật khẩu hiện tại không đúng!',
-        errors: {
-          password: 'Mật khẩu hiện tại không đúng!',
-        },
-      })
+      if (!isPasswordValid) {
+        return response.status(401).json({
+          message: 'Mật khẩu hiện tại không đúng!',
+          errors: {
+            password: 'Mật khẩu hiện tại không đúng!',
+          },
+        })
+      }
     }
 
     await connection.beginTransaction()
+    inTransaction = true
     await connection.execute(
       `UPDATE users
       SET
@@ -760,31 +841,79 @@ async function deactivateAccount(request, response, next) {
       [request.user.id],
     )
     await connection.commit()
+    committed = true
+    inTransaction = false
+    invalidateUserSessionCache(request.user.id)
 
-    const [contactRows] = await pool.execute(
-      `SELECT contact_user_id AS user_id
-      FROM contacts
-      WHERE owner_user_id = ? AND status = 'accepted'`,
-      [request.user.id],
-    )
+    try {
+      const [contactRows] = await pool.execute(
+        `SELECT contact_user_id AS user_id
+        FROM contacts
+        WHERE owner_user_id = ? AND status = 'accepted'`,
+        [request.user.id],
+      )
 
-    emitToUsers(
-      contactRows.map((row) => Number(row.user_id)),
-      'presence:changed',
-      {
-        userId: String(request.user.id),
-        presence: 'offline',
-      },
-    )
+      emitToUsers(
+        contactRows.map((row) => Number(row.user_id)),
+        'presence:changed',
+        {
+          userId: String(request.user.id),
+          presence: 'offline',
+        },
+      )
+    } catch {
+      // Presence broadcast failure must not fail an already-committed deactivation
+    }
 
     response.json({
       message: 'Tài khoản của bạn đã được vô hiệu hoá tạm thời!',
     })
   } catch (error) {
-    await connection.rollback()
+    if (inTransaction && !committed) {
+      await connection.rollback()
+    }
     next(error)
   } finally {
     connection.release()
+  }
+}
+
+async function reportUser(request, response, next) {
+  try {
+    await ensureUserReportsTable()
+    const rawTarget = String(request.params.userId || '').trim()
+    const reason = String(request.body?.reason || '').trim().slice(0, 120)
+    const notes = String(request.body?.notes || '').trim().slice(0, 500) || null
+
+    if (!rawTarget || !reason) {
+      return response.status(422).json({
+        message: 'Vui lòng cung cấp lý do báo cáo người dùng!',
+      })
+    }
+
+    const isNumeric = /^\d+$/.test(rawTarget)
+    const [targetRows] = await pool.execute(
+      `SELECT id FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND deleted_at IS NULL LIMIT 1`,
+      [isNumeric ? Number(rawTarget) : rawTarget],
+    )
+    const target = targetRows[0]
+    if (!target || Number(target.id) === Number(request.user.id)) {
+      return response.status(404).json({
+        message: 'Không tìm thấy người dùng hợp lệ để báo cáo!',
+      })
+    }
+
+    await pool.execute(
+      `INSERT INTO user_reports (reporter_id, reported_user_id, reason, notes)
+       VALUES (?, ?, ?, ?)`,
+      [request.user.id, target.id, reason, notes],
+    )
+
+    response.status(201).json({
+      message: 'Cảm ơn bạn, báo cáo đã được gửi tới đội ngũ quản trị viên.',
+    })
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -794,6 +923,7 @@ module.exports = {
   deleteAccount,
   getProfile,
   listSessions,
+  reportUser,
   revokeOtherSessions,
   revokeSession,
   updateAvatar,

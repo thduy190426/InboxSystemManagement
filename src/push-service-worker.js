@@ -1,8 +1,9 @@
 import { precacheAndRoute } from 'workbox-precaching'
+import localforage from 'localforage'
 
 precacheAndRoute(self.__WB_MANIFEST)
 
-importScripts('https://unpkg.com/localforage@1.10.0/dist/localforage.min.js')
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
@@ -52,7 +53,6 @@ async function syncMessages() {
       }
 
       try {
-        const API_BASE_URL = 'http://127.0.0.1:4000/api'
         const response = await fetch(`${API_BASE_URL}/conversations/${item.conversationId}/messages`, {
           method: 'POST',
           headers,
@@ -92,8 +92,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body || '',
-      icon: payload.icon || '/MessageIcon.jpg',
-      badge: payload.badge || '/MessageIcon.jpg',
+      icon: payload.icon || '/Favicon.png',
+      badge: payload.badge || '/Favicon.png',
       tag: payload.tag || 'inbox-notification',
       data: {
         url: payload.url || '/',

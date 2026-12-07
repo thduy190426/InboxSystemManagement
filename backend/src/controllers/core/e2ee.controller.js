@@ -38,6 +38,10 @@ async function uploadKeys(req, res, next) {
       )
 
       if (Array.isArray(oneTimePreKeys) && oneTimePreKeys.length > 0) {
+        if (oneTimePreKeys.length > 200) {
+          await connection.rollback()
+          return res.status(400).json({ error: 'Too many one-time prekeys (max 200)' })
+        }
         await connection.execute(
           `DELETE FROM e2ee_onetime_prekeys WHERE user_id = ? AND device_id = ?`,
           [userId, deviceId]
@@ -46,6 +50,10 @@ async function uploadKeys(req, res, next) {
         const values = []
         const placeholders = []
         for (const preKey of oneTimePreKeys) {
+          if (preKey?.keyId === undefined || typeof preKey?.publicKey !== 'string') {
+            await connection.rollback()
+            return res.status(400).json({ error: 'Invalid preKey entry' })
+          }
           placeholders.push('(?, ?, ?, ?)')
           values.push(userId, deviceId, preKey.keyId, preKey.publicKey)
         }
@@ -71,43 +79,62 @@ async function uploadKeys(req, res, next) {
 }
 
 async function fetchKeys(req, res, next) {
+  const connection = await pool.getConnection()
   try {
-    const targetUserId = req.params.userId
-    const [devices] = await pool.execute(
+    const rawTarget = String(req.params.userId || '').trim()
+    const isNumeric = /^\d+$/.test(rawTarget)
+    const [targetUsers] = await connection.execute(
+      `SELECT id FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND is_active = 1 AND deleted_at IS NULL LIMIT 1`,
+      [isNumeric ? Number(rawTarget) : rawTarget],
+    )
+    const targetUserId = targetUsers[0]?.id
+    if (!targetUserId) {
+      return res.status(404).json({ error: 'Target user not found' })
+    }
+
+    const [blockRows] = await connection.execute(
+      `SELECT 1 FROM contacts
+       WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+         AND status = 'blocked'
+       LIMIT 1`,
+      [req.user.id, targetUserId, targetUserId, req.user.id],
+    )
+    if (blockRows[0]) {
+      return res.status(403).json({ error: 'Cannot fetch keys for blocked user' })
+    }
+
+    await connection.beginTransaction()
+    const [devices] = await connection.execute(
       `SELECT device_id, registration_id
        FROM e2ee_devices
        WHERE user_id = ?
        ORDER BY last_seen_at DESC
        LIMIT 1`,
-      [targetUserId]
+      [targetUserId],
     )
 
     if (devices.length === 0) {
+      await connection.rollback()
       return res.status(404).json({ error: 'Target user has no registered E2EE devices' })
     }
 
     const device = devices[0]
 
-    const [
-      [identityKeys],
-      [signedPreKeys],
-      [oneTimePreKeys],
-    ] = await Promise.all([
-      pool.execute(
-        `SELECT identity_key FROM e2ee_identity_keys WHERE user_id = ? AND device_id = ?`,
-        [targetUserId, device.device_id]
-      ),
-      pool.execute(
-        `SELECT key_id, public_key, signature FROM e2ee_signed_prekeys WHERE user_id = ? AND device_id = ? ORDER BY created_at DESC LIMIT 1`,
-        [targetUserId, device.device_id]
-      ),
-      pool.execute(
-        `SELECT key_id, public_key FROM e2ee_onetime_prekeys WHERE user_id = ? AND device_id = ? LIMIT 1`,
-        [targetUserId, device.device_id]
-      ),
-    ])
+    const [identityKeys] = await connection.execute(
+      `SELECT identity_key FROM e2ee_identity_keys WHERE user_id = ? AND device_id = ?`,
+      [targetUserId, device.device_id],
+    )
+    const [signedPreKeys] = await connection.execute(
+      `SELECT key_id, public_key, signature FROM e2ee_signed_prekeys WHERE user_id = ? AND device_id = ? ORDER BY created_at DESC LIMIT 1`,
+      [targetUserId, device.device_id],
+    )
+    const [oneTimePreKeys] = await connection.execute(
+      `SELECT key_id, public_key FROM e2ee_onetime_prekeys WHERE user_id = ? AND device_id = ? LIMIT 1 FOR UPDATE`,
+      [targetUserId, device.device_id],
+    )
 
     if (identityKeys.length === 0 || signedPreKeys.length === 0) {
+      await connection.rollback()
       return res.status(404).json({ error: 'Incomplete key bundle for target user' })
     }
 
@@ -117,32 +144,40 @@ async function fetchKeys(req, res, next) {
       signedPreKey: {
         keyId: signedPreKeys[0].key_id,
         publicKey: signedPreKeys[0].public_key,
-        signature: signedPreKeys[0].signature
+        signature: signedPreKeys[0].signature,
       },
       preKey: oneTimePreKeys.length > 0 ? {
         keyId: oneTimePreKeys[0].key_id,
-        publicKey: oneTimePreKeys[0].public_key
-      } : null
+        publicKey: oneTimePreKeys[0].public_key,
+      } : null,
     }
 
     if (oneTimePreKeys.length > 0) {
-      await pool.execute(
+      await connection.execute(
         `DELETE FROM e2ee_onetime_prekeys WHERE user_id = ? AND device_id = ? AND key_id = ?`,
-        [targetUserId, device.device_id, oneTimePreKeys[0].key_id]
+        [targetUserId, device.device_id, oneTimePreKeys[0].key_id],
       )
     }
+
+    await connection.commit()
 
     res.json({
       devices: [
         {
           deviceId: device.device_id,
-          ...bundle
-        }
-      ]
+          ...bundle,
+        },
+      ],
     })
-
   } catch (error) {
+    try {
+      await connection.rollback()
+    } catch {
+      // ignore rollback errors
+    }
     next(error)
+  } finally {
+    connection.release()
   }
 }
 
