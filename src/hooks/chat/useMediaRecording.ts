@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export function useMediaRecording() {
   const [recordingKind, setRecordingKind] = useState<'audio' | 'video' | null>(null)
@@ -14,6 +14,34 @@ export function useMediaRecording() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const recordingTimerRef = useRef<number | null>(null)
   const videoPreviewRef = useRef<HTMLVideoElement>(null)
+  const recordedMediaUrlRef = useRef('')
+
+  useEffect(() => {
+    recordedMediaUrlRef.current = recordedMediaUrl
+  }, [recordedMediaUrl])
+
+  useEffect(() => {
+    if (recordingKind === 'video' && videoPreviewRef.current && recordingStreamRef.current) {
+      videoPreviewRef.current.srcObject = recordingStreamRef.current
+    }
+  }, [recordingKind])
+
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current) {
+        window.clearInterval(recordingTimerRef.current)
+      }
+      if (mediaRecorderRef.current?.state === 'recording') {
+        mediaRecorderRef.current.onstop = null
+        mediaRecorderRef.current.stop()
+      }
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
+      recordingStreamRef.current = null
+      if (recordedMediaUrlRef.current) {
+        URL.revokeObjectURL(recordedMediaUrlRef.current)
+      }
+    }
+  }, [])
 
   const clearRecordedMedia = useCallback(() => {
     if (recordedMediaUrl) {

@@ -3,6 +3,7 @@ import { Reply, X, Mic, Video, Send, Loader2, MapPin, PieChart, Image, Smile, Se
 import { useMediaRecording } from '../../hooks/chat/useMediaRecording'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
 import { useTranslation } from 'react-i18next'
+import { useTheme } from '../providers/ThemeProvider'
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
@@ -13,19 +14,29 @@ export type MessageInputProps = {
 
 export function MessageInput({}: MessageInputProps) {
   const { t } = useTranslation('panels')
+  const { theme: appTheme } = useTheme()
   const {
     onSubmit, replyingTo, getReplyAuthorLabel, getReplyText, onCancelReply,
-    isUploadingAttachment, locationError, attachmentError, isBlocked, mentionSuggestions,
-    insertMention, handleAttachmentChange, handleDraftChange, activeConversation, draft,
+    isUploadingAttachment, locationError, attachmentError, isBlocked, isSendRestrictedByGroup, mentionSuggestions,
+    insertMention, handleAttachmentChange, addFilesToPendingAttachments, handleDraftChange, activeConversation, draft,
     isComposerEmojiOpen, setIsGifPickerOpen, setIsComposerEmojiOpen, handleSendComposerEmoji,
     isGifPickerOpen, gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
     isSharingLocation, handleShareLocation, setIsPollModalOpen, onUploadAttachment,
     onSpawnReaction, onSendQuickEmoji, onSendSticker
   } = useChatInput()
+  const isComposerDisabled = Boolean(isBlocked || isSendRestrictedByGroup)
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false)
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false)
   const [stickerPacks, setStickerPacks] = useState<import('../../services/api/stickerApi').StickerPack[]>([])
   const emojiWrapRef = useRef<HTMLSpanElement>(null)
+  const moreWrapRef = useRef<HTMLSpanElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (!draft && textareaRef.current) {
+      textareaRef.current.style.height = 'auto'
+    }
+  }, [draft])
 
   useEffect(() => {
     if (!isComposerEmojiOpen) return
@@ -54,6 +65,32 @@ export function MessageInput({}: MessageInputProps) {
   }, [isComposerEmojiOpen, setIsComposerEmojiOpen])
 
   useEffect(() => {
+    if (!isMoreActionsOpen) return
+
+    function handlePointerDownOutside(event: MouseEvent | TouchEvent) {
+      if (moreWrapRef.current && !moreWrapRef.current.contains(event.target as Node)) {
+        setIsMoreActionsOpen(false)
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsMoreActionsOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDownOutside)
+    document.addEventListener('touchstart', handlePointerDownOutside)
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDownOutside)
+      document.removeEventListener('touchstart', handlePointerDownOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isMoreActionsOpen])
+
+  useEffect(() => {
     import('../../services/api/stickerApi').then(api => {
       api.fetchStickerPacks().then(setStickerPacks).catch(() => {})
     })
@@ -65,6 +102,7 @@ export function MessageInput({}: MessageInputProps) {
     recordedMediaUrl,
     recordedMediaFile,
     recordedMediaKind,
+    videoPreviewRef,
     startMediaRecording,
     stopMediaRecording,
     cancelMediaRecording,
@@ -97,6 +135,14 @@ export function MessageInput({}: MessageInputProps) {
     }
   }
 
+  function handleQuickEmojiPointerCancel() {
+    if (holdIntervalRef.current !== null) {
+      clearInterval(holdIntervalRef.current)
+      holdIntervalRef.current = null
+      setIsHoldingEmoji(false)
+    }
+  }
+
   function closeSecondaryPickers() {
     setIsGifPickerOpen(false)
     setIsStickerPickerOpen(false)
@@ -109,8 +155,12 @@ export function MessageInput({}: MessageInputProps) {
       clearRecordedMedia()
       return
     }
-    await onUploadAttachment(recordedMediaFile)
-    clearRecordedMedia()
+    try {
+      await onUploadAttachment(recordedMediaFile)
+      clearRecordedMedia()
+    } catch {
+      // Keep recorded media so user can retry sending
+    }
   }
 
   return (
@@ -150,6 +200,15 @@ export function MessageInput({}: MessageInputProps) {
         ) : null}
         {recordingKind ? (
           <div className="recording-status">
+            {recordingKind === 'video' ? (
+              <video
+                ref={videoPreviewRef}
+                autoPlay
+                muted
+                playsInline
+                className="recording-live-video-preview"
+              />
+            ) : null}
             <span />
             <strong>{recordingKind === 'video' ? 'Video' : 'Audio'} {formatRecordingDuration(recordingDuration)}</strong>
             <button onClick={cancelMediaRecording} title={t('recordingCancelTitle')} type="button">
@@ -165,6 +224,8 @@ export function MessageInput({}: MessageInputProps) {
           <span className="composer-error">{attachmentError}</span>
         ) : isBlocked ? (
           <span className="composer-error">{t('blockedUser')}</span>
+        ) : isSendRestrictedByGroup ? (
+          <span className="composer-error">{t('onlyAdminsCanSendNotice', { defaultValue: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn.' })}</span>
         ) : null}
         {mentionSuggestions.length > 0 ? (
           <div className="mention-suggestions">
@@ -186,22 +247,65 @@ export function MessageInput({}: MessageInputProps) {
             <Image size={20} />
             <input
               aria-label={t('attachFileAria')}
-              accept="image/*,audio/*,video/*"
-              disabled={isBlocked || isUploadingAttachment}
+              accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar"
+              disabled={isComposerDisabled || isUploadingAttachment}
               multiple
               onChange={handleAttachmentChange}
               type="file"
             />
           </label>
           <label className="composer-input">
-            <input
+            <textarea
+              ref={textareaRef}
               aria-label={t('messageInputAria')}
-              disabled={isBlocked}
-              onChange={handleDraftChange}
+              disabled={isComposerDisabled}
+              onChange={(event) => {
+                handleDraftChange(event)
+                event.target.style.height = 'auto'
+                event.target.style.height = `${Math.min(event.target.scrollHeight, 128)}px`
+              }}
+              onPaste={(event) => {
+                if (isComposerDisabled || isUploadingAttachment) return
+                const items = event.clipboardData?.items
+                if (!items) return
+                const pastedFiles: File[] = []
+                for (let i = 0; i < items.length; i += 1) {
+                  const item = items[i]
+                  if (item.kind === 'file') {
+                    const file = item.getAsFile()
+                    if (file) pastedFiles.push(file)
+                  }
+                }
+                if (pastedFiles.length > 0 && addFilesToPendingAttachments) {
+                  event.preventDefault()
+                  addFilesToPendingAttachments(pastedFiles)
+                }
+              }}
               onFocus={() => {
                 setIsComposerEmojiOpen(false)
               }}
-              placeholder={isBlocked ? t('blockedPlaceholder') : t('messagePlaceholder', { name: activeConversation.name })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  if (draft.trim() && !isComposerDisabled && !isUploadingAttachment) {
+                    event.currentTarget.form?.requestSubmit()
+                    event.currentTarget.style.height = 'auto'
+                  }
+                }
+                if (event.key === 'Escape') {
+                  setIsComposerEmojiOpen(false)
+                  setIsStickerPickerOpen(false)
+                  setIsMoreActionsOpen(false)
+                }
+              }}
+              placeholder={
+                isBlocked
+                  ? t('blockedPlaceholder')
+                  : isSendRestrictedByGroup
+                    ? t('onlyAdminsCanSendPlaceholder', { defaultValue: 'Chỉ Quản trị viên mới có thể nhắn tin...' })
+                    : t('messagePlaceholder', { name: activeConversation.name })
+              }
+              rows={1}
               value={draft}
             />
           </label>
@@ -216,7 +320,7 @@ export function MessageInput({}: MessageInputProps) {
           >
             <button
               className={isComposerEmojiOpen ? 'icon-button composer-extra is-active' : 'icon-button composer-extra'}
-              disabled={isBlocked || isUploadingAttachment}
+              disabled={isComposerDisabled || isUploadingAttachment}
               onClick={() => {
                 closeSecondaryPickers()
                 setIsMoreActionsOpen(false)
@@ -234,12 +338,24 @@ export function MessageInput({}: MessageInputProps) {
                     emojiStyle={'native' as EmojiStyle}
                     height={360}
                     lazyLoadEmojis
-                    onEmojiClick={handleSendComposerEmoji}
+                    onEmojiClick={(emojiData) => {
+                      const el = textareaRef.current
+                      const start = el?.selectionStart ?? draft.length
+                      const end = el?.selectionEnd ?? draft.length
+                      handleSendComposerEmoji(emojiData, start, end)
+                      window.requestAnimationFrame(() => {
+                        if (el) {
+                          el.focus()
+                          const nextPos = start + emojiData.emoji.length
+                          el.setSelectionRange(nextPos, nextPos)
+                        }
+                      })
+                    }}
                     previewConfig={{ showPreview: false }}
                     searchPlaceHolder={t('emojiSearchPlaceholder')}
                     skinTonesDisabled
-                    theme={'light' as Theme}
-                    width={320}
+                    theme={appTheme as Theme}
+                    width={typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 28) : 320}
                   />
                 </Suspense>
               </span>
@@ -267,13 +383,21 @@ export function MessageInput({}: MessageInputProps) {
           )}
           {!draft.trim() ? (
             <button
+              aria-label={t('quickSendTitle')}
               className={`quick-emoji-button ${isHoldingEmoji ? 'is-holding' : ''}`}
               disabled={isBlocked || isUploadingAttachment}
               type="button"
               title={t('quickSendTitle')}
               onPointerDown={handleQuickEmojiPointerDown}
               onPointerUp={handleQuickEmojiPointerUp}
-              onPointerLeave={handleQuickEmojiPointerUp}
+              onPointerCancel={handleQuickEmojiPointerCancel}
+              onPointerLeave={handleQuickEmojiPointerCancel}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onSendQuickEmoji?.(quickEmoji)
+                }
+              }}
               onContextMenu={e => e.preventDefault()}
             >
               <span className="quick-emoji-icon">{quickEmoji}</span>
@@ -289,7 +413,7 @@ export function MessageInput({}: MessageInputProps) {
             </button>
           )}
           {!recordingKind ? (
-            <span className="composer-more-wrap">
+            <span className="composer-more-wrap" ref={moreWrapRef}>
               <button
                 className={isMoreActionsOpen ? 'icon-button composer-extra is-active' : 'icon-button composer-extra'}
                 disabled={isBlocked || isUploadingAttachment}
@@ -430,7 +554,7 @@ export function MessageInput({}: MessageInputProps) {
                     <span className="composer-sticker-picker">
                       <div className="sticker-packs-header">
                         {stickerPacks.map(pack => (
-                          <img key={pack.id} src={pack.icon} alt={pack.name} className="sticker-pack-icon" title={pack.name} />
+                          <img key={pack.id} src={pack.icon} alt={pack.name} className="sticker-pack-icon" title={pack.name} loading="lazy" decoding="async" />
                         ))}
                       </div>
                       <div className="sticker-packs-body">
@@ -439,17 +563,25 @@ export function MessageInput({}: MessageInputProps) {
                             <div className="sticker-pack-title">{pack.name}</div>
                             <div className="sticker-grid">
                               {pack.stickers.map(sticker => (
-                                <img
+                                <button
                                   key={sticker.id}
-                                  src={sticker.url}
-                                  alt=""
-                                  className="sticker-item"
+                                  type="button"
+                                  aria-label={pack.name}
+                                  style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
                                   onClick={() => {
                                     if (onSendSticker) onSendSticker(sticker.url)
                                     setIsStickerPickerOpen(false)
                                     setIsMoreActionsOpen(false)
                                   }}
-                                />
+                                >
+                                  <img
+                                    src={sticker.url}
+                                    alt=""
+                                    className="sticker-item"
+                                    loading="lazy"
+                                    decoding="async"
+                                  />
+                                </button>
                               ))}
                             </div>
                           </div>

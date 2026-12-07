@@ -1,7 +1,8 @@
 import { useChatState, useMessageActions, useChatUI } from './ChatContexts'
 
-import { Suspense, lazy, useState, useEffect } from 'react'
-import { MoreHorizontal, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock, PinOff, Calendar, X, SendHorizontal, Smile, Download, Flag } from 'lucide-react'
+import { Suspense, lazy, memo, useState, useEffect } from 'react'
+import { useTheme } from '../providers/ThemeProvider'
+import { MoreHorizontal, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock, PinOff, Calendar, X, SendHorizontal, Smile, Download, Flag, CheckSquare, Plus } from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
@@ -17,31 +18,78 @@ export type MessageItemProps = {
   displayMessages: Message[]
 }
 
-export function MessageItem(props: MessageItemProps) {
+const e2eePlaintextCache = new Map<string, string>()
+const MAX_E2EE_CACHE_SIZE = 500
+
+export function clearE2eePlaintextCache() {
+  e2eePlaintextCache.clear()
+}
+
+function setE2eePlaintextCache(messageId: string, plaintext: string) {
+  if (!e2eePlaintextCache.has(messageId) && e2eePlaintextCache.size >= MAX_E2EE_CACHE_SIZE) {
+    const oldestKey = e2eePlaintextCache.keys().next().value
+    if (oldestKey !== undefined) {
+      e2eePlaintextCache.delete(oldestKey)
+    }
+  }
+  e2eePlaintextCache.set(messageId, plaintext)
+}
+
+const QUICK_REACTIONS = ['❤️', '😆', '😮', '😢', '😠', '👍']
+
+function isJumboEmojiText(text: string): boolean {
+  const trimmed = (text || '').trim()
+  if (!trimmed || trimmed.length > 24) return false
+  if (/[a-zA-Z0-9@#]/.test(trimmed)) return false
+  const stripped = trimmed.replace(/\s+/g, '')
+  if (!stripped) return false
+  // Match 1 to 3 extended pictographic emoji clusters
+  const emojiMatches = stripped.match(/(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)/gu)
+  if (!emojiMatches || emojiMatches.length < 1 || emojiMatches.length > 3) return false
+  return emojiMatches.join('') === stripped
+}
+
+export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   const { t } = useTranslation('panels')
+  const { theme: appTheme } = useTheme()
   const { index, message: originalMessage, displayMessages } = props;
-  const [decryptedText, setDecryptedText] = useState(originalMessage.text)
+  const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false)
+  const [decryptedText, setDecryptedText] = useState(
+    () => e2eePlaintextCache.get(originalMessage.id) ?? originalMessage.text,
+  )
 
   useEffect(() => {
+    const cached = e2eePlaintextCache.get(originalMessage.id)
+    if (cached !== undefined) {
+      setDecryptedText(cached)
+      return
+    }
     if (originalMessage.isE2ee && originalMessage.author === 'them' && originalMessage.senderId && originalMessage.e2eeType !== undefined) {
+      let cancelled = false
       import('../../lib/e2ee/E2EEEngine').then(({ e2eeEngine }) => {
         e2eeEngine.decryptMessage(originalMessage.senderId!, originalMessage.e2eeType!, originalMessage.text)
-          .then(text => setDecryptedText(text))
-          .catch(err => {
+          .then((text) => {
+            setE2eePlaintextCache(originalMessage.id, text)
+            if (!cancelled) setDecryptedText(text)
+          })
+          .catch((err) => {
             console.error('Failed to decrypt message:', err)
-            setDecryptedText('[Lỗi giải mã: Khóa không khớp]')
+            if (!cancelled) setDecryptedText(t('e2eeDecryptFailed', { defaultValue: '[Lỗi giải mã: Khóa không khớp]' }))
           })
       })
+      return () => {
+        cancelled = true
+      }
     } else if (originalMessage.isE2ee && originalMessage.author === 'me') {
       if (originalMessage.text && originalMessage.text.length > 50 && !originalMessage.text.includes(' ')) {
-        setDecryptedText('[Tin nhắn bí mật của bạn]')
+        setDecryptedText(t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }))
       } else {
         setDecryptedText(originalMessage.text)
       }
     } else {
       setDecryptedText(originalMessage.text)
     }
-  }, [originalMessage])
+  }, [originalMessage, t])
 
   const message = { ...originalMessage, text: decryptedText }
 
@@ -49,19 +97,26 @@ export function MessageItem(props: MessageItemProps) {
     currentUserId, editingMessageId, busyMessageId, editingText, 
     openActionMenuId, openReactionPickerId, searchMatches, 
     activeSearchMessageId, focusedMessageId, activeConversation, members,
-    showReadReceipts = true
+    showReadReceipts = true, unreadAnchorMessageId = '', isMultiSelectMode = false,
+    selectedMessageIds, canManageGroup = false,
   } = useChatState()
   
   const canShowRead = showReadReceipts && !activeConversation?.restricted
   const seenByMembers = (canShowRead ? (members || []) : []).filter(
-    (m) => String(m.lastReadMessageId) === String(message.id) && String(m.userId) !== String(currentUserId)
+    (m) => String(m.lastReadMessageId) === String(message.id) && String(m.userId) !== String(currentUserId) && m.id !== currentUserId
   )
   const hasSeenReceipts = seenByMembers.length > 0
-  
+  const isSelectedForMulti = Boolean(isMultiSelectMode && selectedMessageIds?.has(message.id))
+  const isJumboEmoji =
+    message.type !== 'poll' &&
+    !message.replyTo &&
+    (!message.attachments || message.attachments.length === 0) &&
+    isJumboEmojiText(message.text)
+
   const { 
     startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport, 
-    handleTogglePin, onRetryMessage, handleToggleReaction, startEditing, cancelEditing, 
-    setEditingText, handleEditSubmit, onVotePoll 
+    handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing, 
+    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, onToggleSelectMessage, onStartMultiSelect
   } = useMessageActions()
   
   const { 
@@ -137,7 +192,17 @@ export function MessageItem(props: MessageItemProps) {
                     </span>
                   </div>
                 ) : null}
+                {unreadAnchorMessageId && unreadAnchorMessageId === message.id ? (
+                  <div className="unread-messages-divider" role="separator">
+                    <span>{t('unreadMessagesSeparator', { defaultValue: 'Tin nhắn chưa đọc' })}</span>
+                  </div>
+                ) : null}
                 <div
+                  onClick={() => {
+                    if (isMultiSelectMode && !isSystem) {
+                      onToggleSelectMessage?.(message.id)
+                    }
+                  }}
                   className={[
                     effectiveAuthor === 'system'
                       ? 'message-row system-message-row animate-in'
@@ -149,6 +214,7 @@ export function MessageItem(props: MessageItemProps) {
                     searchMatches.some((match) => match.id === message.id) ? 'is-search-match' : '',
                     activeSearchMessageId === message.id ? 'is-search-active' : '',
                     focusedMessageId === message.id ? 'is-focused-message' : '',
+                    isSelectedForMulti ? 'is-multi-selected' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -163,8 +229,9 @@ export function MessageItem(props: MessageItemProps) {
                           {systemGroupCount > 1 && (
                             <span style={{ 
                               fontSize: '11px', 
-                              backgroundColor: 'rgba(255, 255, 255, 0.2)', 
-                              color: '#ffffff',
+                              backgroundColor: 'var(--surface-soft)', 
+                              color: 'var(--text)',
+                              border: '1px solid var(--line)',
                               padding: '2px 6px', 
                               borderRadius: '10px', 
                               marginLeft: '4px',
@@ -177,6 +244,19 @@ export function MessageItem(props: MessageItemProps) {
                       </div>
                   ) : (
                     <>
+                      {isMultiSelectMode ? (
+                        <button
+                          type="button"
+                          className={`message-select-checkbox ${isSelectedForMulti ? 'is-checked' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onToggleSelectMessage?.(message.id)
+                          }}
+                          aria-label={t('selectMessageAria', { defaultValue: 'Chọn tin nhắn' })}
+                        >
+                          {isSelectedForMulti ? <Check size={13} /> : null}
+                        </button>
+                      ) : null}
                       {effectiveAuthor === 'them' ? (
                         <span className={shouldShowAvatar ? 'avatar-wrap message-avatar-wrap' : 'avatar-wrap message-avatar-wrap is-hidden'}>
                           <AvatarFallback
@@ -197,7 +277,7 @@ export function MessageItem(props: MessageItemProps) {
                         </span>
                       ) : null}
                       <div 
-                        className={`message-bubble ${(!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) ? 'media-only' : ''}`}
+                        className={`message-bubble ${(!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) ? 'media-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
                         style={isCallMsg(message) ? { padding: 0, background: 'transparent' } : undefined}
                       >
                         {shouldShowSenderName ? (
@@ -250,7 +330,9 @@ export function MessageItem(props: MessageItemProps) {
                                 message={message}
                                 currentUserId={currentUserId || ''}
                                 members={members || []}
+                                canClosePoll={message.author === 'me' || Boolean(canManageGroup)}
                                 onVote={onVotePoll || (() => {})}
+                                onClosePoll={onClosePoll}
                               />
                             ) : isCallMsg(message) ? (
                               renderCallMessage(message)
@@ -297,6 +379,16 @@ export function MessageItem(props: MessageItemProps) {
                                   >
                                     {t('retryBtn')}
                                   </button>
+                                  {onDiscardFailedMessage ? (
+                                    <button
+                                      className="message-discard-button"
+                                      onClick={() => onDiscardFailedMessage(message.id)}
+                                      title={t('discardFailedTitle', { defaultValue: 'Xóa tin nhắn lỗi' })}
+                                      type="button"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  ) : null}
                                 </>
                               ) : message.state === 'seen' && canShowRead ? (
                                 <>
@@ -324,11 +416,12 @@ export function MessageItem(props: MessageItemProps) {
                         <div className="message-read-receipts" style={{
                           display: 'flex',
                           justifyContent: 'flex-end',
+                          alignItems: 'center',
                           gap: '3px',
                           marginTop: '3px',
                           paddingRight: '2px'
                         }}>
-                          {seenByMembers.map(m => {
+                          {seenByMembers.slice(0, 4).map(m => {
                             const formattedReadTime = m.lastReadAt
                               ? new Date(m.lastReadAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
                               : ''
@@ -346,6 +439,14 @@ export function MessageItem(props: MessageItemProps) {
                               </div>
                             )
                           })}
+                          {seenByMembers.length > 4 ? (
+                            <span
+                              className="message-read-overflow"
+                              title={seenByMembers.slice(4).map((m) => m.fullName || m.handle || 'Người dùng').join(', ')}
+                            >
+                              +{seenByMembers.length - 4}
+                            </span>
+                          ) : null}
                         </div>
                       ) : null}
 
@@ -374,6 +475,7 @@ export function MessageItem(props: MessageItemProps) {
                             disabled={Boolean(busyMessageId)}
                             onClick={() => {
                               setOpenActionMenuId('')
+                              setShowFullEmojiPicker(false)
                               setOpenReactionPickerId((current) =>
                                 current === message.id ? '' : message.id,
                               )
@@ -391,21 +493,47 @@ export function MessageItem(props: MessageItemProps) {
                                 isNearBottom ? 'open-upwards' : ''
                               ].filter(Boolean).join(' ')}
                             >
-                              <Suspense fallback={<span className="reaction-picker-loading">...</span>}>
-                                <EmojiPicker
-                                  emojiStyle={'native' as EmojiStyle}
-                                  height={300}
-                                  lazyLoadEmojis
-                                  onEmojiClick={(emojiData) =>
-                                    handleToggleReaction(message.id, emojiData.emoji)
-                                  }
-                                  previewConfig={{ showPreview: false }}
-                                  searchPlaceHolder={t('emojiSearchPlaceholder')}
-                                  skinTonesDisabled
-                                  theme={'light' as Theme}
-                                  width={292}
-                                />
-                              </Suspense>
+                              <span className="quick-reaction-bar">
+                                {QUICK_REACTIONS.map((emoji) => (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    className="quick-reaction-btn"
+                                    onClick={() => {
+                                      setShowFullEmojiPicker(false)
+                                      handleToggleReaction(message.id, emoji)
+                                    }}
+                                  >
+                                    {emoji}
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  className="quick-reaction-btn quick-reaction-more"
+                                  onClick={() => setShowFullEmojiPicker((prev) => !prev)}
+                                  title={t('moreEmojiTitle', { defaultValue: 'Thêm biểu cảm' })}
+                                >
+                                  <Plus size={15} />
+                                </button>
+                              </span>
+                              {showFullEmojiPicker ? (
+                                <Suspense fallback={<span className="reaction-picker-loading">...</span>}>
+                                  <EmojiPicker
+                                    emojiStyle={'native' as EmojiStyle}
+                                    height={300}
+                                    lazyLoadEmojis
+                                    onEmojiClick={(emojiData) => {
+                                      setShowFullEmojiPicker(false)
+                                      handleToggleReaction(message.id, emojiData.emoji)
+                                    }}
+                                    previewConfig={{ showPreview: false }}
+                                    searchPlaceHolder={t('emojiSearchPlaceholder')}
+                                    skinTonesDisabled
+                                    theme={appTheme as Theme}
+                                    width={292}
+                                  />
+                                </Suspense>
+                              ) : null}
                             </span>
                           ) : null}
                           <button
@@ -475,6 +603,14 @@ export function MessageItem(props: MessageItemProps) {
                                 <SendHorizontal size={14} />
                                 <span>{t('forwardTitle')}</span>
                               </button>
+                              <button
+                                disabled={Boolean(busyMessageId)}
+                                onClick={() => onStartMultiSelect?.(message.id)}
+                                type="button"
+                              >
+                                <CheckSquare size={14} />
+                                <span>{t('selectMultipleBtn', { defaultValue: 'Chọn nhiều tin nhắn' })}</span>
+                              </button>
                               {effectiveAuthor === 'me' ? (
                                 <>
                                   <button
@@ -534,4 +670,4 @@ export function MessageItem(props: MessageItemProps) {
                 </div>
               </div>
   )
-}
+})

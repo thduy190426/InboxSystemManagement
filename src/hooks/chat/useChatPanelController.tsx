@@ -5,11 +5,14 @@ import type { EmojiClickData } from 'emoji-picker-react'
 
 import {
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Phone,
   PhoneMissed,
   Play,
   Pause,
+  Users,
   Video,
 } from 'lucide-react'
 import type { Message, MessageAttachment } from '../../types'
@@ -24,6 +27,23 @@ import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 
 const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024
 const ALLOWED_ATTACHMENT_TYPE_PREFIXES = ['image/', 'audio/', 'video/']
+const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/x-rar-compressed',
+  'application/octet-stream',
+])
+const ALLOWED_DOCUMENT_EXTENSIONS = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i
+const INITIAL_FIRST_ITEM_INDEX = 100000
 
 import { type VirtuosoHandle } from 'react-virtuoso'
 
@@ -161,10 +181,35 @@ export function useChatPanelController(props: ChatPanelProps) {
   const [galleryImage, setGalleryImage] = useState<MessageAttachment | null>(null)
   const [isPollModalOpen, setIsPollModalOpen] = useState(false)
   const [isAtLatestMessage, setIsAtLatestMessage] = useState(true)
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0)
+  const [firstItemIndex, setFirstItemIndex] = useState(INITIAL_FIRST_ITEM_INDEX)
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false)
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false)
+  const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set())
+  const [reactionDetailsMessage, setReactionDetailsMessage] = useState<Message | null>(null)
   const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; x: number; rotation: number }[]>([])
   const isAtLatestMessageRef = useRef(isAtLatestMessage)
+  const prevFirstMessageIdRef = useRef<string | null>(null)
+  const prevMessageCountRef = useRef<number>(0)
+  const pendingAttachmentsRef = useRef<PendingAttachment[]>(pendingAttachments)
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const virtuosoRef = useRef<VirtuosoHandle>(null)
+  const dragDepthRef = useRef(0)
+
+  useEffect(() => {
+    pendingAttachmentsRef.current = pendingAttachments
+  }, [pendingAttachments])
+
+  useEffect(() => {
+    return () => {
+      pendingAttachmentsRef.current.forEach((att) => {
+        if (att.url?.startsWith('blob:')) {
+          URL.revokeObjectURL(att.url)
+        }
+      })
+    }
+  }, [])
+
   const mentionQuery = useMemo(() => {
     const match = draft.match(/(?:^|\s)@([\p{L}\p{N}\s._-]{0,40})$/u)
 
@@ -175,14 +220,36 @@ export function useChatPanelController(props: ChatPanelProps) {
       return []
     }
 
-    return members
+    const memberMatches = members
       .filter((member) => {
         const searchable = [member.handle, member.nickname, member.fullName].filter(Boolean).join(' ')
 
         return !mentionQuery || searchable.toLocaleLowerCase('vi-VN').includes(mentionQuery)
       })
       .slice(0, 5)
-  }, [activeConversation.type, members, mentionQuery])
+
+    const matchesAll =
+      !mentionQuery ||
+      'all'.includes(mentionQuery) ||
+      'everyone'.includes(mentionQuery) ||
+      'mọi người'.includes(mentionQuery)
+
+    if (matchesAll) {
+      return [
+        {
+          id: '__all__',
+          userId: 0,
+          fullName: t('mentionAllLabel', { defaultValue: 'Mọi người (@all)' }),
+          handle: 'all',
+          nickname: null,
+          avatarUrl: null,
+        },
+        ...memberMatches.slice(0, 4),
+      ]
+    }
+
+    return memberMatches
+  }, [activeConversation.type, members, mentionQuery, t])
   const normalizedSearch = messageSearch.trim().toLocaleLowerCase('vi-VN')
   const hasSearchFilters = Boolean(
     normalizedSearch || searchDateFrom || searchDateTo || searchSenderId || searchType !== 'all',
@@ -254,6 +321,35 @@ export function useChatPanelController(props: ChatPanelProps) {
 
   useEffect(() => {
     setOptimisticHiddenMessageIds(new Set())
+    setMessageSearch('')
+    setSearchResults([])
+    setSearchDateFrom('')
+    setSearchDateTo('')
+    setSearchSenderId('')
+    setSearchType('all')
+    setIsSearchFilterOpen(false)
+    setActiveSearchIndex(0)
+    setEditingMessageId('')
+    setEditingText('')
+    setOpenActionMenuId('')
+    setOpenReactionPickerId('')
+    setIsComposerEmojiOpen(false)
+    setIsGifPickerOpen(false)
+    setAttachmentError('')
+    setLocationError('')
+    setUnreadBelowCount(0)
+    setIsMultiSelectMode(false)
+    setSelectedMessageIds(new Set())
+    setReactionDetailsMessage(null)
+    setFirstItemIndex(INITIAL_FIRST_ITEM_INDEX)
+    prevFirstMessageIdRef.current = null
+    prevMessageCountRef.current = 0
+    setPendingAttachments((prev) => {
+      prev.forEach((att) => {
+        if (att.url?.startsWith('blob:')) URL.revokeObjectURL(att.url)
+      })
+      return []
+    })
   }, [activeConversation.id])
 
   const displayMessages = useMemo(() => {
@@ -264,26 +360,65 @@ export function useChatPanelController(props: ChatPanelProps) {
   }, [messages, optimisticHiddenMessageIds])
 
   useEffect(() => {
+    const currentFirstId = displayMessages[0]?.id ?? null
+    const currentCount = displayMessages.length
+    const prevFirstId = prevFirstMessageIdRef.current
+    const prevCount = prevMessageCountRef.current
+
+    if (prevFirstId && currentFirstId && currentFirstId !== prevFirstId && currentCount > prevCount) {
+      const prevIndexInNew = displayMessages.findIndex((m) => m.id === prevFirstId)
+      if (prevIndexInNew > 0) {
+        setFirstItemIndex((idx) => Math.max(0, idx - prevIndexInNew))
+      }
+    } else if (prevCount > 0 && currentCount > prevCount && !isAtLatestMessageRef.current) {
+      const addedAtEnd = displayMessages.slice(prevCount).filter((m) => m.author === 'them').length
+      if (addedAtEnd > 0) {
+        setUnreadBelowCount((c) => c + addedAtEnd)
+      }
+    }
+
+    prevFirstMessageIdRef.current = currentFirstId
+    prevMessageCountRef.current = currentCount
+  }, [displayMessages])
+
+  const scrollToMessageById = useCallback(
+    (targetId: string) => {
+      const index = displayMessages.findIndex((m) => m.id === targetId)
+      if (index >= 0 && virtuosoRef.current) {
+        virtuosoRef.current.scrollToIndex({
+          index,
+          align: 'center',
+          behavior: 'smooth',
+        })
+        return true
+      }
+      if (messageRefs.current[targetId]) {
+        messageRefs.current[targetId]?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        })
+        return true
+      }
+      return false
+    },
+    [displayMessages],
+  )
+
+  useEffect(() => {
     if (!activeSearchMessageId) {
       return
     }
 
-    messageRefs.current[activeSearchMessageId]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    })
-  }, [activeSearchMessageId])
+    scrollToMessageById(activeSearchMessageId)
+  }, [activeSearchMessageId, scrollToMessageById])
 
   useEffect(() => {
     if (!focusedMessageId) {
       return
     }
 
-    messageRefs.current[focusedMessageId]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    })
-  }, [focusedMessageId])
+    scrollToMessageById(focusedMessageId)
+  }, [focusedMessageId, scrollToMessageById])
 
   useEffect(() => {
     if (!shouldAutoScrollToLatest) {
@@ -291,12 +426,17 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     scrollToLatestMessage('auto')
+    setUnreadBelowCount(0)
     onAutoScrollComplete()
   }, [onAutoScrollComplete, scrollToLatestMessage, shouldAutoScrollToLatest])
 
   useEffect(() => {
     isAtLatestMessageRef.current = isAtLatestMessage
-  }, [isAtLatestMessage])
+    if (isAtLatestMessage) {
+      setUnreadBelowCount(0)
+    }
+    props.onAtBottomChange?.(isAtLatestMessage)
+  }, [isAtLatestMessage, props.onAtBottomChange])
 
   useEffect(() => {
     if (!isGifPickerOpen) {
@@ -335,7 +475,7 @@ export function useChatPanelController(props: ChatPanelProps) {
 
 
 
-  function handleDraftChange(event: ChangeEvent<HTMLInputElement>) {
+  function handleDraftChange(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
     onDraftChange(event.target.value)
   }
 
@@ -349,18 +489,16 @@ export function useChatPanelController(props: ChatPanelProps) {
     onDraftChange(nextDraft)
   }
 
-  async function handleAttachmentChange(event: ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files
-
-    if (!files || files.length === 0) {
+  function addFilesToPendingAttachments(fileList: FileList | File[]) {
+    const files = Array.from(fileList)
+    if (files.length === 0) {
       return
     }
 
     const validFiles: File[] = []
     let hasInvalidFiles = false
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i]
+    for (const file of files) {
       if (isSupportedAttachment(file)) {
         validFiles.push(file)
       } else {
@@ -370,7 +508,6 @@ export function useChatPanelController(props: ChatPanelProps) {
 
     if (validFiles.length === 0) {
       setAttachmentError(t('fileSizeErr'))
-      event.target.value = ''
       return
     }
 
@@ -386,41 +523,74 @@ export function useChatPanelController(props: ChatPanelProps) {
         : file.type.startsWith('audio/') ? 'audio' 
         : 'file'
       return {
-        id: Math.random().toString(36).substring(7),
+        id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
         file,
         url: URL.createObjectURL(file),
         type,
         size: file.size,
         viewOnce: false,
-        rotation: 0
+        rotation: 0,
+        caption: '',
       } as PendingAttachment
     })
 
     setPendingAttachments(current => [...current, ...newAttachments])
+  }
 
+  async function handleAttachmentChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files
+    if (files && files.length > 0) {
+      addFilesToPendingAttachments(files)
+    }
     event.target.value = ''
   }
 
-  async function handleSendPendingAttachments() {
-    for (const attachment of pendingAttachments) {
+  function clearPendingAttachments() {
+    setPendingAttachments((current) => {
+      current.forEach((att) => {
+        if (att.url?.startsWith('blob:')) URL.revokeObjectURL(att.url)
+      })
+      return []
+    })
+  }
+
+  async function handleSendPendingAttachments(
+    options?: {
+      caption?: string
+      signal?: AbortSignal
+      onProgress?: (index: number, percent: number) => void
+    },
+  ) {
+    const list = [...pendingAttachments]
+    const total = list.length
+    for (let index = 0; index < total; index += 1) {
+      const attachment = list[index]
+      if (options?.signal?.aborted) break
+      let fileToUpload = attachment.file
       if (attachment.type === 'image' && attachment.rotation) {
         try {
-          const rotatedFile = await rotateImageFile(attachment.file, attachment.rotation)
-          await onUploadAttachment(rotatedFile)
-        } catch (error) {
-          await onUploadAttachment(attachment.file)
+          fileToUpload = await rotateImageFile(attachment.file, attachment.rotation)
+        } catch {
+          fileToUpload = attachment.file
         }
-      } else {
-        await onUploadAttachment(attachment.file)
       }
+      const captionToUse = attachment.caption?.trim() || (index === 0 ? options?.caption?.trim() : '') || undefined
+      await onUploadAttachment(fileToUpload, {
+        caption: captionToUse,
+        viewOnce: attachment.viewOnce,
+        signal: options?.signal,
+        onProgress: (percent) => options?.onProgress?.(index, percent),
+      })
     }
-    setPendingAttachments([])
+    clearPendingAttachments()
   }
 
   function rotateImageFile(file: File, rotation: number): Promise<File> {
     return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file)
       const img = new globalThis.Image()
       img.onload = () => {
+        URL.revokeObjectURL(objectUrl)
         const canvas = document.createElement('canvas')
         const ctx = canvas.getContext('2d')
         if (!ctx) return reject('No context')
@@ -445,17 +615,32 @@ export function useChatPanelController(props: ChatPanelProps) {
           }
         }, file.type)
       }
-      img.onerror = reject
-      img.src = URL.createObjectURL(file)
+      img.onerror = (err) => {
+        URL.revokeObjectURL(objectUrl)
+        reject(err)
+      }
+      img.src = objectUrl
     })
   }
 
   function handleUpdatePendingAttachment(id: string, updates: Partial<PendingAttachment>) {
-    setPendingAttachments(current => current.map(att => att.id === id ? { ...att, ...updates } : att))
+    setPendingAttachments(current => current.map(att => {
+      if (att.id !== id) return att
+      if (updates.url && att.url && updates.url !== att.url && att.url.startsWith('blob:')) {
+        URL.revokeObjectURL(att.url)
+      }
+      return { ...att, ...updates }
+    }))
   }
 
   function handleRemovePendingAttachment(id: string) {
-    setPendingAttachments(current => current.filter(att => att.id !== id))
+    setPendingAttachments(current => {
+      const removed = current.find(att => att.id === id)
+      if (removed?.url?.startsWith('blob:')) {
+        URL.revokeObjectURL(removed.url)
+      }
+      return current.filter(att => att.id !== id)
+    })
   }
 
   function isSupportedAttachment(file: File) {
@@ -463,7 +648,15 @@ export function useChatPanelController(props: ChatPanelProps) {
       return false
     }
 
-    return ALLOWED_ATTACHMENT_TYPE_PREFIXES.some((typePrefix) => file.type.startsWith(typePrefix))
+    if (ALLOWED_ATTACHMENT_TYPE_PREFIXES.some((typePrefix) => file.type.startsWith(typePrefix))) {
+      return true
+    }
+
+    if (file.type && ALLOWED_DOCUMENT_MIME_TYPES.has(file.type)) {
+      return true
+    }
+
+    return ALLOWED_DOCUMENT_EXTENSIONS.test(file.name)
   }
 
   const handleSpawnReaction = useCallback((emoji: string) => {
@@ -697,6 +890,17 @@ export function useChatPanelController(props: ChatPanelProps) {
       return
     }
 
+    if (isMultiSelectMode && selectedMessageIds.size > 0) {
+      const selectedOrdered = displayMessages.filter((m) => selectedMessageIds.has(m.id))
+      for (const msg of selectedOrdered) {
+        await onForwardMessage(msg.id, targetConversationId)
+      }
+      setSelectedMessageIds(new Set())
+      setIsMultiSelectMode(false)
+      closeForwardDialog()
+      return
+    }
+
     await onForwardMessage(forwardingMessage.id, targetConversationId)
     closeForwardDialog()
   }
@@ -715,9 +919,14 @@ export function useChatPanelController(props: ChatPanelProps) {
     await onToggleReaction(message.id, emoji)
   }
 
-  async function handleSendComposerEmoji(emojiData: EmojiClickData) {
-    setIsComposerEmojiOpen(false)
-    await onSendQuickMessage(emojiData.emoji)
+  function handleSendComposerEmoji(emojiData: EmojiClickData, selectionStart?: number | null, selectionEnd?: number | null) {
+    const emoji = emojiData.emoji
+    if (typeof selectionStart === 'number' && typeof selectionEnd === 'number') {
+      const nextDraft = `${draft.slice(0, selectionStart)}${emoji}${draft.slice(selectionEnd)}`
+      onDraftChange(nextDraft)
+    } else {
+      onDraftChange(`${draft}${emoji}`)
+    }
   }
 
   async function handleSendGif(gif: GifSearchResult) {
@@ -887,12 +1096,38 @@ export function useChatPanelController(props: ChatPanelProps) {
       return displayText.split(pattern).map((part, index) => {
         pattern.lastIndex = 0
 
-        return pattern.test(part) ? (
+        if (!pattern.test(part)) {
+          return linkifyText(part)
+        }
+
+        const matchedMention = message.mentions?.find((m) => {
+          const cleanPart = part.replace(/^@/, '').trim().toLowerCase()
+          return (
+            m.fullName?.toLowerCase() === cleanPart ||
+            m.handle?.toLowerCase() === cleanPart
+          )
+        })
+
+        if (matchedMention && props.onOpenMemberProfile) {
+          return (
+            <button
+              type="button"
+              className="mention-highlight is-clickable"
+              key={`${part}-${index}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                props.onOpenMemberProfile?.(matchedMention)
+              }}
+            >
+              {part}
+            </button>
+          )
+        }
+
+        return (
           <mark className="mention-highlight" key={`${part}-${index}`}>
             {part}
           </mark>
-        ) : (
-          linkifyText(part)
         )
       })
     }
@@ -946,10 +1181,10 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function scrollToMessage(messageId: string) {
-    messageRefs.current[messageId]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    })
+    const found = scrollToMessageById(messageId)
+    if (!found) {
+      void onJumpToMessage(messageId)
+    }
   }
 
   function renderReplyPreview(message: NonNullable<Message['replyTo']>) {
@@ -1040,7 +1275,51 @@ export function useChatPanelController(props: ChatPanelProps) {
     )
   }
 
-  function renderAttachmentPreview(attachment: MessageAttachment) {
+  const [audioProgressMap, setAudioProgressMap] = useState<Record<string, { current: number; duration: number }>>({})
+  const [audioSpeedMap, setAudioSpeedMap] = useState<Record<string, number>>({})
+  const activeAudioElRef = useRef<HTMLAudioElement | null>(null)
+
+  function formatAudioTime(seconds: number) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
+    const mins = Math.floor(seconds / 60)
+    const secs = Math.floor(seconds % 60)
+    return `${mins}:${String(secs).padStart(2, '0')}`
+  }
+
+  function renderAttachmentPreview(attachment: MessageAttachment, messageId?: string) {
+    if (attachment.viewOnce) {
+      const isOpened = Boolean(attachment.viewedAt)
+      return (
+        <div className={`message-view-once-card ${isOpened ? 'is-opened' : ''}`} key={attachment.id || `${messageId}-view-once`}>
+          <button
+            type="button"
+            disabled={isOpened || !messageId || !props.onMarkAttachmentViewedOnce}
+            onClick={async () => {
+              if (!messageId || !props.onMarkAttachmentViewedOnce) return
+              const revealedUrl = await props.onMarkAttachmentViewedOnce(messageId)
+              if (revealedUrl) {
+                setGalleryImage({
+                  ...attachment,
+                  url: revealedUrl,
+                  viewOnce: true,
+                })
+              }
+            }}
+          >
+            {isOpened ? <EyeOff size={18} /> : <Eye size={18} />}
+            <span>
+              <strong>
+                {isOpened
+                  ? t('viewOnceOpened', { defaultValue: 'Đã xem nội dung một lần' })
+                  : t('viewOnceTapToOpen', { defaultValue: 'Ảnh xem một lần · Nhấn để mở' })}
+              </strong>
+              <small>{attachment.meta}</small>
+            </span>
+          </button>
+        </div>
+      )
+    }
+
     if (attachment.type === 'image') {
       return (
         <div className="message-image-attachment" key={attachment.url}>
@@ -1057,39 +1336,119 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     if (attachment.type === 'audio') {
-      const heights = [20, 40, 60, 30, 80, 50, 90, 70, 40, 60, 30, 80, 50, 90, 70, 40, 60, 30, 20, 10]
+      const heights = [25, 45, 70, 35, 85, 55, 95, 75, 45, 65, 35, 85, 55, 92, 70, 45, 65, 35, 25, 40]
       const safeId = `audio-${attachment.url.replace(/[^a-zA-Z0-9]/g, '')}`
+      const progressState = audioProgressMap[attachment.url]
+      const duration = progressState?.duration || 0
+      const current = progressState?.current || 0
+      const progressRatio = duration > 0 ? Math.min(1, current / duration) : 0
+      const playbackSpeed = audioSpeedMap[attachment.url] || 1
+      const isPlayingThis = playingAudioId === attachment.url
+
       return (
         <div className="message-audio-attachment custom-audio-player" key={attachment.url}>
           <button 
             className="audio-play-btn"
             onClick={() => {
-               const audio = document.getElementById(safeId) as HTMLAudioElement
-               if (audio) {
-                 if (audio.paused) {
-                   audio.play()
-                   setPlayingAudioId(attachment.url)
-                 } else {
-                   audio.pause()
-                   setPlayingAudioId(null)
+               const audio = document.getElementById(safeId) as HTMLAudioElement | null
+               if (!audio) return
+               if (audio.paused) {
+                 if (activeAudioElRef.current && activeAudioElRef.current !== audio) {
+                   activeAudioElRef.current.pause()
                  }
+                 audio.playbackRate = playbackSpeed
+                 activeAudioElRef.current = audio
+                 void audio.play()
+                 setPlayingAudioId(attachment.url)
+               } else {
+                 audio.pause()
+                 setPlayingAudioId(null)
                }
             }}
             type="button"
+            aria-label={isPlayingThis ? t('pauseAudio', { defaultValue: 'Tạm dừng' }) : t('playAudio', { defaultValue: 'Phát âm thanh' })}
           >
-            {playingAudioId === attachment.url ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+            {isPlayingThis ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
           </button>
-          <div className="audio-waveform">
-             {heights.map((h, i) => (
-               <div key={i} className="waveform-bar" style={{ height: `${h}%` }}></div>
-             ))}
+          <div
+            className="audio-waveform is-seekable"
+            role="slider"
+            aria-label={t('audioSeek', { defaultValue: 'Tua tin nhắn thoại' })}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration || 100)}
+            aria-valuenow={Math.round(current)}
+            tabIndex={0}
+            onClick={(e) => {
+              const audio = document.getElementById(safeId) as HTMLAudioElement | null
+              if (!audio || !audio.duration || !Number.isFinite(audio.duration)) return
+              const rect = e.currentTarget.getBoundingClientRect()
+              const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+              audio.currentTime = ratio * audio.duration
+              setAudioProgressMap((prev) => ({
+                ...prev,
+                [attachment.url]: { current: audio.currentTime, duration: audio.duration },
+              }))
+            }}
+          >
+             {heights.map((h, i) => {
+               const barProgress = (i + 1) / heights.length
+               const isPlayed = barProgress <= progressRatio
+               return (
+                 <div
+                   key={i}
+                   className={`waveform-bar ${isPlayed ? 'is-played' : ''}`}
+                   style={{ height: `${h}%` }}
+                 />
+               )
+             })}
           </div>
-          <span className="audio-duration">{attachment.meta || '0:05'}</span>
+          <span className="audio-duration">
+            {duration > 0 ? `${formatAudioTime(current)} / ${formatAudioTime(duration)}` : attachment.meta || '0:00'}
+          </span>
+          <button
+            type="button"
+            className="audio-speed-btn"
+            onClick={() => {
+              const nextSpeed = playbackSpeed === 1 ? 1.5 : playbackSpeed === 1.5 ? 2 : 1
+              setAudioSpeedMap((prev) => ({ ...prev, [attachment.url]: nextSpeed }))
+              const audio = document.getElementById(safeId) as HTMLAudioElement | null
+              if (audio) audio.playbackRate = nextSpeed
+            }}
+            title={t('playbackSpeed', { defaultValue: 'Tốc độ phát' })}
+          >
+            {playbackSpeed}x
+          </button>
           <audio 
             id={safeId} 
             src={attachment.url} 
+            preload="metadata"
             style={{ display: 'none' }} 
-            onEnded={() => setPlayingAudioId(null)}
+            onLoadedMetadata={(e) => {
+              const el = e.currentTarget
+              if (Number.isFinite(el.duration)) {
+                setAudioProgressMap((prev) => ({
+                  ...prev,
+                  [attachment.url]: { current: el.currentTime, duration: el.duration },
+                }))
+              }
+            }}
+            onTimeUpdate={(e) => {
+              const el = e.currentTarget
+              setAudioProgressMap((prev) => ({
+                ...prev,
+                [attachment.url]: {
+                  current: el.currentTime,
+                  duration: Number.isFinite(el.duration) ? el.duration : prev[attachment.url]?.duration || 0,
+                },
+              }))
+            }}
+            onEnded={() => {
+              setPlayingAudioId((prev) => (prev === attachment.url ? null : prev))
+              setAudioProgressMap((prev) => ({
+                ...prev,
+                [attachment.url]: { current: 0, duration: prev[attachment.url]?.duration || 0 },
+              }))
+            }}
           />
         </div>
       )
@@ -1108,14 +1467,23 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     if (isPdfAttachment(attachment)) {
+      const safeUrl = /^https?:\/\//i.test(attachment.url || '') || (attachment.url || '').startsWith('/uploads/') ? attachment.url : ''
       return (
         <div className="message-pdf-attachment" key={attachment.url}>
-          <iframe src={attachment.url} title={attachment.name} />
+          {safeUrl ? (
+            <iframe
+              sandbox="allow-same-origin allow-scripts"
+              src={safeUrl}
+              title={attachment.name}
+            />
+          ) : null}
           <div className="attachment-toolbar">
             <span>{attachment.name}</span>
-            <a href={attachment.url} rel="noreferrer" target="_blank">
-              Xem PDF
-            </a>
+            {safeUrl ? (
+              <a href={safeUrl} rel="noopener noreferrer" target="_blank">
+                Xem PDF
+              </a>
+            ) : null}
             {renderDownloadLink(attachment)}
           </div>
         </div>
@@ -1142,9 +1510,9 @@ export function useChatPanelController(props: ChatPanelProps) {
     return !message.attachments?.some((attachment) => attachment.name === message.text)
   }
 
-  function renderImageGallery(images: MessageAttachment[]) {
+  function renderImageGallery(images: MessageAttachment[], messageId?: string) {
     if (images.length === 1) {
-      return renderAttachmentPreview(images[0])
+      return renderAttachmentPreview(images[0], messageId)
     }
 
     const gridClass = `message-image-gallery gallery-count-${images.length > 4 ? 'many' : images.length}`
@@ -1173,44 +1541,92 @@ export function useChatPanelController(props: ChatPanelProps) {
     
     const isGif = (a: MessageAttachment) => a.mimeType === 'image/gif' || a.name.toLowerCase().endsWith('.gif') || a.url.toLowerCase().includes('.gif')
 
-    const imageAttachments = message.attachments.filter((a) => a.type === 'image' && !isGif(a))
-    const otherAttachments = message.attachments.filter((a) => !(a.type === 'image' && !isGif(a)))
+    const imageAttachments = message.attachments.filter((a) => a.type === 'image' && !isGif(a) && !a.viewOnce)
+    const otherAttachments = message.attachments.filter((a) => !(a.type === 'image' && !isGif(a) && !a.viewOnce))
 
     return (
       <div className="message-attachments">
-        {imageAttachments.length > 0 && renderImageGallery(imageAttachments)}
-        {otherAttachments.map((attachment) => renderAttachmentPreview(attachment))}
+        {imageAttachments.length > 0 && renderImageGallery(imageAttachments, message.id)}
+        {otherAttachments.map((attachment) => renderAttachmentPreview(attachment, message.id))}
       </div>
     )
   }
+
+  const allConversationImages = useMemo(() => {
+    const imgs: MessageAttachment[] = []
+    for (const msg of displayMessages) {
+      for (const att of msg.attachments || []) {
+        if (att.type === 'image' && att.url && !att.viewOnce) {
+          imgs.push(att)
+        }
+      }
+    }
+    return imgs
+  }, [displayMessages])
 
   function renderReactions(message: Message) {
     if (!message.reactions?.length) {
       return null
     }
 
+    const totalReactorNames = message.reactions
+      .flatMap((r) => (r.reactors || []).map((u) => u.fullName))
+      .filter(Boolean)
+
     return (
       <div className="message-reactions">
-        {message.reactions.map((reaction) => (
+        {message.reactions.map((reaction) => {
+          const namesTitle = reaction.reactors?.length
+            ? `${reaction.emoji} ${reaction.reactors.map((r) => r.fullName).join(', ')}`
+            : reaction.reactedByMe
+              ? t('revokeReaction')
+              : t('reactionTitle')
+          return (
+            <button
+              className={reaction.reactedByMe ? 'message-reaction is-mine' : 'message-reaction'}
+              disabled={busyMessageId === message.id}
+              key={reaction.emoji}
+              onClick={() =>
+                handleReactionBadgeClick(message, reaction.emoji, reaction.reactedByMe)
+              }
+              title={namesTitle}
+              type="button"
+            >
+              <span>{reaction.emoji}</span>
+              <strong>{reaction.count}</strong>
+            </button>
+          )
+        })}
+        {totalReactorNames.length > 0 ? (
           <button
-            className={reaction.reactedByMe ? 'message-reaction is-mine' : 'message-reaction'}
-            disabled={busyMessageId === message.id}
-            key={reaction.emoji}
-            onClick={() =>
-              handleReactionBadgeClick(message, reaction.emoji, reaction.reactedByMe)
-            }
-            title={reaction.reactedByMe ? t('revokeReaction') : t('reactionTitle')}
             type="button"
+            className="message-reaction message-reaction-info-btn"
+            onClick={() => setReactionDetailsMessage(message)}
+            title={t('whoReactedTitle', { defaultValue: 'Xem ai đã thả cảm xúc' })}
           >
-            <span>{reaction.emoji}</span>
-            <strong>{reaction.count}</strong>
+            <Users size={12} />
           </button>
-        ))}
+        ) : null}
       </div>
     )
   }
 
   return {
+    addFilesToPendingAttachments,
+    allConversationImages,
+    clearPendingAttachments,
+    dragDepthRef,
+    firstItemIndex,
+    isDraggingFiles,
+    setIsDraggingFiles,
+    isMultiSelectMode,
+    setIsMultiSelectMode,
+    selectedMessageIds,
+    setSelectedMessageIds,
+    reactionDetailsMessage,
+    setReactionDetailsMessage,
+    unreadBelowCount,
+    setUnreadBelowCount,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
