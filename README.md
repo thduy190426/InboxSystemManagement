@@ -46,6 +46,9 @@ The application follows a realtime-first model. REST APIs provide authenticated 
 
 | Milestone / Subsystem | Status | Summary of Completed Work |
 | --- | --- | --- |
+| **Admin & Moderation — Phase 1 (RBAC, Backend Enforcement & Realtime Eviction)** | Completed | Implemented strict role hierarchy (`owner > admin > agent > user`), self-protection, and fixed `admin`-role HTTP 500 crash; added `platformSettings.service.js` to enforce `bannedWords` (`mask`/`block`), `blockedExtensions`, `maxAttachmentSizeMB`, and `autoModeration` across messages, attachments, polls, stories, and `upload.js`; enforced `maintenanceMode` and `allowRegistration` in `auth.middleware.js`, `auth.controller.js` (including OAuth/2FA), `App.tsx`, `LoginPage`, and `RegisterPage`; added session-cache invalidation and real-time Socket.IO `auth:force-logout` eviction & live settings sync. |
+| **Admin & Moderation — Phase 2 (Reports, User Drawer & Audit Logs)** | Completed | Exposed `user_reports` (`GET/PATCH /api/admin/user-reports`) alongside enhanced `message_reports` (search, pagination, attachment preview, `resolutionNote`, and direct `delete_message` / `lock_user` enforcement); upgraded `AdminUserDrawer` with live state sync, report/audit summaries, and per-session / revoke-all device sign-out; implemented server-side pagination & filtering for `admin_audit_logs`. |
+| **Admin & Moderation — Phase 3 (Dashboard KPIs, Charts, UX & i18n)** | Completed | Added 4th `onlineUsers` KPI card, local-TZ alignment (`CURDATE()`), and dark/light Recharts palette & tooltip fixes; added allowlisted user sorting (`sortBy`/`sortDir`), `Promise.allSettled` bulk actions, full filtered CSV export, `phone`/`gender` & per-field HTTP 422 validation in Create/Edit modals, password visibility toggle, contextual header filters, mobile table CSS polish, and complete Vi/En i18n parity. |
 | **Chat / Inbox / Group — Phase 1 (Core & RBAC Stabilization)** | Completed | Resolved FE/BE/Socket.IO conflicts: per-user archive & clear history (`archived_at`, `cleared_at`), real-time Socket.IO room eviction/join on kick/leave/disband/block, single-delivery `conversation:changed`, accurate unread counts, E2EE-safe offline queue flush, Poll Rules-of-Hooks & timer fix, `/join/:token` preservation across login, and strict group RBAC. |
 | **Chat / Inbox / Group — Phase 2 (Messenger Inbox & Composer UX)** | Completed | Per-conversation draft & reply persistence, cursor-position EmojiPicker insertion, drag-and-drop & `Ctrl+V` clipboard uploads, document uploads (PDF, Office, ZIP, TXT, CSV), Virtuoso dynamic `firstItemIndex` & `scrollToIndex`, floating scroll-to-latest unread badge, unread separator divider, Inbox unread counters & full context menu (Pin, Mute, Mark Unread/Read, Archive/Restore, Delete), Message Requests Accept/Decline banner, and Socket.IO reconnect banner with auto-resync. |
 | **Chat / Inbox / Group — Phase 3 (Media, Reactions, Polls & Voice)** | Completed | Multi-file staging overlay with per-file captions, XHR upload progress & cancel (`AbortController`), aspect cropping (`1:1`, `4:3`, `16:9`), real view-once media protection, video thumbnails & audio preview, multi-image Lightbox carousel with zoom & keyboard navigation, seekable voice player (`1x`/`1.5x`/`2x` speed, single active stream), live video recording preview & stream cleanup, Quick Reaction Bar & "Who reacted" modal, Jumbo Emoji, and capped `+N` group read receipts. |
@@ -189,14 +192,16 @@ Primary application flow:
 - Browser push notifications through the service worker at `src/push-service-worker.js`.
 - VAPID-based web push delivery.
 
-### Administration
+### Administration and Moderation
 
-- Role-based access control for `user`, `agent`, `admin`, and `owner` roles.
-- Dashboard analytics for registrations, traffic, and user activity.
-- User search, filtering, role changes, ban, and unban actions.
-- Banned-word and blocked-file-extension management.
-- User report review and moderation workflows.
-- Endpoint protection through rate-limit configuration.
+- Strict role-based hierarchy (`owner > admin > agent > user`) with self-action guards, real-time `sessionCache` invalidation, and Socket.IO forced eviction on account lock, deletion, or session revocation.
+- Dashboard KPIs (`totalUsers`, `activeUsers`, `onlineUsers`, `alertCount` from pending message/user reports) and Recharts growth & distribution analytics (`7days`, `30days`, `90days`).
+- User management directory: create/edit with `phone`, `gender`, and inline 422 validation; lock/unlock/delete; `Promise.allSettled` bulk actions; server-side filtering and allowlisted sorting; and full filtered CSV export.
+- Slide-over User Detail Drawer with profile overview, report counters, 2FA & email verification status, recent audit history, and single-session / sign-out-all-devices revocation.
+- Message Reports (`message_reports`) and User Reports (`user_reports`) queues with search, pagination, attachment preview, resolution notes, CSV export, and direct moderation actions (delete offending message or lock reported user).
+- Dynamic Content Moderation (`ModerationPanel` & `platformSettings.service.js`): banned keywords (`mask` or `block`), blocked file extensions, and configurable max attachment size (`1–100 MB`) enforced across both frontend and backend chat, uploads, polls, and stories.
+- Live System Settings (`maintenanceMode`, `allowRegistration`, `autoModeration`) enforced in auth, API middleware, and auth screens, alongside server-paginated and filterable Admin Audit Logs.
+- Endpoint protection through Express rate-limiting middleware.
 
 ### Product Tour
 
@@ -259,7 +264,7 @@ InboxSystemManagement/
 │   │   │   ├── communications/     # Notification and push routes
 │   │   │   ├── core/               # Contact, conversation, story, user, search routes
 │   │   │   └── system/             # Auth and admin routes
-│   │   ├── services/               # Mail and push services
+│   │   ├── services/               # Mail, web push, and cached platform settings services
 │   │   ├── utils/                  # Validation, logging, and shared helpers
 │   │   ├── app.js                  # Express application composition
 │   │   └── server.js               # HTTP server, database bootstrap, realtime init
@@ -284,7 +289,7 @@ InboxSystemManagement/
 │   │   ├── providers/              # Theme provider
 │   │   ├── story/                  # Story feed, editor, viewer, widgets
 │   │   ├── ui/                     # Shared UI primitives & ErrorBoundary
-│   │   └── views/                  # Chat, profile, settings, admin views
+│   │   └── views/                  # Chat, profile, settings, and admin/ (Users, Drawer, Reports, Audit, Charts) views
 │   ├── features/                   # Feature configuration and tour steps
 │   ├── hooks/                      # Domain-specific React hooks (chat/, views/, tutorial/)
 │   ├── lib/e2ee/                   # E2EE engine, key manager, signal store
@@ -419,7 +424,7 @@ The MySQL schema in `database/schema.sql` defines the foundational persistence m
 - **Messaging:** conversations (with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages, attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
 - **Stories:** Story entries, viewers, reactions, audience settings, close friends, archives, and highlights.
 - **Notifications:** in-app notifications and push subscriptions.
-- **Moderation and administration:** reports, moderation settings, banned words, blocked extensions, user status, and administrative controls.
+- **Moderation and administration:** `message_reports` and `user_reports` (with `reviewed_by`, `reviewed_at`, `resolution_note`, `action_taken`), `admin_audit_logs`, `admin_platform_settings` (moderation rules & system switches), banned words, blocked extensions, user lock/role state, and administrative controls.
 
 During backend startup, `server.js` verifies database connectivity, applies selected performance indexes when needed, and invokes conversation schema guards to keep the running environment aligned with expected conversation features.
 
@@ -434,8 +439,9 @@ The backend registers its API under the `/api` prefix.
 | Prefix | Responsibility |
 | --- | --- |
 | `GET /api/health` | API health check |
+| `GET /api/system/status` | Public maintenance-mode and registration-status check |
 | `/api/auth` | Authentication, registration, OAuth, password reset, 2FA, sessions |
-| `/api/admin` | Dashboard, user management, moderation, reports |
+| `/api/admin` | Dashboard stats, user management, session revocation (`/users/:id/sessions/...`), message & user reports (`/message-reports`, `/user-reports`), moderation & system settings, paginated audit logs (`/audit-logs`) |
 | `/api/contacts` | Friend requests, contacts, blocking, nicknames |
 | `/api/conversations` | Conversations, messages, groups, invite/join (`/join/:token`), unread toggle (`/unread`), shared links (`/links`), view-once media (`/messages/:messageId/view-once`), files, polls & close poll (`/polls/:messageId/close`) |
 | `/api/notifications` | Notification center operations |
@@ -452,7 +458,7 @@ Most domain routes require authenticated access through the `authenticate` middl
 
 The realtime layer is implemented in `backend/src/realtime/socket.js` and initialized from `backend/src/server.js`. It coordinates:
 
-- User connection state and presence.
+- User connection state, presence, forced session logout (`auth:force-logout`), and live moderation/system settings synchronization.
 - Realtime message delivery.
 - Typing indicators.
 - Delivery and read receipts.
