@@ -26,6 +26,15 @@ export function StoryHighlightModal({
 
   useEffect(() => {
     if (!isOpen) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
+
+  useEffect(() => {
+    if (!isOpen) return
     setTitle('')
     setSelectedStoryIds([])
     setSelectedCoverUrl(null)
@@ -123,10 +132,10 @@ export function StoryHighlightModal({
           </div>
           <button
             type="button"
-            className="story-camera-circle-btn"
+            className="icon-button"
             style={{ width: '32px', height: '32px' }}
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label={t('close', { defaultValue: 'Đóng' })}
           >
             <X size={16} />
           </button>
@@ -135,7 +144,7 @@ export function StoryHighlightModal({
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
           <div className="story-highlight-modal-body">
             {errorMsg && (
-              <div style={{ padding: '8px 12px', background: 'rgba(239, 68, 68, 0.2)', border: '1px solid rgba(239, 68, 68, 0.4)', borderRadius: '10px', color: '#fca5a5', fontSize: '0.85rem' }}>
+              <div style={{ padding: '8px 12px', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '10px', color: 'var(--sp-danger, #dc2626)', fontSize: '0.85rem' }}>
                 {errorMsg}
               </div>
             )}
@@ -146,8 +155,8 @@ export function StoryHighlightModal({
                   width: '56px',
                   height: '56px',
                   borderRadius: '50%',
-                  background: selectedCoverUrl ? `url(${selectedCoverUrl}) center / cover no-repeat` : 'rgba(255, 255, 255, 0.08)',
-                  border: '2px solid rgba(255, 255, 255, 0.2)',
+                  background: selectedCoverUrl ? `url(${selectedCoverUrl}) center / cover no-repeat` : 'var(--surface-soft)',
+                  border: '2px solid var(--line)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -155,11 +164,11 @@ export function StoryHighlightModal({
                   overflow: 'hidden',
                 }}
               >
-                {!selectedCoverUrl && <ImageIcon size={22} color="rgba(255,255,255,0.4)" />}
+                {!selectedCoverUrl && <ImageIcon size={22} color="var(--muted)" />}
               </div>
 
               <div style={{ flex: 1 }}>
-                <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', display: 'block', marginBottom: '4px' }}>
+                <label style={{ fontSize: '0.8rem', color: 'var(--muted)', display: 'block', marginBottom: '4px' }}>
                   {t('highlightNameLabel', { defaultValue: 'Tên Tin nổi bật:' })}
                 </label>
                 <input
@@ -177,21 +186,21 @@ export function StoryHighlightModal({
 
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'rgba(255,255,255,0.85)' }}>
+                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text)' }}>
                   {t('selectArchivedStories', { defaultValue: 'Chọn Story từ kho lưu trữ:' })}
                 </span>
-                <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.5)' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
                   {selectedStoryIds.length} {t('selected', { defaultValue: 'đã chọn' })}
                 </span>
               </div>
 
               {isLoading ? (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '36px', gap: '8px', color: 'rgba(255,255,255,0.6)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '36px', gap: '8px', color: 'var(--muted)' }}>
                   <Loader2 size={20} className="story-spinner" />
                   <span>{t('loadingArchive', { defaultValue: 'Đang tải tin lưu trữ...' })}</span>
                 </div>
               ) : archiveStories.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '30px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: '14px', color: 'rgba(255,255,255,0.5)', fontSize: '0.88rem' }}>
+                <div style={{ textAlign: 'center', padding: '30px 16px', background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: '14px', color: 'var(--muted)', fontSize: '0.88rem' }}>
                   {t('noArchivedStories', { defaultValue: 'Bạn chưa có tin nào trong kho lưu trữ để tạo Tin nổi bật.' })}
                 </div>
               ) : (

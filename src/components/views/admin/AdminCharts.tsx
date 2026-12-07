@@ -32,7 +32,7 @@ export function TrendLineChart({
   return (
     <div className="admin-trend-chart" style={{ height: '240px', width: '100%', marginTop: '24px' }}>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+        <AreaChart data={data} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id={`color${tone}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor={color} stopOpacity={0.3}/>
@@ -43,12 +43,15 @@ export function TrendLineChart({
             dataKey="label" 
             axisLine={false} 
             tickLine={false} 
+            interval="preserveStartEnd"
+            minTickGap={24}
             tick={{ fill: 'var(--muted)', fontSize: 12 }} 
             dy={10}
           />
           <YAxis 
             axisLine={false} 
             tickLine={false} 
+            width={36}
             tick={{ fill: 'var(--muted)', fontSize: 12 }}
           />
           <Tooltip 

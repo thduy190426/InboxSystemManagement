@@ -22,6 +22,7 @@ import {
   MessageSquare,
   MessageSquareDot,
   Mic,
+  Moon,
   PauseCircle,
   Phone,
   Plus,
@@ -30,6 +31,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   UserCheck,
   UserRound,
@@ -46,6 +48,7 @@ import {
 } from '../../services/storage/authStorage'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { TwoFactorSettings } from './TwoFactorSettings'
+import { useTheme } from '../providers/ThemeProvider'
 import { useAutoTour } from '../../hooks/tutorial/useAutoTour'
 import { navigateToTour } from '../../services/tutorial/tourService'
 import { useTutorialStore } from '../../stores/tutorialStore'
@@ -134,14 +137,16 @@ type CardProps = {
   footer?: React.ReactNode
   dangerBorder?: boolean
   warningBorder?: boolean
+  isHighlighted?: boolean
   id?: string
   dataTour?: string
 }
 
-function Card({ id, icon, iconVariant = 'default', title, description, children, footer, dangerBorder, warningBorder, dataTour }: CardProps) {
+function Card({ id, icon, iconVariant = 'default', title, description, children, footer, dangerBorder, warningBorder, isHighlighted, dataTour }: CardProps) {
   const borderClass = dangerBorder ? ' sp-card--danger' : warningBorder ? ' sp-card--warning' : ''
+  const flashClass = isHighlighted ? ' sp-card--flash' : ''
   return (
-    <div id={id} data-tour={dataTour} className={`sp-card${borderClass}`}>
+    <div id={id} data-tour={dataTour} className={`sp-card${borderClass}${flashClass}`}>
       <div className="sp-card-header">
         <div className={`sp-card-icon sp-card-icon--${iconVariant}`}>{icon}</div>
         <div className="sp-card-header-text">
@@ -206,6 +211,7 @@ function SessionItem({ session, isRevoking, showAllSessions, onRevoke, t, lng }:
 import { useSettingsPageController } from '../../hooks/views/useSettingsPageController'
 
 export function SettingsPage(props: SettingsPageProps) {
+  const { theme, toggleTheme } = useTheme()
   const {
     activeSection,
     activeSessions,
@@ -233,6 +239,7 @@ export function SettingsPage(props: SettingsPageProps) {
     handlePrivacyChange,
     handleToggleSessionHistory,
     hiddenSessionCount,
+    highlightedSection,
     i18n,
     isChangingPassword,
     isDeactivatingAccount,
@@ -241,6 +248,8 @@ export function SettingsPage(props: SettingsPageProps) {
     isRevokingOtherSessions,
     isSavingPrivacy,
     loadSessions,
+    navRef,
+    pageRef,
     passwordErrors,
     passwordForm,
     refreshCooldown,
@@ -278,7 +287,7 @@ export function SettingsPage(props: SettingsPageProps) {
   } = props
 
   return (
-    <section className="sp-page" aria-labelledby="settings-title">
+    <section ref={pageRef} className="sp-page" aria-labelledby="settings-title">
       <header className="sp-page-header">
         <div className="sp-page-kicker">
           <Settings size={12} />
@@ -288,46 +297,113 @@ export function SettingsPage(props: SettingsPageProps) {
       </header>
 
       <div className="sp-layout">
-        <nav className="sp-nav" aria-label={t('navSettings')}>
-          <button className={`sp-nav-item${activeSection === 'privacy-activity' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('privacy-activity')}>
-            <Eye size={15} /> {t('navPrivacy')}
+        <nav ref={navRef} className="sp-nav" aria-label={t('navSettings')}>
+          <button
+            data-section-id="privacy-activity"
+            aria-current={activeSection === 'privacy-activity' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'privacy-activity' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('privacy-activity')}
+          >
+            <Eye size={16} /> <span>{t('navPrivacy')}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'device-settings' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('device-settings')}>
-            <Laptop size={15} /> {t('navDevice')}
+          <button
+            data-section-id="device-settings"
+            aria-current={activeSection === 'device-settings' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'device-settings' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('device-settings')}
+          >
+            <Camera size={16} /> <span>{t('navDevice')}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'app-settings' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('app-settings')}>
-            <Settings size={15} /> {t('appTitle')}
+          <button
+            data-section-id="app-settings"
+            aria-current={activeSection === 'app-settings' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'app-settings' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('app-settings')}
+          >
+            <Settings size={16} /> <span>{t('appTitle')}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'privacy-profile' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('privacy-profile')}>
-            <IdCard size={15} /> {t('navProfile')}
+          <button
+            data-section-id="privacy-profile"
+            aria-current={activeSection === 'privacy-profile' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'privacy-profile' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('privacy-profile')}
+          >
+            <IdCard size={16} /> <span>{t('navProfile')}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'password' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('password')}>
-            <KeyRound size={15} /> {t('navPassword')}
+          <button
+            data-section-id="password"
+            aria-current={activeSection === 'password' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'password' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('password')}
+          >
+            <KeyRound size={16} /> <span>{t('navPassword')}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'two-factor' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('two-factor')}>
-            <ShieldCheck size={15} /> {t('navTwoFactor')}
+          <button
+            data-section-id="two-factor"
+            aria-current={activeSection === 'two-factor' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'two-factor' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('two-factor')}
+          >
+            <ShieldCheck size={16} /> <span>{t('navTwoFactor')}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'sessions' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('sessions')}>
-            <Laptop size={15} /> {t('navSessions')}
+          <button
+            data-section-id="sessions"
+            aria-current={activeSection === 'sessions' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'sessions' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('sessions')}
+          >
+            <Laptop size={16} /> <span>{t('navSessions')}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'switch-accounts' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('switch-accounts')}>
-            <Users size={15} /> {t('accountSwitcher.title', { defaultValue: 'Chuyển tài khoản' })}
+          <button
+            data-section-id="switch-accounts"
+            aria-current={activeSection === 'switch-accounts' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'switch-accounts' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('switch-accounts')}
+          >
+            <Users size={16} /> <span>{t('accountSwitcher.title', { defaultValue: 'Chuyển tài khoản' })}</span>
           </button>
-          <button className={`sp-nav-item${activeSection === 'tutorial-settings' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('tutorial-settings')}>
-            <Compass size={15} /> {t('navTutorial')}
+          <button
+            data-section-id="tutorial-settings"
+            aria-current={activeSection === 'tutorial-settings' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'tutorial-settings' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('tutorial-settings')}
+          >
+            <Compass size={16} /> <span>{t('navTutorial')}</span>
           </button>
           <div className="sp-nav-divider" />
-          <button className={`sp-nav-item sp-nav-item--warning${activeSection === 'deactivate-account' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('deactivate-account')}>
-            <PauseCircle size={15} /> {t('navDeactivate')}
+          <button
+            data-section-id="deactivate-account"
+            aria-current={activeSection === 'deactivate-account' ? 'location' : undefined}
+            className={`sp-nav-item sp-nav-item--warning${activeSection === 'deactivate-account' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('deactivate-account')}
+          >
+            <PauseCircle size={16} /> <span>{t('navDeactivate')}</span>
           </button>
-          <button className={`sp-nav-item sp-nav-item--danger${activeSection === 'delete-account' ? ' sp-nav-item--active' : ''}`} type="button" onClick={() => scrollToSection('delete-account')}>
-            <Trash2 size={15} /> {t('navDelete')}
+          <button
+            data-section-id="delete-account"
+            aria-current={activeSection === 'delete-account' ? 'location' : undefined}
+            className={`sp-nav-item sp-nav-item--danger${activeSection === 'delete-account' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('delete-account')}
+          >
+            <Trash2 size={16} /> <span>{t('navDelete')}</span>
           </button>
         </nav>
 
         <div className="sp-main">
           <Card
             id="privacy-activity"
+            isHighlighted={highlightedSection === 'privacy-activity'}
             icon={showActivityStatus ? <Eye size={16} /> : <EyeOff size={16} />}
             title={t('privacyActivity')}
             description={t('privacyActivityDesc')}
@@ -362,7 +438,8 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="device-settings"
-            icon={<Laptop size={16} />}
+            isHighlighted={highlightedSection === 'device-settings'}
+            icon={<Camera size={16} />}
             title={t('deviceTitle')}
             description={t('deviceDesc')}
           >
@@ -386,12 +463,22 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="app-settings"
+            isHighlighted={highlightedSection === 'app-settings'}
             dataTour="settings-theme"
             icon={<Settings size={16} />}
             title={t('appTitle')}
             description={t('appDesc')}
           >
             <div className="sp-toggle-group">
+              <ToggleRow
+                icon={theme === 'dark' ? <Moon size={15} /> : <Sun size={15} />}
+                label={t('darkMode', { defaultValue: 'Chế độ tối' })}
+                description={theme === 'dark'
+                  ? t('darkModeOnDesc', { defaultValue: 'Đang sử dụng giao diện tối giúp dịu mắt.' })
+                  : t('darkModeOffDesc', { defaultValue: 'Đang sử dụng giao diện sáng rõ nét.' })}
+                checked={theme === 'dark'}
+                onChange={() => toggleTheme()}
+              />
               <label className="sp-toggle-row">
                 <div className="sp-toggle-text">
                   <strong>
@@ -419,6 +506,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="privacy-profile"
+            isHighlighted={highlightedSection === 'privacy-profile'}
             icon={<IdCard size={16} />}
             iconVariant="neutral"
             title={t('profileDisplay')}
@@ -436,6 +524,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="password"
+            isHighlighted={highlightedSection === 'password'}
             icon={<KeyRound size={16} />}
             title={t('changePwd')}
             description={t('changePwdDesc')}
@@ -509,6 +598,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="two-factor"
+            isHighlighted={highlightedSection === 'two-factor'}
             dataTour="settings-security-2fa"
             icon={<ShieldCheck size={16} />}
             title={t('twoFactor.title')}
@@ -530,7 +620,7 @@ export function SettingsPage(props: SettingsPageProps) {
             />
           </Card>
 
-          <section id="sessions" data-tour="settings-sessions" className="sp-card" aria-labelledby="sessions-title">
+          <section id="sessions" data-tour="settings-sessions" className={`sp-card${highlightedSection === 'sessions' ? ' sp-card--flash' : ''}`} aria-labelledby="sessions-title">
             <div className="sp-card-header">
               <div className="sp-card-icon sp-card-icon--default">
                 <ShieldCheck size={16} />
@@ -620,7 +710,7 @@ export function SettingsPage(props: SettingsPageProps) {
             </div>
           </section>
 
-          <section id="switch-accounts" className="sp-card" aria-labelledby="switch-accounts-title">
+          <section id="switch-accounts" className={`sp-card${highlightedSection === 'switch-accounts' ? ' sp-card--flash' : ''}`} aria-labelledby="switch-accounts-title">
             <div className="sp-card-header">
               <div className="sp-card-icon sp-card-icon--default">
                 <Users size={16} />
@@ -644,12 +734,13 @@ export function SettingsPage(props: SettingsPageProps) {
                       key={account.user.id}
                       style={{
                         display: 'flex',
+                        flexWrap: 'wrap',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         padding: '12px 14px',
                         borderRadius: '12px',
-                        background: isCurrent ? 'rgba(20, 184, 166, 0.08)' : 'rgba(255, 255, 255, 0.03)',
-                        border: isCurrent ? '1px solid rgba(20, 184, 166, 0.3)' : '1px solid rgba(255, 255, 255, 0.08)',
+                        background: isCurrent ? 'rgba(20, 184, 166, 0.1)' : 'var(--surface-soft)',
+                        border: isCurrent ? '1px solid rgba(20, 184, 166, 0.35)' : '1px solid var(--line)',
                         gap: '12px',
                       }}
                     >
@@ -679,8 +770,8 @@ export function SettingsPage(props: SettingsPageProps) {
                           </div>
                         )}
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <strong style={{ fontSize: '14px', color: 'var(--color-text-main, #e2e8f0)' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '14px', color: 'var(--text)' }}>
                               {account.user.displayName || account.user.fullName}
                             </strong>
                             {isCurrent && (
@@ -698,7 +789,7 @@ export function SettingsPage(props: SettingsPageProps) {
                               </span>
                             )}
                           </div>
-                          <span style={{ fontSize: '12px', color: 'var(--color-text-muted, #94a3b8)' }}>
+                          <span style={{ fontSize: '12px', color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {account.user.email}
                           </span>
                         </div>
@@ -785,6 +876,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="tutorial-settings"
+            isHighlighted={highlightedSection === 'tutorial-settings'}
             dataTour="settings-tutorial-replay"
             icon={<Compass size={16} />}
             title={t('tutorial.cardTitle')}
@@ -861,6 +953,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="deactivate-account"
+            isHighlighted={highlightedSection === 'deactivate-account'}
             icon={<PauseCircle size={16} />}
             iconVariant="warning"
             title={t('deactivateAccount')}
@@ -919,6 +1012,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <Card
             id="delete-account"
+            isHighlighted={highlightedSection === 'delete-account'}
             icon={<AlertTriangle size={16} />}
             iconVariant="danger"
             title={t('deleteAccount')}

@@ -61,8 +61,8 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
         </div>
       </div>
       
-      <div className="moderation-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '24px' }}>
-        <div className="moderation-card" style={{ background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px' }}>
+      <div className="moderation-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '20px' }}>
+        <div className="moderation-card" style={{ background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
           <h3>{t('bannedWordsTitle')}</h3>
           <p style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '16px' }}>{t('bannedWordsDesc')}</p>
           
@@ -73,9 +73,9 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
               onChange={(e) => setBannedWordsInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddBannedWord()}
               placeholder={t('keywordPlaceholder')}
-              style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--background)', color: 'var(--text)' }}
+              style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--background)', color: 'var(--text)' }}
             />
-            <button onClick={handleAddBannedWord} className="primary-button" style={{ padding: '8px 12px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer' }}>
+            <button onClick={handleAddBannedWord} type="button" className="primary-button" style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
               {t('addBtn')}
             </button>
           </div>
@@ -91,7 +91,7 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
           </div>
         </div>
 
-        <div className="moderation-card" style={{ background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px' }}>
+        <div className="moderation-card" style={{ background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
           <h3>{t('blockedFilesTitle')}</h3>
           <p style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '16px' }}>{t('blockedFilesDesc')}</p>
           
@@ -102,9 +102,9 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
               onChange={(e) => setBlockedFileInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAddBlockedFile()}
               placeholder={t('formatPlaceholder')}
-              style={{ flex: 1, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--background)', color: 'var(--text)' }}
+              style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--background)', color: 'var(--text)' }}
             />
-            <button onClick={handleAddBlockedFile} className="primary-button" style={{ padding: '8px 12px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer' }}>
+            <button onClick={handleAddBlockedFile} type="button" className="primary-button" style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
               {t('addBtn')}
             </button>
           </div>

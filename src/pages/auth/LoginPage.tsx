@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import type { AuthPageProps } from '../../types'
 import loginBg from '../../bg-images/LoginBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { useTheme } from '../../components/providers/ThemeProvider'
 import {
   getSavedAccounts,
   removeSavedAccount,
@@ -44,10 +45,13 @@ export function LoginPage({
   const [isVerifyingAccount, setIsVerifyingAccount] = useState<string | null>(null)
   const [prefilledEmail, setPrefilledEmail] = useState<string>('')
   const [showPassword, setShowPassword] = useState(false)
-  const [isFormFilled, setIsFormFilled] = useState(false)
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
   const recaptchaRef = useRef<ReCAPTCHA>(null)
+  // Tạm thời vô hiệu hóa reCAPTCHA mặc định; bật lại khi đặt VITE_RECAPTCHA_ENABLED=true và VITE_RECAPTCHA_SITE_KEY
+  const recaptchaSiteKey = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? '').trim()
+  const isRecaptchaEnabled = import.meta.env.VITE_RECAPTCHA_ENABLED === 'true' && Boolean(recaptchaSiteKey)
   const { t, i18n } = useTranslation('auth')
+  const { theme } = useTheme()
 
   const handleGoogleLogin = useGoogleLogin({
     onSuccess: async (tokenResponse) => {
@@ -59,14 +63,6 @@ export function LoginPage({
       toast.error(t('login.googleLoginFailed'))
     },
   })
-
-  function handleFormChange(event: FormEvent<HTMLFormElement>) {
-    const formData = new FormData(event.currentTarget)
-    const email = String(formData.get('email') ?? '').trim()
-    const password = String(formData.get('password') ?? '').trim()
-
-    setIsFormFilled(email.length > 0 && password.length > 0)
-  }
 
   useEffect(() => {
     if (errorMessage && recaptchaRef.current) {
@@ -82,7 +78,7 @@ export function LoginPage({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!recaptchaToken) {
+    if (isRecaptchaEnabled && !recaptchaToken) {
       return
     }
 
@@ -92,7 +88,7 @@ export function LoginPage({
       email: String(formData.get('email') ?? ''),
       password: String(formData.get('password') ?? ''),
       rememberLogin: String(formData.get('rememberLogin') === 'on'),
-      recaptchaToken,
+      recaptchaToken: recaptchaToken ?? '',
     })
   }
 
@@ -418,6 +414,9 @@ export function LoginPage({
                     <input
                       id="login-2fa-code"
                       name="code"
+                      autoComplete="one-time-code"
+                      inputMode="numeric"
+                      maxLength={8}
                       placeholder={t('login.twoFactorPlaceholder')}
                       required
                       type="text"
@@ -425,16 +424,16 @@ export function LoginPage({
                     />
                   </div>
                 </label>
-                <button className="primary-action-button" disabled={isSubmitting} type="submit">
+                <button className="auth-primary" disabled={isSubmitting} type="submit">
                   <span>{t('login.twoFactorConfirm')}</span>
                   <ArrowRight size={18} />
                 </button>
-                <button className="secondary-action-button" disabled={isSubmitting} type="button" onClick={onCancel2FA} style={{ marginTop: '12px', background: 'transparent', color: 'var(--text-color)', border: '1px solid var(--border-color)' }}>
+                <button className="auth-secondary" disabled={isSubmitting} type="button" onClick={onCancel2FA}>
                   {t('login.twoFactorCancel')}
                 </button>
               </form>
             ) : (
-            <form className="auth-form" onChange={handleFormChange} onSubmit={handleSubmit}>
+            <form className="auth-form" onSubmit={handleSubmit}>
               <label className="auth-field" htmlFor="login-email">
                 <span>{t('login.emailLabel')}</span>
                 <div className="auth-input-row">
@@ -477,32 +476,37 @@ export function LoginPage({
             </div>
           </label>
 
-          <div className="auth-form-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+          <div className="auth-form-row">
             <label className="auth-check">
               <input defaultChecked name="rememberLogin" type="checkbox" />
               <span>{t('login.rememberLogin')}</span>
             </label>
             <button
+              className="auth-link-btn"
               type="button"
               onClick={onForgotPassword}
-              style={{ background: 'none', border: 'none', color: 'var(--sp-accent)', fontSize: '13px', fontWeight: 500, cursor: 'pointer', padding: 0 }}
+              style={{ background: 'none', border: 'none', fontSize: '13px', fontWeight: 600, cursor: 'pointer', padding: 0 }}
             >
               {t('login.forgotPasswordLink')}
             </button>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0' }}>
-            <ReCAPTCHA
-              ref={recaptchaRef}
-              sitekey={import.meta.env.VITE_RECAPTCHA_SITE_KEY || "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"}
-              onChange={handleRecaptchaChange}
-              hl={i18n.language}
-            />
-          </div>
+          {isRecaptchaEnabled ? (
+            <div className="auth-recaptcha-wrap">
+              <ReCAPTCHA
+                key={theme}
+                ref={recaptchaRef}
+                sitekey={recaptchaSiteKey}
+                onChange={handleRecaptchaChange}
+                theme={theme}
+                hl={i18n.language}
+              />
+            </div>
+          ) : null}
 
           <button
             className="auth-primary"
-            disabled={isSubmitting || !isFormFilled || !recaptchaToken}
+            disabled={isSubmitting || (isRecaptchaEnabled && !recaptchaToken)}
             type="submit"
           >
             {isSubmitting ? t('login.loggingIn') : t('login.loginButton')}
@@ -517,13 +521,14 @@ export function LoginPage({
               <span>{t('login.or')}</span>
             </div>
 
+        <div className="auth-oauth-group">
         <button 
           className="auth-google-btn" 
           disabled={isSubmitting} 
           onClick={() => handleGoogleLogin()} 
           type="button"
         >
-          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ width: '20px', height: '20px' }}>
+          <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ width: '20px', height: '20px', flexShrink: 0 }}>
             <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
             <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
             <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
@@ -550,7 +555,7 @@ export function LoginPage({
               onClick={onClick}
               type="button"
             >
-              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}>
+              <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style={{ width: '20px', height: '20px', flexShrink: 0 }}>
                 <path fill="#1877F2" d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.469h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.469h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
                 <path fill="#fff" d="M16.671 15.542l.532-3.469h-3.328v-2.25c0-.949.465-1.874 1.956-1.874h1.514V5.006s-1.374-.235-2.686-.235c-2.741 0-4.533 1.662-4.533 4.669v2.633H7.078v3.469h3.047v8.385a12.09 12.09 0 003.75 0v-8.385h2.796z"/>
               </svg>
@@ -558,6 +563,7 @@ export function LoginPage({
             </button>
           )}
         />
+        </div>
             </>
           )}
           </>

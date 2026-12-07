@@ -1,12 +1,14 @@
-import { Globe } from 'lucide-react'
+import { Globe, Moon, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useTheme } from '../providers/ThemeProvider'
 
 type AuthLanguageSwitcherProps = {
   className?: string
 }
 
 export function AuthLanguageSwitcher({ className = '' }: AuthLanguageSwitcherProps) {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation('nav')
+  const { theme, toggleTheme } = useTheme()
   const currentLang = i18n.language?.startsWith('vi') ? 'vi' : 'en'
 
   const handleSelectLanguage = (lang: 'vi' | 'en') => {
@@ -17,11 +19,21 @@ export function AuthLanguageSwitcher({ className = '' }: AuthLanguageSwitcherPro
 
   return (
     <aside
-      aria-label="Language Switcher"
+      aria-label={t('languageSwitcher')}
       className={`auth-lang-switcher ${className}`.trim()}
     >
+      <button
+        aria-label={theme === 'dark' ? t('switchToLight') : t('switchToDark')}
+        aria-pressed={theme === 'dark'}
+        className="auth-theme-btn"
+        onClick={toggleTheme}
+        title={theme === 'dark' ? t('lightMode') : t('darkMode')}
+        type="button"
+      >
+        {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+      </button>
       <div className="auth-lang-pill">
-        <span className="auth-lang-icon" title="Ngôn ngữ / Language">
+        <span className="auth-lang-icon" title={t('language')}>
           <Globe size={14} />
         </span>
         <button

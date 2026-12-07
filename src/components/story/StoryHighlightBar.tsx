@@ -113,7 +113,7 @@ export function StoryHighlightBar({
         })}
 
         {isLoading && highlights.length === 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '16px 8px', color: 'rgba(255,255,255,0.5)', fontSize: '0.82rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '16px 8px', color: 'var(--muted)', fontSize: '0.82rem' }}>
             <Loader2 size={16} className="story-spinner" />
             <span>{t('loadingHighlights', { defaultValue: 'Đang tải tin nổi bật...' })}</span>
           </div>

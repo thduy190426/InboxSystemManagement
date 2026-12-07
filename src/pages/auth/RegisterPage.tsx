@@ -124,21 +124,48 @@ export function RegisterPage({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<RegisterErrors>({})
   const [isFormFilled, setIsFormFilled] = useState(false)
+  const [passwordValue, setPasswordValue] = useState('')
   const { t } = useTranslation('auth')
+
+  const passwordStrengthScore = (() => {
+    if (!passwordValue) return 0
+    let score = 0
+    if (passwordValue.length >= 8 && !/\s/.test(passwordValue)) score += 1
+    if (/[a-z]/.test(passwordValue) && /[A-Z]/.test(passwordValue)) score += 1
+    if (/[0-9]/.test(passwordValue)) score += 1
+    if (/[^A-Za-z0-9]/.test(passwordValue)) score += 1
+    return score
+  })()
+
+  const passwordStrengthColor =
+    passwordStrengthScore <= 1 ? '#f87171' :
+    passwordStrengthScore === 2 ? '#fbbf24' :
+    passwordStrengthScore === 3 ? '#38bdf8' :
+    '#34d399'
 
   function handleFormChange(event: FormEvent<HTMLFormElement>) {
     const formData = new FormData(event.currentTarget)
     const fullName = String(formData.get('fullName') ?? '').trim()
     const email = String(formData.get('email') ?? '').trim()
-    const password = String(formData.get('password') ?? '').trim()
+    const password = String(formData.get('password') ?? '')
     const gender = String(formData.get('gender') ?? '')
-  const confirmPassword = String(formData.get('confirmPassword') ?? '').trim()
+    const confirmPassword = String(formData.get('confirmPassword') ?? '').trim()
     const terms = formData.get('terms')
-    
+
+    setPasswordValue(password)
+    const targetName = (event.target as HTMLInputElement | HTMLSelectElement | null)?.name as keyof RegisterErrors | undefined
+    if (targetName && fieldErrors[targetName]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev }
+        delete next[targetName]
+        return next
+      })
+    }
+
     setIsFormFilled(
       fullName.length > 0 &&
       email.length > 0 &&
-      password.length > 0 &&
+      password.trim().length > 0 &&
       gender !== '' &&
       confirmPassword.length > 0 &&
       terms === 'on'
@@ -275,6 +302,19 @@ export function RegisterPage({
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
+            {passwordValue.length > 0 ? (
+              <div className="auth-pwd-strength" aria-live="polite">
+                <div className="auth-pwd-strength-bars">
+                  {[1, 2, 3, 4].map((level) => (
+                    <span
+                      key={level}
+                      className="auth-pwd-strength-bar"
+                      style={passwordStrengthScore >= level ? { backgroundColor: passwordStrengthColor } : undefined}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {fieldErrors.password ? (
               <span className="auth-field-error">{fieldErrors.password}</span>
             ) : null}

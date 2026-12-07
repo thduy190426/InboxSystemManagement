@@ -1,5 +1,5 @@
 import type { ChangeEvent, FormEvent } from 'react'
-import { useState, lazy, Suspense, useMemo } from 'react'
+import { useState, useEffect, lazy, Suspense, useMemo } from 'react'
 import {
   IdCard,
   AtSign,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useTheme } from '../providers/ThemeProvider'
 import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
 import type { ProfilePayload } from '../../services/api/userApi'
@@ -70,6 +71,22 @@ export function AboutTab({
   const [errors, setErrors] = useState<ProfileErrors>({})
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
 
+  useEffect(() => {
+    setForm({
+      displayName: ('displayName' in user && user.displayName) || user.fullName || '',
+      handle: user.handle || '',
+      phone: user.phone || '',
+      gender: user.gender || '',
+      address: user.address || '',
+      birthDate: user.birthDate ? user.birthDate.slice(0, 10) : '',
+      bio: user.bio || '',
+      statusMessage: user.statusMessage || '',
+      statusEmoji: ('statusEmoji' in user && user.statusEmoji) || '💬',
+      statusDuration: ('statusDuration' in user && user.statusDuration) || 'none',
+    })
+    setErrors({})
+  }, [user.id, user.fullName, user.handle, user.phone, user.gender, user.address, user.birthDate, user.bio, user.statusMessage])
+
   const formValidation = useMemo(() => validateProfileForm(form, t), [form, t])
   const isFormValid = formValidation.isValid
 
@@ -110,12 +127,14 @@ export function AboutTab({
     return t('genderUnknown', { defaultValue: 'Chưa cập nhật' })
   }
 
+  const { theme: appTheme } = useTheme()
+
   return (
     <div className="profile-tab-content">
       {isOwnProfile && isEditing ? (
-        <form className="pp-card" onSubmit={handleSubmit} style={{ padding: '24px', background: 'var(--surface, #1e293b)', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.08)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+        <form className="pp-card" onSubmit={handleSubmit} style={{ padding: '24px', background: 'var(--surface)', borderRadius: '20px', border: '1px solid var(--line)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
+            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text)' }}>
               {t('title', { defaultValue: 'Chỉnh sửa hồ sơ' })}
             </h2>
             <button
@@ -128,7 +147,7 @@ export function AboutTab({
             </button>
           </div>
 
-          <div className="pp-fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+          <div className="pp-fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '16px' }}>
             <label className={`pp-field${errors.displayName ? ' pp-field--error' : ''}`}>
               <span className="pp-field-label">
                 <IdCard size={14} /> {t('displayNameLabel', { defaultValue: 'Tên hiển thị' })} <span style={{ color: '#ef4444' }}>*</span>
@@ -233,12 +252,13 @@ export function AboutTab({
                   {form.statusEmoji}
                 </button>
                 {isEmojiPickerOpen && (
-                  <div style={{ position: 'absolute', top: '100%', left: 0, zIndex: 50, marginTop: '4px' }}>
+                  <div style={{ position: 'absolute', top: '100%', left: 0, zIndex: 50, marginTop: '4px', maxWidth: 'calc(100vw - 48px)' }}>
                     <Suspense fallback={<div>Loading...</div>}>
                       <EmojiPicker
                         emojiStyle={'native' as EmojiStyle}
                         onEmojiClick={handleEmojiClick}
-                        theme={'dark' as Theme}
+                        theme={appTheme as Theme}
+                        width={typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 48) : 320}
                       />
                     </Suspense>
                   </div>
@@ -299,8 +319,8 @@ export function AboutTab({
         </form>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text)' }}>
               {t('tabAbout', { defaultValue: 'Giới thiệu' })}
             </h2>
             {isOwnProfile && (

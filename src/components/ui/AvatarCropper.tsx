@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import Cropper from 'react-easy-crop'
 import type { Area } from 'react-easy-crop'
@@ -21,6 +21,14 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
   const onCropComplete = useCallback((_croppedArea: Area, croppedAreaPixels: Area) => {
     setCroppedAreaPixels(croppedAreaPixels)
   }, [])
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isProcessing) onCancel()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isProcessing, onCancel])
 
   const handleCrop = async () => {
     if (!croppedAreaPixels) return
@@ -90,13 +98,15 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
           display: 'flex',
           gap: '16px',
           zIndex: 100000,
-          backgroundColor: 'var(--surface-color)',
+          backgroundColor: 'var(--surface)',
+          border: '1px solid var(--line)',
           padding: '12px 24px',
           borderRadius: '30px',
-          boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
+          boxShadow: 'var(--shadow)',
         }}
       >
         <button
+          type="button"
           onClick={onCancel}
           disabled={isProcessing}
           style={{
@@ -106,9 +116,9 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
             gap: '8px',
             padding: '10px 20px',
             borderRadius: '20px',
-            border: 'none',
-            backgroundColor: 'var(--border-color)',
-            color: 'var(--text-color)',
+            border: '1px solid var(--line)',
+            backgroundColor: 'var(--surface-soft)',
+            color: 'var(--text)',
             cursor: 'pointer',
             fontWeight: 600,
             fontSize: '14px',
@@ -119,6 +129,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
           <span>{t('cancel', { defaultValue: 'Hủy bỏ' })}</span>
         </button>
         <button
+          type="button"
           onClick={handleCrop}
           disabled={isProcessing}
           style={{
@@ -129,7 +140,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
             padding: '10px 20px',
             borderRadius: '20px',
             border: 'none',
-            backgroundColor: 'var(--primary-color)',
+            backgroundColor: 'var(--primary)',
             color: '#fff',
             cursor: 'pointer',
             fontWeight: 600,

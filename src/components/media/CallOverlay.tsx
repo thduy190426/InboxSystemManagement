@@ -273,7 +273,7 @@ export function CallOverlay(props: CallOverlayProps) {
               {remotePeerList.length > 1 ? <small>{t('participants', { defaultValue: '{{count}} người đang tham gia', count: remotePeerList.length })}</small> : null}
               {primaryRemote?.isAudioMuted && (
                 <div style={{ marginTop: '12px', padding: '6px 12px', borderRadius: '20px', backgroundColor: 'var(--border-color)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                  <MicOff size={16} color="var(--danger-color)" /> {t('micOff', { defaultValue: 'Đã tắt Mic' })}
+                  <MicOff size={16} color="var(--sp-danger, #ef4444)" /> {t('micOff', { defaultValue: 'Đã tắt Mic' })}
                 </div>
               )}
             </div>

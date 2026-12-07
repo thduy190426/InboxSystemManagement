@@ -134,7 +134,7 @@ export function StoryCreatorModal({
         </header>
 
         <div className="story-creator-body">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', padding: '16px 0' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(170px, 100%), 1fr))', gap: '16px', padding: '16px 0' }}>
             <button
               type="button"
               className="upload-placeholder"
@@ -156,10 +156,10 @@ export function StoryCreatorModal({
               >
                 <Camera size={28} />
               </div>
-              <p style={{ fontWeight: 700, margin: '4px 0', color: '#fff' }}>
+              <p style={{ fontWeight: 700, margin: '4px 0', color: 'var(--text)' }}>
                 {t('openCamera', { defaultValue: 'Chụp / Quay Camera' })}
               </p>
-              <span style={{ fontSize: '0.8rem', color: 'rgba(255, 255, 255, 0.6)' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
                 {t('cameraDesc', { defaultValue: 'Chụp ảnh hoặc quay video 15s trực tiếp' })}
               </span>
             </button>
@@ -167,7 +167,7 @@ export function StoryCreatorModal({
             <button
               type="button"
               className="upload-placeholder"
-              style={{ minHeight: '180px', margin: 0, cursor: 'pointer', border: '2px dashed rgba(255, 255, 255, 0.2)' }}
+              style={{ minHeight: '180px', margin: 0, cursor: 'pointer', border: '2px dashed var(--line)' }}
               onClick={() => fileInputRef.current?.click()}
             >
               <div
@@ -175,20 +175,20 @@ export function StoryCreatorModal({
                   width: '56px',
                   height: '56px',
                   borderRadius: '50%',
-                  background: 'rgba(255, 255, 255, 0.1)',
+                  background: 'var(--surface-soft)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#fff',
+                  color: 'var(--text)',
                   marginBottom: '10px',
                 }}
               >
                 <ImageIcon size={28} />
               </div>
-              <p style={{ fontWeight: 700, margin: '4px 0', color: '#fff' }}>
+              <p style={{ fontWeight: 700, margin: '4px 0', color: 'var(--text)' }}>
                 {t('uploadFromDevice', { defaultValue: 'Thư viện thiết bị' })}
               </p>
-              <span style={{ fontSize: '0.8rem', color: 'rgba(255, 255, 255, 0.6)' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
                 {t('uploadDesc', { defaultValue: 'Chọn ảnh hoặc video từ máy tính' })}
               </span>
             </button>

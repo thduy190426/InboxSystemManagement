@@ -25,6 +25,20 @@ type SessionViewModel = UserSession & {
 const RECENT_SESSION_DISPLAY_LIMIT = 5
 const REFRESH_COOLDOWN_SECONDS = 10
 
+export const SETTINGS_SECTION_IDS = [
+  'privacy-activity',
+  'device-settings',
+  'app-settings',
+  'privacy-profile',
+  'password',
+  'two-factor',
+  'sessions',
+  'switch-accounts',
+  'tutorial-settings',
+  'deactivate-account',
+  'delete-account',
+] as const
+
 const initialPasswordForm: ChangePasswordPayload = {
   currentPassword: '',
   newPassword: '',
@@ -127,44 +141,167 @@ export function useSettingsPageController(props: SettingsPageProps) {
   const [refreshCooldown, setRefreshCooldown] = useState(0)
 
   const [activeSection, setActiveSection] = useState<string>('privacy-activity')
+  const [highlightedSection, setHighlightedSection] = useState<string | null>(null)
+  const pageRef = useRef<HTMLElement | null>(null)
+  const navRef = useRef<HTMLElement | null>(null)
+  const isProgrammaticScrollRef = useRef(false)
+  const scrollReleaseTimerRef = useRef<number | null>(null)
+  const highlightTimerRef = useRef<number | null>(null)
+
+  function getStickyScrollOffset() {
+    if (typeof window !== 'undefined' && window.innerWidth <= 1024 && navRef.current) {
+      return navRef.current.offsetHeight + 20
+    }
+    return 28
+  }
 
   useEffect(() => {
-    const intersectionRatios = new Map<string, number>()
+    const container = pageRef.current
+    if (!container) return
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          intersectionRatios.set(entry.target.id, entry.isIntersecting ? entry.intersectionRatio : 0)
-        })
+    let rafId: number | null = null
 
-        let maxRatio = 0
-        let visibleSection = ''
-        intersectionRatios.forEach((ratio, id) => {
-          if (ratio > maxRatio) {
-            maxRatio = ratio
-            visibleSection = id
-          }
-        })
+    const releaseProgrammaticLock = () => {
+      if (scrollReleaseTimerRef.current) {
+        window.clearTimeout(scrollReleaseTimerRef.current)
+        scrollReleaseTimerRef.current = null
+      }
+      isProgrammaticScrollRef.current = false
+    }
 
-        if (visibleSection) {
-          setActiveSection(visibleSection)
+    const computeActiveSection = () => {
+      if (isProgrammaticScrollRef.current) return
+
+      const containerRect = container.getBoundingClientRect()
+      const scrollTop = container.scrollTop
+      const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight)
+
+      if (scrollTop <= 16) {
+        setActiveSection(SETTINGS_SECTION_IDS[0])
+        return
+      }
+
+      if (maxScrollTop > 0 && scrollTop >= maxScrollTop - 20) {
+        const lastExisting = [...SETTINGS_SECTION_IDS].reverse().find((id) => document.getElementById(id))
+        if (lastExisting) {
+          setActiveSection(lastExisting)
+          return
         }
-      },
-      { root: null, rootMargin: '-20% 0px -20% 0px', threshold: [0, 0.25, 0.5, 0.75, 1] }
-    )
+      }
 
-    const sections = ['privacy-activity', 'device-settings', 'app-settings', 'privacy-profile', 'password', 'two-factor', 'sessions', 'switch-accounts', 'delete-account']
-    sections.forEach((id) => {
-      const el = document.getElementById(id)
-      if (el) observer.observe(el)
-    })
+      const stickyOffset = getStickyScrollOffset()
+      const probeLine = scrollTop + stickyOffset + Math.min(110, container.clientHeight * 0.16)
+      let currentId: string = SETTINGS_SECTION_IDS[0]
 
-    return () => observer.disconnect()
+      for (const id of SETTINGS_SECTION_IDS) {
+        const el = document.getElementById(id)
+        if (!el) continue
+        const topInContainer = el.getBoundingClientRect().top - containerRect.top + scrollTop
+        if (topInContainer <= probeLine) {
+          currentId = id
+        } else {
+          break
+        }
+      }
+
+      setActiveSection(currentId)
+    }
+
+    const handleScroll = () => {
+      if (isProgrammaticScrollRef.current) {
+        if (scrollReleaseTimerRef.current) {
+          window.clearTimeout(scrollReleaseTimerRef.current)
+        }
+        scrollReleaseTimerRef.current = window.setTimeout(() => {
+          isProgrammaticScrollRef.current = false
+          scrollReleaseTimerRef.current = null
+        }, 160)
+        return
+      }
+
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        computeActiveSection()
+      })
+    }
+
+    const handleUserInterrupt = () => {
+      if (isProgrammaticScrollRef.current) {
+        releaseProgrammaticLock()
+      }
+    }
+
+    container.addEventListener('scroll', handleScroll, { passive: true })
+    container.addEventListener('wheel', handleUserInterrupt, { passive: true })
+    container.addEventListener('touchstart', handleUserInterrupt, { passive: true })
+    window.addEventListener('resize', handleScroll, { passive: true })
+
+    computeActiveSection()
+
+    return () => {
+      container.removeEventListener('scroll', handleScroll)
+      container.removeEventListener('wheel', handleUserInterrupt)
+      container.removeEventListener('touchstart', handleUserInterrupt)
+      window.removeEventListener('resize', handleScroll)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      if (scrollReleaseTimerRef.current) window.clearTimeout(scrollReleaseTimerRef.current)
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current)
+    }
   }, [])
 
+  useEffect(() => {
+    const navEl = navRef.current
+    if (!navEl) return
+    const activeBtn = navEl.querySelector<HTMLElement>(`[data-section-id="${activeSection}"]`)
+    if (!activeBtn) return
+
+    // Keep active nav item visible inside sticky desktop sidebar or horizontal tablet/mobile pill bar
+    activeBtn.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+      inline: 'nearest',
+    })
+  }, [activeSection])
+
   function scrollToSection(id: string) {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
     setActiveSection(id)
+    setHighlightedSection(id)
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current)
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedSection((prev) => (prev === id ? null : prev))
+    }, 950)
+
+    const target = document.getElementById(id)
+    if (!target) return
+
+    const container = pageRef.current
+    isProgrammaticScrollRef.current = true
+    if (scrollReleaseTimerRef.current) {
+      window.clearTimeout(scrollReleaseTimerRef.current)
+    }
+    scrollReleaseTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false
+      scrollReleaseTimerRef.current = null
+    }, 850)
+
+    if (container && container.scrollHeight > container.clientHeight + 2) {
+      const containerRect = container.getBoundingClientRect()
+      const targetRect = target.getBoundingClientRect()
+      const stickyOffset = getStickyScrollOffset()
+      const destinationTop = Math.max(
+        0,
+        targetRect.top - containerRect.top + container.scrollTop - stickyOffset,
+      )
+      container.scrollTo({
+        top: destinationTop,
+        behavior: 'smooth',
+      })
+    } else {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   }
 
   const sortedSessions = [...sessions].sort((a, b) => {
@@ -460,7 +597,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
   }
 
   async function handleConfirmDialog() {
-    if (!confirmDialog || isDeletingAccount) return
+    if (!confirmDialog || isDeletingAccount || isDeactivatingAccount) return
     await confirmDialog.onConfirm()
     setConfirmDialog(null)
   }
@@ -495,6 +632,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
     handlePrivacyChange,
     handleToggleSessionHistory,
     hiddenSessionCount,
+    highlightedSection,
     historySessions,
     i18n,
     isChangingPassword,
@@ -504,7 +642,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
     isRevokingOtherSessions,
     isSavingPrivacy,
     loadSessions,
+    navRef,
     otherRecentSessions,
+    pageRef,
     passwordErrors,
     passwordForm,
     refreshCooldown,

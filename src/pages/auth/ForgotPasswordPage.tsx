@@ -113,6 +113,7 @@ export function ForgotPasswordPage({ onBackToLogin }: ForgotPasswordPageProps) {
                   <Mail size={18} />
                   <input
                     id="email"
+                    autoComplete="email"
                     placeholder={t('forgotPassword.emailPlaceholder')}
                     required
                     type="email"
@@ -126,7 +127,6 @@ export function ForgotPasswordPage({ onBackToLogin }: ForgotPasswordPageProps) {
                 className="auth-primary" 
                 disabled={isSubmitting || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || countdown > 0} 
                 type="submit" 
-                style={{ marginTop: '24px' }}
               >
                 {isSubmitting 
                   ? t('forgotPassword.sending')
@@ -138,12 +138,17 @@ export function ForgotPasswordPage({ onBackToLogin }: ForgotPasswordPageProps) {
             </>
           ) : (
             <>
+              <div className="auth-step-indicator">
+                {t('forgotPassword.stepTwoBadge', { defaultValue: 'Bước 2 / 2 • Xác nhận OTP' })}
+              </div>
               <label className="auth-field" htmlFor="reset-code">
                 <span>{t('forgotPassword.otpLabel')}</span>
                 <div className="auth-input-row">
                   <Lock size={18} />
                   <input
                     id="reset-code"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
                     placeholder={t('forgotPassword.otpPlaceholder')}
                     required
                     type="text"
@@ -159,14 +164,16 @@ export function ForgotPasswordPage({ onBackToLogin }: ForgotPasswordPageProps) {
                   <Lock size={18} />
                   <input
                     id="new-password"
+                    autoComplete="new-password"
                     placeholder={t('forgotPassword.newPasswordPlaceholder')}
                     required
-                    minLength={6}
+                    minLength={8}
                     type={showPassword ? 'text' : 'password'}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                   />
                   <button
+                    aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
                     className="password-toggle"
                     onClick={() => setShowPassword((current) => !current)}
                     type="button"
@@ -182,9 +189,10 @@ export function ForgotPasswordPage({ onBackToLogin }: ForgotPasswordPageProps) {
                   <Lock size={18} />
                   <input
                     id="confirm-new-password"
+                    autoComplete="new-password"
                     placeholder={t('forgotPassword.confirmPasswordPlaceholder')}
                     required
-                    minLength={6}
+                    minLength={8}
                     type={showPassword ? 'text' : 'password'}
                     value={confirmNewPassword}
                     onChange={(e) => setConfirmNewPassword(e.target.value)}
@@ -192,11 +200,24 @@ export function ForgotPasswordPage({ onBackToLogin }: ForgotPasswordPageProps) {
                 </div>
               </label>
 
+              <div className="auth-form-row" style={{ fontSize: '13px' }}>
+                <button
+                  className="auth-link-btn"
+                  type="button"
+                  disabled={isSubmitting || countdown > 0}
+                  onClick={() => setStep(1)}
+                  style={{ background: 'none', border: 'none', fontWeight: 600, cursor: countdown > 0 ? 'not-allowed' : 'pointer', padding: 0, opacity: countdown > 0 ? 0.6 : 1 }}
+                >
+                  {countdown > 0
+                    ? t('forgotPassword.resendAfter').replace('{{seconds}}', String(countdown))
+                    : t('forgotPassword.resendOrChange', { defaultValue: 'Gửi lại mã / Đổi email' })}
+                </button>
+              </div>
+
               <button 
                 className="auth-primary" 
                 disabled={isSubmitting || !resetCode || !newPassword || !confirmNewPassword} 
                 type="submit" 
-                style={{ marginTop: '24px' }}
               >
                 {isSubmitting ? t('forgotPassword.processing') : t('forgotPassword.submitBtn')}
                 <ArrowRight size={18} />
@@ -204,16 +225,16 @@ export function ForgotPasswordPage({ onBackToLogin }: ForgotPasswordPageProps) {
             </>
           )}
 
-          <div style={{ textAlign: 'center', marginTop: '24px' }}>
+          <div style={{ textAlign: 'center', marginTop: '8px' }}>
             <button 
+              className="auth-link-btn"
               type="button" 
               onClick={onBackToLogin} 
               style={{ 
                 background: 'none', 
                 border: 'none', 
-                color: 'var(--sp-text-muted)', 
                 fontSize: '14px', 
-                fontWeight: 500,
+                fontWeight: 600,
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',

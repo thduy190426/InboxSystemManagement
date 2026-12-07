@@ -10,7 +10,15 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined)
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme] = useState<Theme>('dark')
+  const [theme, setTheme] = useState<Theme>(() => {
+    try {
+      const stored = localStorage.getItem('theme')
+      if (stored === 'light' || stored === 'dark') return stored
+    } catch {
+      // ignore storage errors
+    }
+    return 'dark'
+  })
 
   useEffect(() => {
     const root = window.document.documentElement
@@ -19,12 +27,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } else {
       root.classList.remove('dark')
     }
-    
+    root.setAttribute('data-theme', theme)
     localStorage.setItem('theme', theme)
   }, [theme])
 
   const toggleTheme = () => {
-    // Keep dark theme active
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
   }
 
   return (

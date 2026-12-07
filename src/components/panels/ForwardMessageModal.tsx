@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { Conversation, Message } from '../../types'
 import { X, Search } from 'lucide-react'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -26,17 +27,31 @@ export function ForwardMessageModal({
   handleForward,
 }: ForwardMessageModalProps) {
   const { t } = useTranslation('panels')
+
+  useEffect(() => {
+    if (!forwardingMessage) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeForwardDialog()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [forwardingMessage, closeForwardDialog])
+
   if (!forwardingMessage) return null
 
   return (
-    <div className={isForwardDialogClosing ? 'forward-dialog-backdrop is-exiting' : 'forward-dialog-backdrop'} role="presentation">
-      <section aria-modal="true" className="forward-dialog" role="dialog">
+    <div
+      className={isForwardDialogClosing ? 'forward-dialog-backdrop is-exiting' : 'forward-dialog-backdrop'}
+      role="presentation"
+      onClick={closeForwardDialog}
+    >
+      <section aria-modal="true" className="forward-dialog" role="dialog" onClick={(e) => e.stopPropagation()}>
         <header>
           <div>
             <strong>{t('forwardMessageTitle')}</strong>
             <span>{getReplyText(forwardingMessage)}</span>
           </div>
-          <button onClick={closeForwardDialog} title={t('closeBtn')} type="button">
+          <button aria-label={t('closeBtn')} onClick={closeForwardDialog} title={t('closeBtn')} type="button">
             <X size={20} />
           </button>
         </header>

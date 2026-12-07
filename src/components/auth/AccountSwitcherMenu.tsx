@@ -44,30 +44,35 @@ export function AccountSwitcherMenu({
   }, [isOpen])
 
   
+  const [isMobileView, setIsMobileView] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 640,
+  )
+
   useEffect(() => {
     if (!isOpen) return
 
     function updateCoords() {
-      const isMobile = window.innerWidth < 640
+      const mobile = window.innerWidth < 640
+      setIsMobileView(mobile)
       if (anchorEl) {
         const rect = anchorEl.getBoundingClientRect()
-        if (isMobile) {
+        if (mobile) {
           if (rect.height > 0) {
             setCoords({
               left: 12,
-              top: Math.min(rect.bottom + 8, window.innerHeight - 380),
+              top: Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - 380)),
             })
           } else {
             setCoords({ left: 12, top: 64 })
           }
         } else {
           setCoords({
-            left: rect.right + 12,
+            left: Math.max(12, Math.min(rect.right + 12, window.innerWidth - 332)),
             top: Math.max(12, Math.min(rect.top, window.innerHeight - 450)),
           })
         }
       } else {
-        setCoords(isMobile ? { left: 12, top: 64 } : { top: 70, left: 86 })
+        setCoords(mobile ? { left: 12, top: 64 } : { top: 70, left: 86 })
       }
     }
 
@@ -94,7 +99,6 @@ export function AccountSwitcherMenu({
 
   if (!isOpen || typeof document === 'undefined') return null
 
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640
   const menuStyle: React.CSSProperties = {
     position: 'fixed',
     zIndex: 99999,
@@ -102,15 +106,22 @@ export function AccountSwitcherMenu({
       ? {
           left: `${coords.left}px`,
           top: `${coords.top}px`,
-          ...(isMobile
+          ...(isMobileView
             ? { right: '12px', maxWidth: 'calc(100vw - 24px)' }
             : { width: '320px' }),
         }
-      : {
-          top: '70px',
-          left: '86px',
-          width: '320px',
-        }),
+      : isMobileView
+        ? {
+            top: '64px',
+            left: '12px',
+            right: '12px',
+            maxWidth: 'calc(100vw - 24px)',
+          }
+        : {
+            top: '70px',
+            left: '86px',
+            width: '320px',
+          }),
   }
 
   const otherAccounts = savedAccounts.filter(
@@ -144,11 +155,11 @@ export function AccountSwitcherMenu({
         className="account-switcher-popover"
         style={{
           ...menuStyle,
-          background: 'var(--color-bg-elevated, #1a232e)',
-          color: 'var(--color-text-main, #e2e8f0)',
+          background: 'var(--surface)',
+          color: 'var(--text)',
           borderRadius: '16px',
-          border: '1px solid var(--color-border, rgba(255, 255, 255, 0.12))',
-          boxShadow: '0 20px 40px -8px rgba(0, 0, 0, 0.5), 0 0 1px 1px rgba(255, 255, 255, 0.08)',
+          border: '1px solid var(--line)',
+          boxShadow: 'var(--shadow)',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
@@ -161,7 +172,7 @@ export function AccountSwitcherMenu({
         <div
           style={{
             padding: '16px 18px 12px',
-            borderBottom: '1px solid var(--color-border, rgba(255, 255, 255, 0.08))',
+            borderBottom: '1px solid var(--line)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -303,9 +314,9 @@ export function AccountSwitcherMenu({
                   onViewProfile()
                 }}
                 style={{
-                  background: 'rgba(255, 255, 255, 0.08)',
-                  border: 'none',
-                  color: 'var(--color-text-main, #e2e8f0)',
+                  background: 'var(--surface-soft)',
+                  border: '1px solid var(--line)',
+                  color: 'var(--text)',
                   cursor: 'pointer',
                   padding: '7px',
                   borderRadius: '8px',
@@ -314,6 +325,7 @@ export function AccountSwitcherMenu({
                   flexShrink: 0,
                   transition: 'background 150ms ease',
                 }}
+                aria-label={t('accountSwitcher.viewProfile', { defaultValue: 'Xem trang cá nhân' })}
                 title={t('accountSwitcher.viewProfile', { defaultValue: 'Xem trang cá nhân' })}
               >
                 <ExternalLink size={15} />
@@ -518,9 +530,9 @@ export function AccountSwitcherMenu({
                   setAccountToDelete(null)
                 }}
                 style={{
-                  background: 'transparent',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  color: 'var(--color-text-muted, #94a3b8)',
+                  background: 'var(--surface)',
+                  border: '1px solid var(--line)',
+                  color: 'var(--text)',
                   padding: '4px 10px',
                   borderRadius: '6px',
                   fontSize: '11px',
@@ -552,7 +564,7 @@ export function AccountSwitcherMenu({
         <div
           style={{
             padding: '10px 12px 14px',
-            borderTop: '1px solid var(--color-border, rgba(255, 255, 255, 0.08))',
+            borderTop: '1px solid var(--line)',
           }}
         >
           <button

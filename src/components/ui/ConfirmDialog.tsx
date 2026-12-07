@@ -52,6 +52,18 @@ export function ConfirmDialog({
     return () => window.clearTimeout(timer)
   }, [dialog, visibleDialog])
 
+  useEffect(() => {
+    if (!visibleDialog || isWorking || isExiting) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCancel()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [visibleDialog, isWorking, isExiting, onCancel])
+
   if (!visibleDialog) {
     return null
   }
@@ -61,7 +73,15 @@ export function ConfirmDialog({
   const ActionIcon = isDanger ? Trash2 : Check
 
   return (
-    <div className={isExiting ? 'confirm-dialog-backdrop is-exiting' : 'confirm-dialog-backdrop'} role="presentation">
+    <div
+      className={isExiting ? 'confirm-dialog-backdrop is-exiting' : 'confirm-dialog-backdrop'}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !isWorking && !isExiting) {
+          onCancel()
+        }
+      }}
+      role="presentation"
+    >
       <section
         aria-labelledby="confirm-dialog-title"
         aria-modal="true"
@@ -69,6 +89,7 @@ export function ConfirmDialog({
         role="dialog"
       >
         <button
+          aria-label={t('close', { defaultValue: 'Đóng' })}
           className="confirm-dialog-close"
           disabled={isWorking || isExiting}
           onClick={onCancel}

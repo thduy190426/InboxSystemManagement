@@ -131,7 +131,7 @@ const tableContent = useMemo(() => {
           <td data-label={t('colGender')}>{getGenderLabel(user.gender, t)}</td>
           <td className="text-muted" data-label={t('colCreatedAt')}>{user.createdAt ? formatLastLogin(user.createdAt, t) : t('na')}</td>
           <td className="text-muted" data-label={t('colLastLogin')}>{formatLastLogin(user.lastLogin, t)}</td>
-          <td data-label={t('colActions')}>
+          <td data-label={t('colActions')} onClick={(e) => e.stopPropagation()}>
             <div className="action-buttons">
               <button
                 title={t('editTitle')}

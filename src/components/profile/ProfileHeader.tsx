@@ -155,6 +155,7 @@ export function ProfileHeader({
                   className="profile-avatar-upload-btn"
                   disabled={isAvatarUploading}
                   onClick={() => avatarInputRef.current?.click()}
+                  aria-label={t('changeAvatar', { defaultValue: 'Đổi ảnh đại diện' })}
                   title={t('changeAvatar', { defaultValue: 'Đổi ảnh đại diện' })}
                   type="button"
                 >
@@ -167,7 +168,7 @@ export function ProfileHeader({
 
         <div className="profile-user-summary">
           <div className="profile-names-row">
-            <h1 className="profile-display-name">{displayName}</h1>
+            <h1 id="profile-heading" className="profile-display-name">{displayName}</h1>
             {role && (
               <span className={`profile-header-role-badge pp-role-badge--${role.toLowerCase()}`}>
                 <Shield size={11} />

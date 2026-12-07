@@ -11,6 +11,7 @@ import { useAutoTour } from '../../hooks/tutorial/useAutoTour'
 import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
 import {
+  reportUser,
   updateProfile,
   uploadAvatar,
   type ProfilePayload,
@@ -96,6 +97,12 @@ export function ProfilePage({
   const [friendshipStatus, setFriendshipStatus] = useState<string>(
     targetUser && 'friendshipStatus' in targetUser ? targetUser.friendshipStatus : 'none',
   )
+
+  useEffect(() => {
+    setFriendshipStatus(
+      targetUser && 'friendshipStatus' in targetUser ? targetUser.friendshipStatus : 'none',
+    )
+  }, [targetUser])
   const [isFriendLoading, setIsFriendLoading] = useState(false)
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
@@ -380,7 +387,12 @@ export function ProfilePage({
         setFriendshipStatus('pending')
         pushToast(t('friendRequestSent'), 'info')
       } else if (friendshipStatus === 'pending') {
-        await cancelFriendRequest(displayUser.id)
+        const contactId = targetUser && 'contactId' in targetUser ? targetUser.contactId : null
+        if (!contactId) {
+          pushToast(t('friendActionError'), 'error')
+          return
+        }
+        await cancelFriendRequest(contactId)
         setFriendshipStatus('none')
         pushToast(t('friendRequestCancelled'), 'info')
       }
@@ -404,7 +416,7 @@ export function ProfilePage({
           pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
         })
     } else {
-      pushToast(t('copyLinkSuccess', { defaultValue: 'Đã sao chép liên kết trang cá nhân!' }), 'info')
+      pushToast(t('copyLinkFailed', { defaultValue: 'Trình duyệt không hỗ trợ sao chép tự động!' }), 'error')
     }
   }
 
@@ -417,7 +429,15 @@ export function ProfilePage({
     if (!window.confirm(confirmMsg)) return
 
     try {
-      await blockContact(String(targetUser.id))
+      const contactId = 'contactId' in targetUser ? targetUser.contactId : null
+      if (!contactId) {
+        pushToast(
+          t('blockFailed', { defaultValue: 'Không thể chặn người dùng!' }),
+          'error',
+        )
+        return
+      }
+      await blockContact(contactId)
       setFriendshipStatus('blocked')
       pushToast(t('blockSuccess', { defaultValue: 'Đã chặn người dùng thành công.' }), 'info')
     } catch (err) {
@@ -430,14 +450,25 @@ export function ProfilePage({
     }
   }
 
-  function handleReportSubmit(reason: string, notes: string) {
-    console.info(`[ReportUser] target=${targetUser?.id}, reason=${reason}, notes=${notes}`)
-    pushToast(
-      t('reportSuccess', {
-        defaultValue: 'Cảm ơn bạn, báo cáo đã được gửi tới đội ngũ quản trị viên.',
-      }),
-      'info',
-    )
+  async function handleReportSubmit(reason: string, notes: string) {
+    if (!targetUser) return
+    try {
+      const response = await reportUser(String(targetUser.id), { reason, notes })
+      pushToast(
+        response?.message ||
+          t('reportSuccess', {
+            defaultValue: 'Cảm ơn bạn, báo cáo đã được gửi tới đội ngũ quản trị viên.',
+          }),
+        'info',
+      )
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : t('reportFailed', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
+        'error',
+      )
+    }
   }
 
   async function handleSaveProfile(payload: ProfilePayload) {

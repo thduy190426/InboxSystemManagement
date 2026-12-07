@@ -7,14 +7,15 @@ import {
   LogOut,
   MessageCircle,
   MoreHorizontal,
+  Moon,
   Settings,
   Shield,
+  Sun,
   UserRound,
   Users,
-  X
-  // Moon,
-  // Sun
+  X,
 } from 'lucide-react'
+import { useTheme } from '../providers/ThemeProvider'
 import type { AuthUser } from '../../services/api/authApi'
 import type { AppView } from '../../types'
 import type { SavedAccount } from '../../services/storage/authStorage'
@@ -63,6 +64,7 @@ export function NavRail({
   onAddAccount,
 }: NavRailProps) {
   const { t } = useTranslation('nav')
+  const { theme, toggleTheme } = useTheme()
   const [isRinging, setIsRinging] = useState(false)
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false)
@@ -71,6 +73,7 @@ export function NavRail({
 
   useEffect(() => {
     if (notificationCount > prevCountRef.current) {
+      prevCountRef.current = notificationCount
       setIsRinging(true)
       const timer = setTimeout(() => setIsRinging(false), 2500)
       return () => clearTimeout(timer)
@@ -95,7 +98,7 @@ export function NavRail({
 
   function handlePointerDown(e: React.PointerEvent) {
     if (e.pointerType === 'mouse' && e.button !== 0) return; 
-    if (window.innerWidth <= 760) return;
+    if (window.innerWidth <= 900) return;
 
     setDragStartX(e.clientX)
     setDragCurrentX(e.clientX)
@@ -176,7 +179,8 @@ export function NavRail({
         className="profile-avatar-button"
         style={{ margin: '0 auto' }}
         onClick={() => setIsAccountMenuOpen((prev) => !prev)}
-        title={t('accountSwitcher.title', { defaultValue: 'Chuyển tài khoản' })}
+        title={t('switchAccounts')}
+        aria-label={t('switchAccounts')}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={isAccountMenuOpen}
@@ -207,9 +211,9 @@ export function NavRail({
         }}
       />
 
-      <nav className="nav-items">
+      <nav className="nav-items" aria-label={t('mainNav')}>
         {navItemsConfig.map((item) => {
-          if (item.value === 'admin' && currentUser?.role !== 'admin') {
+          if (item.value === 'admin' && currentUser?.role !== 'admin' && currentUser?.role !== 'owner') {
             return null
           }
 
@@ -262,9 +266,21 @@ export function NavRail({
       </nav>
       <div className="nav-bottom-actions">
         <button
+          className="nav-button nav-theme-toggle"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? t('switchToLight') : t('switchToDark')}
+          aria-label={theme === 'dark' ? t('switchToLight') : t('switchToDark')}
+          aria-pressed={theme === 'dark'}
+          type="button"
+        >
+          {theme === 'dark' ? <Sun size={21} strokeWidth={2.1} /> : <Moon size={21} strokeWidth={2.1} />}
+          <span>{theme === 'dark' ? t('lightModeShort') : t('darkModeShort')}</span>
+        </button>
+        <button
           className="nav-button nav-settings"
           onClick={onLogout}
           title={t('logout')}
+          aria-label={t('logout')}
           type="button"
         >
           <LogOut size={22} strokeWidth={2.1} />
@@ -321,8 +337,8 @@ export function NavRail({
                   <span className="nav-sheet-user-name">
                     {currentUser?.displayName || currentUser?.fullName || 'User'}
                   </span>
-                  <span className={`nav-sheet-role-badge ${currentUser?.role === 'admin' ? 'is-admin' : ''}`}>
-                    {currentUser?.role === 'admin' ? 'ADMIN' : 'MEMBER'}
+                  <span className={`nav-sheet-role-badge ${currentUser?.role === 'admin' || currentUser?.role === 'owner' ? 'is-admin' : ''}`}>
+                    {currentUser?.role === 'owner' ? t('roleOwner') : currentUser?.role === 'admin' ? t('roleAdmin') : t('roleMember')}
                   </span>
                 </div>
                 <span className="nav-sheet-user-handle">
@@ -336,15 +352,37 @@ export function NavRail({
                   setIsMoreSheetOpen(false)
                   setIsAccountMenuOpen(true)
                 }}
-                title={t('switchAccounts', { defaultValue: 'Chuyển tài khoản' })}
+                title={t('switchAccounts')}
               >
                 <Users size={15} />
-                <span>{t('switchAccounts', { defaultValue: 'Chuyển' })}</span>
+                <span>{t('switchShort')}</span>
               </button>
             </div>
 
             <div className="nav-sheet-menu-list">
-              {currentUser?.role === 'admin' && (
+              <button
+                type="button"
+                className="nav-sheet-menu-item"
+                onClick={toggleTheme}
+                aria-pressed={theme === 'dark'}
+              >
+                <div className="nav-sheet-menu-item-left">
+                  <span className="nav-sheet-menu-icon nav-sheet-menu-icon--theme">
+                    {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+                  </span>
+                  <div className="nav-sheet-menu-text">
+                    <span className="nav-sheet-menu-title">
+                      {theme === 'dark' ? t('lightMode') : t('darkMode')}
+                    </span>
+                    <span className="nav-sheet-menu-desc">
+                      {theme === 'dark' ? t('switchToLight') : t('switchToDark')}
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="nav-sheet-chevron" />
+              </button>
+
+              {(currentUser?.role === 'admin' || currentUser?.role === 'owner') && (
                 <button
                   type="button"
                   className={`nav-sheet-menu-item ${activeView === 'admin' ? 'is-active' : ''}`}

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { setup2FA, verifySetup2FA, disable2FA } from '../../services/api/authApi'
-import { ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Copy, ShieldCheck, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export function TwoFactorSettings({
@@ -23,6 +23,24 @@ export function TwoFactorSettings({
   const [showDisable, setShowDisable] = useState(false)
   const [disablePassword, setDisablePassword] = useState('')
   const [disableToken, setDisableToken] = useState('')
+  const [copiedSecret, setCopiedSecret] = useState(false)
+  const [copiedBackup, setCopiedBackup] = useState(false)
+
+  async function handleCopyText(text: string, kind: 'secret' | 'backup') {
+    try {
+      await navigator.clipboard.writeText(text)
+      if (kind === 'secret') {
+        setCopiedSecret(true)
+        setTimeout(() => setCopiedSecret(false), 2000)
+      } else {
+        setCopiedBackup(true)
+        setTimeout(() => setCopiedBackup(false), 2000)
+      }
+      pushToast(t('twoFactor.copiedSuccess', { defaultValue: 'Đã sao chép vào bộ nhớ tạm' }), 'info')
+    } catch {
+      pushToast(t('twoFactor.copiedErr', { defaultValue: 'Không thể sao chép tự động' }), 'error')
+    }
+  }
 
   async function handleSetup() {
     setIsSubmitting(true)
@@ -75,16 +93,26 @@ export function TwoFactorSettings({
           <strong>{t('twoFactor.backupCodesTitle')}</strong>
           <p>{t('twoFactor.backupCodesDesc')}</p>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '10px' }}>
           {backupCodes.map((code) => (
-            <div key={code} style={{ padding: '8px 12px', background: 'var(--bg-secondary)', borderRadius: '6px', fontFamily: 'monospace', fontWeight: 'bold' }}>
+            <div key={code} style={{ padding: '8px 12px', background: 'var(--bg-secondary)', border: '1px solid var(--line)', borderRadius: '8px', fontFamily: 'monospace', fontWeight: 'bold', textAlign: 'center', color: 'var(--text)' }}>
               {code}
             </div>
           ))}
         </div>
-        <button className="sp-btn sp-btn--primary" onClick={() => setBackupCodes([])} style={{ alignSelf: 'flex-start' }}>
-          {t('twoFactor.savedBackupCodesBtn')}
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+          <button
+            className="sp-btn sp-btn--ghost"
+            type="button"
+            onClick={() => handleCopyText(backupCodes.join('\n'), 'backup')}
+          >
+            {copiedBackup ? <Check size={15} /> : <Copy size={15} />}
+            <span>{copiedBackup ? t('twoFactor.copiedBtn', { defaultValue: 'Đã sao chép' }) : t('twoFactor.copyAllCodesBtn', { defaultValue: 'Sao chép tất cả' })}</span>
+          </button>
+          <button className="sp-btn sp-btn--primary" type="button" onClick={() => setBackupCodes([])}>
+            {t('twoFactor.savedBackupCodesBtn')}
+          </button>
+        </div>
       </div>
     )
   }
@@ -115,11 +143,11 @@ export function TwoFactorSettings({
             maxLength={6}
             style={{ padding: '10px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', color: 'var(--text-color)' }}
           />
-          <div style={{ display: 'flex', gap: '12px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
             <button className="sp-btn sp-btn--danger" type="submit" disabled={isSubmitting}>
               {t('twoFactor.confirmDisableBtn')}
             </button>
-            <button className="sp-btn" type="button" onClick={() => setShowDisable(false)} disabled={isSubmitting}>
+            <button className="sp-btn sp-btn--ghost" type="button" onClick={() => setShowDisable(false)} disabled={isSubmitting}>
               {t('twoFactor.cancelBtn')}
             </button>
           </div>
@@ -143,7 +171,27 @@ export function TwoFactorSettings({
     return (
       <form onSubmit={handleVerify} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <p>{t('twoFactor.step1')}</p>
-        <img src={setupData.qrCodeUrl} alt="QR Code" style={{ width: '200px', height: '200px', alignSelf: 'center', background: '#fff', padding: '12px', borderRadius: '8px' }} />
+        <img src={setupData.qrCodeUrl} alt="QR Code" style={{ width: '200px', maxWidth: '100%', height: 'auto', alignSelf: 'center', background: '#fff', padding: '12px', borderRadius: '12px', border: '1px solid var(--line)' }} />
+        {setupData.secret ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-secondary)', border: '1px solid var(--line)' }}>
+            <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+              <small style={{ display: 'block', color: 'var(--muted)', fontSize: '11.5px', marginBottom: '2px' }}>
+                {t('twoFactor.manualSecretLabel', { defaultValue: 'Hoặc nhập mã thủ công:' })}
+              </small>
+              <code style={{ fontFamily: 'monospace', fontSize: '13px', fontWeight: 700, color: 'var(--text)', wordBreak: 'break-all' }}>
+                {setupData.secret}
+              </code>
+            </div>
+            <button
+              className="sp-btn sp-btn--ghost sp-btn--sm"
+              type="button"
+              onClick={() => handleCopyText(setupData.secret, 'secret')}
+            >
+              {copiedSecret ? <Check size={14} /> : <Copy size={14} />}
+              <span>{copiedSecret ? t('twoFactor.copiedBtn', { defaultValue: 'Đã sao chép' }) : t('twoFactor.copySecretBtn', { defaultValue: 'Sao chép' })}</span>
+            </button>
+          </div>
+        ) : null}
         <p>{t('twoFactor.step2')}</p>
         <input
           type="text"
@@ -156,11 +204,11 @@ export function TwoFactorSettings({
           maxLength={6}
           style={{ padding: '10px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-secondary)', color: 'var(--text-color)', textAlign: 'center', fontSize: '18px', letterSpacing: '4px' }}
         />
-        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center' }}>
           <button className="sp-btn sp-btn--primary" type="submit" disabled={isSubmitting}>
             {t('twoFactor.confirmSetupBtn')}
           </button>
-          <button className="sp-btn" type="button" onClick={() => setSetupData(null)} disabled={isSubmitting}>
+          <button className="sp-btn sp-btn--ghost" type="button" onClick={() => setSetupData(null)} disabled={isSubmitting}>
             {t('twoFactor.cancelBtn')}
           </button>
         </div>

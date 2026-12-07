@@ -519,7 +519,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
   async function refreshStats() {
     try {
-      setStats(await fetchAdminStats())
+      setStats(await fetchAdminStats(timeFilter))
     } catch (error) {
       pushToast?.(getErrorMessage(error, t('statsRefreshErr')), 'error')
     }
@@ -865,7 +865,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           <h1>{t('pageTitle')}</h1>
           <p>{t('welcomeMsg', { name: currentUser?.displayName || currentUser?.fullName || 'Admin' })}</p>
         </div>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
           <div className="admin-search">
             <Search size={18} className="search-icon" />
             <input
@@ -946,24 +946,24 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
               <div className="stat-icon users-icon"><Users size={24} /></div>
               <div className="stat-info">
                 <h3>{t('totalUsersTitle')}</h3>
-                <p className="stat-value">{isStatsLoading ? <div className="skeleton skeleton-text" style={{ width: '80px', height: '28px', marginTop: '4px' }}></div> : formatNumber(stats.totalUsers)}</p>
-                <span className="stat-trend positive">{isStatsLoading ? <div className="skeleton skeleton-text" style={{ width: '120px', height: '14px', marginTop: '4px' }}></div> : t('suspendedCount', { count: formatNumber(stats.suspendedUsers) })}</span>
+                <div className="stat-value">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'block', width: '80px', height: '28px', marginTop: '4px' }} /> : formatNumber(stats.totalUsers)}</div>
+                <span className="stat-trend positive">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'inline-block', width: '120px', height: '14px', marginTop: '4px' }} /> : t('suspendedCount', { count: formatNumber(stats.suspendedUsers) })}</span>
               </div>
             </div>
             <div className="stat-card">
               <div className="stat-icon active-icon"><CheckCircle2 size={24} /></div>
               <div className="stat-info">
                 <h3>{t('unlockedUsersTitle')}</h3>
-                <p className="stat-value">{isStatsLoading ? <div className="skeleton skeleton-text" style={{ width: '80px', height: '28px', marginTop: '4px' }}></div> : formatNumber(stats.activeUsers)}</p>
-                <span className="stat-trend positive">{isStatsLoading ? <div className="skeleton skeleton-text" style={{ width: '100px', height: '14px', marginTop: '4px' }}></div> : t('unlockedStatusSubtitle', { defaultValue: 'Hoạt động bình thường' })}</span>
+                <div className="stat-value">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'block', width: '80px', height: '28px', marginTop: '4px' }} /> : formatNumber(stats.activeUsers)}</div>
+                <span className="stat-trend positive">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'inline-block', width: '100px', height: '14px', marginTop: '4px' }} /> : t('unlockedStatusSubtitle', { defaultValue: 'Hoạt động bình thường' })}</span>
               </div>
             </div>
             <div className="stat-card">
               <div className="stat-icon alert-icon"><AlertCircle size={24} /></div>
               <div className="stat-info">
                 <h3>{t('systemAlertsTitle')}</h3>
-                <p className="stat-value">{isStatsLoading ? <div className="skeleton skeleton-text" style={{ width: '80px', height: '28px', marginTop: '4px' }}></div> : formatNumber(stats.alertCount)}</p>
-                <span className="stat-trend negative">{isStatsLoading ? <div className="skeleton skeleton-text" style={{ width: '60px', height: '14px', marginTop: '4px' }}></div> : t('needsAction')}</span>
+                <div className="stat-value">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'block', width: '80px', height: '28px', marginTop: '4px' }} /> : formatNumber(stats.alertCount)}</div>
+                <span className="stat-trend negative">{isStatsLoading ? <span className="skeleton skeleton-text" style={{ display: 'inline-block', width: '60px', height: '14px', marginTop: '4px' }} /> : t('needsAction')}</span>
               </div>
             </div>
           </div>

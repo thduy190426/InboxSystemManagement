@@ -20,6 +20,8 @@ import {
 import {
   type AdminAuditLog,
   fetchAdminAuditLogs,
+  fetchAdminSystemSettings,
+  updateAdminSystemSettings,
 } from '../../../services/api/adminApi'
 import { exportToCSV } from '../../../utils/exportUtils'
 import { formatLastLogin } from './AdminUtils'
@@ -62,10 +64,19 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
 
   useEffect(() => {
     void loadLogs()
+    fetchAdminSystemSettings()
+      .then((res) => {
+        if (res?.settings) {
+          setMaintenanceMode(res.settings.maintenanceMode)
+          setAllowRegistration(res.settings.allowRegistration)
+          setAutoModeration(res.settings.autoModeration)
+        }
+      })
+      .catch(() => undefined)
   }, [])
 
   const handleToggle = (
-    _key: 'maintenance' | 'registration' | 'moderation',
+    key: 'maintenance' | 'registration' | 'moderation',
     currentVal: boolean,
     setter: (val: boolean) => void,
     storageKey: string,
@@ -74,7 +85,20 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     const nextVal = !currentVal
     setter(nextVal)
     localStorage.setItem(storageKey, String(nextVal))
-    pushToast?.(t('settingUpdated', { setting: label }), 'info')
+    const payload = {
+      maintenanceMode: key === 'maintenance' ? nextVal : maintenanceMode,
+      allowRegistration: key === 'registration' ? nextVal : allowRegistration,
+      autoModeration: key === 'moderation' ? nextVal : autoModeration,
+    }
+    updateAdminSystemSettings(payload)
+      .then(() => {
+        pushToast?.(t('settingUpdated', { setting: label }), 'info')
+      })
+      .catch(() => {
+        setter(currentVal)
+        localStorage.setItem(storageKey, String(currentVal))
+        pushToast?.(t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống!' }), 'error')
+      })
   }
 
   const handleExportCSV = () => {
@@ -357,7 +381,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
               ) : (
                 filteredLogs.map((log) => (
                   <tr key={log.id}>
-                    <td>
+                    <td data-label={t('colAdmin')}>
                       <div className="audit-admin-cell">
                         <div className="admin-badge-circle">
                           <CheckCircle size={14} />
@@ -368,19 +392,19 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                         </div>
                       </div>
                     </td>
-                    <td>{renderActionBadge(log.action)}</td>
-                    <td>
+                    <td data-label={t('colAction')}>{renderActionBadge(log.action)}</td>
+                    <td data-label={t('colTarget')}>
                       <span className="audit-target-pill">
                         {log.targetType} {log.targetId ? `#${log.targetId}` : ''}
                       </span>
                     </td>
-                    <td className="audit-details-cell">
+                    <td className="audit-details-cell" data-label={t('colDetails')}>
                       <span>{log.details || '—'}</span>
                     </td>
-                    <td className="text-muted">
-                      <code>{log.ipAddress || '127.0.0.1'}</code>
+                    <td className="text-muted" data-label="IP Address">
+                      <code>{log.ipAddress || '—'}</code>
                     </td>
-                    <td className="text-muted">
+                    <td className="text-muted" data-label={t('colTime')}>
                       {log.createdAt ? formatLastLogin(log.createdAt, t) : '—'}
                     </td>
                   </tr>

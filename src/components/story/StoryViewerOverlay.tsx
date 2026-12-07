@@ -572,6 +572,11 @@ export function StoryViewerOverlay({
                 className="story-reaction-btn"
                 onMouseEnter={() => setShowReactions(true)}
                 onClick={() => {
+                  const isTouchOnly = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches
+                  if (isTouchOnly && !showReactions) {
+                    setShowReactions(true)
+                    return
+                  }
                   if (currentReaction) {
                     handleReact(currentReaction)
                   } else {

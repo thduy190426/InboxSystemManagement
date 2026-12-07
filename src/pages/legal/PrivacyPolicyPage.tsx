@@ -12,9 +12,10 @@ import {
   UserCog,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
 
 export function PrivacyPolicyPage() {
-  const { t } = useTranslation('privacy')
+  const { t } = useTranslation(['privacy', 'terms'])
 
   const privacySections = [
     {
@@ -51,11 +52,30 @@ export function PrivacyPolicyPage() {
 
   return (
     <main className="legal-shell">
+      <div className="auth-top-controls">
+        <AuthLanguageSwitcher />
+      </div>
       <article className="legal-document" aria-labelledby="privacy-title">
-        <a className="legal-back-link" href="/register">
-          <ArrowLeft size={18} />
-          {t('backToRegister')}
-        </a>
+        <div className="legal-top-bar">
+          <a
+            className="legal-back-link"
+            href="/register"
+            onClick={(e) => {
+              if (window.history.length > 1) {
+                e.preventDefault()
+                window.history.back()
+              }
+            }}
+          >
+            <ArrowLeft size={18} />
+            {t('backToRegister')}
+          </a>
+          <div className="legal-nav-links">
+            <a className="legal-back-link" href="/terms">
+              {t('terms:title')}
+            </a>
+          </div>
+        </div>
 
         <header className="legal-hero">
           <div className="legal-icon">
