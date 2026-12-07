@@ -18,11 +18,13 @@ The system is built with a **React + TypeScript + Vite** frontend, a **Node.js +
 ## Table of Contents
 
 - [Overview](#overview)
+- [Project Progress & Recent Milestones](#project-progress--recent-milestones)
 - [Core Highlights](#core-highlights)
 - [Architecture](#architecture)
 - [Feature Modules](#feature-modules)
 - [Technology Stack](#technology-stack)
 - [Project Structure](#project-structure)
+- [Quick Start](#quick-start)
 - [Configuration Surface](#configuration-surface)
 - [Database Model](#database-model)
 - [API and Realtime Layer](#api-and-realtime-layer)
@@ -37,6 +39,19 @@ The system is built with a **React + TypeScript + Vite** frontend, a **Node.js +
 Inbox System Management is designed as a complete communication hub for individuals, teams, and communities. It provides account management, contact relationships, private and group messaging, file sharing, voice messages, polls, video calls, user Stories, profile customization, notification delivery, and role-based administration.
 
 The application follows a realtime-first model. REST APIs provide authenticated data access and domain operations, while Socket.IO keeps messages, presence, notifications, Story events, reactions, read states, typing indicators, and call signaling synchronized across active clients.
+
+---
+
+## Project Progress & Recent Milestones
+
+| Milestone / Subsystem | Status | Summary of Completed Work |
+| --- | --- | --- |
+| **Chat / Inbox / Group — Phase 1 (Core & RBAC Stabilization)** | Completed | Resolved FE/BE/Socket.IO conflicts: per-user archive & clear history (`archived_at`, `cleared_at`), real-time Socket.IO room eviction/join on kick/leave/disband/block, single-delivery `conversation:changed`, accurate unread counts, E2EE-safe offline queue flush, Poll Rules-of-Hooks & timer fix, `/join/:token` preservation across login, and strict group RBAC. |
+| **Chat / Inbox / Group — Phase 2 (Messenger Inbox & Composer UX)** | Completed | Per-conversation draft & reply persistence, cursor-position EmojiPicker insertion, drag-and-drop & `Ctrl+V` clipboard uploads, document uploads (PDF, Office, ZIP, TXT, CSV), Virtuoso dynamic `firstItemIndex` & `scrollToIndex`, floating scroll-to-latest unread badge, unread separator divider, Inbox unread counters & full context menu (Pin, Mute, Mark Unread/Read, Archive/Restore, Delete), Message Requests Accept/Decline banner, and Socket.IO reconnect banner with auto-resync. |
+| **Chat / Inbox / Group — Phase 3 (Media, Reactions, Polls & Voice)** | Completed | Multi-file staging overlay with per-file captions, XHR upload progress & cancel (`AbortController`), aspect cropping (`1:1`, `4:3`, `16:9`), real view-once media protection, video thumbnails & audio preview, multi-image Lightbox carousel with zoom & keyboard navigation, seekable voice player (`1x`/`1.5x`/`2x` speed, single active stream), live video recording preview & stream cleanup, Quick Reaction Bar & "Who reacted" modal, Jumbo Emoji, and capped `+N` group read receipts. |
+| **Chat / Inbox / Group — Phase 4 (Group Controls & Customization)** | Completed | Group typing indicator displaying who is typing, `@all` & clickable `@mention` profile preview, Enter-key in-chat search, Mute duration picker (`15m`, `1h`, `8h`, `24h`, forever), Close Poll action, multi-select bulk forward/delete, per-conversation chat theme color picker, Shared Links tab, group settings toggles (`requireJoinApproval`, `onlyAdminsCanSend`), searchable member list & multi-select Add Members, and end-to-end Restrict account workflow. |
+| **UI/UX, Light/Dark Mode, i18n & Responsive Polish** | Completed | Full Light & Dark mode contrast overhaul across all views, Sidebar theme toggle i18n, 5-tab mobile bottom bar & More bottom sheet, redesigned 404 NotFound page, and Settings sidebar scroll-spy & click accuracy fix. |
+| **Infrastructure, Security & Local Dev Experience** | Completed | Added `Dockerfile`, `backend/Dockerfile`, `docker-compose.yml`, `public/_headers`, `ErrorBoundary`, TanStack Query client cache persistence, local disk upload fallback (`backend/uploads` served via `/uploads` in dev), dev terminal OTP fallback, `npm run dev:all`, and opt-in reCAPTCHA configuration. |
 
 ---
 
@@ -99,20 +114,22 @@ Primary application flow:
 
 ### Realtime Chat
 
-- Conversation inbox with All, Unread, Requests, Groups, and Archived filters.
-- Conversation pinning and unpinning.
-- Search across users, contacts, conversations, and message content.
+- Conversation inbox with All, Unread, Requests, Groups, and Archived filters, numeric unread badges on rows and filter tabs, and per-user archive/restore/clear history.
+- Full Inbox context menu: Pin/Unpin, Mute/Unmute, Mark as Unread/Read, Archive/Restore, and Delete.
+- Message Requests banner with Accept/Decline actions and Restrict/Unrestrict account controls.
+- Search across users, contacts, conversations, and message content (filtering out hidden, cleared, archived, and E2EE messages) with Enter-key in-chat search.
 - Resizable and collapsible inbox sidebar.
-- One-to-one and group conversations.
-- Group creation with name, avatar, member selection, and validation.
-- Group governance for owners and members, including invites, join requests, nicknames, leaving, and disbanding.
-- Text messages, link previews, emoji, GIFs, stickers, files, images, videos, audio, and voice messages.
-- Drag-and-drop uploads, clipboard paste support, and attachment previews.
-- Message lifecycle states: sending, sent, delivered, and seen.
-- Typing indicators.
-- Reply, forward, pin, edit, revoke/delete, and report actions.
-- Emoji reactions and animated reaction effects.
-- Interactive polls with multiple-choice and anonymous voting modes.
+- One-to-one, secret (E2EE), and group conversations with per-conversation draft/reply persistence and customizable chat theme bubble colors and backgrounds.
+- Group creation and governance for owners and admins: invite links (`/chat?join=...` and `/join/:token` preserved across login), join request approval queue, `requireJoinApproval` and `onlyAdminsCanSend` toggles, searchable member list, multi-select Add Members, nicknames, leaving, and disbanding with instant Socket.IO room eviction.
+- Rich composer and media pipeline: text messages, link previews, cursor-position emoji insertion, Jumbo Emoji (1–3 emoji messages), GIFs, stickers, drag-and-drop & `Ctrl+V` paste uploads, PDF/Office/ZIP/TXT/CSV documents, multi-file staging overlay with captions, aspect cropping (`1:1`, `4:3`, `16:9`), upload progress & cancellation, and protected view-once media.
+- Multi-image Gallery Lightbox with Prev/Next carousel, zoom controls, and keyboard shortcuts.
+- Seekable voice message player with live elapsed time, `1x / 1.5x / 2x` speed toggle, single active audio stream, and live camera preview when recording video messages.
+- Virtualized message thread (`react-virtuoso`) with stable older-message pagination, unread separator line, floating scroll-to-latest badge, and Socket.IO reconnect status banner with automatic resync.
+- Message lifecycle states (`sending`, `sent`, `delivered`, `seen`, `failed` with retry/discard), capped `+N` group read receipts, and per-member group typing indicators.
+- Reply, `@all` and clickable `@mention`, multi-select bulk forward/delete, pin, edit, revoke/delete, and report actions.
+- Quick Reaction Bar (`❤️ 😆 😮 😢 😠 👍 +`), full emoji reaction picker, "Who reacted" breakdown modal, and animated reaction effects.
+- Interactive polls with single/multiple-choice, anonymous voting, end-time auto-expiry, and creator/admin Close Poll control.
+- Detail panel Shared Media, Shared Files, and real extracted Shared Links tabs, plus timed Mute duration picker (`15m`, `1h`, `8h`, `24h`, or until turned back on).
 
 ### Voice and Video Calls
 
@@ -198,8 +215,9 @@ Primary application flow:
 | Framework | React 19, React DOM |
 | Language | TypeScript 6 |
 | Build system | Vite 8 |
-| State and data | Zustand, TanStack Query |
+| State and data | Zustand, TanStack Query (with persisted client cache) |
 | Realtime client | socket.io-client |
+| Virtualized lists | react-virtuoso |
 | Interface | CSS variables, vanilla CSS, lucide-react, sonner |
 | Internationalization | i18next, react-i18next |
 | Media | WebRTC, MediaRecorder, react-easy-crop, browser-image-compression |
@@ -246,34 +264,35 @@ InboxSystemManagement/
 │   │   ├── app.js                  # Express application composition
 │   │   └── server.js               # HTTP server, database bootstrap, realtime init
 │   ├── tests/                      # Backend and database verification scripts
-│   └── uploads/                    # Local upload placeholder
+│   ├── uploads/                    # Local upload directory (dev fallback when Cloudinary is unset)
+│   ├── .env.example                # Backend environment variable template
+│   └── Dockerfile                  # Backend container image definition
 ├── database/
-│   └── schema.sql                  # Initial MySQL schema
-├── docs/
-│   └── superpowers/plans/          # Planning and feature notes
+│   └── schema.sql                  # Full MySQL schema (including Messenger enhancements)
 ├── public/
+│   ├── _headers                    # Production security headers
 │   ├── _redirects                  # SPA redirect configuration
 │   └── Favicon.png
 ├── src/
 │   ├── bg-images/                  # Authentication background assets
 │   ├── components/
-│   │   ├── auth/                   # Account switching UI
-│   │   ├── chat/                   # Chat-adjacent components
-│   │   ├── layout/                 # Navigation rail and layout components
-│   │   ├── media/                  # Call overlay
-│   │   ├── panels/                 # Inbox, chat, details, contacts, notifications
+│   │   ├── auth/                   # Account switching & auth language switcher UI
+│   │   ├── chat/                   # Chat-adjacent components (e.g., StoryReplyCard)
+│   │   ├── layout/                 # Navigation rail & responsive mobile bottom bar
+│   │   ├── media/                  # WebRTC call overlay
+│   │   ├── panels/                 # Inbox, chat, details, contacts, notifications, modals/
 │   │   ├── providers/              # Theme provider
 │   │   ├── story/                  # Story feed, editor, viewer, widgets
-│   │   ├── ui/                     # Shared UI primitives
+│   │   ├── ui/                     # Shared UI primitives & ErrorBoundary
 │   │   └── views/                  # Chat, profile, settings, admin views
 │   ├── features/                   # Feature configuration and tour steps
-│   ├── hooks/                      # Domain-specific React hooks
+│   ├── hooks/                      # Domain-specific React hooks (chat/, views/, tutorial/)
 │   ├── lib/e2ee/                   # E2EE engine, key manager, signal store
 │   ├── locales/                    # English and Vietnamese dictionaries
-│   ├── pages/                      # Auth, legal, and error pages
+│   ├── pages/                      # Auth, legal, and redesigned 404 error pages
 │   ├── services/
 │   │   ├── api/                    # REST API clients
-│   │   ├── core/                   # Routing, notifications, IndexedDB, offline queue
+│   │   ├── core/                   # Routing, queryClient, notifications, IndexedDB, offline queue
 │   │   ├── realtime/               # Socket.IO and RTC configuration
 │   │   ├── storage/                # Authentication storage
 │   │   └── tutorial/               # Product tour service
@@ -281,13 +300,73 @@ InboxSystemManagement/
 │   ├── styles/                     # Story and tour styles
 │   ├── App.tsx                     # Application shell and routing
 │   ├── main.tsx                    # React entry point
-│   ├── style.css                   # Global styles
+│   ├── style.css                   # Global styles (Light & Dark themes)
 │   └── types.ts                    # Shared frontend types
+├── .env.example                    # Frontend environment variable template
+├── Dockerfile                      # Frontend container image definition
+├── docker-compose.yml              # Full-stack MySQL + Backend + Frontend orchestration
 ├── index.html
 ├── package.json                    # Frontend package metadata and scripts
 ├── tsconfig.json
 ├── vite.config.ts
 └── README.md
+```
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **Node.js** 20+ and **npm**
+- **MySQL** 8.0+ (or **Docker** + **Docker Compose**)
+
+### Local Development
+
+1. Copy environment templates and configure your local database credentials:
+
+   ```bash
+   cp .env.example .env
+   cp backend/.env.example backend/.env
+   ```
+
+2. Import the initial MySQL schema into your database:
+
+   ```bash
+   mysql -u root -p inbox_system_management < database/schema.sql
+   ```
+
+   *(On Windows PowerShell, run `Get-Content database/schema.sql -Raw | mysql -u root -p inbox_system_management`.)*
+
+3. Install dependencies for both frontend and backend:
+
+   ```bash
+   npm install
+   npm --prefix backend install
+   ```
+
+4. Start both frontend (Vite) and backend (Express + Socket.IO) concurrently:
+
+   ```bash
+   npm run dev:all
+   ```
+
+   - Frontend dev server: `http://localhost:5173`
+   - Backend API & Socket.IO: `http://127.0.0.1:4000`
+   - When `NODE_ENV=development` and Cloudinary/email keys are left blank, uploaded files automatically fall back to `backend/uploads/` (served at `/uploads`) and OTP verification codes are logged to the backend console.
+
+5. Verify TypeScript and production bundle:
+
+   ```bash
+   npm run build
+   ```
+
+### Docker Compose
+
+Ensure `backend/.env` is configured, then launch MySQL, backend (`:4000`), and frontend (`:8080`):
+
+```bash
+docker compose up --build
 ```
 
 ---
@@ -304,6 +383,7 @@ The application is configured through frontend `VITE_*` variables and backend en
 | `VITE_GOOGLE_CLIENT_ID` | Google OAuth client identifier |
 | `VITE_FACEBOOK_APP_ID` | Facebook application identifier |
 | `VITE_RECAPTCHA_SITE_KEY` | reCAPTCHA site key used by the login page |
+| `VITE_RECAPTCHA_ENABLED` | Set to `true` to enable frontend reCAPTCHA widget (disabled by default for local dev) |
 | `VITE_GIPHY_API_KEY` | GIPHY API key used by GIF search |
 | `VITE_RTC_ICE_SERVERS` | JSON array of WebRTC ICE server definitions |
 
@@ -311,12 +391,16 @@ The application is configured through frontend `VITE_*` variables and backend en
 
 | Variable | Purpose |
 | --- | --- |
-| `PORT` | HTTP server port |
+| `NODE_ENV`, `PORT` | Runtime environment (`development`/`production`) and HTTP server port |
+| `TRUST_PROXY_HOPS`, `SKIP_STARTUP_DDL` | Reverse-proxy trust hops and optional startup DDL toggle |
 | `CLIENT_ORIGIN`, `CLIENT_ORIGINS` | Allowed frontend origins for CORS |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | MySQL connection settings |
 | `DB_CONNECTION_LIMIT` | MySQL pool connection limit |
-| `BCRYPT_SALT_ROUNDS` | Password hashing cost |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary media upload integration |
+| `BCRYPT_SALT_ROUNDS`, `GLOBAL_RATE_LIMIT` | Password hashing cost and global API rate limit |
+| `RECAPTCHA_ENABLED`, `RECAPTCHA_SECRET_KEY` | Opt-in backend reCAPTCHA verification (`RECAPTCHA_ENABLED=true` to enforce) |
+| `GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | OAuth provider credentials |
+| `PUBLIC_API_ORIGIN` | Public API origin used when generating local `/uploads` URLs |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary media upload integration (optional in local dev) |
 | `CLOUDINARY_ROOT_FOLDER` | Root folder for uploaded media assets |
 | `RESEND_API_KEY`, `RESEND_SENDER_EMAIL` | Resend email delivery configuration |
 | `SMTP_USER`, `SMTP_PASS` | SMTP fallback credentials |
@@ -332,7 +416,7 @@ The MySQL schema in `database/schema.sql` defines the foundational persistence m
 
 - **Identity and access:** users, sessions, password reset tokens, verification tokens, roles, and account state.
 - **Social graph:** contacts, friend requests, blocked relationships, private nicknames, and mutual friend support.
-- **Messaging:** conversations, participants, messages, attachments, reactions, read receipts, pinned messages, and group metadata.
+- **Messaging:** conversations (with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages, attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
 - **Stories:** Story entries, viewers, reactions, audience settings, close friends, archives, and highlights.
 - **Notifications:** in-app notifications and push subscriptions.
 - **Moderation and administration:** reports, moderation settings, banned words, blocked extensions, user status, and administrative controls.
@@ -353,7 +437,7 @@ The backend registers its API under the `/api` prefix.
 | `/api/auth` | Authentication, registration, OAuth, password reset, 2FA, sessions |
 | `/api/admin` | Dashboard, user management, moderation, reports |
 | `/api/contacts` | Friend requests, contacts, blocking, nicknames |
-| `/api/conversations` | Conversations, messages, groups, files, polls |
+| `/api/conversations` | Conversations, messages, groups, invite/join (`/join/:token`), unread toggle (`/unread`), shared links (`/links`), view-once media (`/messages/:messageId/view-once`), files, polls & close poll (`/polls/:messageId/close`) |
 | `/api/notifications` | Notification center operations |
 | `/api/push` | Push subscriptions and web push delivery |
 | `/api/search` | Search across users, contacts, and conversations |
