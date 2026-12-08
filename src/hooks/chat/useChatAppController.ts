@@ -503,7 +503,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
 
     showDedupedBrowserNotification(`conversation:${conversationId}`, conversation.name, {
-      body: conversation.lastMessage,
+      body:
+        conversation.lastMessage === '[Tin nhắn được mã hóa đầu cuối]'
+          ? t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' })
+          : conversation.lastMessage,
       url: toAppPath({ view: 'chat', conversationId }),
       requireInteraction: true,
     })
@@ -899,7 +902,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const canManageActiveGroup = activeMemberRole === 'owner' || activeMemberRole === 'admin'
 
   function getContactProfileFromConversation(conversation: Conversation): ContactUser | null {
-    if (conversation.type !== 'direct') {
+    if (conversation.type !== 'direct' && conversation.type !== 'secret') {
       return null
     }
 
@@ -917,7 +920,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
     return {
       id: conversation.contactId || conversation.id,
-      userId: Number(conversation.contactId || 0),
+      userId: conversation.userId || Number(conversation.contactId || 0),
       fullName: conversation.name,
       email: '',
       phone: null,
@@ -1059,7 +1062,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   const restrictedContacts = useMemo<ContactUser[]>(() => {
     return conversations
-      .filter((c) => c.type === 'direct' && c.restricted)
+      .filter((c) => (c.type === 'direct' || c.type === 'secret') && c.restricted)
       .map((c) => {
         const matched = friends.find(
           (f) => (c.contactId && f.contactId === c.contactId) || (c.userId && f.userId === c.userId),
@@ -1175,6 +1178,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
       if (conversationFilter === 'group') {
         return conversation.type === 'group' && conversation.messageRequestStatus !== 'pending' && !conversation.restricted
+      }
+
+      if (conversationFilter === 'secret') {
+        return conversation.type === 'secret' && conversation.messageRequestStatus !== 'pending' && !conversation.restricted
       }
 
       return conversation.messageRequestStatus !== 'pending' && !conversation.restricted
@@ -1515,7 +1522,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   function handleDraftChange(nextDraft: string) {
     setDraft(nextDraft)
 
-    if (!activeConversation || activeConversation.blocked) {
+    if (!activeConversation || activeConversation.blocked || currentUser?.showTypingIndicator === false) {
+      if (typingStopTimerRef.current) {
+        window.clearTimeout(typingStopTimerRef.current)
+      }
       return
     }
 
@@ -1749,6 +1759,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         handleArchiveConversation,
         handleArchiveConversationById,
         handleStartDirectMessage,
+        handleStartSecretChat,
         handleTogglePinConversation,
         handleToggleMuted,
         handleToggleRestricted,
@@ -1819,6 +1830,33 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         setShouldAutoScrollToLatest,
       });
 
+  async function handleResetE2eeSession(peerNumericId?: string | number) {
+    const fallbackPeer =
+      activeConversation?.userId ||
+      activeMembers.find((member) => String(member.id) !== String(currentUser?.id))?.userId
+    const targetNumericId = peerNumericId ?? fallbackPeer
+    if (!targetNumericId) {
+      pushToast(
+        t('secretChatNoPeer', { defaultValue: 'Không tìm thấy khóa người nhận trong hội thoại bí mật!' }),
+        'error',
+      )
+      return
+    }
+    try {
+      const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
+      await e2eeEngine.resetPeerSession(targetNumericId)
+      pushToast(
+        t('e2eeSessionResetSuccess', { defaultValue: 'Đã làm mới phiên mã hóa đầu cuối!' }),
+        'info',
+      )
+    } catch {
+      pushToast(
+        t('e2eeSessionResetErr', { defaultValue: 'Không thể làm mới phiên mã hóa!' }),
+        'error',
+      )
+    }
+  }
+
   return {
     filteredConversations,
     activeView, setActiveView, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
@@ -1832,9 +1870,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
     activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
     isLoading, notificationBadgeCount,
-    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleLogout, handleResizerMouseDown, pushToast,
+    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
-    handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
+    handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage,
     t
   }

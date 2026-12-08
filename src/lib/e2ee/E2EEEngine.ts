@@ -1,99 +1,198 @@
 import {
+  FingerprintGenerator,
   SessionBuilder,
   SessionCipher,
   SignalProtocolAddress,
 } from '@privacyresearch/libsignal-protocol-typescript'
 import { keyManager } from './KeyManager'
+import { stringToUint8Array, uint8ArrayToString } from './SignalProtocolStore'
 import { requestJson } from '../../services/api/apiClient'
+
+type BundleDeviceResponse = {
+  deviceId?: number
+  identityKey: string
+  registrationId: number
+  signedPreKey: { keyId: number; publicKey: string; signature: string }
+  preKey?: { keyId: number; publicKey: string } | null
+  oneTimePreKey?: { keyId: number; publicKey: string } | null
+}
+
+type FetchBundleApiResponse =
+  | {
+      devices?: BundleDeviceResponse[]
+    }
+  | BundleDeviceResponse
+
+function binaryStringToBase64(binary: string): string {
+  return window.btoa(binary)
+}
+
+function base64ToBinaryString(value: string): string {
+  if (/^[A-Za-z0-9+/=]{8,}$/.test(value)) {
+    try {
+      return window.atob(value)
+    } catch {
+      return value
+    }
+  }
+  return value
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = window.atob(b64)
+  return stringToUint8Array(binary).buffer as ArrayBuffer
+}
 
 export class E2EEEngine {
   private static instance = new E2EEEngine()
+  private sessionLocks = new Map<string, Promise<void>>()
 
   static getInstance() {
     return this.instance
   }
 
+  private async withSessionLock(key: string, fn: () => Promise<void>): Promise<void> {
+    const previous = this.sessionLocks.get(key) || Promise.resolve()
+    const current = previous.catch(() => undefined).then(fn)
+    this.sessionLocks.set(key, current)
+    try {
+      await current
+    } finally {
+      if (this.sessionLocks.get(key) === current) {
+        this.sessionLocks.delete(key)
+      }
+    }
+  }
+
   async encryptMessage(remoteUserId: string | number, plaintext: string) {
     const store = await keyManager.getStore()
-    const address = new SignalProtocolAddress(remoteUserId.toString(), 1)
-    
+    const remoteId = String(remoteUserId)
+    const address = new SignalProtocolAddress(remoteId, 1)
 
-    let session = await store.loadSession(address.toString())
-    if (!session) {
-      await this.establishSession(address, remoteUserId)
-    }
+    await this.withSessionLock(remoteId, async () => {
+      const probeCipher = new SessionCipher(store, address)
+      const hasSession = await probeCipher.hasOpenSession()
+      if (!hasSession) {
+        await this.establishSession(address, remoteId)
+      }
+    })
 
     const cipher = new SessionCipher(store, address)
+    const encoded = new TextEncoder().encode(plaintext)
+    const exactBuffer = encoded.buffer.slice(
+      encoded.byteOffset,
+      encoded.byteOffset + encoded.byteLength,
+    )
+    const ciphertext = await cipher.encrypt(exactBuffer)
 
-    const textEncoder = new TextEncoder()
-    const plaintextBuffer = textEncoder.encode(plaintext)
-
-    const ciphertext = await cipher.encrypt(plaintextBuffer.buffer)
-    
-    return ciphertext
+    return {
+      ...ciphertext,
+      body: ciphertext.body ? binaryStringToBase64(ciphertext.body) : '',
+    }
   }
 
   async decryptMessage(remoteUserId: string | number, type: number, ciphertextBody: string) {
     const store = await keyManager.getStore()
-    const address = new SignalProtocolAddress(remoteUserId.toString(), 1)
-    
+    const address = new SignalProtocolAddress(String(remoteUserId), 1)
     const cipher = new SessionCipher(store, address)
-    
+    const binaryPayload = base64ToBinaryString(ciphertextBody)
+
     let plaintextBuffer: ArrayBuffer
     if (type === 3) {
-      plaintextBuffer = await cipher.decryptPreKeyWhisperMessage(ciphertextBody, 'binary')
+      plaintextBuffer = await cipher.decryptPreKeyWhisperMessage(binaryPayload, 'binary')
     } else if (type === 1) {
-      plaintextBuffer = await cipher.decryptWhisperMessage(ciphertextBody, 'binary')
+      plaintextBuffer = await cipher.decryptWhisperMessage(binaryPayload, 'binary')
     } else {
       throw new Error('Unknown message type: ' + type)
     }
-    
-    const textDecoder = new TextDecoder()
-    return textDecoder.decode(plaintextBuffer)
+
+    return new TextDecoder().decode(plaintextBuffer)
+  }
+
+  async resetPeerSession(remoteUserId: string | number): Promise<void> {
+    const store = await keyManager.getStore()
+    const remoteId = String(remoteUserId)
+    await store.clearPeerData(remoteId)
+    const address = new SignalProtocolAddress(remoteId, 1)
+    await this.withSessionLock(remoteId, async () => {
+      await this.establishSession(address, remoteId)
+    })
+  }
+
+  async getSafetyNumber(
+    localUserId: string | number,
+    remoteUserId: string | number,
+  ): Promise<{ fingerprint: string; formatted: string } | null> {
+    const store = await keyManager.getStore()
+    const localIdentity = await store.getIdentityKeyPair()
+    if (!localIdentity?.pubKey) return null
+
+    let remoteIdentityKey = await store.loadIdentityKey(String(remoteUserId))
+    if (!remoteIdentityKey) {
+      try {
+        const address = new SignalProtocolAddress(String(remoteUserId), 1)
+        await this.withSessionLock(String(remoteUserId), async () => {
+          const probeCipher = new SessionCipher(store, address)
+          if (!(await probeCipher.hasOpenSession())) {
+            await this.establishSession(address, String(remoteUserId))
+          }
+        })
+        remoteIdentityKey = await store.loadIdentityKey(String(remoteUserId))
+      } catch {
+        return null
+      }
+    }
+    if (!remoteIdentityKey) return null
+
+    const generator = new FingerprintGenerator(5200)
+    const digits = await generator.createFor(
+      String(localUserId),
+      localIdentity.pubKey,
+      String(remoteUserId),
+      remoteIdentityKey,
+    )
+    const formatted = digits.match(/.{1,5}/g)?.join(' ') || digits
+    return { fingerprint: digits, formatted }
   }
 
   private async establishSession(address: SignalProtocolAddress, remoteUserId: string | number) {
-    const bundleResponse = await requestJson<{
-      identityKey: string
-      registrationId: number
-      signedPreKey: { keyId: number, publicKey: string, signature: string }
-      oneTimePreKey?: { keyId: number, publicKey: string }
-    }>(`/e2ee/keys/${remoteUserId}`)
+    const bundleResponse = await requestJson<FetchBundleApiResponse>(`/e2ee/keys/${remoteUserId}`)
+    const deviceBundle: BundleDeviceResponse | undefined =
+      'devices' in bundleResponse && Array.isArray(bundleResponse.devices)
+        ? bundleResponse.devices[0]
+        : (bundleResponse as BundleDeviceResponse)
 
-    if (!bundleResponse) {
+    if (!deviceBundle?.identityKey || !deviceBundle?.signedPreKey) {
       throw new Error(`Failed to fetch key bundle for user ${remoteUserId}`)
     }
 
-    const toBuffer = (b64: string) => {
-      const binary = window.atob(b64)
-      const bytes = new Uint8Array(binary.length)
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i)
-      }
-      return bytes.buffer
-    }
-
     const preKeyBundle: any = {
-      identityKey: toBuffer(bundleResponse.identityKey),
-      registrationId: bundleResponse.registrationId,
+      identityKey: base64ToArrayBuffer(deviceBundle.identityKey),
+      registrationId: deviceBundle.registrationId,
       signedPreKey: {
-        keyId: bundleResponse.signedPreKey.keyId,
-        publicKey: toBuffer(bundleResponse.signedPreKey.publicKey),
-        signature: toBuffer(bundleResponse.signedPreKey.signature)
-      }
+        keyId: deviceBundle.signedPreKey.keyId,
+        publicKey: base64ToArrayBuffer(deviceBundle.signedPreKey.publicKey),
+        signature: base64ToArrayBuffer(deviceBundle.signedPreKey.signature),
+      },
     }
 
-    if (bundleResponse.oneTimePreKey) {
+    const oneTimeKey = deviceBundle.preKey || deviceBundle.oneTimePreKey
+    if (oneTimeKey?.publicKey) {
       preKeyBundle.preKey = {
-        keyId: bundleResponse.oneTimePreKey.keyId,
-        publicKey: toBuffer(bundleResponse.oneTimePreKey.publicKey)
+        keyId: oneTimeKey.keyId,
+        publicKey: base64ToArrayBuffer(oneTimeKey.publicKey),
       }
     }
 
     const store = await keyManager.getStore()
-    const builder = new SessionBuilder(store, address)
+    const targetAddress = new SignalProtocolAddress(
+      address.getName(),
+      deviceBundle.deviceId || address.getDeviceId(),
+    )
+    const builder = new SessionBuilder(store, targetAddress)
     await builder.processPreKey(preKeyBundle)
   }
 }
 
 export const e2eeEngine = E2EEEngine.getInstance()
+export { uint8ArrayToString }

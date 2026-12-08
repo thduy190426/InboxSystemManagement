@@ -17,11 +17,13 @@ import {
   Video,
 } from 'lucide-react'
 import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
+import { splitTextWithUrls } from '../../utils/urlExtract'
 import type { Message, MessageAttachment } from '../../types'
 import { useModerationSettings } from '../useModerationSettings'
 import type { MessageSearchType } from '../../services/api/chatApi'
 import { fetchGifs, type GifSearchResult } from '../../services/api/gifApi'
 import { type PendingAttachment } from '../../components/panels/AttachmentPreviewOverlay'
+import { getCachedE2eePlaintextSync } from '../../lib/e2ee/e2eePlaintextCache'
 
 
 
@@ -145,6 +147,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     onSearchMessages,
     onJumpToMessage,
     onStartCall,
+    currentUserId,
     showReadReceipts = true  } = props
 
   const { t, i18n } = useTranslation('panels')
@@ -264,7 +267,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     const normalizedForwardQuery = forwardQuery.trim().toLocaleLowerCase('vi-VN')
 
     return conversations
-      .filter((conversation) => conversation.id !== activeConversation.id && !conversation.blocked)
+      .filter((conversation) => conversation.id !== activeConversation.id && !conversation.blocked && conversation.type !== 'secret')
       .filter((conversation) =>
         normalizedForwardQuery
           ? conversation.name.toLocaleLowerCase('vi-VN').includes(normalizedForwardQuery)
@@ -494,6 +497,13 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function addFilesToPendingAttachments(fileList: FileList | File[]) {
+    if (activeConversation.type === 'secret') {
+      setAttachmentError(
+        t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
+      )
+      return
+    }
+
     const files = Array.from(fileList)
     if (files.length === 0) {
       return
@@ -688,6 +698,12 @@ export function useChatPanelController(props: ChatPanelProps) {
 
 
   const handleShareLocation = () => {
+    if (activeConversation.type === 'secret') {
+      setLocationError(
+        t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
+      )
+      return
+    }
     if (!navigator.geolocation) {
       setLocationError(t('geoNotSupported'))
       return
@@ -1027,20 +1043,19 @@ export function useChatPanelController(props: ChatPanelProps) {
 
   function linkifyText(text: string) {
     if (!text) return text
-    const urlRegex = /(https?:\/\/[^\s]+)/g
-    if (!urlRegex.test(text)) {
+    const segments = splitTextWithUrls(text)
+    if (segments.length === 0 || (segments.length === 1 && segments[0].type === 'text')) {
       return text
     }
-    const parts = text.split(urlRegex)
-    return parts.map((part, index) => {
-      if (part.match(urlRegex)) {
+    return segments.map((segment, index) => {
+      if (segment.type === 'url') {
         return (
-          <a key={index} href={part} target="_blank" rel="noopener noreferrer" className="message-link">
-            {part}
+          <a key={index} href={segment.href} target="_blank" rel="noopener noreferrer" className="message-link">
+            {segment.value}
           </a>
         )
       }
-      return part
+      return segment.value
     })
   }
 
@@ -1165,6 +1180,17 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function getReplyText(message: Message | NonNullable<Message['replyTo']>) {
+    const isEncryptedMessage = ('isE2ee' in message && Boolean(message.isE2ee)) || activeConversation.type === 'secret'
+    if (isEncryptedMessage) {
+      const cached = getCachedE2eePlaintextSync(currentUserId, message.id)
+      if (cached) {
+        return cached
+      }
+      if (message.text && message.text.length >= 8 && !message.text.includes(' ')) {
+        return t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' })
+      }
+    }
+
     if (message.text) {
       return getDisplayMessageText(message.text)
     }

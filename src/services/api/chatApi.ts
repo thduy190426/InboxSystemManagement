@@ -644,6 +644,15 @@ export async function createDirectConversation(userId: string) {
   return response.conversation
 }
 
+export async function createSecretConversation(userId: string) {
+  const response = await request<ConversationResponse>('/conversations/secret', {
+    method: 'POST',
+    body: JSON.stringify({ userId }),
+  })
+
+  return response.conversation
+}
+
 export async function createGroupConversation(payload: {
   title: string
   description?: string

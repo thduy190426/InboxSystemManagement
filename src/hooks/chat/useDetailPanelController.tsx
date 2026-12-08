@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import type { ConversationLink, ConversationMember, Message } from '../../types'
 import { fetchConversationLinks } from '../../services/api/chatApi'
+import { getCachedE2eePlaintextSync } from '../../lib/e2ee/e2eePlaintextCache'
 
 
 
@@ -352,6 +353,16 @@ export function useDetailPanelController(props: DetailPanelProps) {
   }
 
   function getPinnedMessageText(message: Message) {
+    if (message.isE2ee || activeConversation.type === 'secret') {
+      const cached = getCachedE2eePlaintextSync(currentUserId, message.id)
+      if (cached) {
+        return cached
+      }
+      if (message.text && message.text.length >= 8 && !message.text.includes(' ')) {
+        return t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' })
+      }
+    }
+
     if (message.text) {
       return getDisplayMessageText(message.text)
     }

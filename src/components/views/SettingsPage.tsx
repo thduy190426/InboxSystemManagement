@@ -63,6 +63,7 @@ export type SettingsPageProps = {
   onAccountDeleted: () => void
   onAccountDeactivated?: () => void
   onLogout?: () => void
+  onSessionRevoked?: () => void
   onUserChange: (user: AuthUser) => void
   pushToast: (text: string, tone?: 'info' | 'error') => void
   onChangeView?: (view: AppView) => void
@@ -149,18 +150,19 @@ type CardProps = {
 function Card({ id, icon, iconVariant = 'default', title, description, children, footer, dangerBorder, warningBorder, isHighlighted, dataTour }: CardProps) {
   const borderClass = dangerBorder ? ' sp-card--danger' : warningBorder ? ' sp-card--warning' : ''
   const flashClass = isHighlighted ? ' sp-card--flash' : ''
+  const headingId = id ? `${id}-title` : undefined
   return (
-    <div id={id} data-tour={dataTour} className={`sp-card${borderClass}${flashClass}`}>
+    <section id={id} aria-labelledby={headingId} data-tour={dataTour} className={`sp-card${borderClass}${flashClass}`}>
       <div className="sp-card-header">
         <div className={`sp-card-icon sp-card-icon--${iconVariant}`}>{icon}</div>
         <div className="sp-card-header-text">
-          <h2>{title}</h2>
+          <h2 id={headingId}>{title}</h2>
           <p>{description}</p>
         </div>
       </div>
       <div className="sp-card-body">{children}</div>
       {footer && <div className="sp-card-footer">{footer}</div>}
-    </div>
+    </section>
   )
 }
 
@@ -719,7 +721,7 @@ export function SettingsPage(props: SettingsPageProps) {
                 <button
                   className="sp-btn sp-btn--ghost"
                   disabled={isLoadingSessions || refreshCooldown > 0}
-                  onClick={() => void loadSessions()}
+                  onClick={() => void loadSessions(true)}
                   type="button"
                 >
                   <RefreshCw size={13} className={isLoadingSessions ? 'spin' : ''} />
@@ -740,7 +742,7 @@ export function SettingsPage(props: SettingsPageProps) {
                 <span>{sessionSummaryParts.length ? sessionSummaryParts.join(' · ') : t('noSessions')}</span>
                 {hiddenSessionCount > 0 && (
                   <button
-                    aria-controls="session-list-expanded"
+                    aria-controls={renderExpandedSessions ? 'session-list-expanded' : undefined}
                     aria-expanded={showAllSessions}
                     className="sp-toggle-link"
                     onClick={handleToggleSessionHistory}
@@ -860,16 +862,7 @@ export function SettingsPage(props: SettingsPageProps) {
                               {account.user.displayName || account.user.fullName}
                             </strong>
                             {isCurrent ? (
-                              <span
-                                style={{
-                                  fontSize: '11px',
-                                  padding: '2px 8px',
-                                  borderRadius: '12px',
-                                  background: 'rgba(16, 185, 129, 0.15)',
-                                  color: '#10b981',
-                                  fontWeight: 600,
-                                }}
-                              >
+                              <span className="sp-account-active-badge">
                                 {t('accountSwitcher.activeNow', { defaultValue: 'Đang hoạt động' })}
                               </span>
                             ) : (
@@ -938,6 +931,7 @@ export function SettingsPage(props: SettingsPageProps) {
                                 },
                               })
                             }}
+                            aria-label={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                             title={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                             style={{ padding: '6px 8px' }}
                           >
@@ -1175,7 +1169,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
       <ConfirmDialog
         dialog={confirmDialog}
-        isWorking={isDeletingAccount || isDeactivatingAccount}
+        isWorking={isDeletingAccount || isDeactivatingAccount || isRevokingOtherSessions || Boolean(revokingSessionId)}
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => void handleConfirmDialog()}
       />

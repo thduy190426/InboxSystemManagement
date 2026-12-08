@@ -72,6 +72,14 @@ function toPublicUser(row) {
     lastSeenAt: row.last_seen_at,
     onlineSince: row.online_since,
     showActivityStatus: row.show_activity_status === undefined ? true : Boolean(row.show_activity_status),
+    showPhone: row.show_phone === undefined ? false : Boolean(row.show_phone),
+    showAddress: row.show_address === undefined ? false : Boolean(row.show_address),
+    showGender: row.show_gender === undefined ? true : Boolean(row.show_gender),
+    showBirthDate: row.show_birth_date === undefined ? false : Boolean(row.show_birth_date),
+    showBio: row.show_bio === undefined ? true : Boolean(row.show_bio),
+    showStatusMessage: row.show_status_message === undefined ? true : Boolean(row.show_status_message),
+    showTypingIndicator: row.show_typing_indicator === undefined ? true : Boolean(row.show_typing_indicator),
+    showReadReceipts: row.show_read_receipts === undefined ? true : Boolean(row.show_read_receipts),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -145,6 +153,14 @@ async function getUserById(userId) {
       last_seen_at,
       online_since,
       show_activity_status,
+      show_phone,
+      show_address,
+      show_gender,
+      show_birth_date,
+      show_bio,
+      show_status_message,
+      show_typing_indicator,
+      show_read_receipts,
       created_at,
       updated_at
     FROM users
@@ -182,6 +198,14 @@ async function getUserByEmail(email) {
       last_seen_at,
       online_since,
       show_activity_status,
+      show_phone,
+      show_address,
+      show_gender,
+      show_birth_date,
+      show_bio,
+      show_status_message,
+      show_typing_indicator,
+      show_read_receipts,
       deactivated_at,
       created_at,
       updated_at
@@ -1419,7 +1443,7 @@ async function regenerateBackupCodes(req, res, next) {
       }
       const isPasswordValid = await bcrypt.compare(password, user.password_hash)
       if (!isPasswordValid) {
-        return res.status(401).json({ success: false, message: 'Mật khẩu không đúng!' })
+        return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng!' })
       }
     }
 
@@ -1460,7 +1484,7 @@ async function disable2FA(req, res, next) {
         return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại!' })
       }
       const isPasswordValid = await bcrypt.compare(password, user.password_hash)
-      if (!isPasswordValid) return res.status(401).json({ success: false, message: 'Mật khẩu không đúng!' })
+      if (!isPasswordValid) return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng!' })
     }
 
     const trimmedToken = typeof token === 'string' ? token.trim() : ''

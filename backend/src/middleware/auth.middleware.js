@@ -72,6 +72,9 @@ async function authenticate(request, response, next) {
         users.avatar_url,
         users.role,
         users.presence,
+        users.show_activity_status,
+        users.show_typing_indicator,
+        users.show_read_receipts,
         user_sessions.id AS session_id
       FROM user_sessions
       INNER JOIN users ON users.id = user_sessions.user_id

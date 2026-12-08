@@ -11,6 +11,7 @@ import {
   updateConversationQuickEmoji,
   createGroupConversation,
   createDirectConversation,
+  createSecretConversation,
   fetchConversations,
 } from '../../services/api/chatApi'
 import {
@@ -732,6 +733,28 @@ export function useConversationActions({
     }
   }
 
+  async function handleStartSecretChat(user: Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>) {
+    try {
+      const conversation = await createSecretConversation(user.id)
+
+      setConversations((current: Conversation[] = []) => [
+        conversation,
+        ...current.filter((item) => item.id !== conversation.id),
+      ])
+      setConversationFilter('all')
+      setActiveView('chat')
+      handleSelectConversation(conversation.id)
+      pushToast(
+        t('secretChatOpened', { defaultValue: 'Đã mở cuộc trò chuyện bí mật (E2EE)!' }),
+        'info',
+      )
+      return true
+    } catch (error) {
+      pushToast(getErrorMessage(error, t('secretChatOpenErr', { defaultValue: 'Không thể mở cuộc trò chuyện bí mật!' })), 'error')
+      return false
+    }
+  }
+
   return {
     handleUpdateBackground,
     handleUpdateQuickEmoji,
@@ -752,5 +775,6 @@ export function useConversationActions({
     handleUpdateContactNickname,
     handleCreateGroup,
     handleStartDirectMessage,
+    handleStartSecretChat,
   }
 }

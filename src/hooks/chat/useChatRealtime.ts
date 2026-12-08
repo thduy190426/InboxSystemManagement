@@ -254,7 +254,7 @@ export function useChatRealtime({
 
       setConversations((current) =>
         current?.map((c) => {
-          if (c.type === 'direct' && String(c.userId) === String(payload.userId)) {
+          if ((c.type === 'direct' || c.type === 'secret') && String(c.userId) === String(payload.userId)) {
             return { ...c, presence: payload.presence as any }
           }
           if (c.type === 'group' && c.members) {

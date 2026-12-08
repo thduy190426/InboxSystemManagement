@@ -1,5 +1,5 @@
 
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { Theme } from 'emoji-picker-react'
 import { useTheme } from '../providers/ThemeProvider'
 
@@ -13,9 +13,11 @@ import {
   FileText,
   Image,
   ImagePlus,
+  Lock,
   LogOut,
   Pin,
   PinOff,
+  RefreshCw,
   Save,
   Shield,
   ShieldCheck,
@@ -42,6 +44,7 @@ import {
 import type { CallHistoryItem, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
+import { SafetyNumberModal } from '../ui/SafetyNumberModal'
 import { formatLocalizedCallDuration } from '../../utils/callFormatters'
 import i18n from '../../i18n'
 
@@ -52,6 +55,7 @@ export type DetailPanelProps = {
   hasActiveCall?: boolean
   onStartCall?: (type: CallType) => void
   currentUserId?: string
+  currentUserNumericId?: number
   friends: ContactUser[]
   groupInviteToken?: string
   isOpen: boolean
@@ -81,6 +85,9 @@ export type DetailPanelProps = {
   onUpdateMemberNickname: (userId: string, nickname: string) => Promise<void> | void
   onUpdateMemberRole: (userId: string, role: 'admin' | 'member') => Promise<void> | void
   onUpdateQuickEmoji?: (emoji: string) => Promise<void> | void
+  onStartSecretChat?: (user: Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>) => Promise<boolean | void> | void
+  onResetE2eeSession?: (peerNumericId?: string | number) => Promise<void> | void
+  pushToast?: (text: string, tone?: 'info' | 'error') => void
   onClose?: () => void
 }
 
@@ -172,8 +179,14 @@ export function DetailPanel(props: DetailPanelProps) {
   } = useDetailPanelController(props)
 
   const { theme: appTheme } = useTheme()
+  const [isSafetyNumberModalOpen, setIsSafetyNumberModalOpen] = useState(false)
   const {
-    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, currentUserId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji  } = props
+    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
+  } = props
+  const localMember = members.find((member) => String(member.id) === String(currentUserId))
+  const remoteMember = members.find((member) => String(member.id) !== String(currentUserId))
+  const localNumericUserId = currentUserNumericId ?? localMember?.userId
+  const remoteNumericUserId = activeConversation.userId || remoteMember?.userId
   const canCallInDetail =
     !activeConversation.blocked &&
     !activeConversation.restricted &&
@@ -309,7 +322,7 @@ export function DetailPanel(props: DetailPanelProps) {
           <Archive size={18} />
           <span>{t('archiveBtn')}</span>
         </button>
-        {activeConversation.type === 'direct' && activeConversation.contactId ? (
+        {(activeConversation.type === 'direct' || activeConversation.type === 'secret') && activeConversation.contactId ? (
           <>
             <button
               className={activeConversation.restricted ? 'is-active' : ''}
@@ -344,7 +357,7 @@ export function DetailPanel(props: DetailPanelProps) {
         ) : null}
       </div>
 
-      {activeConversation.type === 'direct' && activeConversation.contactId ? (
+      {(activeConversation.type === 'direct' || activeConversation.type === 'secret') && activeConversation.contactId ? (
         <section className="detail-section nickname-section">
           <div className="detail-section-title">
             <h3 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -383,6 +396,72 @@ export function DetailPanel(props: DetailPanelProps) {
               <X size={16} />
             </button>
           </form>
+        </section>
+      ) : null}
+
+      {activeConversation.type === 'secret' ? (
+        <section className="detail-section e2ee-security-section">
+          <div className="detail-section-title">
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <ShieldCheck size={16} /> {t('e2eeSecurityTitle', { defaultValue: 'Bảo mật đầu cuối (E2EE)' })}
+            </h3>
+            <span>Signal</span>
+          </div>
+          <p className="detail-e2ee-note">
+            <Lock size={13} aria-hidden="true" />
+            <span>
+              {t('secretChatSubtitle', { defaultValue: 'Tin nhắn được mã hóa đầu cuối trên thiết bị của hai bạn.' })}
+            </span>
+          </p>
+          <div className="detail-e2ee-actions">
+            <button
+              className="secondary-btn"
+              disabled={!localNumericUserId || !remoteNumericUserId}
+              onClick={() => setIsSafetyNumberModalOpen(true)}
+              type="button"
+            >
+              <ShieldCheck size={15} />
+              <span>{t('verifySafetyNumberBtn', { defaultValue: 'Xác minh mã an toàn' })}</span>
+            </button>
+            {onResetE2eeSession ? (
+              <button
+                className="secondary-btn"
+                disabled={!remoteNumericUserId}
+                onClick={() => void onResetE2eeSession(remoteNumericUserId)}
+                type="button"
+              >
+                <RefreshCw size={15} />
+                <span>{t('resetE2eeSessionBtn', { defaultValue: 'Làm mới phiên mã hóa' })}</span>
+              </button>
+            ) : null}
+          </div>
+        </section>
+      ) : activeConversation.type === 'direct' && activeConversation.contactId && onStartSecretChat && !activeConversation.blocked ? (
+        <section className="detail-section e2ee-security-section">
+          <div className="detail-section-title">
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Lock size={16} /> {t('e2eeSecurityTitle', { defaultValue: 'Bảo mật đầu cuối (E2EE)' })}
+            </h3>
+          </div>
+          <div className="detail-e2ee-actions">
+            <button
+              className="secondary-btn"
+              disabled={Boolean(busyAction)}
+              onClick={() => {
+                if (!activeConversation.contactId) return
+                void onStartSecretChat({
+                  id: activeConversation.contactId,
+                  fullName: activeConversation.name,
+                  friendshipStatus: activeConversation.friendshipStatus ?? 'none',
+                  contactId: activeConversation.contactId,
+                })
+              }}
+              type="button"
+            >
+              <Lock size={15} />
+              <span>{t('secretChatStartBtn', { defaultValue: 'Bắt đầu trò chuyện bí mật' })}</span>
+            </button>
+          </div>
         </section>
       ) : null}
 
@@ -936,6 +1015,22 @@ export function DetailPanel(props: DetailPanelProps) {
         activeConversation={activeConversation}
         onToggleRestricted={onToggleRestricted}
       />
+
+      {activeConversation.type === 'secret' ? (
+        <SafetyNumberModal
+          isOpen={isSafetyNumberModalOpen}
+          localUserId={localNumericUserId}
+          remoteUserId={remoteNumericUserId}
+          remoteUserName={activeConversation.name}
+          onClose={() => setIsSafetyNumberModalOpen(false)}
+          onResetSession={
+            onResetE2eeSession
+              ? () => onResetE2eeSession(remoteNumericUserId)
+              : undefined
+          }
+          pushToast={pushToast}
+        />
+      ) : null}
     </aside>
   )
 }

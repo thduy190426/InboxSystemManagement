@@ -12,6 +12,7 @@ import {
   IdCard,
   Inbox,
   Loader2,
+  Lock,
   MapPin,
   MessageCircle,
   Phone,
@@ -57,6 +58,7 @@ type ContactsPanelProps = {
   onAccepted: (conversationId: string) => void
   onCallContact?: (user: ContactUser, type: CallType) => Promise<void> | void
   onMessage: (user: ContactUser) => Promise<boolean | void> | void
+  onStartSecretChat?: (user: ContactUser) => Promise<boolean | void> | void
   onProfileOpened?: () => void
   onToggleRestricted?: (targetId: string) => Promise<void> | void
   onViewFullProfile?: (user: ContactUser) => void
@@ -315,6 +317,7 @@ type ContactCardProps = {
   busyId: string
   onProfile: (user: ContactUser) => void
   onMessage: (user: ContactUser) => void
+  onStartSecretChat?: (user: ContactUser) => void
   onCallContact?: (user: ContactUser, type: CallType) => void
   action: React.ReactNode
   onOpenMutualModal?: (targetUserId: string, targetName: string) => void
@@ -325,6 +328,7 @@ function ContactCard({
   busyId,
   onProfile,
   onMessage,
+  onStartSecretChat,
   onCallContact,
   action,
   onOpenMutualModal,
@@ -416,6 +420,18 @@ function ContactCard({
           <MessageCircle size={14} />
           <span>{busyId === `message:${user.id}` ? t('messageBusy') : t('messageBtn')}</span>
         </button>
+        {onStartSecretChat && user.friendshipStatus !== 'blocked' ? (
+          <button
+            aria-label={`${t('secretChatStartBtn', { defaultValue: 'Trò chuyện bí mật (E2EE)' })}: ${displayTitle}`}
+            className="cp-btn cp-btn--ghost cp-btn--sm"
+            disabled={busyId === `secret:${user.id}`}
+            onClick={() => onStartSecretChat(user)}
+            title={t('secretChatStartBtn', { defaultValue: 'Trò chuyện bí mật (E2EE)' })}
+            type="button"
+          >
+            <Lock size={14} />
+          </button>
+        ) : null}
         {onCallContact && isFriend && user.friendshipStatus !== 'blocked' ? (
           <>
             <button
@@ -497,6 +513,7 @@ export function ContactsPanel({
   onAccepted,
   onCallContact,
   onMessage,
+  onStartSecretChat,
   onProfileOpened,
   onToggleRestricted,
   onViewFullProfile,
@@ -925,6 +942,24 @@ export function ContactsPanel({
     }
   }
 
+  async function handleStartSecretChatUser(user: ContactUser) {
+    if (!onStartSecretChat) return
+    try {
+      setBusyId(`secret:${user.id}`)
+      const opened = await onStartSecretChat(user)
+      if (opened !== false) {
+        closeContactProfile()
+      }
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : t('secretChatOpenErr', { defaultValue: 'Không thể mở cuộc trò chuyện bí mật!' }),
+        'error',
+      )
+    } finally {
+      setBusyId('')
+    }
+  }
+
   async function handleConfirmDialog() {
     if (!confirmDialog || isConfirming) return
     try {
@@ -1208,6 +1243,7 @@ export function ContactsPanel({
                   busyId={busyId}
                   onProfile={openContactProfile}
                   onMessage={handleMessageUser}
+                  onStartSecretChat={onStartSecretChat ? handleStartSecretChatUser : undefined}
                   onOpenMutualModal={openMutualModal}
                   action={
                     <button
@@ -1248,6 +1284,7 @@ export function ContactsPanel({
                   busyId={busyId}
                   onProfile={openContactProfile}
                   onMessage={handleMessageUser}
+                  onStartSecretChat={onStartSecretChat ? handleStartSecretChatUser : undefined}
                   onCallContact={onCallContact ? (u, type) => void onCallContact(u, type) : undefined}
                   onOpenMutualModal={openMutualModal}
                   action={

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { getDevicePermissions } from '../../../services/storage/devicePermissions'
 
 type DeviceOption = {
   id: string
@@ -12,14 +13,15 @@ export function useCallMedia(
   t: any,
   peersRef: RefObject<Map<number, any>>
 ) {
-  const [isMicOn, setIsMicOn] = useState(true)
+  const initialPerms = getDevicePermissions()
+  const [isMicOn, setIsMicOn] = useState(initialPerms.allowMicrophone)
   const [isSpeakerOn, setIsSpeakerOn] = useState(true)
-  const [isCameraOn, setIsCameraOn] = useState(callType === 'video')
+  const [isCameraOn, setIsCameraOn] = useState(callType === 'video' && initialPerms.allowCamera)
   const [isScreenSharing, setIsScreenSharing] = useState(false)
   const [isBlurOn, setIsBlurOn] = useState(false)
 
-  const isMicOnRef = useRef(true)
-  const isCameraOnRef = useRef(callType === 'video')
+  const isMicOnRef = useRef(initialPerms.allowMicrophone)
+  const isCameraOnRef = useRef(callType === 'video' && initialPerms.allowCamera)
   const isScreenSharingRef = useRef(false)
   const isBlurOnRef = useRef(false)
   const isStoppedRef = useRef(false)
@@ -130,12 +132,37 @@ export function useCallMedia(
       throw new Error(t('errBrowserNotSupport', { defaultValue: 'Trình duyệt không hỗ trợ gọi audio/video!' }))
     }
 
+    const { allowCamera, allowMicrophone } = getDevicePermissions()
+    const requestAudio = allowMicrophone
+    const requestVideo = callType === 'video' && allowCamera
+    if (!requestAudio && !requestVideo) {
+      throw new Error(
+        t('errDevicesDisabledInSettings', {
+          defaultValue: 'Bạn đã tắt quyền sử dụng Micro và Camera trong Cài đặt!',
+        }),
+      )
+    }
+    if (callType === 'audio' && !requestAudio) {
+      throw new Error(
+        t('errMicDisabledInSettings', {
+          defaultValue: 'Bạn đã tắt quyền sử dụng Micro trong Cài đặt!',
+        }),
+      )
+    }
+
+    isMicOnRef.current = requestAudio
+    setIsMicOn(requestAudio)
+    isCameraOnRef.current = requestVideo
+    setIsCameraOn(requestVideo)
+
     isStoppedRef.current = false
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: selectedAudioInputId
-        ? { deviceId: { exact: selectedAudioInputId }, noiseSuppression: true, echoCancellation: true }
-        : { noiseSuppression: true, echoCancellation: true },
-      video: callType === 'video'
+      audio: requestAudio
+        ? selectedAudioInputId
+          ? { deviceId: { exact: selectedAudioInputId }, noiseSuppression: true, echoCancellation: true }
+          : { noiseSuppression: true, echoCancellation: true }
+        : false,
+      video: requestVideo
         ? selectedVideoInputId
           ? { deviceId: { exact: selectedVideoInputId } }
           : true
@@ -217,6 +244,14 @@ export function useCallMedia(
 
   async function toggleCamera() {
     const nextEnabled = !isCameraOnRef.current
+    if (nextEnabled && !getDevicePermissions().allowCamera) {
+      onError(
+        t('errCameraDisabledInSettings', {
+          defaultValue: 'Bạn đã tắt quyền sử dụng Camera trong Cài đặt!',
+        }),
+      )
+      return false
+    }
     const existingVideoTracks = localStreamRef.current?.getVideoTracks() || []
 
     if (nextEnabled && localStreamRef.current && existingVideoTracks.length === 0) {
@@ -262,11 +297,17 @@ export function useCallMedia(
   async function replaceDeviceTrack() {
     if (!localStreamRef.current) return
     try {
-      const wantCameraVideo = (callType === 'video' || isCameraOnRef.current) && !isScreenSharingRef.current
+      const { allowCamera, allowMicrophone } = getDevicePermissions()
+      const wantCameraVideo = allowCamera && (callType === 'video' || isCameraOnRef.current) && !isScreenSharingRef.current
+      if (!allowMicrophone && !wantCameraVideo) {
+        return
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: selectedAudioInputId
-          ? { deviceId: { exact: selectedAudioInputId }, noiseSuppression: true, echoCancellation: true }
-          : { noiseSuppression: true, echoCancellation: true },
+        audio: allowMicrophone
+          ? selectedAudioInputId
+            ? { deviceId: { exact: selectedAudioInputId }, noiseSuppression: true, echoCancellation: true }
+            : { noiseSuppression: true, echoCancellation: true }
+          : false,
         video: wantCameraVideo
           ? selectedVideoInputId
             ? { deviceId: { exact: selectedVideoInputId } }
@@ -339,7 +380,7 @@ export function useCallMedia(
       screenVideoTrack.stop()
     }
 
-    if (callType !== 'video' && !isCameraOnRef.current) {
+    if ((callType !== 'video' && !isCameraOnRef.current) || !getDevicePermissions().allowCamera) {
       if (localVideoRef.current && currentStream) {
         localVideoRef.current.srcObject = currentStream
       }

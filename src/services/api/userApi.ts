@@ -58,7 +58,8 @@ export type DeleteAccountPayload = {
 }
 
 export type PrivacyPayload = {
-  showActivityStatus: boolean
+  showActivityStatus?: boolean
+  showTypingIndicator?: boolean
   showReadReceipts?: boolean
   showPhone?: boolean
   showAddress?: boolean

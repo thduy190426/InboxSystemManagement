@@ -65,7 +65,7 @@ router.get('/me/sessions', listSessions)
 router.delete('/me/sessions/others', revokeOtherSessions)
 router.delete('/me/sessions/:sessionId', revokeSession)
 router.post('/me/deactivate', changePasswordRateLimit, deactivateAccount)
-router.delete('/me', deleteAccount)
+router.delete('/me', changePasswordRateLimit, deleteAccount)
 
 // Timeline posts & comments
 router.post('/me/posts', updateProfileRateLimit, postMediaMulter.array('media', 10), timelineController.createPost)

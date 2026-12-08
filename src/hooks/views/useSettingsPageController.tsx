@@ -15,6 +15,12 @@ import {
 } from '../../services/api/userApi'
 import { type ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import { useTranslation } from 'react-i18next'
+import { ApiRequestError } from '../../services/api/apiClient'
+import {
+  getDevicePermissions,
+  setCameraAllowed,
+  setMicrophoneAllowed,
+} from '../../services/storage/devicePermissions'
 import {
   getNotificationPrefs,
   subscribeNotificationPrefs,
@@ -113,7 +119,13 @@ import type { SettingsPageProps } from '../../components/views/SettingsPage'
 
 export function useSettingsPageController(props: SettingsPageProps) {
   const {
-    currentUser, onAccountDeactivated, onAccountDeleted, onLogout, onUserChange, pushToast
+    currentUser,
+    onAccountDeactivated,
+    onAccountDeleted,
+    onLogout,
+    onSessionRevoked,
+    onUserChange,
+    pushToast,
   } = props
 
   const { t, i18n } = useTranslation('settings')
@@ -136,14 +148,14 @@ export function useSettingsPageController(props: SettingsPageProps) {
   const [showActivityStatus, setShowActivityStatus] = useState(currentUser?.showActivityStatus ?? true)
   const [showTypingIndicator, setShowTypingIndicator] = useState(currentUser?.showTypingIndicator ?? true)
   const [showReadReceipts, setShowReadReceipts] = useState(currentUser?.showReadReceipts ?? true)
-  const [showPhone, setShowPhone] = useState(currentUser?.showPhone ?? true)
-  const [showAddress, setShowAddress] = useState(currentUser?.showAddress ?? true)
+  const [showPhone, setShowPhone] = useState(currentUser?.showPhone ?? false)
+  const [showAddress, setShowAddress] = useState(currentUser?.showAddress ?? false)
   const [showGender, setShowGender] = useState(currentUser?.showGender ?? true)
-  const [showBirthDate, setShowBirthDate] = useState(currentUser?.showBirthDate ?? true)
+  const [showBirthDate, setShowBirthDate] = useState(currentUser?.showBirthDate ?? false)
   const [showBio, setShowBio] = useState(currentUser?.showBio ?? true)
   const [showStatusMessage, setShowStatusMessage] = useState(currentUser?.showStatusMessage ?? true)
-  const [allowCamera, setAllowCamera] = useState(() => localStorage.getItem('allowCamera') !== 'false')
-  const [allowMicrophone, setAllowMicrophone] = useState(() => localStorage.getItem('allowMicrophone') !== 'false')
+  const [allowCamera, setAllowCamera] = useState(() => getDevicePermissions().allowCamera)
+  const [allowMicrophone, setAllowMicrophone] = useState(() => getDevicePermissions().allowMicrophone)
   const [notificationPrefs, setNotificationPrefs] = useState(() => getNotificationPrefs())
   const [isUpdatingPushPref, setIsUpdatingPushPref] = useState(false)
   const [browserPushPermission, setBrowserPushPermission] = useState(() =>
@@ -258,6 +270,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
     container.addEventListener('scroll', handleScroll, { passive: true })
     container.addEventListener('wheel', handleUserInterrupt, { passive: true })
     container.addEventListener('touchstart', handleUserInterrupt, { passive: true })
+    container.addEventListener('keydown', handleUserInterrupt)
     window.addEventListener('resize', handleScroll, { passive: true })
 
     computeActiveSection()
@@ -266,6 +279,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
       container.removeEventListener('scroll', handleScroll)
       container.removeEventListener('wheel', handleUserInterrupt)
       container.removeEventListener('touchstart', handleUserInterrupt)
+      container.removeEventListener('keydown', handleUserInterrupt)
       window.removeEventListener('resize', handleScroll)
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       if (scrollReleaseTimerRef.current) window.clearTimeout(scrollReleaseTimerRef.current)
@@ -279,12 +293,13 @@ export function useSettingsPageController(props: SettingsPageProps) {
     const activeBtn = navEl.querySelector<HTMLElement>(`[data-section-id="${activeSection}"]`)
     if (!activeBtn) return
 
-    // Keep active nav item visible inside sticky desktop sidebar or horizontal tablet/mobile pill bar
-    activeBtn.scrollIntoView({
-      behavior: 'smooth',
-      block: 'nearest',
-      inline: 'nearest',
-    })
+    if (navEl.scrollWidth > navEl.clientWidth + 4) {
+      const targetLeft = activeBtn.offsetLeft - (navEl.clientWidth - activeBtn.offsetWidth) / 2
+      navEl.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior: 'smooth',
+      })
+    }
   }, [activeSection])
 
   function scrollToSection(id: string) {
@@ -335,10 +350,11 @@ export function useSettingsPageController(props: SettingsPageProps) {
   const currentSession = sortedSessions.find((s) => s.isCurrent)
   const activeSessions = sortedSessions.filter((s) => !s.isCurrent && !s.revokedAt)
   const historySessions = sortedSessions.filter((s) => !s.isCurrent && s.revokedAt)
-  const otherRecentSessions = sortedSessions
-    .filter((s) => !s.isCurrent)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, currentSession ? RECENT_SESSION_DISPLAY_LIMIT - 1 : RECENT_SESSION_DISPLAY_LIMIT)
+  const historyPreviewCount = Math.max(0, RECENT_SESSION_DISPLAY_LIMIT - activeSessions.length)
+  const otherRecentSessions = [
+    ...activeSessions,
+    ...historySessions.slice(0, Math.max(4, historyPreviewCount)),
+  ]
   const hiddenSessionCount = otherRecentSessions.length
   const sessionSummaryParts = [
     t('activeSessionsSummary', { count: activeSessions.length + (currentSession ? 1 : 0) }),
@@ -353,16 +369,24 @@ export function useSettingsPageController(props: SettingsPageProps) {
     isCollapsible: true,
   }))
 
-  useEffect(() => { loadSessions() }, [])
+  useEffect(() => {
+    void loadSessions(false)
+    return () => {
+      if (cooldownIntervalRef.current) {
+        window.clearInterval(cooldownIntervalRef.current)
+        cooldownIntervalRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     setShowActivityStatus(currentUser?.showActivityStatus ?? true)
     setShowTypingIndicator(currentUser?.showTypingIndicator ?? true)
     setShowReadReceipts(currentUser?.showReadReceipts ?? true)
-    setShowPhone(currentUser?.showPhone ?? true)
-    setShowAddress(currentUser?.showAddress ?? true)
+    setShowPhone(currentUser?.showPhone ?? false)
+    setShowAddress(currentUser?.showAddress ?? false)
     setShowGender(currentUser?.showGender ?? true)
-    setShowBirthDate(currentUser?.showBirthDate ?? true)
+    setShowBirthDate(currentUser?.showBirthDate ?? false)
     setShowBio(currentUser?.showBio ?? true)
     setShowStatusMessage(currentUser?.showStatusMessage ?? true)
   }, [
@@ -388,16 +412,20 @@ export function useSettingsPageController(props: SettingsPageProps) {
     return () => ro?.disconnect()
   }, [renderExpandedSessions, sessions])
 
-  async function loadSessions() {
+  async function loadSessions(startCooldownAfter = false) {
+    let loadedOk = false
     try {
       setIsLoadingSessions(true)
       const res = await fetchSessions()
       setSessions(res.sessions)
+      loadedOk = true
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('toastLoadSessionsErr'), 'error')
     } finally {
       setIsLoadingSessions(false)
-      startRefreshCooldown()
+      if (startCooldownAfter && loadedOk) {
+        startRefreshCooldown()
+      }
     }
   }
 
@@ -455,6 +483,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
       }
       pushToast(res.message || t('toastPwdChanged'), 'info')
     } catch (err) {
+      if (err instanceof ApiRequestError && err.errors) {
+        setPasswordErrors(err.errors as Partial<Record<keyof ChangePasswordPayload, string>>)
+      }
       pushToast(err instanceof Error ? err.message : t('toastPwdErr'), 'error')
     } finally {
       setIsChangingPassword(false)
@@ -463,13 +494,13 @@ export function useSettingsPageController(props: SettingsPageProps) {
 
   function handleAllowCameraChange(value: boolean) {
     setAllowCamera(value)
-    localStorage.setItem('allowCamera', String(value))
+    setCameraAllowed(value)
     pushToast(value ? t('toastCamOn') : t('toastCamOff'), 'info')
   }
 
   function handleAllowMicrophoneChange(value: boolean) {
     setAllowMicrophone(value)
-    localStorage.setItem('allowMicrophone', String(value))
+    setMicrophoneAllowed(value)
     pushToast(value ? t('toastMicOn') : t('toastMicOff'), 'info')
   }
 
@@ -587,15 +618,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
     setters[key](value)
 
     const payload = {
-      showActivityStatus: key === 'showActivityStatus' ? value : showActivityStatus,
-      showTypingIndicator: key === 'showTypingIndicator' ? value : showTypingIndicator,
-      showReadReceipts: key === 'showReadReceipts' ? value : showReadReceipts,
-      showPhone: key === 'showPhone' ? value : showPhone,
-      showAddress: key === 'showAddress' ? value : showAddress,
-      showGender: key === 'showGender' ? value : showGender,
-      showBirthDate: key === 'showBirthDate' ? value : showBirthDate,
-      showBio: key === 'showBio' ? value : showBio,
-      showStatusMessage: key === 'showStatusMessage' ? value : showStatusMessage,
+      [key]: value,
     }
 
     try {
@@ -616,7 +639,11 @@ export function useSettingsPageController(props: SettingsPageProps) {
     const errors = validateDeactivateForm(deactivateForm, t, currentUser?.hasPassword !== false)
     if (Object.keys(errors).length > 0) {
       setDeactivateErrors(errors)
-      pushToast(errors.password || t('toastDeleteInvalid'), 'error')
+      pushToast(
+        errors.password ||
+          t('toastDeactivateInvalid', { defaultValue: 'Vui lòng kiểm tra lại thông tin vô hiệu hóa tài khoản!' }),
+        'error',
+      )
       return
     }
     setConfirmDialog({
@@ -635,6 +662,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
       await deactivateAccount(deactivateForm)
       onAccountDeactivated?.()
     } catch (err) {
+      if (err instanceof ApiRequestError && err.errors) {
+        setDeactivateErrors(err.errors as Partial<Record<keyof DeactivateAccountPayload, string>>)
+      }
       pushToast(err instanceof Error ? err.message : t('api.error'), 'error')
     } finally {
       setIsDeactivatingAccount(false)
@@ -665,6 +695,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
       await deleteAccount(deleteForm)
       onAccountDeleted()
     } catch (err) {
+      if (err instanceof ApiRequestError && err.errors) {
+        setDeleteErrors(err.errors as Partial<Record<keyof DeleteAccountPayload, string>>)
+      }
       pushToast(err instanceof Error ? err.message : t('toastDeleteErr'), 'error')
     } finally {
       setIsDeletingAccount(false)
@@ -695,7 +728,15 @@ export function useSettingsPageController(props: SettingsPageProps) {
     try {
       setRevokingSessionId(sessionId)
       const res = await revokeSession(sessionId)
-      if (res.revokedCurrentSession) { pushToast(t('toastRevokeCurrent'), 'info'); onLogout?.(); return }
+      if (res.revokedCurrentSession) {
+        pushToast(t('toastRevokeCurrent'), 'info')
+        if (onSessionRevoked) {
+          onSessionRevoked()
+        } else {
+          onLogout?.()
+        }
+        return
+      }
       pushToast(res.message || t('toastRevokeSuccess'), 'info')
       await loadSessions()
     } catch (err) {

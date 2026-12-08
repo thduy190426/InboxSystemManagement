@@ -12,17 +12,16 @@ export interface LinkPreviewData {
   favicons?: string[]
 }
 
-export async function fetchLinkPreview(url: string): Promise<LinkPreviewData | null> {
-  try {
-    const response = await requestJson<{ success: boolean; data: LinkPreviewData }>(
-      `/link-preview?url=${encodeURIComponent(url)}`
-    )
-    if (response.success && response.data) {
-      return response.data
-    }
-    return null
-  } catch (error) {
-    console.error('Failed to fetch link preview', error)
-    return null
+export async function fetchLinkPreview(
+  url: string,
+  signal?: AbortSignal,
+): Promise<LinkPreviewData | null> {
+  const response = await requestJson<{ success: boolean; data: LinkPreviewData | null }>(
+    `/link-preview?url=${encodeURIComponent(url)}`,
+    { signal },
+  )
+  if (response.success && response.data) {
+    return response.data
   }
+  return null
 }

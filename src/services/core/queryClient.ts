@@ -2,7 +2,10 @@ import { QueryClient } from '@tanstack/react-query'
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
 import localforage from 'localforage'
 import { clearOfflineUserCaches } from './indexedDB'
-import { clearE2eePlaintextCache } from '../../components/panels/MessageItem'
+import {
+  clearE2eeMemoryCache,
+  clearE2eePlaintextsForUser,
+} from '../../lib/e2ee/e2eePlaintextCache'
 
 export const QUERY_CACHE_KEY = 'INBOX_QUERY_OFFLINE_CACHE'
 
@@ -24,7 +27,7 @@ export const queryClientPersister = createAsyncStoragePersister({
 
 export async function clearAllUserCaches(options?: { clearE2eeForUserId?: string }) {
   queryClient.clear()
-  clearE2eePlaintextCache()
+  clearE2eeMemoryCache()
   const cleanupTasks: Promise<unknown>[] = [
     localforage.removeItem(QUERY_CACHE_KEY),
     clearOfflineUserCaches(),
@@ -35,6 +38,7 @@ export async function clearAllUserCaches(options?: { clearE2eeForUserId?: string
       storeName: `signal_store_${options.clearE2eeForUserId}`,
     })
     cleanupTasks.push(userSignalStore.clear())
+    cleanupTasks.push(clearE2eePlaintextsForUser(options.clearE2eeForUserId))
   }
   await Promise.allSettled(cleanupTasks)
 }

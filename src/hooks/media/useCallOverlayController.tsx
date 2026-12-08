@@ -571,6 +571,14 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   function toggleMic() {
     const nextEnabled = !mediaHooks.isMicOn
+    if (nextEnabled && localStorage.getItem('allowMicrophone') === 'false') {
+      onError(
+        t('errMicDisabledInSettings', {
+          defaultValue: 'Bạn đã tắt quyền sử dụng Micro trong Cài đặt!',
+        }),
+      )
+      return
+    }
     mediaHooks.localStreamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = nextEnabled
     })

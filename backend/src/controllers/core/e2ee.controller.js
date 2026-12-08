@@ -1,12 +1,72 @@
 const { pool } = require('../../config/db')
 
+function isPositiveInt(value, max = 2147483647) {
+  return Number.isInteger(value) && value >= 0 && value <= max
+}
+
+function isValidBase64Bytes(value, expectedByteLengths) {
+  if (typeof value !== 'string' || !value || value.length > 512) return false
+  if (!/^[A-Za-z0-9+/=]+$/.test(value)) return false
+  try {
+    const decoded = Buffer.from(value, 'base64')
+    return expectedByteLengths.includes(decoded.length)
+  } catch {
+    return false
+  }
+}
+
 async function uploadKeys(req, res, next) {
   try {
-    const { deviceId, registrationId, identityKey, signedPreKey, oneTimePreKeys } = req.body
+    const {
+      deviceId,
+      registrationId,
+      identityKey,
+      signedPreKey,
+      oneTimePreKeys,
+      replacePreKeys,
+    } = req.body || {}
     const userId = req.user.id
 
-    if (!deviceId || registrationId === undefined || !identityKey || !signedPreKey) {
-      return res.status(400).json({ error: 'Missing required key information' })
+    const numDeviceId = Number(deviceId)
+    const numRegId = Number(registrationId)
+    const numSignedKeyId = Number(signedPreKey?.keyId)
+
+    if (
+      !Number.isInteger(numDeviceId) ||
+      numDeviceId < 1 ||
+      numDeviceId > 1000 ||
+      !isPositiveInt(numRegId) ||
+      !isValidBase64Bytes(identityKey, [32, 33]) ||
+      !signedPreKey ||
+      !isPositiveInt(numSignedKeyId) ||
+      !isValidBase64Bytes(signedPreKey.publicKey, [32, 33]) ||
+      !isValidBase64Bytes(signedPreKey.signature, [64])
+    ) {
+      return res.status(400).json({
+        message: 'Dữ liệu khóa E2EE không hợp lệ!',
+        error: 'Invalid E2EE key bundle payload',
+      })
+    }
+
+    if (Array.isArray(oneTimePreKeys) && oneTimePreKeys.length > 200) {
+      return res.status(400).json({
+        message: 'Số lượng prekey vượt quá giới hạn tối đa (200)!',
+        error: 'Too many one-time prekeys (max 200)',
+      })
+    }
+
+    const sanitizedPreKeys = []
+    if (Array.isArray(oneTimePreKeys)) {
+      for (const preKey of oneTimePreKeys) {
+        const keyId = Number(preKey?.keyId)
+        if (!isPositiveInt(keyId) || !isValidBase64Bytes(preKey?.publicKey, [32, 33])) {
+          return res.status(400).json({
+            message: 'Một hoặc nhiều one-time prekey không hợp lệ!',
+            error: 'Invalid preKey entry',
+          })
+        }
+        sanitizedPreKeys.push({ keyId, publicKey: preKey.publicKey })
+      }
     }
 
     const connection = await pool.getConnection()
@@ -17,14 +77,14 @@ async function uploadKeys(req, res, next) {
         `INSERT INTO e2ee_devices (user_id, device_id, registration_id)
          VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE registration_id = ?, last_seen_at = CURRENT_TIMESTAMP`,
-        [userId, deviceId, registrationId, registrationId]
+        [userId, numDeviceId, numRegId, numRegId],
       )
 
       await connection.execute(
         `INSERT INTO e2ee_identity_keys (user_id, device_id, identity_key)
          VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE identity_key = ?`,
-        [userId, deviceId, identityKey, identityKey]
+        [userId, numDeviceId, identityKey, identityKey],
       )
 
       await connection.execute(
@@ -32,36 +92,36 @@ async function uploadKeys(req, res, next) {
          VALUES (?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE public_key = ?, signature = ?, created_at = CURRENT_TIMESTAMP`,
         [
-          userId, deviceId, signedPreKey.keyId, signedPreKey.publicKey, signedPreKey.signature,
-          signedPreKey.publicKey, signedPreKey.signature
-        ]
+          userId,
+          numDeviceId,
+          numSignedKeyId,
+          signedPreKey.publicKey,
+          signedPreKey.signature,
+          signedPreKey.publicKey,
+          signedPreKey.signature,
+        ],
       )
 
-      if (Array.isArray(oneTimePreKeys) && oneTimePreKeys.length > 0) {
-        if (oneTimePreKeys.length > 200) {
-          await connection.rollback()
-          return res.status(400).json({ error: 'Too many one-time prekeys (max 200)' })
+      if (sanitizedPreKeys.length > 0) {
+        if (replacePreKeys === true) {
+          await connection.execute(
+            `DELETE FROM e2ee_onetime_prekeys WHERE user_id = ? AND device_id = ?`,
+            [userId, numDeviceId],
+          )
         }
-        await connection.execute(
-          `DELETE FROM e2ee_onetime_prekeys WHERE user_id = ? AND device_id = ?`,
-          [userId, deviceId]
-        )
 
         const values = []
         const placeholders = []
-        for (const preKey of oneTimePreKeys) {
-          if (preKey?.keyId === undefined || typeof preKey?.publicKey !== 'string') {
-            await connection.rollback()
-            return res.status(400).json({ error: 'Invalid preKey entry' })
-          }
+        for (const preKey of sanitizedPreKeys) {
           placeholders.push('(?, ?, ?, ?)')
-          values.push(userId, deviceId, preKey.keyId, preKey.publicKey)
+          values.push(userId, numDeviceId, preKey.keyId, preKey.publicKey)
         }
 
         await connection.execute(
           `INSERT INTO e2ee_onetime_prekeys (user_id, device_id, key_id, public_key)
-           VALUES ${placeholders.join(', ')}`,
-          values
+           VALUES ${placeholders.join(', ')}
+           ON DUPLICATE KEY UPDATE public_key = VALUES(public_key)`,
+          values,
         )
       }
 
@@ -78,18 +138,86 @@ async function uploadKeys(req, res, next) {
   }
 }
 
+async function getPreKeyCount(req, res, next) {
+  try {
+    const deviceId = Number(req.query.deviceId || 1)
+    if (!Number.isInteger(deviceId) || deviceId < 1 || deviceId > 1000) {
+      return res.status(400).json({ message: 'Device ID không hợp lệ!' })
+    }
+    const [rows] = await pool.execute(
+      `SELECT COUNT(*) AS count
+       FROM e2ee_onetime_prekeys
+       WHERE user_id = ? AND device_id = ?`,
+      [req.user.id, deviceId],
+    )
+    res.json({
+      count: Number(rows[0]?.count || 0),
+      deviceId,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function uploadOneTimePreKeys(req, res, next) {
+  try {
+    const deviceId = Number(req.body?.deviceId || 1)
+    const oneTimePreKeys = req.body?.oneTimePreKeys
+    if (
+      !Number.isInteger(deviceId) ||
+      deviceId < 1 ||
+      deviceId > 1000 ||
+      !Array.isArray(oneTimePreKeys) ||
+      oneTimePreKeys.length === 0 ||
+      oneTimePreKeys.length > 200
+    ) {
+      return res.status(400).json({ message: 'Danh sách prekey không hợp lệ!' })
+    }
+
+    const values = []
+    const placeholders = []
+    for (const preKey of oneTimePreKeys) {
+      const keyId = Number(preKey?.keyId)
+      if (!isPositiveInt(keyId) || !isValidBase64Bytes(preKey?.publicKey, [32, 33])) {
+        return res.status(400).json({ message: 'Prekey không đúng định dạng!' })
+      }
+      placeholders.push('(?, ?, ?, ?)')
+      values.push(req.user.id, deviceId, keyId, preKey.publicKey)
+    }
+
+    await pool.execute(
+      `INSERT INTO e2ee_onetime_prekeys (user_id, device_id, key_id, public_key)
+       VALUES ${placeholders.join(', ')}
+       ON DUPLICATE KEY UPDATE public_key = VALUES(public_key)`,
+      values,
+    )
+
+    res.json({ success: true, added: oneTimePreKeys.length })
+  } catch (error) {
+    next(error)
+  }
+}
+
 async function fetchKeys(req, res, next) {
   const connection = await pool.getConnection()
   try {
     const rawTarget = String(req.params.userId || '').trim()
     const isNumeric = /^\d+$/.test(rawTarget)
     const [targetUsers] = await connection.execute(
-      `SELECT id FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND is_active = 1 AND deleted_at IS NULL LIMIT 1`,
+      `SELECT id FROM users
+       WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'}
+         AND is_active = 1
+         AND deleted_at IS NULL
+         AND deactivated_at IS NULL
+       LIMIT 1`,
       [isNumeric ? Number(rawTarget) : rawTarget],
     )
     const targetUserId = targetUsers[0]?.id
     if (!targetUserId) {
-      return res.status(404).json({ error: 'Target user not found' })
+      return res.status(404).json({
+        message: 'Không tìm thấy người dùng nhận khóa E2EE!',
+        error: 'Target user not found',
+      })
     }
 
     const [blockRows] = await connection.execute(
@@ -100,7 +228,10 @@ async function fetchKeys(req, res, next) {
       [req.user.id, targetUserId, targetUserId, req.user.id],
     )
     if (blockRows[0]) {
-      return res.status(403).json({ error: 'Cannot fetch keys for blocked user' })
+      return res.status(403).json({
+        message: 'Không thể lấy khóa của người dùng đã chặn!',
+        error: 'Cannot fetch keys for blocked user',
+      })
     }
 
     await connection.beginTransaction()
@@ -115,7 +246,10 @@ async function fetchKeys(req, res, next) {
 
     if (devices.length === 0) {
       await connection.rollback()
-      return res.status(404).json({ error: 'Target user has no registered E2EE devices' })
+      return res.status(404).json({
+        message: 'Người nhận chưa khởi tạo khóa mã hóa đầu cuối trên thiết bị nào!',
+        error: 'Target user has no registered E2EE devices',
+      })
     }
 
     const device = devices[0]
@@ -135,7 +269,10 @@ async function fetchKeys(req, res, next) {
 
     if (identityKeys.length === 0 || signedPreKeys.length === 0) {
       await connection.rollback()
-      return res.status(404).json({ error: 'Incomplete key bundle for target user' })
+      return res.status(404).json({
+        message: 'Bộ khóa mã hóa của người nhận chưa hoàn chỉnh!',
+        error: 'Incomplete key bundle for target user',
+      })
     }
 
     const bundle = {
@@ -183,5 +320,7 @@ async function fetchKeys(req, res, next) {
 
 module.exports = {
   uploadKeys,
-  fetchKeys
+  uploadOneTimePreKeys,
+  getPreKeyCount,
+  fetchKeys,
 }

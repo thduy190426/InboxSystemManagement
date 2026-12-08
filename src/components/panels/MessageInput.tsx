@@ -25,6 +25,11 @@ export function MessageInput({}: MessageInputProps) {
     onSpawnReaction, onSendQuickEmoji, onSendSticker
   } = useChatInput()
   const isComposerDisabled = Boolean(isBlocked || isSendRestrictedByGroup)
+  const isSecretConversation = activeConversation?.type === 'secret'
+  const isMediaDisabled = Boolean(isComposerDisabled || isUploadingAttachment || isSecretConversation)
+  const secretRestrictionHint = isSecretConversation
+    ? t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' })
+    : undefined
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false)
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false)
   const [stickerPacks, setStickerPacks] = useState<import('../../services/api/stickerApi').StickerPack[]>([])
@@ -243,12 +248,15 @@ export function MessageInput({}: MessageInputProps) {
         ) : null}
 
         <div className="composer-row">
-          <label className="icon-button attachment-picker" title={t('sendImageTitle')}>
+          <label
+            className={isSecretConversation ? 'icon-button attachment-picker is-disabled' : 'icon-button attachment-picker'}
+            title={secretRestrictionHint || t('sendImageTitle')}
+          >
             <Image size={20} />
             <input
               aria-label={t('attachFileAria')}
               accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar"
-              disabled={isComposerDisabled || isUploadingAttachment}
+              disabled={isMediaDisabled}
               multiple
               onChange={handleAttachmentChange}
               type="file"
@@ -373,9 +381,9 @@ export function MessageInput({}: MessageInputProps) {
           ) : (
             <button
               className="icon-button composer-extra voice-record-button composer-primary-audio"
-              disabled={isBlocked || isUploadingAttachment}
+              disabled={isMediaDisabled}
               onClick={() => startMediaRecording('audio')}
-              title={t('recordAudioTitle')}
+              title={secretRestrictionHint || t('recordAudioTitle')}
               type="button"
             >
               <Mic size={20} />
@@ -431,11 +439,12 @@ export function MessageInput({}: MessageInputProps) {
                   <span className="composer-more-actions">
                     <button
                       className={isGifPickerOpen ? 'is-active' : ''}
-                      disabled={isBlocked || isUploadingAttachment}
+                      disabled={isMediaDisabled}
                       onClick={() => {
                         setIsStickerPickerOpen(false)
                         setIsGifPickerOpen((current) => !current)
                       }}
+                      title={secretRestrictionHint}
                       type="button"
                     >
                       <Film size={17} />
@@ -443,11 +452,12 @@ export function MessageInput({}: MessageInputProps) {
                     </button>
                     <button
                       className={isStickerPickerOpen ? 'is-active' : ''}
-                      disabled={isBlocked || isUploadingAttachment}
+                      disabled={isMediaDisabled}
                       onClick={() => {
                         setIsGifPickerOpen(false)
                         setIsStickerPickerOpen((current) => !current)
                       }}
+                      title={secretRestrictionHint}
                       type="button"
                     >
                       <Smile size={17} />
@@ -455,48 +465,52 @@ export function MessageInput({}: MessageInputProps) {
                     </button>
                     <button
                       className={isSharingLocation ? 'is-active' : ''}
-                      disabled={isBlocked || isUploadingAttachment || isSharingLocation}
+                      disabled={isMediaDisabled || isSharingLocation}
                       onClick={() => {
                         closeSecondaryPickers()
                         setIsMoreActionsOpen(false)
                         handleShareLocation()
                       }}
+                      title={secretRestrictionHint}
                       type="button"
                     >
                       {isSharingLocation ? <Loader2 size={17} className="spin" /> : <MapPin size={17} />}
                       <span>{t('shareLocationTitle')}</span>
                     </button>
                     <button
-                      disabled={isBlocked || isUploadingAttachment}
+                      disabled={isMediaDisabled}
                       onClick={() => {
                         closeSecondaryPickers()
                         setIsMoreActionsOpen(false)
                         startMediaRecording('audio')
                       }}
+                      title={secretRestrictionHint}
                       type="button"
                     >
                       <Mic size={17} />
                       <span>{t('recordAudioTitle')}</span>
                     </button>
                     <button
-                      disabled={isBlocked || isUploadingAttachment}
+                      disabled={isMediaDisabled}
                       onClick={() => {
                         closeSecondaryPickers()
                         setIsMoreActionsOpen(false)
                         startMediaRecording('video')
                       }}
+                      title={secretRestrictionHint}
                       type="button"
                     >
                       <Video size={17} />
                       <span>{t('recordVideoTitle')}</span>
                     </button>
                     <button
-                      disabled={isBlocked || isUploadingAttachment}
+                      disabled={isMediaDisabled}
                       onClick={() => {
                         closeSecondaryPickers()
                         setIsMoreActionsOpen(false)
                         setIsPollModalOpen(true)
                       }}
+                      title={secretRestrictionHint}
                       type="button"
                     >
                       <PieChart size={17} />

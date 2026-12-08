@@ -183,7 +183,7 @@ function toMessageReport(row) {
     resolutionNote: row.resolution_note || null,
     actionTaken: row.action_taken || null,
     messageId: String(row.message_id),
-    messageText: row.message_text || '',
+    messageText: row.message_is_e2ee ? '[Tin nhắn mã hóa đầu cuối]' : row.message_text || '',
     messageType: row.message_type,
     messageDeleted: Boolean(row.message_deleted_at),
     attachment: row.attachment_url
@@ -624,7 +624,7 @@ async function getMessageReports(request, response, next) {
           OR reporters.email LIKE ? ESCAPE '\\\\'
           OR reported_users.full_name LIKE ? ESCAPE '\\\\'
           OR reported_users.email LIKE ? ESCAPE '\\\\'
-          OR messages.body LIKE ? ESCAPE '\\\\'
+          OR (COALESCE(messages.is_e2ee, 0) = 0 AND messages.body LIKE ? ESCAPE '\\\\')
           OR message_reports.reason LIKE ? ESCAPE '\\\\'
           OR conversations.title LIKE ? ESCAPE '\\\\'
         )`,
@@ -659,6 +659,7 @@ async function getMessageReports(request, response, next) {
           message_reports.created_at,
           message_reports.updated_at,
           messages.body AS message_text,
+          messages.is_e2ee AS message_is_e2ee,
           messages.type AS message_type,
           messages.deleted_at AS message_deleted_at,
           ma.file_name AS attachment_file_name,

@@ -5,10 +5,11 @@ export const INBOX_WIDTH_KEY = 'inbox_width'
 
 export const COMPACT_LAYOUT_MEDIA_QUERY = '(max-width: 1024px)'
 export const MESSAGE_PAGE_LIMIT = 40
-export const CONVERSATION_FILTERS: string[] = ['all', 'unread', 'requests', 'group', 'archived']
+export const CONVERSATION_FILTERS: string[] = ['all', 'unread', 'requests', 'group', 'secret', 'archived']
 
 export type QueuedMessage = {
   conversationId: string
+  conversationType?: 'direct' | 'group' | 'support' | 'secret'
   message: Message
   parentMessageId?: string
   userId: string

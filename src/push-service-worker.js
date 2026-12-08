@@ -45,6 +45,10 @@ async function syncMessages() {
     const successfullySent = []
 
     for (const item of queue) {
+      if (item.conversationType === 'secret' || item.message?.isE2ee) {
+        // Never send unencrypted or queued secret-chat messages outside page E2EE session context
+        continue
+      }
       const payload = {
         text: item.message.text,
         parentMessageId: item.parentMessageId,

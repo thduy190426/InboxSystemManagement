@@ -3,7 +3,7 @@ import type {
   StorageType,
   Direction,
   SessionRecordType,
-  KeyPairType
+  KeyPairType,
 } from '@privacyresearch/libsignal-protocol-typescript'
 import { SignalProtocolAddress } from '@privacyresearch/libsignal-protocol-typescript'
 
@@ -17,6 +17,14 @@ export class IndexedDBSignalProtocolStore implements StorageType {
       name: 'InboxSystemE2EE',
       storeName: userId ? `signal_store_${this.userId}` : 'signal_store',
     })
+  }
+
+  async getMeta<T>(key: string): Promise<T | undefined> {
+    return this.get<T>(key)
+  }
+
+  async setMeta<T>(key: string, value: T): Promise<void> {
+    return this.put(key, value)
   }
 
   private async get<T>(key: string): Promise<T | undefined> {
@@ -52,23 +60,29 @@ export class IndexedDBSignalProtocolStore implements StorageType {
   async isTrustedIdentity(
     identifier: string,
     identityKey: ArrayBuffer,
-    _direction: Direction
+    _direction: Direction,
   ): Promise<boolean> {
     if (identifier === null || identifier === undefined) {
       throw new Error('tried to check identity key for undefined/null key')
     }
-    const trusted = await this.get<ArrayBuffer>('identityKey' + identifier)
+    const addressName = identifier.includes('.')
+      ? SignalProtocolAddress.fromString(identifier).getName()
+      : identifier
+    const trusted = await this.get<ArrayBuffer>('identityKey' + addressName)
     if (trusted === undefined) {
       return true
     }
-    return Promise.resolve(this.arrayBufferToString(identityKey) === this.arrayBufferToString(trusted))
+    return this.arrayBufferToString(identityKey) === this.arrayBufferToString(trusted)
   }
 
   async loadIdentityKey(identifier: string): Promise<ArrayBuffer | undefined> {
     if (identifier === null || identifier === undefined) {
       throw new Error('Tried to get identity key for undefined/null key')
     }
-    return this.get<ArrayBuffer>('identityKey' + identifier)
+    const addressName = identifier.includes('.')
+      ? SignalProtocolAddress.fromString(identifier).getName()
+      : identifier
+    return this.get<ArrayBuffer>('identityKey' + addressName)
   }
 
   async saveIdentity(identifier: string, identityKey: ArrayBuffer): Promise<boolean> {
@@ -82,9 +96,14 @@ export class IndexedDBSignalProtocolStore implements StorageType {
 
     if (existing && this.arrayBufferToString(identityKey) !== this.arrayBufferToString(existing)) {
       return true
-    } else {
-      return false
     }
+    return false
+  }
+
+  async clearPeerData(remoteUserId: string | number): Promise<void> {
+    const idStr = String(remoteUserId)
+    await this.remove('identityKey' + idStr)
+    await this.removeAllSessions(idStr)
   }
 
   async loadPreKey(keyId: string | number): Promise<KeyPairType | undefined> {
@@ -101,6 +120,14 @@ export class IndexedDBSignalProtocolStore implements StorageType {
 
   async removePreKey(keyId: string | number): Promise<void> {
     return this.remove('25519KeypreKey' + keyId)
+  }
+
+  async listPreKeyIds(): Promise<number[]> {
+    const keys = await this.store.keys()
+    return keys
+      .filter((k) => k.startsWith('25519KeypreKey'))
+      .map((k) => Number(k.slice('25519KeypreKey'.length)))
+      .filter((n) => Number.isInteger(n))
   }
 
   async loadSignedPreKey(keyId: string | number): Promise<KeyPairType | undefined> {

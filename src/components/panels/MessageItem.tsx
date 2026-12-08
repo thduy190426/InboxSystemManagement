@@ -2,7 +2,7 @@ import { useChatState, useMessageActions, useChatUI } from './ChatContexts'
 
 import { Suspense, lazy, memo, useState, useEffect } from 'react'
 import { useTheme } from '../providers/ThemeProvider'
-import { MoreHorizontal, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock, PinOff, Calendar, X, SendHorizontal, Smile, Download, Flag, CheckSquare, Plus } from 'lucide-react'
+import { MoreHorizontal, RefreshCw, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock, PinOff, Calendar, X, SendHorizontal, Smile, Download, Flag, CheckSquare, Plus } from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
@@ -11,6 +11,13 @@ import { useTranslation } from 'react-i18next'
 import { LinkPreview } from '../ui/LinkPreview'
 import { StoryReplyCard } from '../chat/StoryReplyCard'
 import { isCallSystemText } from '../../utils/callFormatters'
+import { extractUrlsFromText } from '../../utils/urlExtract'
+import {
+  clearE2eeMemoryCache,
+  getCachedE2eePlaintext,
+  getCachedE2eePlaintextSync,
+  saveE2eePlaintext,
+} from '../../lib/e2ee/e2eePlaintextCache'
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
 export type MessageItemProps = {
@@ -19,21 +26,8 @@ export type MessageItemProps = {
   displayMessages: Message[]
 }
 
-const e2eePlaintextCache = new Map<string, string>()
-const MAX_E2EE_CACHE_SIZE = 500
-
 export function clearE2eePlaintextCache() {
-  e2eePlaintextCache.clear()
-}
-
-function setE2eePlaintextCache(messageId: string, plaintext: string) {
-  if (!e2eePlaintextCache.has(messageId) && e2eePlaintextCache.size >= MAX_E2EE_CACHE_SIZE) {
-    const oldestKey = e2eePlaintextCache.keys().next().value
-    if (oldestKey !== undefined) {
-      e2eePlaintextCache.delete(oldestKey)
-    }
-  }
-  e2eePlaintextCache.set(messageId, plaintext)
+  clearE2eeMemoryCache()
 }
 
 const QUICK_REACTIONS = ['❤️', '😆', '😮', '😢', '😠', '👍']
@@ -54,46 +48,6 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   const { t } = useTranslation('panels')
   const { theme: appTheme } = useTheme()
   const { index, message: originalMessage, displayMessages } = props;
-  const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false)
-  const [decryptedText, setDecryptedText] = useState(
-    () => e2eePlaintextCache.get(originalMessage.id) ?? originalMessage.text,
-  )
-
-  useEffect(() => {
-    const cached = e2eePlaintextCache.get(originalMessage.id)
-    if (cached !== undefined) {
-      setDecryptedText(cached)
-      return
-    }
-    if (originalMessage.isE2ee && originalMessage.author === 'them' && originalMessage.senderId && originalMessage.e2eeType !== undefined) {
-      let cancelled = false
-      import('../../lib/e2ee/E2EEEngine').then(({ e2eeEngine }) => {
-        e2eeEngine.decryptMessage(originalMessage.senderId!, originalMessage.e2eeType!, originalMessage.text)
-          .then((text) => {
-            setE2eePlaintextCache(originalMessage.id, text)
-            if (!cancelled) setDecryptedText(text)
-          })
-          .catch((err) => {
-            console.error('Failed to decrypt message:', err)
-            if (!cancelled) setDecryptedText(t('e2eeDecryptFailed', { defaultValue: '[Lỗi giải mã: Khóa không khớp]' }))
-          })
-      })
-      return () => {
-        cancelled = true
-      }
-    } else if (originalMessage.isE2ee && originalMessage.author === 'me') {
-      if (originalMessage.text && originalMessage.text.length > 50 && !originalMessage.text.includes(' ')) {
-        setDecryptedText(t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }))
-      } else {
-        setDecryptedText(originalMessage.text)
-      }
-    } else {
-      setDecryptedText(originalMessage.text)
-    }
-  }, [originalMessage, t])
-
-  const message = { ...originalMessage, text: decryptedText }
-
   const { 
     currentUserId, editingMessageId, busyMessageId, editingText, 
     openActionMenuId, openReactionPickerId, searchMatches, 
@@ -101,6 +55,94 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     showReadReceipts = true, unreadAnchorMessageId = '', isMultiSelectMode = false,
     selectedMessageIds, canManageGroup = false,
   } = useChatState()
+
+  const { 
+    startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport, 
+    handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing, 
+    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, onToggleSelectMessage, onStartMultiSelect, onResetE2eeSession
+  } = useMessageActions()
+
+  const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false)
+  const [isDecryptFailed, setIsDecryptFailed] = useState(false)
+  const [decryptRetryKey, setDecryptRetryKey] = useState(0)
+  const [decryptedText, setDecryptedText] = useState(() =>
+    originalMessage.isE2ee
+      ? (getCachedE2eePlaintextSync(currentUserId, originalMessage.id)
+        ?? t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
+      : originalMessage.text,
+  )
+
+  useEffect(() => {
+    if (!originalMessage.isE2ee) {
+      setIsDecryptFailed(false)
+      setDecryptedText(originalMessage.text)
+      return
+    }
+
+    let cancelled = false
+    setIsDecryptFailed(false)
+
+    const memHit = getCachedE2eePlaintextSync(currentUserId, originalMessage.id)
+    if (memHit !== undefined) {
+      setDecryptedText(memHit)
+      return
+    }
+
+    void (async () => {
+      const persistedHit = await getCachedE2eePlaintext(currentUserId, originalMessage.id)
+      if (cancelled) return
+      if (persistedHit !== undefined) {
+        setDecryptedText(persistedHit)
+        return
+      }
+
+      if (originalMessage.author === 'them' && originalMessage.senderId && originalMessage.e2eeType !== undefined) {
+        try {
+          const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
+          const plaintext = await e2eeEngine.decryptMessage(
+            originalMessage.senderId,
+            originalMessage.e2eeType,
+            originalMessage.text,
+          )
+          await saveE2eePlaintext(currentUserId, originalMessage.id, plaintext)
+          if (!cancelled) {
+            setIsDecryptFailed(false)
+            setDecryptedText(plaintext)
+          }
+        } catch (err) {
+          console.error('Failed to decrypt message:', err)
+          if (!cancelled) {
+            setIsDecryptFailed(true)
+            setDecryptedText(t('e2eeDecryptFailed', { defaultValue: '[Lỗi giải mã: Khóa không khớp]' }))
+          }
+        }
+        return
+      }
+
+      if (originalMessage.author === 'me') {
+        if (originalMessage.text && originalMessage.text.length >= 8 && !originalMessage.text.includes(' ')) {
+          setDecryptedText(t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }))
+        } else {
+          setDecryptedText(originalMessage.text)
+        }
+        return
+      }
+
+      setDecryptedText(originalMessage.text)
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [originalMessage, currentUserId, decryptRetryKey, t])
+
+  const message = { ...originalMessage, text: decryptedText }
+  const isSecretOrE2ee = Boolean(originalMessage.isE2ee || activeConversation?.type === 'secret')
+  const isPlaceholderSecretText =
+    originalMessage.isE2ee &&
+    (decryptedText === t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }) ||
+      decryptedText === t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
+  const canCopyText = Boolean(message.text) && !isDecryptFailed && !isPlaceholderSecretText
   
   const canShowRead = showReadReceipts && !activeConversation?.restricted
   const seenByMembers = (canShowRead ? (members || []) : []).filter(
@@ -113,12 +155,6 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     !message.replyTo &&
     (!message.attachments || message.attachments.length === 0) &&
     isJumboEmojiText(message.text)
-
-  const { 
-    startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport, 
-    handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing, 
-    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, onToggleSelectMessage, onStartMultiSelect
-  } = useMessageActions()
   
   const { 
     getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage, 
@@ -268,7 +304,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                             name={message.senderName || activeConversation.name}
                             src={message.senderAvatar || activeConversation.avatar}
                           />
-                          {(activeConversation.type === 'direct'
+                          {((activeConversation.type === 'direct' || activeConversation.type === 'secret')
                             ? activeConversation.presence
                             : activeConversation.members?.find(
                                 (m) => m.fullName === (message.senderName || activeConversation.name)
@@ -343,15 +379,29 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                             ) : shouldRenderMessageText(message) ? (
                               <>
                                 <p>{renderHighlightedText(message)}</p>
+                                {isDecryptFailed && onResetE2eeSession ? (
+                                  <button
+                                    className="e2ee-reset-session-inline-btn"
+                                    onClick={async (event) => {
+                                      event.stopPropagation()
+                                      await onResetE2eeSession(originalMessage.senderId)
+                                      setDecryptRetryKey((prev) => prev + 1)
+                                    }}
+                                    type="button"
+                                  >
+                                    <RefreshCw size={12} aria-hidden="true" />
+                                    <span>{t('resetE2eeSessionBtn', { defaultValue: 'Làm mới phiên mã hóa' })}</span>
+                                  </button>
+                                ) : null}
                                 {(() => {
-                                  if (!message.text) return null
-                                  const urlRegex = /(https?:\/\/[^\s]+)/g
-                                  const urls = message.text.match(urlRegex)
-                                  if (!urls) return null
-                                  const uniqueUrls = Array.from(new Set(urls)).slice(0, 3)
+                                  if (!message.text || originalMessage.isE2ee || activeConversation?.type === 'secret') {
+                                    return null
+                                  }
+                                  const uniqueUrls = extractUrlsFromText(message.text).slice(0, 3)
+                                  if (uniqueUrls.length === 0) return null
                                   return (
                                     <div className="message-link-previews" style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-                                      {uniqueUrls.map(url => (
+                                      {uniqueUrls.map((url) => (
                                         <LinkPreview key={url} url={url} />
                                       ))}
                                     </div>
@@ -465,15 +515,17 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                           >
                             <Reply size={17} />
                           </button>
-                          <button
-                            className="message-more-button"
-                            disabled={Boolean(busyMessageId)}
-                            onClick={() => startForwarding(message)}
-                            title={t('forwardTitle')}
-                            type="button"
-                          >
-                            <SendHorizontal size={17} />
-                          </button>
+                          {!isSecretOrE2ee ? (
+                            <button
+                              className="message-more-button"
+                              disabled={Boolean(busyMessageId)}
+                              onClick={() => startForwarding(message)}
+                              title={t('forwardTitle')}
+                              type="button"
+                            >
+                              <SendHorizontal size={17} />
+                            </button>
+                          ) : null}
                           <button
                             className="message-more-button"
                             disabled={Boolean(busyMessageId)}
@@ -578,7 +630,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                   <span>{t('downloadBtn')}</span>
                                 </button>
                               )}
-                              {message.text && (
+                              {canCopyText && (
                                 <button
                                   disabled={Boolean(busyMessageId)}
                                   onClick={() => {
@@ -599,14 +651,16 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                 {message.isPinned ? <PinOff size={14} /> : <Pin size={14} />}
                                 <span>{message.isPinned ? t('unpinBtn') : t('pinBtn')}</span>
                               </button>
-                              <button
-                                disabled={Boolean(busyMessageId)}
-                                onClick={() => startForwarding(message)}
-                                type="button"
-                              >
-                                <SendHorizontal size={14} />
-                                <span>{t('forwardTitle')}</span>
-                              </button>
+                              {!isSecretOrE2ee ? (
+                                <button
+                                  disabled={Boolean(busyMessageId)}
+                                  onClick={() => startForwarding(message)}
+                                  type="button"
+                                >
+                                  <SendHorizontal size={14} />
+                                  <span>{t('forwardTitle')}</span>
+                                </button>
+                              ) : null}
                               <button
                                 disabled={Boolean(busyMessageId)}
                                 onClick={() => onStartMultiSelect?.(message.id)}
@@ -617,14 +671,16 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               </button>
                               {effectiveAuthor === 'me' ? (
                                 <>
-                                  <button
-                                    disabled={Boolean(busyMessageId)}
-                                    onClick={() => startEditing(message)}
-                                    type="button"
-                                  >
-                                    <Pencil size={14} />
-                                    <span>{t('editBtn')}</span>
-                                  </button>
+                                  {!isSecretOrE2ee ? (
+                                    <button
+                                      disabled={Boolean(busyMessageId)}
+                                      onClick={() => startEditing(message)}
+                                      type="button"
+                                    >
+                                      <Pencil size={14} />
+                                      <span>{t('editBtn')}</span>
+                                    </button>
+                                  ) : null}
                                   <button
                                     className="is-danger"
                                     disabled={Boolean(busyMessageId)}

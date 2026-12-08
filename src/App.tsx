@@ -52,6 +52,7 @@ import {
 import { unregisterWebPushSubscription } from './services/core/browserNotifications'
 import { disconnectRealtimeSocket } from './services/realtime/realtime'
 import { clearAllUserCaches } from './services/core/queryClient'
+import { keyManager } from './lib/e2ee/KeyManager'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import type { AuthScreen } from './types'
 
@@ -337,6 +338,7 @@ export function App() {
 
   useEffect(() => {
     return onSessionExpired(() => {
+      keyManager.resetSession()
       disconnectRealtimeSocket()
       void clearAllUserCaches()
       window.history.replaceState(null, '', toAuthPath('login'))
@@ -413,6 +415,7 @@ export function App() {
     await unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     await logout().catch(() => undefined)
     setPausedUnrememberedSession(null)
+    keyManager.resetSession()
     disconnectRealtimeSocket()
     clearStoredAuthSession()
     void clearAllUserCaches()
@@ -430,6 +433,7 @@ export function App() {
       invalidateSavedAccountToken(currentUser.id)
     }
     setPausedUnrememberedSession(null)
+    keyManager.resetSession()
     disconnectRealtimeSocket()
     clearStoredAuthSession()
     void clearAllUserCaches()
@@ -448,6 +452,7 @@ export function App() {
       invalidateSavedAccountToken(deletedUserId)
     }
     setPausedUnrememberedSession(null)
+    keyManager.resetSession()
     disconnectRealtimeSocket()
     clearStoredAuthSession()
     void clearAllUserCaches({ clearE2eeForUserId: deletedUserId })
@@ -457,6 +462,23 @@ export function App() {
     setCurrentUser(null)
     setAuthScreen('login')
     pushToast(t('accountDeleted'), 'error')
+  }
+
+  function handleSessionRevoked() {
+    void unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
+    if (currentUser?.id) {
+      invalidateSavedAccountToken(currentUser.id)
+    }
+    setPausedUnrememberedSession(null)
+    keyManager.resetSession()
+    disconnectRealtimeSocket()
+    clearStoredAuthSession()
+    void clearAllUserCaches()
+    window.history.replaceState(null, '', toAuthPath('login'))
+    setIsRouteKnown(true)
+    setIsAuthenticated(false)
+    setCurrentUser(null)
+    setAuthScreen('login')
   }
 
   function handleUserChange(user: AuthUser) {
@@ -524,6 +546,7 @@ export function App() {
     }
     setPausedUnrememberedSession(null)
 
+    keyManager.resetSession()
     disconnectRealtimeSocket()
     await clearAllUserCaches()
     updateStoredAuthUser(verifiedUser)
@@ -548,6 +571,7 @@ export function App() {
     } else {
       setPausedUnrememberedSession(null)
     }
+    keyManager.resetSession()
     disconnectRealtimeSocket()
     clearStoredAuthSession()
     void clearAllUserCaches()
@@ -789,6 +813,7 @@ export function App() {
             onAccountDeactivated={handleAccountDeactivated}
             onAccountDeleted={handleAccountDeleted}
             onLogout={handleLogout}
+            onSessionRevoked={handleSessionRevoked}
             onUserChange={handleUserChange}
             onSwitchAccount={handleSwitchAccount}
             onAddAccount={handleAddAccount}

@@ -851,7 +851,14 @@ async function mapSocialUserList(viewerId, rows) {
     avatarUrl: row.avatar_url || null,
     bio: row.show_bio === undefined || Boolean(row.show_bio) ? row.bio || null : null,
     statusMessage: null,
-    presence: row.show_activity_status === undefined || Boolean(row.show_activity_status) ? row.presence : 'offline',
+    presence:
+      row.show_activity_status === undefined || Boolean(row.show_activity_status)
+        ? row.presence === 'online'
+          ? row.last_seen_at && Date.now() - new Date(row.last_seen_at).getTime() <= 120_000
+            ? 'online'
+            : 'offline'
+          : row.presence || 'offline'
+        : 'offline',
     friendshipStatus: row.friendship_status || 'none',
     requestDirection: null,
     nickname: row.nickname || null,
@@ -878,7 +885,7 @@ exports.listFollowers = async (req, res, next) => {
 
     const [rows] = await pool.query(
       `SELECT u.id, u.public_id, u.full_name, u.display_name, u.handle, u.avatar_url,
-              u.bio, u.presence, u.show_activity_status, u.show_bio,
+              u.bio, u.presence, u.last_seen_at, u.show_activity_status, u.show_bio,
               c.id AS contact_id, c.status AS friendship_status, c.nickname,
               EXISTS (
                 SELECT 1 FROM user_follows vf WHERE vf.follower_id = ? AND vf.following_id = u.id
@@ -922,7 +929,7 @@ exports.listFollowing = async (req, res, next) => {
 
     const [rows] = await pool.query(
       `SELECT u.id, u.public_id, u.full_name, u.display_name, u.handle, u.avatar_url,
-              u.bio, u.presence, u.show_activity_status, u.show_bio,
+              u.bio, u.presence, u.last_seen_at, u.show_activity_status, u.show_bio,
               c.id AS contact_id, c.status AS friendship_status, c.nickname,
               EXISTS (
                 SELECT 1 FROM user_follows vf WHERE vf.follower_id = ? AND vf.following_id = u.id
@@ -966,7 +973,7 @@ exports.listUserFriends = async (req, res, next) => {
 
     const [rows] = await pool.query(
       `SELECT u.id, u.public_id, u.full_name, u.display_name, u.handle, u.avatar_url,
-              u.bio, u.presence, u.show_activity_status, u.show_bio,
+              u.bio, u.presence, u.last_seen_at, u.show_activity_status, u.show_bio,
               vc.id AS contact_id, vc.status AS friendship_status, vc.nickname,
               EXISTS (
                 SELECT 1 FROM user_follows vf WHERE vf.follower_id = ? AND vf.following_id = u.id

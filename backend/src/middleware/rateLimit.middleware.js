@@ -282,9 +282,25 @@ const updateProfileRateLimit = createRateLimiter({
 const linkPreviewRateLimit = createRateLimiter({
   keyPrefix: 'utils:link-preview',
   keyGenerator: userRateLimitKey,
-  limit: 15,
+  limit: 30,
   windowMs: 60 * 1000,
   message: 'Tải trước liên kết quá nhanh. Vui lòng thử lại sau!',
+})
+
+const e2eeUploadKeysRateLimit = createRateLimiter({
+  keyPrefix: 'e2ee:upload-keys',
+  keyGenerator: userRateLimitKey,
+  limit: 30,
+  windowMs: 15 * 60 * 1000,
+  message: 'Bạn cập nhật khóa E2EE quá nhiều lần. Vui lòng thử lại sau!',
+})
+
+const e2eeFetchKeysRateLimit = createRateLimiter({
+  keyPrefix: 'e2ee:fetch-keys',
+  keyGenerator: userRateLimitKey,
+  limit: 120,
+  windowMs: 15 * 60 * 1000,
+  message: 'Yêu cầu lấy khóa E2EE quá nhanh. Vui lòng chậm lại!',
 })
 
 const globalRateLimit = createRateLimiter({
@@ -325,5 +341,7 @@ module.exports = {
   uploadAvatarRateLimit,
   updateProfileRateLimit,
   linkPreviewRateLimit,
+  e2eeUploadKeysRateLimit,
+  e2eeFetchKeysRateLimit,
   globalRateLimit,
 }

@@ -80,12 +80,23 @@ export function useMediaRecording() {
       return
     }
 
+    const allowMic = localStorage.getItem('allowMicrophone') !== 'false'
+    const allowCam = localStorage.getItem('allowCamera') !== 'false'
+    if (kind === 'audio' && !allowMic) {
+      setRecordingError('Bạn đã tắt quyền sử dụng Microphone trong Cài đặt!')
+      return
+    }
+    if (kind === 'video' && !allowCam) {
+      setRecordingError('Bạn đã tắt quyền sử dụng Camera trong Cài đặt!')
+      return
+    }
+
     try {
       clearRecordedMedia()
       setRecordingError('')
 
       const stream = await navigator.mediaDevices.getUserMedia(
-        kind === 'audio' ? { audio: true } : { audio: true, video: true },
+        kind === 'audio' ? { audio: true } : { audio: allowMic, video: true },
       )
       const mimeType = kind === 'audio' ? getSupportedAudioMimeType() : getSupportedVideoMimeType()
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)

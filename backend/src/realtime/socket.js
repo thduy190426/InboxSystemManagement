@@ -173,11 +173,11 @@ async function loadConversationCallPayload(connection, conversationId, currentUs
   return {
     conversationId: String(conversation.id),
     conversationName:
-      conversation.type === 'direct'
+      conversation.type === 'direct' || conversation.type === 'secret'
         ? conversation.direct_name || 'Hội thoại'
         : conversation.title || 'Nhóm chat',
     conversationAvatar:
-      conversation.type === 'direct'
+      conversation.type === 'direct' || conversation.type === 'secret'
         ? conversation.direct_avatar_url || null
         : conversation.avatar_url || null,
     participants: participantRows.map((row) => ({
@@ -516,7 +516,9 @@ async function authenticateSocket(socket, next) {
         users.id,
         users.public_id,
         users.full_name,
-        users.avatar_url
+        users.display_name,
+        users.avatar_url,
+        user_sessions.id AS session_id
       FROM user_sessions
       INNER JOIN users ON users.id = user_sessions.user_id
       WHERE user_sessions.refresh_token_hash = ?
@@ -535,6 +537,7 @@ async function authenticateSocket(socket, next) {
     }
 
     socket.user = rows[0]
+    socket.data.sessionId = Number(rows[0].session_id)
     next()
   } catch (error) {
     next(error)
@@ -710,7 +713,7 @@ function initRealtime(server, corsOrigin) {
           return
         }
 
-        if (participant.conversation_type === 'direct') {
+        if (participant.conversation_type === 'direct' || participant.conversation_type === 'secret') {
           const [otherMemberRows] = await connection.execute(
             `SELECT user_id, is_restricted, message_request_status
             FROM conversation_participants
@@ -737,7 +740,7 @@ function initRealtime(server, corsOrigin) {
             ON (contacts.owner_user_id = ? AND contacts.contact_user_id = other_p.user_id)
             OR (contacts.owner_user_id = other_p.user_id AND contacts.contact_user_id = ?)
           WHERE conversations.id = ?
-            AND conversations.type = 'direct'
+            AND conversations.type IN ('direct', 'secret')
             AND conversations.deleted_at IS NULL
             AND contacts.status = 'blocked'
           LIMIT 1`,
@@ -795,7 +798,7 @@ function initRealtime(server, corsOrigin) {
           return
         }
 
-        if (participant.conversation_type === 'direct') {
+        if (participant.conversation_type === 'direct' || participant.conversation_type === 'secret') {
           const otherParticipant = conversationPayload.participants.find(
             (p) => Number(p.userId) !== Number(socket.user.id),
           )
@@ -1249,9 +1252,10 @@ function initRealtime(server, corsOrigin) {
 
       try {
         const [memberRows] = await pool.execute(
-          `SELECT cp.id, c.type AS conversation_type
+          `SELECT cp.id, c.type AS conversation_type, u.show_typing_indicator
            FROM conversation_participants cp
            INNER JOIN conversations c ON c.id = cp.conversation_id
+           INNER JOIN users u ON u.id = cp.user_id
            WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL AND c.deleted_at IS NULL
            LIMIT 1`,
           [numericConvId, socket.user.id],
@@ -1260,7 +1264,10 @@ function initRealtime(server, corsOrigin) {
           socket.leave(getConversationRoom(conversationId))
           return
         }
-        if (memberRows[0].conversation_type === 'direct') {
+        if (memberRows[0].show_typing_indicator === 0) {
+          return
+        }
+        if (memberRows[0].conversation_type === 'direct' || memberRows[0].conversation_type === 'secret') {
           const [otherRows] = await pool.execute(
             `SELECT cp.user_id, cp.is_restricted
              FROM conversation_participants cp
@@ -1360,6 +1367,35 @@ async function disconnectUserSockets(userIds = [], payload = {}) {
   }
 }
 
+async function disconnectUserSessions(userId, options = {}) {
+  const {
+    targetSessionIds = null,
+    excludeSessionId = null,
+    reason = 'session_revoked',
+    message = 'Phiên đăng nhập của bạn đã bị thu hồi.',
+  } = options
+  if (!io || !userId) return
+  try {
+    const sockets = await io.in(getUserRoom(userId)).fetchSockets()
+    const targetSet = Array.isArray(targetSessionIds)
+      ? new Set(targetSessionIds.map((id) => Number(id)))
+      : null
+    for (const socketInstance of sockets) {
+      const sid = Number(socketInstance.data?.sessionId)
+      const shouldDisconnect = targetSet
+        ? targetSet.has(sid)
+        : excludeSessionId
+          ? sid !== Number(excludeSessionId)
+          : true
+      if (!shouldDisconnect) continue
+      socketInstance.emit('auth:force-logout', { reason, message })
+      socketInstance.disconnect(true)
+    }
+  } catch (err) {
+    logger.debug('disconnectUserSessions note:', err?.message || err)
+  }
+}
+
 function evictUsersFromConversation(conversationId, userIds = []) {
   if (!io) return
   const room = getConversationRoom(conversationId)
@@ -1386,6 +1422,7 @@ function getIO() {
 }
 
 module.exports = {
+  disconnectUserSessions,
   disconnectUserSockets,
   emitBroadcast,
   emitToConversation,

@@ -3,6 +3,8 @@ const { createHash } = require('crypto')
 const { pool } = require('../../config/db')
 const { deleteStoredMedia } = require('../../config/upload')
 const {
+  disconnectUserSessions,
+  disconnectUserSockets,
   emitToUsers,
   evictUsersFromConversation,
   joinUsersToConversation,
@@ -62,6 +64,27 @@ async function ensureUserReportsTable() {
   await userReportsTablePromise
 }
 
+async function listPresencePeerUserIds(userId) {
+  const [rows] = await pool.execute(
+    `SELECT DISTINCT peer.user_id
+    FROM (
+      SELECT contact_user_id AS user_id
+      FROM contacts
+      WHERE owner_user_id = ? AND status = 'accepted'
+      UNION
+      SELECT cp2.user_id
+      FROM conversation_participants AS cp1
+      INNER JOIN conversation_participants AS cp2
+        ON cp2.conversation_id = cp1.conversation_id
+        AND cp2.user_id <> ?
+        AND cp2.left_at IS NULL
+      WHERE cp1.user_id = ? AND cp1.left_at IS NULL
+    ) AS peer`,
+    [userId, userId, userId],
+  )
+  return rows.map((row) => Number(row.user_id))
+}
+
 async function updateUserPresenceFromSessions(userId) {
   const [rows] = await pool.execute(
     `SELECT COUNT(*) AS active_count
@@ -82,12 +105,9 @@ async function updateUserPresenceFromSessions(userId) {
        WHERE id = ?`,
       [userId],
     )
-    const [contactRows] = await pool.execute(
-      `SELECT contact_user_id AS user_id FROM contacts WHERE owner_user_id = ? AND status = 'accepted'`,
-      [userId],
-    )
+    const peerIds = await listPresencePeerUserIds(userId)
     emitToUsers(
-      contactRows.map((row) => Number(row.user_id)),
+      peerIds,
       'presence:changed',
       { userId: String(userId), presence: 'offline' },
     )
@@ -140,6 +160,8 @@ function toPublicUser(row) {
     showBirthDate: row.show_birth_date === undefined ? false : Boolean(row.show_birth_date),
     showBio: row.show_bio === undefined ? true : Boolean(row.show_bio),
     showStatusMessage: row.show_status_message === undefined ? true : Boolean(row.show_status_message),
+    showTypingIndicator: row.show_typing_indicator === undefined ? true : Boolean(row.show_typing_indicator),
+    showReadReceipts: row.show_read_receipts === undefined ? true : Boolean(row.show_read_receipts),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -214,6 +236,8 @@ async function getCurrentUser(userId) {
       show_birth_date,
       show_bio,
       show_status_message,
+      show_typing_indicator,
+      show_read_receipts,
       created_at,
       updated_at
     FROM users
@@ -238,6 +262,8 @@ function validatePrivacyPayload(payload) {
     'showBirthDate',
     'showBio',
     'showStatusMessage',
+    'showTypingIndicator',
+    'showReadReceipts',
   ]
 
   let hasAny = false
@@ -416,8 +442,9 @@ function validateDeleteAccountPayload(payload, options = {}) {
     errors.password = 'Mật khẩu hiện tại là bắt buộc!'
   }
 
-  if (confirmationText !== 'XOA TAI KHOAN') {
-    errors.confirmationText = 'Vui lòng nhập chính xác cụm từ "XOA TAI KHOAN" để xác nhận!'
+  const normalizedConfirmation = confirmationText.toUpperCase()
+  if (normalizedConfirmation !== 'XOA TAI KHOAN' && normalizedConfirmation !== 'DELETE ACCOUNT') {
+    errors.confirmationText = 'Vui lòng nhập chính xác "XOA TAI KHOAN" hoặc "DELETE ACCOUNT" để xác nhận!'
   }
 
   return {
@@ -430,13 +457,13 @@ function validateDeleteAccountPayload(payload, options = {}) {
   }
 }
 
-function validateDeactivateAccountPayload(payload) {
+function validateDeactivateAccountPayload(payload, { requirePassword = true } = {}) {
   const source = payload && typeof payload === 'object' ? payload : {}
   const password = typeof source.password === 'string' ? source.password : ''
-  const reason = typeof source.reason === 'string' ? source.reason.trim() : ''
+  const reason = typeof source.reason === 'string' ? source.reason.trim().slice(0, 255) : ''
   const errors = {}
 
-  if (!password) {
+  if (requirePassword && !password) {
     errors.password = 'Mật khẩu hiện tại là bắt buộc!'
   }
 
@@ -883,6 +910,8 @@ async function updatePrivacy(request, response, next) {
       showBirthDate: 'show_birth_date',
       showBio: 'show_bio',
       showStatusMessage: 'show_status_message',
+      showTypingIndicator: 'show_typing_indicator',
+      showReadReceipts: 'show_read_receipts',
     }
     const setClauses = []
     const params = []
@@ -902,27 +931,30 @@ async function updatePrivacy(request, response, next) {
       params,
     )
 
+    invalidateUserSessionCache(request.user.id)
     const user = await getCurrentUser(request.user.id)
     if (!user) {
       return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
     }
 
     if (validation.data.showActivityStatus !== undefined) {
-      const [contactRows] = await pool.execute(
-        `SELECT contact_user_id AS user_id
-        FROM contacts
-        WHERE owner_user_id = ? AND status = 'accepted'`,
-        [request.user.id],
-      )
+      const peerIds = await listPresencePeerUserIds(request.user.id)
+      const isFreshOnline =
+        user.presence === 'online' &&
+        user.last_seen_at &&
+        Date.now() - new Date(user.last_seen_at).getTime() <= 120_000
+      const resolvedPresence = !validation.data.showActivityStatus
+        ? 'offline'
+        : user.presence === 'online'
+          ? isFreshOnline
+            ? 'online'
+            : 'offline'
+          : user.presence || 'offline'
 
-      emitToUsers(
-        contactRows.map((row) => Number(row.user_id)),
-        'presence:changed',
-        {
-          userId: String(request.user.id),
-          presence: validation.data.showActivityStatus ? user.presence : 'offline',
-        },
-      )
+      emitToUsers(peerIds, 'presence:changed', {
+        userId: String(request.user.id),
+        presence: resolvedPresence,
+      })
     }
 
     response.json({
@@ -966,7 +998,8 @@ async function changePassword(request, response, next) {
       const isCurrentPasswordValid = await bcrypt.compare(currentPassword, user.password_hash)
 
       if (!isCurrentPasswordValid) {
-        return response.status(401).json({
+        return response.status(422).json({
+          code: 'INVALID_CURRENT_PASSWORD',
           message: 'Mật khẩu hiện tại không đúng!',
           errors: {
             currentPassword: 'Mật khẩu hiện tại không đúng!',
@@ -996,6 +1029,11 @@ async function changePassword(request, response, next) {
           AND revoked_at IS NULL`,
         [request.user.id, refreshTokenHash],
       )
+      await disconnectUserSessions(request.user.id, {
+        excludeSessionId: request.user.session_id,
+        reason: 'password_changed',
+        message: 'Mật khẩu đã thay đổi trên thiết bị khác.',
+      })
     }
 
     invalidateUserSessionCache(request.user.id)
@@ -1098,6 +1136,11 @@ async function revokeSession(request, response, next) {
         [sessionId, request.user.id],
       )
       invalidateUserSessionCache(request.user.id)
+      await disconnectUserSessions(request.user.id, {
+        targetSessionIds: [Number(session.id)],
+        reason: 'session_revoked',
+        message: 'Phiên đăng nhập này đã bị thu hồi.',
+      })
       await updateUserPresenceFromSessions(request.user.id)
     }
 
@@ -1134,6 +1177,11 @@ async function revokeOtherSessions(request, response, next) {
     )
 
     invalidateUserSessionCache(request.user.id)
+    await disconnectUserSessions(request.user.id, {
+      excludeSessionId: request.user.session_id,
+      reason: 'session_revoked',
+      message: 'Phiên đăng nhập đã bị đăng xuất từ xa.',
+    })
     await updateUserPresenceFromSessions(request.user.id)
 
     response.json({
@@ -1173,7 +1221,8 @@ async function deleteAccount(request, response, next) {
       const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
 
       if (!isPasswordValid) {
-        return response.status(401).json({
+        return response.status(422).json({
+          code: 'INVALID_CURRENT_PASSWORD',
           message: 'Mật khẩu hiện tại không đúng!',
           errors: {
             password: 'Mật khẩu hiện tại không đúng!',
@@ -1232,6 +1281,19 @@ async function deleteAccount(request, response, next) {
     }
     await connection.commit()
     invalidateUserSessionCache(request.user.id)
+    await disconnectUserSockets([request.user.id], {
+      reason: 'account_deleted',
+      message: 'Tài khoản đã bị xóa.',
+    })
+    try {
+      const peerIds = await listPresencePeerUserIds(request.user.id)
+      emitToUsers(peerIds, 'presence:changed', {
+        userId: String(request.user.id),
+        presence: 'offline',
+      })
+    } catch {
+      // ignore presence errors after commit
+    }
 
     if (existingMedia?.avatar_url) {
       void deleteStoredMedia(existingMedia.avatar_url, existingMedia.avatar_public_id || null, 'image')
@@ -1267,20 +1329,23 @@ async function deactivateAccount(request, response, next) {
     }
 
     const hasPassword = Boolean(user.password_hash)
+    const validation = validateDeactivateAccountPayload(request.body, {
+      requirePassword: hasPassword,
+    })
+
+    if (!validation.isValid) {
+      return response.status(422).json({
+        message: 'Dữ liệu xác nhận vô hiệu hoá tài khoản không hợp lệ!',
+        errors: validation.errors,
+      })
+    }
+
     if (hasPassword) {
-      const validation = validateDeactivateAccountPayload(request.body)
-
-      if (!validation.isValid) {
-        return response.status(422).json({
-          message: 'Dữ liệu xác nhận vô hiệu hoá tài khoản không hợp lệ!',
-          errors: validation.errors,
-        })
-      }
-
       const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
 
       if (!isPasswordValid) {
-        return response.status(401).json({
+        return response.status(422).json({
+          code: 'INVALID_CURRENT_PASSWORD',
           message: 'Mật khẩu hiện tại không đúng!',
           errors: {
             password: 'Mật khẩu hiện tại không đúng!',
@@ -1295,11 +1360,12 @@ async function deactivateAccount(request, response, next) {
       `UPDATE users
       SET
         deactivated_at = CURRENT_TIMESTAMP,
+        deactivation_reason = ?,
         presence = 'offline',
         online_since = NULL,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
-      [request.user.id],
+      [validation.data.reason || null, request.user.id],
     )
     await connection.execute(
       `UPDATE user_sessions
@@ -1312,23 +1378,17 @@ async function deactivateAccount(request, response, next) {
     inTransaction = false
     invalidateUserSessionCache(request.user.id)
     await deletePushSubscriptionsByUser(request.user.id).catch(() => undefined)
+    await disconnectUserSockets([request.user.id], {
+      reason: 'account_deactivated',
+      message: 'Tài khoản của bạn đã tạm vô hiệu hóa.',
+    })
 
     try {
-      const [contactRows] = await pool.execute(
-        `SELECT contact_user_id AS user_id
-        FROM contacts
-        WHERE owner_user_id = ? AND status = 'accepted'`,
-        [request.user.id],
-      )
-
-      emitToUsers(
-        contactRows.map((row) => Number(row.user_id)),
-        'presence:changed',
-        {
-          userId: String(request.user.id),
-          presence: 'offline',
-        },
-      )
+      const peerIds = await listPresencePeerUserIds(request.user.id)
+      emitToUsers(peerIds, 'presence:changed', {
+        userId: String(request.user.id),
+        presence: 'offline',
+      })
     } catch {
       // Presence broadcast failure must not fail an already-committed deactivation
     }
@@ -1400,14 +1460,13 @@ async function blockUser(request, response, next) {
        FROM conversations c
        INNER JOIN conversation_participants p1 ON p1.conversation_id = c.id AND p1.user_id = ? AND p1.left_at IS NULL
        INNER JOIN conversation_participants p2 ON p2.conversation_id = c.id AND p2.user_id = ? AND p2.left_at IS NULL
-       WHERE c.type = 'direct' AND c.deleted_at IS NULL
-       LIMIT 1`,
+       WHERE c.type IN ('direct', 'secret') AND c.deleted_at IS NULL`,
       [currentUserId, targetId],
     )
-    if (directRows[0]) {
-      evictUsersFromConversation(directRows[0].id, [targetId])
+    for (const row of directRows) {
+      evictUsersFromConversation(row.id, [targetId])
       emitToUsers([currentUserId, targetId], 'conversation:changed', {
-        conversationId: String(directRows[0].id),
+        conversationId: String(row.id),
         actorUserId: String(currentUserId),
         eventType: 'contact:blocked',
       })
@@ -1486,14 +1545,13 @@ async function unblockUser(request, response, next) {
          FROM conversations c
          INNER JOIN conversation_participants p1 ON p1.conversation_id = c.id AND p1.user_id = ? AND p1.left_at IS NULL
          INNER JOIN conversation_participants p2 ON p2.conversation_id = c.id AND p2.user_id = ? AND p2.left_at IS NULL
-         WHERE c.type = 'direct' AND c.deleted_at IS NULL
-         LIMIT 1`,
+         WHERE c.type IN ('direct', 'secret') AND c.deleted_at IS NULL`,
         [currentUserId, targetId],
       )
-      if (directRows[0]) {
-        joinUsersToConversation(directRows[0].id, [currentUserId, targetId])
+      for (const row of directRows) {
+        joinUsersToConversation(row.id, [currentUserId, targetId])
         emitToUsers([currentUserId, targetId], 'conversation:changed', {
-          conversationId: String(directRows[0].id),
+          conversationId: String(row.id),
           actorUserId: String(currentUserId),
           eventType: 'contact:unblocked',
         })

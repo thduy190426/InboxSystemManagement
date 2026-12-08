@@ -164,6 +164,7 @@ export function TwoFactorSettings({
           {hasPassword ? (
             <input
               type="password"
+              aria-label={t('twoFactor.passwordPlaceholder')}
               placeholder={t('twoFactor.passwordPlaceholder')}
               className="sp-input"
               value={disablePassword}
@@ -177,6 +178,7 @@ export function TwoFactorSettings({
             inputMode="text"
             autoCapitalize="none"
             spellCheck={false}
+            aria-label={t('twoFactor.disableCodePlaceholder', { defaultValue: 'Mã 6 số hoặc mã dự phòng 8 ký tự' })}
             placeholder={t('twoFactor.disableCodePlaceholder', { defaultValue: 'Mã 6 số hoặc mã dự phòng 8 ký tự' })}
             className="sp-input"
             value={disableToken}
@@ -213,6 +215,7 @@ export function TwoFactorSettings({
           {hasPassword ? (
             <input
               type="password"
+              aria-label={t('twoFactor.passwordPlaceholder')}
               placeholder={t('twoFactor.passwordPlaceholder')}
               className="sp-input"
               value={regenPassword}
@@ -225,6 +228,7 @@ export function TwoFactorSettings({
             type="text"
             inputMode="numeric"
             pattern="[0-9]*"
+            aria-label={t('twoFactor.codePlaceholder')}
             placeholder={t('twoFactor.codePlaceholder')}
             className="sp-input"
             value={regenToken}
@@ -319,6 +323,7 @@ export function TwoFactorSettings({
           type="text"
           inputMode="numeric"
           pattern="[0-9]*"
+          aria-label={t('twoFactor.codePlaceholder')}
           placeholder={t('twoFactor.codePlaceholder')}
           value={verifyCode}
           onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, ''))}
@@ -341,7 +346,7 @@ export function TwoFactorSettings({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <p>{t('twoFactor.infoText')}</p>
-      <button className="sp-btn sp-btn--primary" onClick={handleSetup} disabled={isSubmitting} style={{ alignSelf: 'flex-start' }}>
+      <button type="button" className="sp-btn sp-btn--primary" onClick={handleSetup} disabled={isSubmitting} style={{ alignSelf: 'flex-start' }}>
         {t('twoFactor.setupBtn')}
       </button>
     </div>

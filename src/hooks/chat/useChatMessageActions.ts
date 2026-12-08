@@ -1,6 +1,7 @@
 import {
   closePoll,
   fetchConversations,
+  fetchConversationMembers,
   fetchMessagesPage,
   markAttachmentViewedOnce,
   searchConversationMessages,
@@ -33,6 +34,7 @@ import {
 import type { AuthUser } from '../../services/api/authApi'
 import type { GifSearchResult } from '../../services/api/gifApi'
 import { emitTypingStop } from '../../services/realtime/realtime'
+import { saveE2eePlaintext } from '../../lib/e2ee/e2eePlaintextCache'
 
 function getAttachmentPreview(message: Message | undefined, t: any) {
   const attachment = message?.attachments?.[0]
@@ -253,6 +255,7 @@ export function useChatMessageActions({
       }
     const queuedMessage: QueuedMessage = {
       conversationId: activeConversation.id,
+      conversationType: activeConversation.type,
       message: temporaryMessage,
       parentMessageId,
       userId: currentUserIdRef.current,
@@ -302,15 +305,33 @@ export function useChatMessageActions({
       let e2eeType: number | undefined = undefined
 
       if (activeConversation.type === 'secret') {
-        const activeMembers = membersByConversation[activeConversation.id] || []
-        const remoteUser = activeMembers.find((m: any) => String(m.userId) !== String(currentUser?.id))
-        if (remoteUser) {
-          const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
-          const cipherResult = await e2eeEngine.encryptMessage(remoteUser.userId, text)
-          sendText = cipherResult.body ?? ''
-          isE2ee = true
-          e2eeType = cipherResult.type
+        let activeMembers = membersByConversation[activeConversation.id] || []
+        if (activeMembers.length === 0) {
+          try {
+            activeMembers = await fetchConversationMembers(activeConversation.id)
+          } catch {
+            activeMembers = []
+          }
         }
+        const remoteUser = activeMembers.find(
+          (m: any) => String(m.id ?? '') !== String(currentUser?.id ?? ''),
+        )
+        const remoteNumericId = remoteUser?.userId
+        if (!remoteNumericId) {
+          throw new Error(
+            t('secretChatNoPeer', { defaultValue: 'Không tìm thấy khóa người nhận trong hội thoại bí mật!' }),
+          )
+        }
+        const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
+        const cipherResult = await e2eeEngine.encryptMessage(remoteNumericId, text)
+        if (!cipherResult?.body) {
+          throw new Error(
+            t('secretChatEncryptErr', { defaultValue: 'Không thể mã hóa tin nhắn đầu cuối!' }),
+          )
+        }
+        sendText = cipherResult.body
+        isE2ee = true
+        e2eeType = cipherResult.type
       }
 
       const createdMessage = await sendMessage(
@@ -320,6 +341,9 @@ export function useChatMessageActions({
         isE2ee,
         e2eeType
       )
+      if (isE2ee && createdMessage?.id) {
+        await saveE2eePlaintext(currentUser?.id, createdMessage.id, text)
+      }
       removeQueuedMessage(temporaryMessage.id)
       emitTypingStop(activeConversation.id)
       updateTypingStatus(activeConversation.id, false).catch(() => undefined)
@@ -368,6 +392,13 @@ export function useChatMessageActions({
 
   async function handleSendPoll(pollData: Omit<import('../../types').MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) {
     if (!activeConversation) return
+    if (activeConversation.type === 'secret') {
+      pushToast(
+        t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
+        'info',
+      )
+      return
+    }
     const questionMod = applyModerationToText(pollData.question)
     if (questionMod.isBlocked) {
       pushToast(t('moderationBlocked'), 'error')
@@ -526,6 +557,14 @@ export function useChatMessageActions({
   ) {
     if (!activeConversation) return
 
+    if (activeConversation.type === 'secret') {
+      pushToast(
+        t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
+        'info',
+      )
+      return
+    }
+
     if (activeConversation.blocked) {
       pushToast(t('blockedUser'))
       return
@@ -613,6 +652,14 @@ export function useChatMessageActions({
   async function handleSendGif(gif: GifSearchResult) {
     if (!activeConversation || isUploadingAttachment) return
 
+    if (activeConversation.type === 'secret') {
+      pushToast(
+        t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
+        'info',
+      )
+      return
+    }
+
     if (activeConversation.blocked) {
       pushToast(t('blockedUser'))
       return
@@ -663,6 +710,14 @@ export function useChatMessageActions({
   async function handleSendSticker(url: string) {
     if (!activeConversation || isUploadingAttachment) return
 
+    if (activeConversation.type === 'secret') {
+      pushToast(
+        t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
+        'info',
+      )
+      return
+    }
+
     if (activeConversation.blocked) {
       pushToast(t('blockedUser'))
       return
@@ -708,16 +763,23 @@ export function useChatMessageActions({
 
   async function handleEditMessage(messageId: string, text: string) {
     if (!activeConversation || busyMessageId) return
-
-    let moderatedText = text
-    if (activeConversation.type !== 'secret') {
-      const mod = applyModerationToText(text)
-      if (mod.isBlocked) {
-        pushToast(t('moderationBlocked'), 'error')
-        return
-      }
-      moderatedText = mod.modified
+    const targetMsg = (messagesByConversation[activeConversation.id] ?? []).find(
+      (item: Message) => item.id === messageId,
+    )
+    if (activeConversation.type === 'secret' || targetMsg?.isE2ee) {
+      pushToast(
+        t('secretChatEditDisabled', { defaultValue: 'Không thể chỉnh sửa tin nhắn mã hóa đầu cuối!' }),
+        'info',
+      )
+      return
     }
+
+    const mod = applyModerationToText(text)
+    if (mod.isBlocked) {
+      pushToast(t('moderationBlocked'), 'error')
+      return
+    }
+    const moderatedText = mod.modified
 
     try {
       setBusyMessageId(messageId)

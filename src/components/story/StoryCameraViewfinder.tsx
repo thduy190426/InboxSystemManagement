@@ -44,7 +44,9 @@ export function StoryCameraViewfinder({
     const sessionId = ++cameraSessionRef.current
     stopStream()
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
+      const allowCamera = localStorage.getItem('allowCamera') !== 'false'
+      const allowMicrophone = localStorage.getItem('allowMicrophone') !== 'false'
+      if (!navigator.mediaDevices?.getUserMedia || !allowCamera) {
         setHasPermission(false)
         return
       }
@@ -53,7 +55,7 @@ export function StoryCameraViewfinder({
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: mode, width: { ideal: 1080 }, height: { ideal: 1920 } },
-          audio: true,
+          audio: allowMicrophone,
         })
       } catch {
         // Fallback without audio (e.g. mic denied or unavailable) so photo capture still works

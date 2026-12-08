@@ -22,10 +22,13 @@ const profileColumns = [
   { name: 'show_birth_date', definition: 'TINYINT(1) NOT NULL DEFAULT 0' },
   { name: 'show_bio', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
   { name: 'show_status_message', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
+  { name: 'show_typing_indicator', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
+  { name: 'show_read_receipts', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
   { name: 'two_factor_secret', definition: 'VARCHAR(128) NULL' },
   { name: 'two_factor_enabled', definition: 'TINYINT(1) NOT NULL DEFAULT 0' },
   { name: 'two_factor_backup_codes', definition: 'TEXT NULL' },
   { name: 'deactivated_at', definition: 'DATETIME NULL DEFAULT NULL' },
+  { name: 'deactivation_reason', definition: 'VARCHAR(255) NULL' },
 ]
 
 let userProfileColumnsReady = null

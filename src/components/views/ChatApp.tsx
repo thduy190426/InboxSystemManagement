@@ -26,6 +26,7 @@ type ChatAppProps = {
   onAccountDeactivated?: () => void
   onAccountDeleted: () => void
   onLogout: () => void
+  onSessionRevoked?: () => void
   onUserChange: (user: AuthUser) => void
   onSwitchAccount?: (account: SavedAccount) => Promise<boolean> | void
   onAddAccount?: () => void
@@ -182,6 +183,7 @@ export function ChatApp(props: ChatAppProps) {
             onAccepted={ctrl.handleAcceptedFriend}
             onCallContact={ctrl.handleStartDirectCall}
             onMessage={ctrl.handleStartDirectMessage}
+            onStartSecretChat={ctrl.handleStartSecretChat}
             onToggleRestricted={(targetId) => ctrl.handleToggleRestricted(targetId)}
             onViewFullProfile={(user) => {
               ctrl.setProfileContactToOpen(null)
@@ -233,6 +235,7 @@ export function ChatApp(props: ChatAppProps) {
               onAccountDeactivated={props.onAccountDeactivated}
               onAccountDeleted={props.onAccountDeleted}
               onLogout={ctrl.handleLogout}
+              onSessionRevoked={props.onSessionRevoked}
               onUserChange={props.onUserChange}
               pushToast={ctrl.pushToast}
               onChangeView={ctrl.handleChangeView}
@@ -426,6 +429,7 @@ export function ChatApp(props: ChatAppProps) {
           onJoinActiveCall={() => void ctrl.handleJoinActiveCall()}
           onSubmit={ctrl.handleSubmit}
           onSendSticker={ctrl.handleSendSticker}
+          onResetE2eeSession={ctrl.handleResetE2eeSession}
         />
         {ctrl.isDetailOpen ? (
           <button
@@ -471,6 +475,9 @@ export function ChatApp(props: ChatAppProps) {
           onUpdateMemberNickname={ctrl.handleUpdateMemberNickname}
           onUpdateMemberRole={ctrl.handleUpdateMemberRole}
           onUpdateQuickEmoji={ctrl.handleUpdateQuickEmoji}
+          onStartSecretChat={ctrl.handleStartSecretChat}
+          onResetE2eeSession={ctrl.handleResetE2eeSession}
+          pushToast={ctrl.pushToast}
           onClose={() => ctrl.setIsDetailOpen(false)}
         />
         {ctrl.profileContactToOpen && (

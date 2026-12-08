@@ -7,7 +7,8 @@ import {
   mergeQueuedMessages,
   type QueuedMessage,
 } from '../../services/core/offlineQueue'
-import { sendMessage } from '../../services/api/chatApi'
+import { sendMessage, fetchConversationMembers } from '../../services/api/chatApi'
+import { saveE2eePlaintext } from '../../lib/e2ee/e2eePlaintextCache'
 import type { Conversation, ConversationMember, Message } from '../../types'
 
 type UseOfflineQueueProps = {
@@ -73,12 +74,15 @@ export function useOfflineQueue({
           let e2eeType: number | undefined
 
           const conv = conversationsRef?.current.find((c) => c.id === queuedItem.conversationId)
-          if (conv?.type === 'secret') {
-            const members = membersByConversationRef?.current[queuedItem.conversationId] || []
-            const remoteUser = members.find((m) => String(m.userId) !== String(currentUserId) && m.id !== currentUserId)
+          const isSecret = conv?.type === 'secret' || queuedItem.conversationType === 'secret'
+          if (isSecret) {
+            let members = membersByConversationRef?.current[queuedItem.conversationId] || []
+            if (members.length === 0) {
+              members = await fetchConversationMembers(queuedItem.conversationId).catch(() => [])
+            }
+            const remoteUser = members.find((m) => m.id !== currentUserId)
             if (!remoteUser) {
-              // Skip secret conversation flush until members/keys are loaded so plaintext is never leaked
-              continue
+              throw new Error('Missing peer for secret message')
             }
             const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
             const cipherResult = await e2eeEngine.encryptMessage(remoteUser.userId, sendText)
@@ -94,6 +98,10 @@ export function useOfflineQueue({
             isE2ee,
             e2eeType,
           )
+
+          if (isE2ee && createdMessage.id) {
+            await saveE2eePlaintext(currentUserId, createdMessage.id, queuedItem.message.text)
+          }
 
           await removeQueuedMessage(queuedItem.message.id)
           setMessagesByConversation((current) => ({

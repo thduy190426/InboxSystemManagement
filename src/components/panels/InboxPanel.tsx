@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { CSSProperties, ChangeEvent } from 'react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, Pin, Plus, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Lock, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, Pin, Plus, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
 import { globalSearch, type GlobalSearchResponse } from '../../services/api/searchApi'
 import type { ContactUser, Conversation, Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -14,7 +14,7 @@ import { CreateGroupModal } from './modals/CreateGroupModal'
 import { Virtuoso } from 'react-virtuoso'
 import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
 
-export type ConversationFilter = 'all' | 'unread' | 'requests' | 'group' | 'archived'
+export type ConversationFilter = 'all' | 'unread' | 'requests' | 'group' | 'secret' | 'archived'
 type DirectMessageUser = Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>
 
 type InboxPanelProps = {
@@ -477,6 +477,7 @@ export function InboxPanel({
       'Đã gửi một tệp!': t('inboxSentFile'),
       'Đã gửi một nhãn dán!': t('inboxSentSticker'),
       'Đã tạo một bình chọn': t('inboxPollCreated'),
+      '[Tin nhắn được mã hóa đầu cuối]': t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' }),
     }
 
     return knownPreviews[normalized] ?? message
@@ -826,6 +827,15 @@ export function InboxPanel({
           <Users size={18} />
         </button>
         <button
+          className={activeFilter === 'secret' ? 'is-active' : ''}
+          onClick={() => onFilterChange('secret')}
+          type="button"
+          title={t('filterSecret', { defaultValue: 'Hội thoại bí mật' })}
+          aria-label={t('filterSecret', { defaultValue: 'Hội thoại bí mật' })}
+        >
+          <Lock size={18} />
+        </button>
+        <button
           className={activeFilter === 'archived' ? 'is-active' : ''}
           onClick={() => onFilterChange('archived')}
           type="button"
@@ -894,6 +904,14 @@ export function InboxPanel({
                   <span className="conversation-copy">
                     <span className="conversation-topline">
                       <span style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: '1 1 auto', fontSize: 'inherit', color: 'inherit' }}>
+                        {conversation.type === 'secret' ? (
+                          <Lock
+                            size={13}
+                            aria-label={t('secretChatBadge', { defaultValue: 'Hội thoại bí mật' })}
+                            className="conversation-secret-icon"
+                            style={{ flexShrink: 0 }}
+                          />
+                        ) : null}
                         <strong>{getResolvedConversationName(conversation)}</strong>
                         {conversation.muted ? <BellOff size={14} aria-label={t('mutedAria')} className="conversation-muted-icon" style={{ flexShrink: 0 }} /> : null}
                       </span>

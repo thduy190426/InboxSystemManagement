@@ -378,6 +378,7 @@ async function ensureConversationSchemaOnce() {
     ensureConversationParticipantMessageRequestStatusColumn(),
     ensureConversationQuickEmojiColumn(),
     messengerEnhancedColumnsReady,
+    messagesE2EEReady,
   ])
   isConversationSchemaEnsured = true
 }
@@ -558,6 +559,14 @@ function getAttachmentPreview(type, mimeType = '') {
 }
 
 function getConversationLastMessagePreview(row) {
+  if (row.last_message_is_e2ee) {
+    return {
+      text: '[Tin nhắn được mã hóa đầu cuối]',
+      isAttachment: false,
+      isE2ee: true,
+    }
+  }
+
   const attachmentPreview = getAttachmentPreview(
     row.last_message_type,
     row.last_message_attachment_mime,
@@ -567,12 +576,14 @@ function getConversationLastMessagePreview(row) {
     return {
       text: attachmentPreview,
       isAttachment: true,
+      isE2ee: false,
     }
   }
 
   return {
     text: row.last_message_body || 'Chưa có tin nhắn!',
     isAttachment: false,
+    isE2ee: false,
   }
 }
 
@@ -595,12 +606,15 @@ function mapMessage(
         text:
           row.parent_deleted_at
             ? 'Tin nhắn đã bị xoá!'
-            : row.parent_body ||
-              (row.parent_type === 'image'
-                ? 'Hình ảnh'
-                : row.parent_type === 'audio'
-                  ? 'Tin nhắn thoại'
-                  : 'Tệp đính kèm'),
+            : row.parent_is_e2ee
+              ? '[Tin nhắn được mã hóa đầu cuối]'
+              : row.parent_body ||
+                (row.parent_type === 'image'
+                  ? 'Hình ảnh'
+                  : row.parent_type === 'audio'
+                    ? 'Tin nhắn thoại'
+                    : 'Tệp đính kèm'),
+        isE2ee: Boolean(row.parent_is_e2ee),
         type: row.parent_type,
         senderName: row.parent_sender_name || null,
       }
@@ -868,7 +882,7 @@ async function hasBlockedDirectContact(connection, conversationId, currentUserId
         AND contacts.contact_user_id = ?
       )
     WHERE conversations.id = ?
-      AND conversations.type = 'direct'
+      AND conversations.type IN ('direct', 'secret')
       AND conversations.deleted_at IS NULL
       AND contacts.status = 'blocked'
     LIMIT 1`,
@@ -878,7 +892,8 @@ async function hasBlockedDirectContact(connection, conversationId, currentUserId
   return Boolean(rows[0])
 }
 
-async function findDirectConversation(connection, userAId, userBId) {
+async function findDirectConversation(connection, userAId, userBId, conversationType = 'direct') {
+  const safeType = conversationType === 'secret' ? 'secret' : 'direct'
   const [rows] = await connection.execute(
     `SELECT conversations.id
     FROM conversations
@@ -890,10 +905,10 @@ async function findDirectConversation(connection, userAId, userBId) {
       ON participant_b.conversation_id = conversations.id
       AND participant_b.user_id = ?
       AND participant_b.left_at IS NULL
-    WHERE conversations.type = 'direct'
+    WHERE conversations.type = ?
       AND conversations.deleted_at IS NULL
     LIMIT 1`,
-    [userAId, userBId],
+    [userAId, userBId, safeType],
   )
 
   return rows[0]?.id || null
@@ -919,9 +934,15 @@ async function getDirectContactStatus(connection, userAId, userBId) {
   return rows[0]?.status || 'none'
 }
 
-async function ensureDirectConversationForMessageRequest(connection, senderId, recipientId) {
+async function ensureDirectConversationForMessageRequest(
+  connection,
+  senderId,
+  recipientId,
+  conversationType = 'direct',
+) {
   await ensureConversationParticipantMessageRequestStatusColumn()
 
+  const safeType = conversationType === 'secret' ? 'secret' : 'direct'
   const contactStatus = await getDirectContactStatus(connection, senderId, recipientId)
 
   if (contactStatus === 'blocked') {
@@ -930,7 +951,12 @@ async function ensureDirectConversationForMessageRequest(connection, senderId, r
     throw error
   }
 
-  const existingConversationId = await findDirectConversation(connection, senderId, recipientId)
+  const existingConversationId = await findDirectConversation(
+    connection,
+    senderId,
+    recipientId,
+    safeType,
+  )
 
   if (existingConversationId) {
     await connection.execute(
@@ -954,8 +980,8 @@ async function ensureDirectConversationForMessageRequest(connection, senderId, r
       public_id,
       type,
       created_by
-    ) VALUES (?, 'direct', ?)`,
-    [randomUUID(), senderId],
+    ) VALUES (?, ?, ?)`,
+    [randomUUID(), safeType, senderId],
   )
   const conversationId = conversationResult.insertId
 
@@ -1012,6 +1038,7 @@ async function loadConversationMembers(connection, conversationId, currentUserId
       users.email,
       users.avatar_url,
       users.show_activity_status,
+      users.show_read_receipts,
       users.online_since,
       conversation_participants.role,
       conversation_participants.custom_title,
@@ -1061,6 +1088,7 @@ async function loadConversationMembers(connection, conversationId, currentUserId
       row.message_request_status !== 'pending' &&
       !row.is_blocked_with_actor
 
+    const memberCanShowRead = row.id === currentUserId || Boolean(row.show_read_receipts)
     return {
       id: row.public_id,
       userId: Number(row.id),
@@ -1076,8 +1104,8 @@ async function loadConversationMembers(connection, conversationId, currentUserId
       joinedAt: formatRelativeTime(row.joined_at),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-      lastReadMessageId: row.last_read_message_id ? String(row.last_read_message_id) : null,
-      lastReadAt: row.last_read_at || null,
+      lastReadMessageId: memberCanShowRead && row.last_read_message_id ? String(row.last_read_message_id) : null,
+      lastReadAt: memberCanShowRead ? row.last_read_at || null : null,
     }
   })
 }
@@ -1422,10 +1450,16 @@ async function loadConversationMessages(
       parent_messages.sender_id AS parent_sender_id,
       parent_messages.type AS parent_type,
       parent_messages.body AS parent_body,
+      parent_messages.is_e2ee AS parent_is_e2ee,
       parent_messages.deleted_at AS parent_deleted_at,
       parent_users.full_name AS parent_sender_name,
       MAX(message_receipts.delivered_at) AS latest_delivered_at,
-      MAX(message_receipts.read_at) AS latest_read_at
+      MAX(
+        CASE
+          WHEN COALESCE(receipt_users.show_read_receipts, 1) = 1 THEN message_receipts.read_at
+          ELSE NULL
+        END
+      ) AS latest_read_at
     FROM messages
     INNER JOIN users ON users.id = messages.sender_id
     LEFT JOIN conversation_participants AS viewer_participant
@@ -1438,6 +1472,7 @@ async function loadConversationMessages(
     LEFT JOIN message_receipts
       ON message_receipts.message_id = messages.id
       AND message_receipts.user_id <> messages.sender_id
+    LEFT JOIN users AS receipt_users ON receipt_users.id = message_receipts.user_id
     LEFT JOIN message_pins
       ON message_pins.message_id = messages.id
       AND (message_pins.conversation_id = messages.conversation_id OR message_pins.conversation_id IS NULL)
@@ -1463,6 +1498,7 @@ async function loadConversationMessages(
       parent_messages.sender_id,
       parent_messages.type,
       parent_messages.body,
+      parent_messages.is_e2ee,
       parent_messages.deleted_at,
       parent_users.full_name`
 
@@ -1736,6 +1772,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       participant_settings.message_request_status,
       participant_settings.last_read_message_id,
       last_messages.body AS last_message_body,
+      last_messages.is_e2ee AS last_message_is_e2ee,
       last_messages.type AS last_message_type,
       last_message_attachments.mime_type AS last_message_attachment_mime,
       last_messages.sender_id AS last_message_sender_id,
@@ -1743,7 +1780,10 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       other_users.full_name AS direct_name,
       other_users.avatar_url AS direct_avatar_url,
       other_users.bio AS direct_role,
+      other_users.show_bio AS direct_show_bio,
       other_users.status_message AS direct_status,
+      other_users.show_status_message AS direct_show_status_message,
+      other_users.status_expires_at AS direct_status_expires_at,
       other_users.show_activity_status AS direct_show_activity_status,
       other_users.last_seen_at AS direct_last_seen_at,
       other_users.online_since AS direct_online_since,
@@ -1840,12 +1880,15 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     return null
   }
 
-  const isDirect = row.type === 'direct'
+  const isDirect = row.type === 'direct' || row.type === 'secret'
   const name = isDirect ? row.direct_nickname || row.direct_name : row.title
   const avatar = isDirect ? row.direct_avatar_url : row.avatar_url
   const memberCount = Number(row.member_count || 0)
   const lastMessagePreview = getConversationLastMessagePreview(row)
   const directActivityVisible = row.direct_show_activity_status === undefined || Boolean(row.direct_show_activity_status)
+  const directBioVisible = row.direct_show_bio === undefined || Boolean(row.direct_show_bio)
+  const directStatusExpired = row.direct_status_expires_at && new Date(row.direct_status_expires_at).getTime() <= Date.now()
+  const directStatusVisible = !directStatusExpired && (row.direct_show_status_message === undefined || Boolean(row.direct_show_status_message))
   const computedUnread = Math.max(Number(row.unread_count || 0), row.is_marked_unread ? 1 : 0)
 
   return {
@@ -1853,9 +1896,9 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     publicId: row.public_id,
     type: row.type,
     name: name || 'Hội thoại',
-    role: isDirect ? row.direct_role || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
+    role: isDirect ? (directBioVisible ? row.direct_role : null) || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
     status: isDirect
-      ? row.direct_status || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
+      ? (directStatusVisible ? row.direct_status : null) || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
       : row.type === 'support'
         ? 'Đang xử lý hỗ trợ'
         : `${memberCount} thành viên`,
@@ -1869,6 +1912,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     lastMessage: lastMessagePreview.text,
     lastMessageByMe: row.last_message_sender_id === currentUserId,
     lastMessageIsAttachment: lastMessagePreview.isAttachment,
+    lastMessageIsE2ee: Boolean(lastMessagePreview.isE2ee),
     lastTime: formatRelativeTime(row.visible_last_message_at),
     lastMessageAt: row.visible_last_message_at || null,
     unread: computedUnread,
@@ -1921,6 +1965,7 @@ async function listConversations(request, response, next) {
         participant_settings.message_request_status,
         participant_settings.last_read_message_id,
         last_messages.body AS last_message_body,
+        last_messages.is_e2ee AS last_message_is_e2ee,
         last_messages.type AS last_message_type,
         last_messages.id AS last_message_id,
         last_message_attachments.mime_type AS last_message_attachment_mime,
@@ -2146,12 +2191,15 @@ async function listConversations(request, response, next) {
     }, {})
 
     const conversations = conversationRows.map((row, index) => {
-      const isDirect = row.type === 'direct'
+      const isDirect = row.type === 'direct' || row.type === 'secret'
       const name = isDirect ? row.direct_nickname || row.direct_name : row.title
       const avatar = isDirect ? row.direct_avatar_url : row.avatar_url
       const memberCount = Number(row.member_count || 0)
       const lastMessagePreview = getConversationLastMessagePreview(row)
       const directActivityVisible = row.direct_show_activity_status === undefined || Boolean(row.direct_show_activity_status)
+      const directBioVisible = row.direct_show_bio === undefined || Boolean(row.direct_show_bio)
+      const directStatusExpired = row.direct_status_expires_at && new Date(row.direct_status_expires_at).getTime() <= Date.now()
+      const directStatusVisible = !directStatusExpired && (row.direct_show_status_message === undefined || Boolean(row.direct_show_status_message))
       const unreadCount = Math.max(unreadByConversation[row.id] || 0, row.is_marked_unread ? 1 : 0)
 
       return {
@@ -2159,9 +2207,9 @@ async function listConversations(request, response, next) {
         publicId: row.public_id,
         type: row.type,
         name: name || 'Hội thoại',
-        role: isDirect ? row.direct_role || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
+        role: isDirect ? (directBioVisible ? row.direct_role : null) || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
         status: isDirect
-          ? row.direct_status || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
+          ? (directStatusVisible ? row.direct_status : null) || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
           : row.type === 'support'
             ? 'Đang xử lý hỗ trợ'
             : `${memberCount} thành viên`,
@@ -2175,6 +2223,7 @@ async function listConversations(request, response, next) {
         lastMessage: lastMessagePreview.text,
         lastMessageByMe: row.last_message_sender_id === currentUserId,
         lastMessageIsAttachment: lastMessagePreview.isAttachment,
+        lastMessageIsE2ee: Boolean(lastMessagePreview.isE2ee),
         lastTime: formatRelativeTime(row.visible_last_message_at),
         lastMessageAt: row.visible_last_message_at || null,
         unread: unreadCount,
@@ -2207,7 +2256,7 @@ async function listConversations(request, response, next) {
   }
 }
 
-async function createDirectConversation(request, response, next) {
+async function createOneToOneConversation(request, response, next, conversationType = 'direct') {
   const connection = await pool.getConnection()
 
   try {
@@ -2224,7 +2273,9 @@ async function createDirectConversation(request, response, next) {
       `SELECT id
       FROM users
       WHERE public_id = ?
+        AND is_active = 1
         AND deleted_at IS NULL
+        AND deactivated_at IS NULL
       LIMIT 1`,
       [targetPublicId],
     )
@@ -2247,6 +2298,7 @@ async function createDirectConversation(request, response, next) {
       connection,
       currentUserId,
       targetUser.id,
+      conversationType,
     )
     await connection.commit()
 
@@ -2255,7 +2307,7 @@ async function createDirectConversation(request, response, next) {
     emitToUsers([currentUserId, targetUser.id], 'conversation:changed', {
       conversationId: String(conversationId),
       actorUserId: String(currentUserId),
-      eventType: 'conversation:direct',
+      eventType: conversationType === 'secret' ? 'conversation:secret' : 'conversation:direct',
       userIds: [currentUserId, targetUser.id],
     })
 
@@ -2275,6 +2327,14 @@ async function createDirectConversation(request, response, next) {
   } finally {
     connection.release()
   }
+}
+
+async function createDirectConversation(request, response, next) {
+  return createOneToOneConversation(request, response, next, 'direct')
+}
+
+async function createSecretConversation(request, response, next) {
+  return createOneToOneConversation(request, response, next, 'secret')
 }
 
 async function createGroupConversation(request, response, next) {
@@ -3826,6 +3886,7 @@ async function searchConversationMessages(request, response, next) {
     const filters = [
       'messages.conversation_id = ?',
       'messages.deleted_at IS NULL',
+      'COALESCE(messages.is_e2ee, 0) = 0',
       'message_hidden_entries.id IS NULL',
     ]
     const params = [currentUserId, conversationId]
@@ -3883,6 +3944,7 @@ async function searchConversationMessages(request, response, next) {
         parent_messages.sender_id AS parent_sender_id,
         parent_messages.type AS parent_type,
         parent_messages.body AS parent_body,
+        parent_messages.is_e2ee AS parent_is_e2ee,
         parent_messages.deleted_at AS parent_deleted_at,
         parent_users.full_name AS parent_sender_name,
         MAX(message_receipts.delivered_at) AS latest_delivered_at,
@@ -3922,6 +3984,7 @@ async function searchConversationMessages(request, response, next) {
         parent_messages.sender_id,
         parent_messages.type,
         parent_messages.body,
+        parent_messages.is_e2ee,
         parent_messages.deleted_at,
         parent_users.full_name
       ORDER BY messages.created_at DESC, messages.id DESC
@@ -4157,7 +4220,7 @@ async function getActiveConversationCall(request, response, next) {
 
     let conversationName = call.conversation_title || 'Nhóm chat'
     let conversationAvatar = call.conversation_avatar_url || null
-    if (call.conversation_type === 'direct') {
+    if (call.conversation_type === 'direct' || call.conversation_type === 'secret') {
       const other = participantRows.find((row) => Number(row.id) !== Number(currentUserId))
       conversationName = other?.full_name || 'Hội thoại'
       conversationAvatar = other?.avatar_url || null
@@ -4269,6 +4332,15 @@ async function updateTypingStatus(request, response, next) {
       })
     }
 
+    const [typingPrefRows] = await connection.execute(
+      `SELECT show_typing_indicator FROM users WHERE id = ? LIMIT 1`,
+      [currentUserId],
+    )
+    if (typingPrefRows[0]?.show_typing_indicator === 0) {
+      typingIndicators.delete(getTypingKey(conversationId, currentUserId))
+      return response.json({ isTyping: false })
+    }
+
     const key = getTypingKey(conversationId, currentUserId)
 
     if (isTyping) {
@@ -4303,28 +4375,14 @@ async function createMessage(request, response, next) {
   try {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
-    const text = typeof request.body.text === 'string' ? request.body.text.trim() : ''
+    const rawText = typeof request.body.text === 'string' ? request.body.text : ''
     const parentMessageId =
       request.body.parentMessageId === null || request.body.parentMessageId === undefined
         ? null
         : Number(request.body.parentMessageId)
     const isE2ee = Boolean(request.body.isE2ee)
-    const e2eeType = request.body.e2eeType !== undefined ? Number(request.body.e2eeType) : null
-
-    if (!text) {
-      return response.status(422).json({
-        message: 'Nội dung tin nhắn là bắt buộc!',
-      })
-    }
-
-    const moderationResult = await applyTextModeration(text, { isE2ee })
-    if (moderationResult.blocked) {
-      return response.status(422).json({
-        code: 'MODERATION_BLOCKED',
-        message: moderationResult.errorMessage,
-      })
-    }
-    const moderatedText = moderationResult.text
+    const rawE2eeType = request.body.e2eeType
+    const e2eeType = rawE2eeType !== undefined && rawE2eeType !== null ? Number(rawE2eeType) : null
 
     if (parentMessageId !== null && !Number.isInteger(parentMessageId)) {
       return response.status(400).json({
@@ -4333,16 +4391,63 @@ async function createMessage(request, response, next) {
     }
 
     const [participantRows] = await pool.execute(
-      `SELECT id, role FROM conversation_participants
-      WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+      `SELECT cp.id, cp.role, c.type AS conversation_type
+      FROM conversation_participants cp
+      INNER JOIN conversations c ON c.id = cp.conversation_id
+      WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL AND c.deleted_at IS NULL
       LIMIT 1`,
       [conversationId, currentUserId],
     )
 
-    if (!participantRows[0]) {
+    const participantRow = participantRows[0]
+    if (!participantRow) {
       return response.status(404).json({
         message: 'Không tìm thấy hội thoại!',
       })
+    }
+
+    const isSecretConversation = participantRow.conversation_type === 'secret'
+    if (isSecretConversation && !isE2ee) {
+      return response.status(422).json({
+        message: 'Hội thoại bí mật chỉ chấp nhận tin nhắn được mã hóa đầu cuối (E2EE)!',
+      })
+    }
+    if (!isSecretConversation && isE2ee) {
+      return response.status(422).json({
+        message: 'Chỉ có thể gửi tin nhắn E2EE trong hội thoại bí mật!',
+      })
+    }
+
+    let finalBody = ''
+    let finalE2eeType = null
+    if (isE2ee) {
+      if (e2eeType !== 1 && e2eeType !== 3) {
+        return response.status(422).json({
+          message: 'Loại gói mã hóa E2EE không hợp lệ!',
+        })
+      }
+      if (!rawText || !/^[A-Za-z0-9+/=]{8,}$/.test(rawText)) {
+        return response.status(422).json({
+          message: 'Dữ liệu mã hóa E2EE phải là chuỗi Base64 hợp lệ!',
+        })
+      }
+      finalBody = rawText
+      finalE2eeType = e2eeType
+    } else {
+      const trimmed = rawText.trim()
+      if (!trimmed) {
+        return response.status(422).json({
+          message: 'Nội dung tin nhắn là bắt buộc!',
+        })
+      }
+      const moderationResult = await applyTextModeration(trimmed, { isE2ee: false })
+      if (moderationResult.blocked) {
+        return response.status(422).json({
+          code: 'MODERATION_BLOCKED',
+          message: moderationResult.errorMessage,
+        })
+      }
+      finalBody = moderationResult.text
     }
 
     const connection = await pool.getConnection()
@@ -4358,7 +4463,7 @@ async function createMessage(request, response, next) {
         })
       }
 
-      if (await isGroupSendRestricted(connection, conversationId, participantRows[0].role)) {
+      if (await isGroupSendRestricted(connection, conversationId, participantRow.role)) {
         await connection.rollback()
         return response.status(403).json({
           message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
@@ -4396,8 +4501,10 @@ async function createMessage(request, response, next) {
           is_e2ee,
           e2ee_type
         ) VALUES (?, ?, ?, ?, 'text', ?, 'sent', ?, ?)`,
-        [randomUUID(), conversationId, currentUserId, parentMessageId, moderatedText, isE2ee, e2eeType],
+        [randomUUID(), conversationId, currentUserId, parentMessageId, finalBody, isE2ee, finalE2eeType],
       )
+
+      const moderatedText = finalBody
 
       const [conversationRows] = await connection.execute(
         `SELECT type, title
@@ -4554,6 +4661,17 @@ async function createAttachmentMessage(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [convTypeRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    if (convTypeRows[0]?.type === 'secret') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
       })
     }
 
@@ -4766,6 +4884,17 @@ async function createGifMessage(request, response, next) {
       })
     }
 
+    const [convTypeRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    if (convTypeRows[0]?.type === 'secret') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
+      })
+    }
+
     if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
       await connection.rollback()
       return response.status(403).json({
@@ -4922,10 +5051,12 @@ async function updateMessage(request, response, next) {
       })
     }
 
-    if (message.type !== 'text') {
+    if (message.type !== 'text' || message.is_e2ee) {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Chỉ có thể chỉnh sửa tin nhắn văn bản!',
+        message: message.is_e2ee
+          ? 'Không thể chỉnh sửa tin nhắn mã hóa đầu cuối!'
+          : 'Chỉ có thể chỉnh sửa tin nhắn văn bản!',
       })
     }
 
@@ -5335,6 +5466,17 @@ async function forwardMessage(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn cần chuyển tiếp!',
+      })
+    }
+
+    const [targetConvRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [targetConversationId],
+    )
+    if (sourceMessage.is_e2ee || targetConvRows[0]?.type === 'secret') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Không thể chuyển tiếp tin nhắn mã hóa đầu cuối!',
       })
     }
 
@@ -5827,22 +5969,30 @@ async function markConversationRead(request, response, next) {
     )
     const lastMessageId = lastMessageRows[0]?.id ?? null
 
-    await connection.execute(
-      `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
-      SELECT messages.id, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-      FROM messages
-      LEFT JOIN message_receipts AS existing_receipts
-        ON existing_receipts.message_id = messages.id
-        AND existing_receipts.user_id = ?
-      WHERE messages.conversation_id = ?
-        AND messages.sender_id <> ?
-        AND messages.deleted_at IS NULL
-        AND (existing_receipts.read_at IS NULL OR existing_receipts.id IS NULL)
-      ON DUPLICATE KEY UPDATE
-        delivered_at = COALESCE(message_receipts.delivered_at, VALUES(delivered_at)),
-        read_at = COALESCE(message_receipts.read_at, VALUES(read_at))`,
-      [currentUserId, currentUserId, conversationId, currentUserId],
+    const [readPrefRows] = await connection.execute(
+      `SELECT show_read_receipts FROM users WHERE id = ? LIMIT 1`,
+      [currentUserId],
     )
+    const canSendReadReceipts = readPrefRows[0]?.show_read_receipts !== 0
+
+    if (canSendReadReceipts) {
+      await connection.execute(
+        `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+        SELECT messages.id, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        FROM messages
+        LEFT JOIN message_receipts AS existing_receipts
+          ON existing_receipts.message_id = messages.id
+          AND existing_receipts.user_id = ?
+        WHERE messages.conversation_id = ?
+          AND messages.sender_id <> ?
+          AND messages.deleted_at IS NULL
+          AND (existing_receipts.read_at IS NULL OR existing_receipts.id IS NULL)
+        ON DUPLICATE KEY UPDATE
+          delivered_at = COALESCE(message_receipts.delivered_at, VALUES(delivered_at)),
+          read_at = COALESCE(message_receipts.read_at, VALUES(read_at))`,
+        [currentUserId, currentUserId, conversationId, currentUserId],
+      )
+    }
 
     await connection.execute(
       `UPDATE conversation_participants
@@ -5865,7 +6015,15 @@ async function markConversationRead(request, response, next) {
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId)
 
     await connection.commit()
-    await emitConversationChanged(connection, conversationId, currentUserId, 'message:read')
+    if (canSendReadReceipts) {
+      await emitConversationChanged(connection, conversationId, currentUserId, 'message:read')
+    } else {
+      emitToUsers([currentUserId], 'conversation:changed', {
+        conversationId: String(conversationId),
+        actorUserId: String(currentUserId),
+        eventType: 'message:read_self',
+      })
+    }
     if (notifReadResult.affectedRows > 0) {
       emitToUsers([currentUserId], 'notifications:changed', {
         eventType: 'notification:conversation_read',
@@ -6447,6 +6605,17 @@ async function createPollMessage(request, response, next) {
       await connection.rollback()
       return response.status(403).json({ message: 'Hội thoại đã bị chặn!' })
     }
+    const [convTypeRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    if (convTypeRows[0]?.type === 'secret') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
+      })
+    }
+
     if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
       await connection.rollback()
       return response.status(403).json({ message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!' })
@@ -6937,6 +7106,7 @@ module.exports = {
   declineMessageRequest,
   votePollMessage,
   createGroupConversation,
+  createSecretConversation,
   createMessage,
   deleteMessage,
   disbandGroupConversation,

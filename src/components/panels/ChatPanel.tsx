@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Info,
+  Lock,
   Menu,
   MessageSquare,
   Phone,
@@ -150,6 +151,7 @@ export type ChatPanelProps = {
   onDeclineMessageRequest?: (conversationId: string) => Promise<void> | void
   onAtBottomChange?: (atBottom: boolean) => void
   onOpenMemberProfile?: (mention: { id: string; fullName: string; handle?: string | null; avatarUrl?: string | null }) => void
+  onResetE2eeSession?: (peerNumericId?: string | number) => Promise<void> | void
 }
 
 
@@ -276,7 +278,7 @@ export function ChatPanel(props: ChatPanelProps) {
   } = useChatPanelController(props)
 
   const {
-    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, hasActiveCall = false, activeConversationCall = null, onJoinActiveCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, showReadReceipts = true
+    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, hasActiveCall = false, activeConversationCall = null, onJoinActiveCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, onResetE2eeSession, showReadReceipts = true
   } = props
   const canInitiateCall =
     !isBlocked &&
@@ -363,10 +365,11 @@ export function ChatPanel(props: ChatPanelProps) {
     onToggleSelectMessage: handleToggleSelectMessage,
     onStartMultiSelect: handleStartMultiSelect,
     onOpenReactionDetails: setReactionDetailsMessage,
+    onResetE2eeSession,
   }), [
     startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
     handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
-    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, setReactionDetailsMessage,
+    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, setReactionDetailsMessage, onResetE2eeSession,
   ])
 
   const chatUIValue = useMemo(() => ({
@@ -427,7 +430,7 @@ export function ChatPanel(props: ChatPanelProps) {
       aria-label={t('chatAriaLabel', { name: activeConversation.name })}
       style={chatSectionStyle}
       onDragEnter={(e) => {
-        if (isBlocked || isSendRestrictedByGroup) return
+        if (isBlocked || isSendRestrictedByGroup || activeConversation.type === 'secret') return
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault()
           dragDepthRef.current += 1
@@ -435,7 +438,7 @@ export function ChatPanel(props: ChatPanelProps) {
         }
       }}
       onDragOver={(e) => {
-        if (isBlocked || isSendRestrictedByGroup) return
+        if (isBlocked || isSendRestrictedByGroup || activeConversation.type === 'secret') return
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault()
         }
@@ -499,12 +502,25 @@ export function ChatPanel(props: ChatPanelProps) {
               ) : null}
             </span>
             <span className="chat-profile-copy">
-              <h2>{activeConversation.name}</h2>
+              <h2 className="chat-profile-title-row">
+                {activeConversation.type === 'secret' ? (
+                  <Lock
+                    size={15}
+                    className="chat-secret-badge-icon"
+                    aria-label={t('secretChatBadge', { defaultValue: 'Hội thoại bí mật' })}
+                  />
+                ) : null}
+                <span>{activeConversation.name}</span>
+              </h2>
               {isGroup ? (
                 <p>
                   {onlineMembersCount > 0
                     ? t('groupMembersSubtitle', { total: groupMembers.length, online: onlineMembersCount })
                     : t('membersCount', { count: groupMembers.length })}
+                </p>
+              ) : activeConversation.type === 'secret' ? (
+                <p className="chat-secret-subtitle">
+                  {t('secretChatSubtitle', { defaultValue: 'Mã hóa đầu cuối (E2EE)' })}
                 </p>
               ) : activeConversation.restricted || (activeConversation.status && activeConversation.status !== 'Ngoại tuyến' && activeConversation.status !== 'Offline') ? (
                 <p>{activeConversation.restricted ? t('statusOffline') : activeConversation.status}</p>
@@ -637,14 +653,16 @@ export function ChatPanel(props: ChatPanelProps) {
         <div className="chat-multiselect-bar" role="toolbar">
           <strong>{t('selectedMessagesCount', { count: selectedMessageIds.size, defaultValue: `Đã chọn ${selectedMessageIds.size} tin nhắn` })}</strong>
           <div className="chat-multiselect-actions">
-            <button
-              type="button"
-              disabled={selectedMessageIds.size === 0}
-              onClick={handleBulkForwardSelected}
-            >
-              <SendHorizontal size={15} />
-              <span>{t('forwardTitle')}</span>
-            </button>
+            {activeConversation.type !== 'secret' ? (
+              <button
+                type="button"
+                disabled={selectedMessageIds.size === 0}
+                onClick={handleBulkForwardSelected}
+              >
+                <SendHorizontal size={15} />
+                <span>{t('forwardTitle')}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className="is-danger"
