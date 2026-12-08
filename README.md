@@ -141,13 +141,12 @@ Primary application flow:
 
 ### Contacts and Social Graph
 
-- Global user search by name, email, or handle.
-- Friend request creation, cancellation, acceptance, and rejection.
-- Friend list with direct messaging and calling shortcuts.
-- Blocking and unblocking workflows.
-- Private nicknames for contacts.
-- Mutual friends display.
-- Online, offline, busy, and away presence states.
+- Directory tabs for **Friends**, **Requests**, **Sent**, **Suggestions**, and **Blocked & Restricted** accounts, with live query filtering and locale-aware alphabetical sorting (`A–Z` / `Z–A`).
+- Global search across users (by name, email, or handle), contacts/nicknames, groups/direct conversations, and non-E2EE message history (respecting `cleared_at`, hidden messages, archives, and bidirectional blocks).
+- People You May Know suggestions (`/api/contacts/suggestions`) plus mutual friend counts and a searchable Mutual Friends modal (`/api/contacts/:userId/mutual-friends`).
+- Friend request creation, cancellation, acceptance, and rejection, with direct messaging and calling shortcuts for active contacts.
+- Private contact nicknames, account restricting/unrestricting, and bidirectional block/unblock controls enforced across search, contacts, profiles, and notifications.
+- Real-time `Online`, `Offline`, `Busy`, and `Away` presence states.
 
 ### User Profiles and Social Timeline
 
@@ -162,20 +161,20 @@ Primary application flow:
 
 - Dark and light theme switching.
 - English and Vietnamese language switching.
-- Password changes.
+- Notification & Sound preferences (`Web Push`, notification/call sounds, lock-screen preview hiding, and Do Not Disturb mode synced across browser tabs).
+- Password changes (plus initial password setup for OAuth-linked accounts).
 - Two-factor authentication setup and removal.
 - Active session management.
 - Privacy controls for presence, phone number, birthday, address, gender, bio, and read receipts.
 - Product tour reset and replay.
-- Permanent account deletion with confirmation safeguards.
+- Account deactivation and permanent account deletion with confirmation safeguards.
 
 ### Notifications and Web Push
 
-- In-app notifications for messages, friend requests, Story replies, and missed calls.
-- Read/unread filtering.
-- Mark-all-read and bulk deletion actions.
-- Browser push notifications through the service worker at `src/push-service-worker.js`.
-- VAPID-based web push delivery.
+- Real-time paginated Notification Center (`All`, `Unread`, `Messages & Mentions`, `Friend Requests`) covering messages, `@mentions`, message reactions, friend requests/acceptances, group invite & join requests, polls, 24-hour Story replies/reactions, timeline post likes/comments, and missed calls.
+- Deduplicated friend-request rows with inline Accept/Decline actions, single-item and bulk read/delete synchronization (`notifications:changed`), unread badges, mute/restrict/block filtering, and `Load more` pagination.
+- Multi-tab browser notification deduplication when background Service Worker push is active, plus DND and lock-screen preview privacy guards.
+- Hardened VAPID Web Push delivery via `src/push-service-worker.js`: SSRF-safe HTTPS endpoint validation, RFC 8291 payload byte capping (`<= 3600` bytes), E2EE ciphertext protection, session-bound push subscription cleanup on logout/password reset/deactivation/socket disconnect, `pushsubscriptionchange` & `applicationServerKey` rotation handling, and same-origin `notificationclick` deep-linking.
 
 ### Administration and Moderation
 
@@ -250,7 +249,7 @@ InboxSystemManagement/
 │   │   │   ├── core/               # Contact, conversation, story, user, search routes
 │   │   │   └── system/             # Auth and admin routes
 │   │   ├── services/               # Mail, web push, and cached platform settings services
-│   │   ├── utils/                  # Validation, logging, and shared helpers
+│   │   ├── utils/                  # Validation, logging, mutual friends, and shared helpers
 │   │   ├── app.js                  # Express application composition
 │   │   └── server.js               # HTTP server, database bootstrap, realtime init
 │   ├── tests/                      # Backend and database verification scripts
@@ -274,7 +273,7 @@ InboxSystemManagement/
 │   │   ├── profile/                # Profile header, cover, about, timeline, friends, followers, report modal
 │   │   ├── providers/              # Theme provider
 │   │   ├── story/                  # Story feed, editor, viewer, widgets
-│   │   ├── ui/                     # Shared UI primitives & ErrorBoundary
+│   │   ├── ui/                     # Shared UI primitives, MutualFriendsModal & ErrorBoundary
 │   │   └── views/                  # Chat, profile, settings, and admin/ (Users, Drawer, Reports, Audit, Charts) views
 │   ├── features/                   # Feature configuration and tour steps
 │   ├── hooks/                      # Domain-specific React hooks (chat/, views/, tutorial/)
@@ -285,12 +284,13 @@ InboxSystemManagement/
 │   │   ├── api/                    # REST API clients
 │   │   ├── core/                   # Routing, queryClient, notifications, IndexedDB, offline queue
 │   │   ├── realtime/               # Socket.IO and RTC configuration
-│   │   ├── storage/                # Authentication storage
+│   │   ├── storage/                # Authentication and notification preferences storage
 │   │   └── tutorial/               # Product tour service
 │   ├── stores/                     # Zustand stores
 │   ├── styles/                     # Story and tour styles
 │   ├── App.tsx                     # Application shell and routing
 │   ├── main.tsx                    # React entry point
+│   ├── push-service-worker.js      # VitePWA InjectManifest service worker (Web Push & offline sync)
 │   ├── style.css                   # Global styles (Light & Dark themes)
 │   └── types.ts                    # Shared frontend types
 ├── .env.example                    # Frontend environment variable template
@@ -409,7 +409,7 @@ The MySQL schema in `database/schema.sql` defines the foundational persistence m
 - **Social graph & timeline:** contacts, friend requests, blocked relationships, private nicknames, mutual friends, `user_follows`, `profile_posts`, `profile_post_media`, `profile_post_likes`, and `profile_post_comments`.
 - **Messaging:** conversations (with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages, attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
 - **Stories:** Story entries, viewers, reactions, audience settings, close friends, archives, and highlights.
-- **Notifications:** in-app notifications and push subscriptions.
+- **Notifications:** `notifications` (including `story_reply` and `story_reaction` types plus paginated user/timestamp indexing) and `push_subscriptions` (with `session_id` foreign key, `last_used_at`, and `failure_count` tracking).
 - **Moderation and administration:** `message_reports` and `user_reports` (with `reviewed_by`, `reviewed_at`, `resolution_note`, `action_taken`), `admin_audit_logs`, `admin_platform_settings` (moderation rules & system switches), banned words, blocked extensions, user lock/role state, and administrative controls.
 
 During backend startup, `server.js` verifies database connectivity, applies selected performance indexes when needed, and invokes conversation schema guards to keep the running environment aligned with expected conversation features.
@@ -428,11 +428,11 @@ The backend registers its API under the `/api` prefix.
 | `GET /api/system/status` | Public maintenance-mode and registration-status check |
 | `/api/auth` | Authentication, registration, OAuth, password reset, 2FA, sessions |
 | `/api/admin` | Dashboard stats, user management, session revocation (`/users/:id/sessions/...`), message & user reports (`/message-reports`, `/user-reports`), moderation & system settings, paginated audit logs (`/audit-logs`) |
-| `/api/contacts` | Friend requests, contacts, blocking, nicknames |
+| `/api/contacts` | Friend requests (incoming/outgoing), contacts, suggestions (`/suggestions`), mutual friends (`/:userId/mutual-friends`), blocking, nicknames |
 | `/api/conversations` | Conversations, messages, groups, invite/join (`/join/:token`), unread toggle (`/unread`), shared links (`/links`), view-once media (`/messages/:messageId/view-once`), files, polls & close poll (`/polls/:messageId/close`) |
-| `/api/notifications` | Notification center operations |
-| `/api/push` | Push subscriptions and web push delivery |
-| `/api/search` | Search across users, contacts, and conversations |
+| `/api/notifications` | Paginated notifications, read-all (`/read-all`), single read (`/:notificationId/read`), conversation read (`/conversations/:conversationId/read`), delete & clear |
+| `/api/push` | Public VAPID config (`/config`) and rate-limited subscription registration/removal (`/subscriptions`) |
+| `/api/search` | Unified global search across users, contacts/nicknames, conversations, and non-E2EE messages (`/`) |
 | `/api/users` | Public/personal profiles (`/:userId`), avatar/cover uploads (`/me/cover`), granular privacy (`/me/privacy`), block/unblock (`/:userId/block`), user reports (`/:userId/report`), timeline posts/comments/reactions (`/:userId/posts`), follows (`/:userId/follow`, `/followers`, `/following`), and profile friends (`/:userId/friends`) |
 | `/api/stories` | Story feed, viewers, archive, highlights |
 | `/api/e2ee` | E2EE key bundle and secret chat support |
