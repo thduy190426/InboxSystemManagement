@@ -18,7 +18,6 @@ The system is built with a **React + TypeScript + Vite** frontend, a **Node.js +
 ## Table of Contents
 
 - [Overview](#overview)
-- [Project Progress & Recent Milestones](#project-progress--recent-milestones)
 - [Core Highlights](#core-highlights)
 - [Architecture](#architecture)
 - [Feature Modules](#feature-modules)
@@ -39,22 +38,6 @@ The system is built with a **React + TypeScript + Vite** frontend, a **Node.js +
 Inbox System Management is designed as a complete communication hub for individuals, teams, and communities. It provides account management, contact relationships, private and group messaging, file sharing, voice messages, polls, video calls, user Stories, profile customization, notification delivery, and role-based administration.
 
 The application follows a realtime-first model. REST APIs provide authenticated data access and domain operations, while Socket.IO keeps messages, presence, notifications, Story events, reactions, read states, typing indicators, and call signaling synchronized across active clients.
-
----
-
-## Project Progress & Recent Milestones
-
-| Milestone / Subsystem | Status | Summary of Completed Work |
-| --- | --- | --- |
-| **Admin & Moderation — Phase 1 (RBAC, Backend Enforcement & Realtime Eviction)** | Completed | Implemented strict role hierarchy (`owner > admin > agent > user`), self-protection, and fixed `admin`-role HTTP 500 crash; added `platformSettings.service.js` to enforce `bannedWords` (`mask`/`block`), `blockedExtensions`, `maxAttachmentSizeMB`, and `autoModeration` across messages, attachments, polls, stories, and `upload.js`; enforced `maintenanceMode` and `allowRegistration` in `auth.middleware.js`, `auth.controller.js` (including OAuth/2FA), `App.tsx`, `LoginPage`, and `RegisterPage`; added session-cache invalidation and real-time Socket.IO `auth:force-logout` eviction & live settings sync. |
-| **Admin & Moderation — Phase 2 (Reports, User Drawer & Audit Logs)** | Completed | Exposed `user_reports` (`GET/PATCH /api/admin/user-reports`) alongside enhanced `message_reports` (search, pagination, attachment preview, `resolutionNote`, and direct `delete_message` / `lock_user` enforcement); upgraded `AdminUserDrawer` with live state sync, report/audit summaries, and per-session / revoke-all device sign-out; implemented server-side pagination & filtering for `admin_audit_logs`. |
-| **Admin & Moderation — Phase 3 (Dashboard KPIs, Charts, UX & i18n)** | Completed | Added 4th `onlineUsers` KPI card, local-TZ alignment (`CURDATE()`), and dark/light Recharts palette & tooltip fixes; added allowlisted user sorting (`sortBy`/`sortDir`), `Promise.allSettled` bulk actions, full filtered CSV export, `phone`/`gender` & per-field HTTP 422 validation in Create/Edit modals, password visibility toggle, contextual header filters, mobile table CSS polish, and complete Vi/En i18n parity. |
-| **Chat / Inbox / Group — Phase 1 (Core & RBAC Stabilization)** | Completed | Resolved FE/BE/Socket.IO conflicts: per-user archive & clear history (`archived_at`, `cleared_at`), real-time Socket.IO room eviction/join on kick/leave/disband/block, single-delivery `conversation:changed`, accurate unread counts, E2EE-safe offline queue flush, Poll Rules-of-Hooks & timer fix, `/join/:token` preservation across login, and strict group RBAC. |
-| **Chat / Inbox / Group — Phase 2 (Messenger Inbox & Composer UX)** | Completed | Per-conversation draft & reply persistence, cursor-position EmojiPicker insertion, drag-and-drop & `Ctrl+V` clipboard uploads, document uploads (PDF, Office, ZIP, TXT, CSV), Virtuoso dynamic `firstItemIndex` & `scrollToIndex`, floating scroll-to-latest unread badge, unread separator divider, Inbox unread counters & full context menu (Pin, Mute, Mark Unread/Read, Archive/Restore, Delete), Message Requests Accept/Decline banner, and Socket.IO reconnect banner with auto-resync. |
-| **Chat / Inbox / Group — Phase 3 (Media, Reactions, Polls & Voice)** | Completed | Multi-file staging overlay with per-file captions, XHR upload progress & cancel (`AbortController`), aspect cropping (`1:1`, `4:3`, `16:9`), real view-once media protection, video thumbnails & audio preview, multi-image Lightbox carousel with zoom & keyboard navigation, seekable voice player (`1x`/`1.5x`/`2x` speed, single active stream), live video recording preview & stream cleanup, Quick Reaction Bar & "Who reacted" modal, Jumbo Emoji, and capped `+N` group read receipts. |
-| **Chat / Inbox / Group — Phase 4 (Group Controls & Customization)** | Completed | Group typing indicator displaying who is typing, `@all` & clickable `@mention` profile preview, Enter-key in-chat search, Mute duration picker (`15m`, `1h`, `8h`, `24h`, forever), Close Poll action, multi-select bulk forward/delete, per-conversation chat theme color picker, Shared Links tab, group settings toggles (`requireJoinApproval`, `onlyAdminsCanSend`), searchable member list & multi-select Add Members, and end-to-end Restrict account workflow. |
-| **UI/UX, Light/Dark Mode, i18n & Responsive Polish** | Completed | Full Light & Dark mode contrast overhaul across all views, Sidebar theme toggle i18n, 5-tab mobile bottom bar & More bottom sheet, redesigned 404 NotFound page, and Settings sidebar scroll-spy & click accuracy fix. |
-| **Infrastructure, Security & Local Dev Experience** | Completed | Added `Dockerfile`, `backend/Dockerfile`, `docker-compose.yml`, `public/_headers`, `ErrorBoundary`, TanStack Query client cache persistence, local disk upload fallback (`backend/uploads` served via `/uploads` in dev), dev terminal OTP fallback, `npm run dev:all`, and opt-in reCAPTCHA configuration. |
 
 ---
 
@@ -83,11 +66,12 @@ React / Vite Client
   |
 Express API Server
   |-- Middleware: authentication, authorization, CORS, Helmet, rate limiting, logging, errors
-  |-- Controllers: auth, admin, contacts, conversations, users, stories, E2EE, notifications
+  |-- Controllers: auth, admin, contacts, conversations, users, timeline, stories, E2EE, notifications
   |-- Services: mail delivery, web push, upload/media integrations
   |
 MySQL Database
   |-- users, sessions, contacts, conversations, participants, messages, attachments
+  |-- profile_posts, profile_post_media, profile_post_likes, profile_post_comments, user_follows
   |-- stories, viewers, highlights, notifications, reports, moderation settings
 ```
 
@@ -106,12 +90,12 @@ Primary application flow:
 
 ### Authentication and Accounts
 
-- Email and password authentication.
+- Email and password authentication with mandatory Email OTP verification for newly registered accounts.
 - User registration with identity, email, phone, and password fields.
 - Google OAuth and Facebook login.
-- TOTP-based two-factor authentication for authenticator apps.
+- TOTP-based two-factor authentication for authenticator apps with single-use backup recovery codes.
 - Password recovery through email OTP verification.
-- Remember-me session behavior through browser storage.
+- Multi-account **Account Switcher** for fast local switching between saved accounts, with an opt-out "Remember login" mode for shared devices.
 - Login protection through reCAPTCHA.
 - Active session inspection and remote session revocation.
 
@@ -165,13 +149,14 @@ Primary application flow:
 - Mutual friends display.
 - Online, offline, busy, and away presence states.
 
-### User Profiles
+### User Profiles and Social Timeline
 
-- Avatar, cover photo, display name, username, phone, gender, address, birthday, and bio management.
-- Animated GIF avatar support.
-- In-browser avatar cropping.
-- Custom status with emoji and expiration settings.
-- Story Highlights displayed on user profiles.
+- Public and personal profile views with shareable `?profile=<id>` deep-linking and cover photo + avatar management (magic-byte validation, automatic old-media cleanup, and animated GIF avatar support).
+- In-browser avatar cropper with zoom slider, 90-degree rotation, 512x512 downscaling, and PNG/WebP transparency preservation.
+- Display name, handle (with reserved-handle protection), phone, gender, address, birthday, bio, and custom personal status with emoji and expiration duration.
+- Granular profile privacy controls (`show_phone`, `show_address`, `show_gender`, `show_birth_date`, `show_bio`, `show_status_message`) and bidirectional block enforcement across profiles, search, and timeline feeds.
+- Real MySQL-backed Social Timeline: create, edit, and delete posts with up to 10 uploaded images or videos, content moderation, audience visibility (`public`, `friends`, `only_me`), pagination, likes, full comment CRUD, and keyboard-accessible media lightbox (with video playback and zoom).
+- Target-user Friends list, Followers/Following social graph, Story Highlights bar, and hardened User Reporting (duplicate-pending guard and realtime admin alerts).
 
 ### Settings and Security
 
@@ -256,7 +241,7 @@ InboxSystemManagement/
 │   │   ├── config/                 # Database, upload, and Cloudinary configuration
 │   │   ├── controllers/
 │   │   │   ├── communications/     # Notifications and web push controllers
-│   │   │   ├── core/               # Users, contacts, conversations, stories, E2EE
+│   │   │   ├── core/               # Users, timeline, contacts, conversations, stories, E2EE
 │   │   │   └── system/             # Authentication and administration
 │   │   ├── middleware/             # Auth, rate limits, logging, error handling
 │   │   ├── realtime/               # Socket.IO and WebRTC signaling
@@ -286,6 +271,7 @@ InboxSystemManagement/
 │   │   ├── layout/                 # Navigation rail & responsive mobile bottom bar
 │   │   ├── media/                  # WebRTC call overlay
 │   │   ├── panels/                 # Inbox, chat, details, contacts, notifications, modals/
+│   │   ├── profile/                # Profile header, cover, about, timeline, friends, followers, report modal
 │   │   ├── providers/              # Theme provider
 │   │   ├── story/                  # Story feed, editor, viewer, widgets
 │   │   ├── ui/                     # Shared UI primitives & ErrorBoundary
@@ -419,8 +405,8 @@ The application is configured through frontend `VITE_*` variables and backend en
 
 The MySQL schema in `database/schema.sql` defines the foundational persistence model for the platform. Major table groups include:
 
-- **Identity and access:** users, sessions, password reset tokens, verification tokens, roles, and account state.
-- **Social graph:** contacts, friend requests, blocked relationships, private nicknames, and mutual friend support.
+- **Identity and access:** `users` (including cover/avatar public IDs, status emoji/expiry, and 6 `show_*` privacy flags), sessions, password reset tokens, verification tokens, roles, and account state.
+- **Social graph & timeline:** contacts, friend requests, blocked relationships, private nicknames, mutual friends, `user_follows`, `profile_posts`, `profile_post_media`, `profile_post_likes`, and `profile_post_comments`.
 - **Messaging:** conversations (with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages, attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
 - **Stories:** Story entries, viewers, reactions, audience settings, close friends, archives, and highlights.
 - **Notifications:** in-app notifications and push subscriptions.
@@ -447,7 +433,7 @@ The backend registers its API under the `/api` prefix.
 | `/api/notifications` | Notification center operations |
 | `/api/push` | Push subscriptions and web push delivery |
 | `/api/search` | Search across users, contacts, and conversations |
-| `/api/users` | User profiles and privacy settings |
+| `/api/users` | Public/personal profiles (`/:userId`), avatar/cover uploads (`/me/cover`), granular privacy (`/me/privacy`), block/unblock (`/:userId/block`), user reports (`/:userId/report`), timeline posts/comments/reactions (`/:userId/posts`), follows (`/:userId/follow`, `/followers`, `/following`), and profile friends (`/:userId/friends`) |
 | `/api/stories` | Story feed, viewers, archive, highlights |
 | `/api/e2ee` | E2EE key bundle and secret chat support |
 | `/api/link-preview` | URL metadata preview |
