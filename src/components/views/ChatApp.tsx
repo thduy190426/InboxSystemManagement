@@ -3,6 +3,7 @@ import type { AuthUser } from '../../services/api/authApi'
 import { fetchPublicProfile } from '../../services/api/userApi'
 import type { ContactUser } from '../../types'
 import { useChatAppController } from '../../hooks/chat/useChatAppController'
+import { MutualFriendsModal } from '../ui/MutualFriendsModal'
 const AdminPage = lazy(() => import('./AdminPage').then(m => ({ default: m.AdminPage })))
 const CallOverlay = lazy(() => import('../media/CallOverlay').then(m => ({ default: m.CallOverlay })))
 import { ChatPanel } from '../panels/ChatPanel'
@@ -34,33 +35,44 @@ type ChatAppProps = {
 export function ChatApp(props: ChatAppProps) {
   const ctrl = useChatAppController(props)
   const [fullProfileUser, setFullProfileUser] = useState<ContactUser | AuthUser | null>(null)
+  const [chatMutualModalUser, setChatMutualModalUser] = useState<{ id: string; name: string } | null>(null)
   useAutoTour('chat', ctrl.activeView === 'chat' && !ctrl.isLoading, props.currentUser?.id)
 
   useEffect(() => {
     if (!props.currentUser) return
-    const params = new URLSearchParams(window.location.search)
-    const profileParam = params.get('profile')?.trim()
-    if (!profileParam) return
 
-    params.delete('profile')
-    const nextSearch = params.toString()
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
-    window.history.replaceState({}, '', nextUrl)
+    function checkProfileQueryParam() {
+      const params = new URLSearchParams(window.location.search)
+      const profileParam = params.get('profile')?.trim()
+      if (!profileParam) return
 
-    if (String(profileParam) === String(props.currentUser.id)) {
-      setFullProfileUser(null)
-      ctrl.handleChangeView('profile')
-      return
+      params.delete('profile')
+      const nextSearch = params.toString()
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+      window.history.replaceState({}, '', nextUrl)
+
+      if (String(profileParam) === String(props.currentUser?.id)) {
+        setFullProfileUser(null)
+        ctrl.handleChangeView('profile')
+        return
+      }
+
+      fetchPublicProfile(profileParam)
+        .then(({ user }) => {
+          setFullProfileUser(user)
+          ctrl.handleChangeView('profile')
+        })
+        .catch((err) => {
+          ctrl.pushToast(
+            err instanceof Error ? err.message : ctrl.t('profileLoadErr', { defaultValue: 'Cannot load profile!' }),
+            'error',
+          )
+        })
     }
 
-    fetchPublicProfile(profileParam)
-      .then(({ user }) => {
-        setFullProfileUser(user)
-        ctrl.handleChangeView('profile')
-      })
-      .catch((err) => {
-        ctrl.pushToast(err instanceof Error ? err.message : 'Không thể tải trang cá nhân!', 'error')
-      })
+    checkProfileQueryParam()
+    window.addEventListener('popstate', checkProfileQueryParam)
+    return () => window.removeEventListener('popstate', checkProfileQueryParam)
   }, [props.currentUser?.id])
   
   function renderNavRail() {
@@ -109,6 +121,7 @@ export function ChatApp(props: ChatAppProps) {
           onToggleMuteConversation={(id) => ctrl.handleToggleMuted(id)}
           onToggleMarkUnread={ctrl.handleToggleMarkUnread}
           onSelectConversation={ctrl.handleSelectConversation}
+          onSelectMessageFromSearch={ctrl.handleSelectConversationMessage}
           onStartDirectMessage={ctrl.handleStartDirectMessage}
           onTogglePinConversation={ctrl.handleTogglePinConversation}
           query={ctrl.query}
@@ -169,12 +182,14 @@ export function ChatApp(props: ChatAppProps) {
             onAccepted={ctrl.handleAcceptedFriend}
             onCallContact={ctrl.handleStartDirectCall}
             onMessage={ctrl.handleStartDirectMessage}
+            onToggleRestricted={(targetId) => ctrl.handleToggleRestricted(targetId)}
             onViewFullProfile={(user) => {
               ctrl.setProfileContactToOpen(null)
               setFullProfileUser(user)
               ctrl.handleChangeView('profile')
             }}
             pushToast={ctrl.pushToast}
+            restrictedUsers={ctrl.restrictedContacts}
           />
         </main>
       )
@@ -266,14 +281,23 @@ export function ChatApp(props: ChatAppProps) {
             browserNotificationPermission={ctrl.browserNotificationPermission}
             conversations={ctrl.conversations}
             friendRequests={ctrl.friendRequests}
+            hasMore={ctrl.notificationsHasMore}
+            isError={ctrl.isNotificationsError}
+            isLoading={ctrl.isNotificationsLoading}
+            isLoadingMore={ctrl.isLoadingMoreNotifications}
             notifications={ctrl.notifications}
+            onAcceptFriendRequest={ctrl.handleAcceptFriendRequestFromNotification}
+            onClearAllNotifications={ctrl.handleClearAllNotifications}
+            onDeclineFriendRequest={ctrl.handleDeclineFriendRequestFromNotification}
+            onDeleteNotification={ctrl.handleDeleteNotification}
             onEnableBrowserNotifications={ctrl.handleEnableBrowserNotifications}
+            onLoadMore={ctrl.handleLoadMoreNotifications}
+            onMarkAllAsRead={ctrl.handleMarkAllNotificationsRead}
+            onMarkSingleAsRead={ctrl.handleMarkSingleNotificationRead}
             onOpenContacts={ctrl.handleOpenContacts}
             onOpenConversation={ctrl.handleSelectConversation}
             onOpenNotification={ctrl.handleOpenNotification}
-            onMarkAllAsRead={ctrl.handleMarkAllNotificationsRead}
-            onDeleteNotification={ctrl.handleDeleteNotification}
-            onClearAllNotifications={ctrl.handleClearAllNotifications}
+            onRetry={ctrl.refetchNotifications}
           />
         </main>
       )
@@ -454,12 +478,31 @@ export function ChatApp(props: ChatAppProps) {
             isClosing={ctrl.isProfileClosing}
             onClose={ctrl.closeContactProfile}
             onCallContact={ctrl.handleStartDirectCall}
+            onOpenMutualModal={(targetId, targetName) => {
+              setChatMutualModalUser({ id: targetId, name: targetName })
+            }}
             onViewFullProfile={(user) => {
               ctrl.setProfileContactToOpen(null)
               setFullProfileUser(user)
               ctrl.handleChangeView('profile')
             }}
             user={ctrl.profileContactToOpen}
+          />
+        )}
+        {chatMutualModalUser && (
+          <MutualFriendsModal
+            isOpen={Boolean(chatMutualModalUser)}
+            onClose={() => setChatMutualModalUser(null)}
+            onMessage={(user) => {
+              void ctrl.handleStartDirectMessage(user)
+            }}
+            onProfile={(user) => {
+              const resolved =
+                ctrl.friends.find((f) => f.id === user.id || f.userId === user.userId) || user
+              ctrl.setProfileContactToOpen(resolved)
+            }}
+            targetName={chatMutualModalUser.name}
+            targetUserId={chatMutualModalUser.id}
           />
         )}
       </main>

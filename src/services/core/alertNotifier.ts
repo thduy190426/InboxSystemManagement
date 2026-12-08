@@ -1,67 +1,95 @@
-let titleFlashInterval: number | null = null;
-let incomingRingAudio: HTMLAudioElement | null = null;
-const originalTitle = document.title || 'Inbox';
+import { getNotificationPrefs } from '../storage/notificationPrefs'
+
+let titleFlashInterval: number | null = null
+let incomingRingAudio: HTMLAudioElement | null = null
+let activeBaseTitle = typeof document !== 'undefined' ? document.title || 'Inbox' : 'Inbox'
+let cleanupFlashListeners: (() => void) | null = null
 
 export function playAlertSound() {
-  const audio = new Audio('/audio/TDuy_Message.mp3');
+  const prefs = getNotificationPrefs()
+  if (prefs.doNotDisturb || !prefs.soundEnabled) {
+    return
+  }
+  const audio = new Audio('/audio/TDuy_Message.mp3')
   audio.play().catch(() => {
-  });
+    // Autoplay blocked by browser policy
+  })
 }
 
 export function playCallRing() {
-  startIncomingRingLoop();
+  startIncomingRingLoop()
 }
 
 export function startIncomingRingLoop() {
-  if (incomingRingAudio) {
-    return;
+  const prefs = getNotificationPrefs()
+  if (prefs.doNotDisturb || !prefs.soundEnabled) {
+    return
   }
-  const audio = new Audio('/audio/TDuy.mp3');
-  audio.loop = true;
+  if (incomingRingAudio) {
+    return
+  }
+  const audio = new Audio('/audio/TDuy.mp3')
+  audio.loop = true
   audio.play().catch(() => {
     if (incomingRingAudio === audio) {
-      incomingRingAudio = null;
+      incomingRingAudio = null
     }
-  });
-  incomingRingAudio = audio;
+  })
+  incomingRingAudio = audio
 }
 
 export function stopIncomingRingLoop() {
   if (!incomingRingAudio) {
-    return;
+    return
   }
-  incomingRingAudio.pause();
-  incomingRingAudio.currentTime = 0;
-  incomingRingAudio = null;
+  incomingRingAudio.pause()
+  incomingRingAudio.currentTime = 0
+  incomingRingAudio = null
 }
 
 export function flashDocumentTitle(message: string) {
-  if (titleFlashInterval) {
-    window.clearInterval(titleFlashInterval);
+  const prefs = getNotificationPrefs()
+  if (prefs.doNotDisturb) {
+    return
+  }
+  if (typeof document === 'undefined') {
+    return
   }
 
-  let isOriginal = false;
-  document.title = message; 
-  
+  if (!titleFlashInterval) {
+    activeBaseTitle = document.title || 'Inbox'
+  } else {
+    window.clearInterval(titleFlashInterval)
+  }
+  if (cleanupFlashListeners) {
+    cleanupFlashListeners()
+    cleanupFlashListeners = null
+  }
+
+  let isOriginal = false
+  document.title = message
+
   titleFlashInterval = window.setInterval(() => {
-    document.title = isOriginal ? message : originalTitle;
-    isOriginal = !isOriginal;
-  }, 1000);
+    document.title = isOriginal ? message : activeBaseTitle
+    isOriginal = !isOriginal
+  }, 1000)
 
   const clearFlash = () => {
     if (titleFlashInterval) {
-      window.clearInterval(titleFlashInterval);
-      titleFlashInterval = null;
+      window.clearInterval(titleFlashInterval)
+      titleFlashInterval = null
     }
-    document.title = originalTitle;
-    window.removeEventListener('focus', clearFlash);
-    window.removeEventListener('mousemove', clearFlash);
-    window.removeEventListener('keydown', clearFlash);
-    window.removeEventListener('click', clearFlash);
-  };
+    document.title = activeBaseTitle
+    window.removeEventListener('focus', clearFlash)
+    window.removeEventListener('mousemove', clearFlash)
+    window.removeEventListener('keydown', clearFlash)
+    window.removeEventListener('click', clearFlash)
+    cleanupFlashListeners = null
+  }
 
-  window.addEventListener('focus', clearFlash);
-  window.addEventListener('mousemove', clearFlash);
-  window.addEventListener('keydown', clearFlash);
-  window.addEventListener('click', clearFlash);
+  window.addEventListener('focus', clearFlash)
+  window.addEventListener('mousemove', clearFlash)
+  window.addEventListener('keydown', clearFlash)
+  window.addEventListener('click', clearFlash)
+  cleanupFlashListeners = clearFlash
 }

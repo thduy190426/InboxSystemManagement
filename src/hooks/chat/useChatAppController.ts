@@ -5,10 +5,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
 import { touchPresence } from '../../services/api/authApi'
 import { extractGroupJoinToken, PENDING_GROUP_JOIN_TOKEN_KEY, readAppRouteFromLocation, toAppPath } from '../../services/core/appRoutes'
-import { getBrowserNotificationPermission, registerWebPushSubscription, requestBrowserNotificationPermission, showBrowserNotification, type BrowserNotificationPermission } from '../../services/core/browserNotifications'
+import {
+  getBrowserNotificationPermission,
+  registerWebPushSubscription,
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+  type BrowserNotificationPermission,
+} from '../../services/core/browserNotifications'
+import {
+  getNotificationPrefs,
+  subscribeNotificationPrefs,
+  updateNotificationPrefs,
+} from '../../services/storage/notificationPrefs'
+import { acceptFriendRequest, declineFriendRequest, fetchFriends } from '../../services/api/contactApi'
 import { createDirectConversation, fetchActiveConversationCall, fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, markConversationDelivered, markConversationRead, requestGroupJoin, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
 import { acceptRealtimeCall, startRealtimeCall } from '../../services/realtime/callRealtime'
-import { fetchNotifications, markAllNotificationsRead, markConversationNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../../services/api/notificationApi'
+import { fetchNotifications, fetchNotificationsPage, markAllNotificationsRead, markConversationNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../../services/api/notificationApi'
 import { disconnectRealtimeSocket, emitTypingStart, emitTypingStop } from '../../services/realtime/realtime'
 import { playAlertSound, flashDocumentTitle, playCallRing } from '../../services/core/alertNotifier'
 import type { AppNotification, AppView, CallHistoryItem, CallSession, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message, TypingUser } from '../../types'
@@ -139,7 +151,25 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [isDetailOpen, setIsDetailOpen] = useState(false)
   const { t } = useTranslation(['chatapp', 'notifications'])
 
-    const { conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, invalidateArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, setNotifications } = useChatData()
+  const {
+    conversations,
+    isConversationsLoading,
+    setConversations,
+    archivedConversations,
+    setArchivedConversations,
+    invalidateArchivedConversations,
+    friends,
+    setFriends,
+    friendRequests,
+    setFriendRequests,
+    notifications,
+    notificationsHasMore,
+    isNotificationsLoading,
+    isNotificationsError,
+    refetchNotifications,
+    setNotifications,
+    setNotificationsHasMore,
+  } = useChatData()
 
   const isLoading = isConversationsLoading
 
@@ -163,21 +193,74 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const locallyDisbandedConversationIdsRef = useRef(new Set<string>())
   const deliveredSyncKeysRef = useRef(new Set<string>())
   const notifiedNotificationIdsRef = useRef(new Set<string>())
+  const hasSeededNotificationsRef = useRef(false)
   const recentBrowserNotificationKeysRef = useRef(new Set<string>())
   const hasSyncedWebPushRef = useRef(false)
   const hasHandledGroupInviteRef = useRef(false)
+  const [isLoadingMoreNotifications, setIsLoadingMoreNotifications] = useState(false)
+
+  useEffect(() => {
+    hasSeededNotificationsRef.current = false
+    notifiedNotificationIdsRef.current.clear()
+    hasSyncedWebPushRef.current = false
+  }, [currentUser?.id])
+
+  useEffect(() => {
+    if (hasSeededNotificationsRef.current) return
+    if (isNotificationsLoading) return
+    hasSeededNotificationsRef.current = true
+    notifications.forEach((n) => {
+      notifiedNotificationIdsRef.current.add(n.id)
+    })
+  }, [isNotificationsLoading, notifications])
 
   useEffect(() => {
     activeIdRef.current = activeId
   }, [activeId])
 
   useEffect(() => {
-    if (browserNotificationPermission !== 'granted' || hasSyncedWebPushRef.current) {
-      return
+    if (!('permissions' in navigator) || !navigator.permissions?.query) return
+    let mounted = true
+    let permStatus: PermissionStatus | null = null
+    const syncPermission = () => {
+      setBrowserNotificationPermission(getBrowserNotificationPermission())
     }
+    navigator.permissions
+      .query({ name: 'notifications' as PermissionName })
+      .then((status) => {
+        if (!mounted) return
+        permStatus = status
+        status.addEventListener('change', syncPermission)
+      })
+      .catch(() => undefined)
+    return () => {
+      mounted = false
+      if (permStatus) {
+        permStatus.removeEventListener('change', syncPermission)
+      }
+    }
+  }, [])
 
-    hasSyncedWebPushRef.current = true
-    registerWebPushSubscription().catch(() => undefined)
+  useEffect(() => {
+    const syncPush = () => {
+      const prefs = getNotificationPrefs()
+      if (browserNotificationPermission !== 'granted' || !prefs.webPushEnabled) {
+        return
+      }
+      if (hasSyncedWebPushRef.current) return
+      hasSyncedWebPushRef.current = true
+      registerWebPushSubscription().catch(() => {
+        hasSyncedWebPushRef.current = false
+      })
+    }
+    syncPush()
+    return subscribeNotificationPrefs((prefs) => {
+      if (!prefs.webPushEnabled) {
+        hasSyncedWebPushRef.current = false
+      } else {
+        syncPush()
+      }
+    })
   }, [browserNotificationPermission])
 
   useEffect(() => {
@@ -335,11 +418,35 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     return document.visibilityState === 'hidden' || activeIdRef.current !== conversationId
   }
 
+  function isConversationNotificationSuppressed(conversation?: Conversation | null) {
+    if (!conversation) return false
+    if (
+      conversation.blocked ||
+      conversation.restricted ||
+      conversation.messageRequestStatus === 'pending'
+    ) {
+      return true
+    }
+    if (conversation.muted) {
+      if (!conversation.mutedUntil) return true
+      const untilMs = new Date(conversation.mutedUntil).getTime()
+      if (!Number.isNaN(untilMs) && untilMs > Date.now()) {
+        return true
+      }
+    }
+    return false
+  }
+
   function showDedupedBrowserNotification(
     key: string,
     title: string,
     payload: { body?: string; url?: string; requireInteraction?: boolean; silent?: boolean } = {},
   ) {
+    const prefs = getNotificationPrefs()
+    if (prefs.doNotDisturb) {
+      return
+    }
+
     if (recentBrowserNotificationKeysRef.current.has(key)) {
       return
     }
@@ -349,16 +456,37 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       recentBrowserNotificationKeysRef.current.delete(key)
     }, 4500)
 
-    if (key.startsWith('call:')) {
-      playCallRing()
-      flashDocumentTitle(`(1) ${title}`)
-    } else {
-      playAlertSound()
-      flashDocumentTitle(`(1) ${title}`)
+    if (prefs.soundEnabled) {
+      if (key.startsWith('call:')) {
+        playCallRing()
+      } else {
+        playAlertSound()
+      }
     }
+
+    flashDocumentTitle(`(1) ${title}`)
+
+    // Avoid duplicate desktop popups: when tab is backgrounded and Service Worker Web Push
+    // is registered for this device, SW handles OS notification delivery.
+    const swHandlesBackground =
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden' &&
+      prefs.webPushEnabled &&
+      hasSyncedWebPushRef.current &&
+      !key.startsWith('call:')
+
+    if (swHandlesBackground) {
+      return
+    }
+
+    const safeBody = prefs.hidePreviewOnLockScreen
+      ? t('notifications:hiddenPreviewBody', { defaultValue: 'Bạn có thông báo mới' })
+      : payload.body
 
     showBrowserNotification(title, {
       ...payload,
+      body: safeBody,
+      silent: !prefs.soundEnabled || payload.silent,
       tag: key,
     })
   }
@@ -370,7 +498,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
     const conversation = nextConversations.find((item) => item.id === conversationId)
 
-    if (!conversation || conversation.unread === 0) {
+    if (!conversation || conversation.unread === 0 || isConversationNotificationSuppressed(conversation)) {
       return
     }
 
@@ -382,6 +510,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   }
 
   function notifyAppNotifications(nextNotifications: AppNotification[]) {
+    if (!hasSeededNotificationsRef.current) {
+      hasSeededNotificationsRef.current = true
+      nextNotifications.forEach((n) => notifiedNotificationIdsRef.current.add(n.id))
+      return
+    }
+
     nextNotifications.forEach((notification) => {
       if (notification.readAt || notifiedNotificationIdsRef.current.has(notification.id)) {
         return
@@ -389,8 +523,14 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
       notifiedNotificationIdsRef.current.add(notification.id)
 
-      if (notification.conversationId && !canNotifyConversation(notification.conversationId)) {
-        return
+      if (notification.conversationId) {
+        if (!canNotifyConversation(notification.conversationId)) {
+          return
+        }
+        const conv = conversationsRef.current.find((c) => c.id === notification.conversationId)
+        if (isConversationNotificationSuppressed(conv)) {
+          return
+        }
       }
 
       showDedupedBrowserNotification(`notification:${notification.id}`, notification.title, {
@@ -584,6 +724,62 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     return () => {
       window.removeEventListener('popstate', handleLocationChange)
       window.removeEventListener('hashchange', handleLocationChange)
+    }
+  }, [])
+
+  const swNavHandlersRef = useRef({
+    openConversation: (conversationId: string) => {
+      handleSelectConversation(conversationId)
+    },
+    openConversationMessage: (conversationId: string, messageId: string) => {
+      handleSelectConversationMessage(conversationId, messageId)
+    },
+  })
+  swNavHandlersRef.current = {
+    openConversation: handleSelectConversation,
+    openConversationMessage: handleSelectConversationMessage,
+  }
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return
+    }
+
+    function handleSwMessage(event: MessageEvent) {
+      const data = event.data as
+        | {
+            type?: string
+            url?: string | null
+            conversationId?: string | null
+            messageId?: string | null
+          }
+        | undefined
+      if (!data || data.type !== 'NOTIFICATION_CLICK') {
+        return
+      }
+
+      if (data.conversationId && data.messageId) {
+        swNavHandlersRef.current.openConversationMessage(
+          String(data.conversationId),
+          String(data.messageId),
+        )
+        return
+      }
+
+      if (data.conversationId) {
+        swNavHandlersRef.current.openConversation(String(data.conversationId))
+        return
+      }
+
+      if (typeof data.url === 'string' && data.url.startsWith('/')) {
+        window.history.pushState(null, '', data.url)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }
+    }
+
+    navigator.serviceWorker.addEventListener('message', handleSwMessage)
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage)
     }
   }, [])
 
@@ -1029,10 +1225,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     setBrowserNotificationPermission(permission)
 
     if (permission === 'granted') {
+      updateNotificationPrefs({ webPushEnabled: true })
       const pushResult = await registerWebPushSubscription().catch(() => ({
         enabled: false,
         reason: 'register-failed' as const,
       }))
+      hasSyncedWebPushRef.current = pushResult.enabled
 
       showBrowserNotification(t('browserNotificationTitle'), {
         body: t('browserNotificationBody'),
@@ -1042,18 +1240,23 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
       if (!pushResult.enabled && pushResult.reason === 'missing-vapid') {
         pushToast(t('pushMissingVapid'))
-      }
-
-      if (!pushResult.enabled && pushResult.reason === 'register-failed') {
+      } else if (!pushResult.enabled && pushResult.reason === 'ios-install-required') {
+        pushToast(
+          t('notifications:iosInstallRequired', {
+            defaultValue: 'Trên iPhone/iPad, hãy thêm ứng dụng vào Màn hình chính để bật thông báo đẩy!',
+          }),
+        )
+      } else if (!pushResult.enabled && pushResult.reason === 'register-failed') {
         pushToast(t('pushRegisterFailed'))
       }
 
-      return
+      return { granted: true, pushEnabled: pushResult.enabled, reason: pushResult.reason }
     }
 
     if (permission === 'denied') {
       pushToast(t('browserNotificationDenied'))
     }
+    return { granted: false, pushEnabled: false, reason: permission }
   }
 
   function handleChangeView(view: AppView) {
@@ -1159,27 +1362,111 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     window.history.pushState(null, '', toAppPath({ view: 'chat', conversationId }))
   }
 
-  async function handleOpenNotification(notification: AppNotification) {
-    try {
-      await markNotificationRead(notification.id)
+  function handleOpenNotification(notification: AppNotification) {
+    if (!notification.readAt) {
+      const readAt = new Date().toISOString()
       setNotifications((current: AppNotification[] = []) =>
         current.map((item) =>
           item.id === notification.id
-            ? {
-              ...item,
-              readAt: item.readAt || new Date().toISOString(),
-            }
+            ? { ...item, readAt: item.readAt || readAt }
             : item,
         ),
       )
-    } catch {
+      markNotificationRead(notification.id).catch(() => undefined)
+    }
 
+    if (notification.conversationId && notification.messageId) {
+      handleSelectConversationMessage(notification.conversationId, notification.messageId)
+      return
     }
 
     if (notification.conversationId) {
       handleSelectConversation(notification.conversationId)
-    } else if (notification.type === 'contact_request') {
+      return
+    }
+
+    if (notification.type === 'contact_request') {
       handleOpenContacts()
+      return
+    }
+
+    if (
+      notification.actor?.id &&
+      (notification.type === 'contact_accepted' ||
+        notification.type === 'reaction' ||
+        notification.type === 'story_reaction' ||
+        notification.type === 'system')
+    ) {
+      const url = `${window.location.pathname}?profile=${encodeURIComponent(notification.actor.id)}`
+      window.history.pushState(null, '', url)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }
+  }
+
+  async function handleMarkSingleNotificationRead(notificationId: string) {
+    try {
+      const readAt = new Date().toISOString()
+      setNotifications((current: AppNotification[] = []) =>
+        current.map((item) =>
+          item.id === notificationId
+            ? { ...item, readAt: item.readAt || readAt }
+            : item,
+        ),
+      )
+      await markNotificationRead(notificationId)
+    } catch {
+      fetchNotifications().then(setNotifications).catch(() => undefined)
+    }
+  }
+
+  async function handleLoadMoreNotifications() {
+    if (isLoadingMoreNotifications || !notificationsHasMore) return
+    try {
+      setIsLoadingMoreNotifications(true)
+      const nextPage = await fetchNotificationsPage(50, notifications.length)
+      setNotifications((current: AppNotification[] = []) => {
+        const existingIds = new Set(current.map((item) => item.id))
+        const fresh = nextPage.notifications.filter((item) => !existingIds.has(item.id))
+        return [...current, ...fresh]
+      })
+      setNotificationsHasMore(Boolean(nextPage.hasMore))
+    } catch {
+      pushToast(t('notifications:loadError', { defaultValue: 'Không thể tải thêm thông báo!' }), 'error')
+    } finally {
+      setIsLoadingMoreNotifications(false)
+    }
+  }
+
+  async function handleAcceptFriendRequestFromNotification(contactId: string) {
+    try {
+      const res = await acceptFriendRequest(contactId)
+      await handleAcceptedFriend(res.conversationId)
+      const [nextFriends, nextNotifs] = await Promise.all([
+        fetchFriends(),
+        fetchNotifications(),
+      ])
+      setFriends(nextFriends)
+      setNotifications(nextNotifs)
+      setFriendRequests((current: ContactUser[] = []) =>
+        current.filter((item) => String(item.contactId) !== String(contactId)),
+      )
+      pushToast(t('notifications:friendRequestAccepted', { defaultValue: 'Đã chấp nhận lời mời kết bạn!' }), 'info')
+    } catch (error) {
+      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn!' })), 'error')
+    }
+  }
+
+  async function handleDeclineFriendRequestFromNotification(contactId: string) {
+    try {
+      await declineFriendRequest(contactId)
+      setFriendRequests((current: ContactUser[] = []) =>
+        current.filter((item) => String(item.contactId) !== String(contactId)),
+      )
+      const nextNotifs = await fetchNotifications()
+      setNotifications(nextNotifs)
+      pushToast(t('notifications:friendRequestDeclined', { defaultValue: 'Đã từ chối lời mời kết bạn.' }), 'info')
+    } catch (error) {
+      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn!' })), 'error')
     }
   }
 
@@ -1295,6 +1582,16 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   function handleOpenPinnedMessage(messageId: string) {
     setActiveView('chat')
     handleJumpToMessage(messageId).catch(() => {
+      setFocusedMessageId('')
+      window.requestAnimationFrame(() => {
+        setFocusedMessageId(messageId)
+      })
+    })
+  }
+
+  function handleSelectConversationMessage(conversationId: string, messageId: string) {
+    handleSelectConversation(conversationId)
+    handleJumpToMessage(messageId, conversationId).catch(() => {
       setFocusedMessageId('')
       window.requestAnimationFrame(() => {
         setFocusedMessageId(messageId)
@@ -1527,7 +1824,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     activeView, setActiveView, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
     draft, setDraft, replyingTo, setReplyingTo, focusedMessageId, setFocusedMessageId,
     isSidebarOpen, setIsSidebarOpen, inboxWidth, setInboxWidth, isResizing, setIsResizing, isInboxOpen, setIsInboxOpen, isDetailOpen, setIsDetailOpen,
-    conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, setNotifications,
+    conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, notificationsHasMore, isNotificationsLoading, isNotificationsError, refetchNotifications, isLoadingMoreNotifications, setNotifications,
     profileContactToOpen, setProfileContactToOpen, isProfileClosing, setIsProfileClosing, browserNotificationPermission, setBrowserNotificationPermission,
     membersByConversation, groupInviteTokensByConversation, groupJoinRequestsByConversation, messagesByConversation,
     messagePaginationByConversation, isSending, isCreatingGroup, setIsCreatingGroup, isUploadingAttachment, busyMessageId, busyConversationAction, confirmDialog, setConfirmDialog, isConfirming,
@@ -1535,7 +1832,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
     activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
     isLoading, notificationBadgeCount,
-    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleStartCall, handleStartDirectCall, handleLogout, handleResizerMouseDown, pushToast,
+    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage,

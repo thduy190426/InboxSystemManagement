@@ -15,6 +15,10 @@ type RequestsResponse = {
   requests: ContactUser[]
 }
 
+type BlockedUsersResponse = {
+  blocked: ContactUser[]
+}
+
 type FriendsResponse = {
   friends: ContactUser[]
 }
@@ -51,6 +55,18 @@ export async function fetchIncomingRequests() {
   const response = await request<RequestsResponse>('/contacts/requests')
 
   return response.requests
+}
+
+export async function fetchOutgoingRequests() {
+  const response = await request<RequestsResponse>('/contacts/requests/outgoing')
+
+  return response.requests
+}
+
+export async function fetchBlockedUsers() {
+  const response = await request<BlockedUsersResponse>('/contacts/blocked')
+
+  return response.blocked
 }
 
 export async function fetchFriends() {

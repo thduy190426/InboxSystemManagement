@@ -670,7 +670,13 @@ export function useConversationActions({
 
       setConversations(nextConversations)
       setFriends(nextFriends)
-      void response
+      pushToast(
+        response?.message ||
+          (nickname.trim()
+            ? t('aliasSaved', { defaultValue: 'Đã cập nhật biệt danh!' })
+            : t('aliasRemoved', { defaultValue: 'Đã xóa biệt danh!' })),
+        'info',
+      )
     } catch (error) {
       setErrorMessage(getErrorMessage(error, t('nicknameErr')))
     } finally {
@@ -703,21 +709,27 @@ export function useConversationActions({
   }
 
   async function handleStartDirectMessage(user: Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>) {
-    const conversation = await createDirectConversation(user.id)
+    try {
+      const conversation = await createDirectConversation(user.id)
 
-    setConversations((current: Conversation[] = []) => [
-      conversation,
-      ...current.filter((item) => item.id !== conversation.id),
-    ])
-    setConversationFilter('all')
-    setActiveView('chat')
-    handleSelectConversation(conversation.id)
-    pushToast(
-      conversation.friendshipStatus === 'accepted'
-        ? t('dmOpened')
-        : t('dmOpenedHidden'),
-      'info',
-    )
+      setConversations((current: Conversation[] = []) => [
+        conversation,
+        ...current.filter((item) => item.id !== conversation.id),
+      ])
+      setConversationFilter('all')
+      setActiveView('chat')
+      handleSelectConversation(conversation.id)
+      pushToast(
+        conversation.friendshipStatus === 'accepted'
+          ? t('dmOpened')
+          : t('dmOpenedHidden'),
+        'info',
+      )
+      return true
+    } catch (error) {
+      pushToast(getErrorMessage(error, t('openChatErr')), 'error')
+      return false
+    }
   }
 
   return {

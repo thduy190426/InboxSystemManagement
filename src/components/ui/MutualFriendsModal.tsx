@@ -1,6 +1,6 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { X, Search, Users, MessageCircle, IdCard, Loader2 } from 'lucide-react'
+import { X, Search, Users, MessageCircle, IdCard, Loader2, AlertCircle, RotateCw } from 'lucide-react'
 import { fetchMutualFriends } from '../../services/api/contactApi'
 import type { ContactUser, MutualFriendDetail } from '../../types'
 import { AvatarFallback } from './AvatarFallback'
@@ -32,35 +32,54 @@ export function MutualFriendsModal({
   const { t } = useTranslation('panels')
   const [friends, setFriends] = useState<MutualFriendDetail[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [query, setQuery] = useState('')
+  const [reloadToken, setReloadToken] = useState(0)
+
+  const handleRetry = useCallback(() => {
+    if (targetUserId) {
+      mutualCache.delete(targetUserId)
+    }
+    setReloadToken((n) => n + 1)
+  }, [targetUserId])
 
   useEffect(() => {
     if (!isOpen || !targetUserId) {
       setQuery('')
+      setLoadError('')
       return
     }
 
     const cached = mutualCache.get(targetUserId)
     if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
       setFriends(cached.data)
+      setLoadError('')
       setLoading(false)
       return
     }
 
     let isMounted = true
     setLoading(true)
+    setLoadError('')
 
     fetchMutualFriends(targetUserId)
       .then((res) => {
         if (isMounted) {
           const list = res?.mutualFriends || []
           setFriends(list)
+          setLoadError('')
           mutualCache.set(targetUserId, { data: list, timestamp: Date.now() })
         }
       })
       .catch((err) => {
-        console.error('Failed to load mutual friends:', err)
-        if (isMounted) setFriends([])
+        if (isMounted) {
+          setFriends([])
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : t('mutualFriendsLoadErr', { defaultValue: 'Không thể tải danh sách bạn chung!' }),
+          )
+        }
       })
       .finally(() => {
         if (isMounted) setLoading(false)
@@ -69,7 +88,7 @@ export function MutualFriendsModal({
     return () => {
       isMounted = false
     }
-  }, [isOpen, targetUserId])
+  }, [isOpen, targetUserId, reloadToken, t])
 
   useEffect(() => {
     if (!isOpen) return
@@ -92,47 +111,35 @@ export function MutualFriendsModal({
 
   if (!isOpen) return null
 
+  const toContactUser = (friend: MutualFriendDetail): ContactUser => ({
+    id: friend.id,
+    userId: friend.userId,
+    fullName: friend.fullName,
+    handle: friend.handle,
+    email: '',
+    phone: null,
+    avatarUrl: friend.avatarUrl,
+    bio: friend.bio || null,
+    statusMessage: friend.statusMessage || null,
+    presence: friend.presence,
+    friendshipStatus: 'accepted',
+    requestDirection: null,
+    contactId: null,
+    createdAt: friend.createdAt,
+    contactCreatedAt: friend.friendSince,
+  })
+
   const handleUserMessage = (friend: MutualFriendDetail) => {
     if (onMessage) {
-      const contactUser: ContactUser = {
-        id: friend.id,
-        userId: friend.userId,
-        fullName: friend.fullName,
-        handle: friend.handle,
-        email: '',
-        phone: null,
-        avatarUrl: friend.avatarUrl,
-        bio: friend.bio || null,
-        statusMessage: friend.statusMessage || null,
-        presence: friend.presence,
-        friendshipStatus: 'accepted',
-        requestDirection: null,
-        contactId: null,
-      }
       onClose()
-      onMessage(contactUser)
+      onMessage(toContactUser(friend))
     }
   }
 
   const handleUserProfile = (friend: MutualFriendDetail) => {
     if (onProfile) {
-      const contactUser: ContactUser = {
-        id: friend.id,
-        userId: friend.userId,
-        fullName: friend.fullName,
-        handle: friend.handle,
-        email: '',
-        phone: null,
-        avatarUrl: friend.avatarUrl,
-        bio: friend.bio || null,
-        statusMessage: friend.statusMessage || null,
-        presence: friend.presence,
-        friendshipStatus: 'accepted',
-        requestDirection: null,
-        contactId: null,
-      }
       onClose()
-      onProfile(contactUser)
+      onProfile(toContactUser(friend))
     }
   }
 
@@ -171,6 +178,7 @@ export function MutualFriendsModal({
             </div>
           </div>
           <button
+            aria-label={t('closeBtn', { defaultValue: 'Đóng' })}
             className="mf-close-btn"
             onClick={onClose}
             title={t('closeBtn', { defaultValue: 'Đóng' })}
@@ -184,6 +192,9 @@ export function MutualFriendsModal({
           <div className="mf-search-bar">
             <Search size={15} className="mf-search-icon" />
             <input
+              aria-label={t('searchMutualFriendsPlaceholder', {
+                defaultValue: 'Tìm kiếm bạn chung...',
+              })}
               type="text"
               className="mf-search-input"
               placeholder={t('searchMutualFriendsPlaceholder', {
@@ -194,6 +205,7 @@ export function MutualFriendsModal({
             />
             {query && (
               <button
+                aria-label={t('clearSearchBtn', { defaultValue: 'Xóa tìm kiếm' })}
                 type="button"
                 className="mf-search-clear"
                 onClick={() => setQuery('')}
@@ -209,6 +221,19 @@ export function MutualFriendsModal({
             <div className="mf-loading-state">
               <Loader2 size={24} className="mf-spinner" />
               <span>{t('loadingMutualFriends', { defaultValue: 'Đang tải danh sách bạn chung...' })}</span>
+            </div>
+          ) : loadError ? (
+            <div className="mf-empty-state" role="alert">
+              <AlertCircle size={32} className="mf-empty-icon" />
+              <span>{loadError}</span>
+              <button
+                className="mf-action-btn mf-action-btn--primary"
+                onClick={handleRetry}
+                type="button"
+              >
+                <RotateCw size={14} />
+                <span>{t('retryBtn', { defaultValue: 'Thử lại' })}</span>
+              </button>
             </div>
           ) : filteredFriends.length === 0 ? (
             <div className="mf-empty-state">
@@ -244,6 +269,7 @@ export function MutualFriendsModal({
                     <div className="mf-item-actions">
                       {onProfile && (
                         <button
+                          aria-label={`${t('profileBtn', { defaultValue: 'Hồ sơ' })}: ${friend.fullName}`}
                           type="button"
                           className="mf-action-btn mf-action-btn--ghost"
                           onClick={() => handleUserProfile(friend)}
@@ -254,6 +280,7 @@ export function MutualFriendsModal({
                       )}
                       {onMessage && (
                         <button
+                          aria-label={`${t('messageBtn', { defaultValue: 'Nhắn tin' })}: ${friend.fullName}`}
                           type="button"
                           className="mf-action-btn mf-action-btn--primary"
                           onClick={() => handleUserMessage(friend)}

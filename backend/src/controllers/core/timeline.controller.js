@@ -11,6 +11,8 @@ const {
 } = require('../../services/platformSettings.service')
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const { emitToUsers } = require('../../realtime/socket')
+const { sendWebPushToUsers } = require('../../services/push.service')
 const logger = require('../../utils/logger')
 
 const VALID_POST_PRIVACIES = new Set(['public', 'friends', 'only_me'])
@@ -540,6 +542,35 @@ exports.togglePostReaction = async (req, res, next) => {
         [postId, userId, reactionType],
       )
       await pool.query('UPDATE profile_posts SET likes_count = likes_count + 1 WHERE id = ?', [postId])
+
+      const authorId = Number(rows[0].user_id)
+      if (authorId && authorId !== userId) {
+        try {
+          const [authorRows] = await pool.query('SELECT public_id FROM users WHERE id = ? LIMIT 1', [authorId])
+          const authorPublicId = authorRows[0]?.public_id
+          const actorName = req.user.display_name || req.user.full_name
+          const notifTitle = `${actorName} đã thích bài viết của bạn!`.slice(0, 160)
+          const notifBody = String(rows[0].content || '').slice(0, 140)
+          await pool.execute(
+            `INSERT INTO notifications (user_id, actor_id, type, title, body)
+             VALUES (?, ?, 'reaction', ?, ?)`,
+            [authorId, userId, notifTitle, notifBody],
+          )
+          emitToUsers([authorId], 'notifications:changed', {
+            eventType: 'post_reaction',
+            actorUserId: String(userId),
+          })
+          sendWebPushToUsers([authorId], {
+            type: 'reaction',
+            title: notifTitle,
+            body: notifBody || '❤️',
+            tag: `post-like:${postId}:${userId}`,
+            url: authorPublicId ? `/?profile=${encodeURIComponent(authorPublicId)}` : '/profile',
+          }).catch(() => undefined)
+        } catch {
+          // Non-fatal
+        }
+      }
     }
 
     const post = await fetchSingleHydratedPost(postId)
@@ -582,6 +613,36 @@ exports.addPostComment = async (req, res, next) => {
       [commentId, postId, userId, mod.text],
     )
     await pool.query('UPDATE profile_posts SET comments_count = comments_count + 1 WHERE id = ?', [postId])
+
+    const authorId = Number(rows[0].user_id)
+    if (authorId && authorId !== userId) {
+      try {
+        const [authorRows] = await pool.query('SELECT public_id FROM users WHERE id = ? LIMIT 1', [authorId])
+        const authorPublicId = authorRows[0]?.public_id
+        const actorName = req.user.display_name || req.user.full_name
+        const notifTitle = `${actorName} đã bình luận bài viết của bạn!`.slice(0, 160)
+        const notifBody = mod.text.slice(0, 200)
+        await pool.execute(
+          `INSERT INTO notifications (user_id, actor_id, type, title, body)
+           VALUES (?, ?, 'system', ?, ?)`,
+          [authorId, userId, notifTitle, notifBody],
+        )
+        emitToUsers([authorId], 'notifications:changed', {
+          eventType: 'post_comment',
+          actorUserId: String(userId),
+        })
+        sendWebPushToUsers([authorId], {
+          type: 'system',
+          title: notifTitle,
+          body: notifBody,
+          tag: `post-comment:${postId}`,
+          renotify: true,
+          url: authorPublicId ? `/?profile=${encodeURIComponent(authorPublicId)}` : '/profile',
+        }).catch(() => undefined)
+      } catch {
+        // Non-fatal
+      }
+    }
 
     const [commentRows] = await pool.query(
       `SELECT pc.id, pc.post_id, pc.content, pc.created_at, pc.updated_at,

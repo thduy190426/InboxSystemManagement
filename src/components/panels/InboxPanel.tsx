@@ -34,7 +34,7 @@ type InboxPanelProps = {
     memberIds: string[]
     avatar?: File | null
   }) => Promise<void> | void
-  onStartDirectMessage: (user: DirectMessageUser) => Promise<void> | void
+  onStartDirectMessage: (user: DirectMessageUser) => Promise<boolean | void> | void
   onFilterChange: (filter: ConversationFilter) => void
   onClosePanel?: () => void
   onDeleteConversation: (conversationId: string) => void
@@ -44,6 +44,7 @@ type InboxPanelProps = {
   onToggleMarkUnread?: (conversationId: string) => void
   onQueryChange: (query: string) => void
   onSelectConversation: (conversationId: string) => void
+  onSelectMessageFromSearch?: (conversationId: string, messageId: string) => Promise<void> | void
   onTogglePinConversation: (conversationId: string, pinned: boolean) => void
   onResizeStart?: (e: React.MouseEvent) => void
   pushToast?: (text: string, tone?: 'info' | 'error') => void
@@ -96,6 +97,28 @@ function formatConversationLastTime(conversation: Conversation) {
   }).format(sentAt).replace(/-/g, '/')
 }
 
+function HighlightText({ text, query }: { text: string; query: string }) {
+  const trimmed = query.trim()
+  if (!text || trimmed.length < 2) {
+    return <>{text}</>
+  }
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  return (
+    <>
+      {parts.map((part, index) =>
+        index % 2 === 1 ? (
+          <mark className="global-search-highlight" key={index}>
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  )
+}
+
 export function InboxPanel({
   activeConversation,
   activeFilter,
@@ -119,6 +142,7 @@ export function InboxPanel({
   onToggleMarkUnread,
   onQueryChange,
   onSelectConversation,
+  onSelectMessageFromSearch,
   onTogglePinConversation,
   pushToast,
 }: InboxPanelProps) {
@@ -168,6 +192,62 @@ export function InboxPanel({
   )
 
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchFieldRef = useRef<HTMLLabelElement>(null)
+  const globalSearchPanelRef = useRef<HTMLElement>(null)
+  const [activeSearchIndex, setActiveSearchIndex] = useState(-1)
+
+  const openMessageFromSearch = (conversationId: string, messageId: string) => {
+    setIsGlobalSearchOpen(false)
+    if (onSelectMessageFromSearch) {
+      void onSelectMessageFromSearch(conversationId, messageId)
+    } else {
+      onSelectConversation(conversationId)
+    }
+  }
+
+  const openUserFromSearch = async (user: NonNullable<GlobalSearchResponse['users']>[number]) => {
+    const directConversation = conversations.find(
+      (conversation) =>
+        conversation.type === 'direct' &&
+        Boolean(user.contactId) &&
+        conversation.contactId === user.contactId,
+    )
+
+    if (directConversation) {
+      openConversationFromSearch(directConversation.id)
+      return
+    }
+
+    setIsGlobalSearchOpen(false)
+    try {
+      await onStartDirectMessage(user)
+    } catch {
+      pushToast?.(t('openChatErr'), 'error')
+    }
+  }
+
+  const flatGlobalSearchActions = useMemo(() => {
+    if (!globalResults) return [] as Array<{ disabled?: boolean; run: () => void }>
+    const convItems = globalResults.conversations.map((conversation) => ({
+      disabled: false,
+      run: () => openConversationFromSearch(conversation.id),
+    }))
+    const msgItems = globalResults.messages.map((message) => ({
+      disabled: false,
+      run: () => openMessageFromSearch(message.conversationId, message.id),
+    }))
+    const userItems = globalResults.users.map((user) => ({
+      disabled: user.friendshipStatus === 'blocked',
+      run: () => {
+        void openUserFromSearch(user)
+      },
+    }))
+    return [...convItems, ...msgItems, ...userItems]
+  }, [globalResults, conversations])
+
+  useEffect(() => {
+    setActiveSearchIndex(-1)
+  }, [globalResults, isGlobalSearchOpen])
 
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
@@ -181,6 +261,22 @@ export function InboxPanel({
     }
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [isGlobalSearchOpen])
+
+  useEffect(() => {
+    if (!isGlobalSearchOpen) return
+    function handleOutsideClick(event: MouseEvent) {
+      const target = event.target as Node
+      if (
+        searchFieldRef.current?.contains(target) ||
+        globalSearchPanelRef.current?.contains(target)
+      ) {
+        return
+      }
+      setIsGlobalSearchOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
   }, [isGlobalSearchOpen])
 
   function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
@@ -461,15 +557,47 @@ export function InboxPanel({
         </div>
       </header>
 
-      <label className="search-field" data-tour="inbox-search-filter">
+      <label className="search-field" data-tour="inbox-search-filter" ref={searchFieldRef}>
         <Search size={18} />
         <input
           ref={searchInputRef}
+          aria-controls="global-search-panel"
+          aria-expanded={isGlobalSearchOpen}
           aria-label={t('searchConvLabel')}
           onChange={handleQueryChange}
           onFocus={() => {
             if (query.trim().length >= 2) {
               setIsGlobalSearchOpen(true)
+            }
+          }}
+          onKeyDown={(e) => {
+            if (!isGlobalSearchOpen || flatGlobalSearchActions.length === 0) return
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setActiveSearchIndex((prev) => {
+                let next = prev
+                for (let i = 0; i < flatGlobalSearchActions.length; i += 1) {
+                  next = (next + 1) % flatGlobalSearchActions.length
+                  if (!flatGlobalSearchActions[next]?.disabled) return next
+                }
+                return prev
+              })
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setActiveSearchIndex((prev) => {
+                let next = prev <= 0 ? flatGlobalSearchActions.length - 1 : prev - 1
+                for (let i = 0; i < flatGlobalSearchActions.length; i += 1) {
+                  if (!flatGlobalSearchActions[next]?.disabled) return next
+                  next = next <= 0 ? flatGlobalSearchActions.length - 1 : next - 1
+                }
+                return prev
+              })
+            } else if (e.key === 'Enter' && activeSearchIndex >= 0) {
+              const targetItem = flatGlobalSearchActions[activeSearchIndex]
+              if (targetItem && !targetItem.disabled) {
+                e.preventDefault()
+                targetItem.run()
+              }
             }
           }}
           placeholder={t('searchPlaceholder')}
@@ -488,10 +616,21 @@ export function InboxPanel({
       />
 
       {isGlobalSearchOpen ? (
-        <section className="global-search-panel" aria-label={t('globalSearchTitle')}>
+        <section
+          aria-label={t('globalSearchTitle')}
+          aria-live="polite"
+          className="global-search-panel"
+          id="global-search-panel"
+          ref={globalSearchPanelRef}
+        >
           <header>
             <strong>{t('globalSearchHeader')}</strong>
-            <button onClick={() => setIsGlobalSearchOpen(false)} title={t('closeBtn')} type="button">
+            <button
+              aria-label={t('closeBtn')}
+              onClick={() => setIsGlobalSearchOpen(false)}
+              title={t('closeBtn')}
+              type="button"
+            >
               <X size={16} />
             </button>
           </header>
@@ -512,16 +651,25 @@ export function InboxPanel({
           {globalResults?.conversations.length ? (
             <div className="global-search-section">
               <span>{t('tabConversations')}</span>
-              {globalResults.conversations.map((conversation) => (
+              {globalResults.conversations.map((conversation, idx) => (
                 <button
+                  className={activeSearchIndex === idx ? 'is-kbd-active' : ''}
                   key={conversation.id}
                   onClick={() => openConversationFromSearch(conversation.id)}
                   type="button"
                 >
                   <AvatarFallback name={getResolvedConversationName(conversation)} src={conversation.avatar} />
                   <span>
-                    <strong>{getResolvedConversationName(conversation)}</strong>
-                    <small>{conversation.lastMessage || conversation.time}</small>
+                    <strong>
+                      <HighlightText query={query} text={getResolvedConversationName(conversation)} />
+                    </strong>
+                    <small>
+                      {conversation.lastMessage ? (
+                        <HighlightText query={query} text={conversation.lastMessage} />
+                      ) : (
+                        conversation.time
+                      )}
+                    </small>
                   </span>
                   <MessageSquare size={16} />
                 </button>
@@ -532,57 +680,77 @@ export function InboxPanel({
           {globalResults?.messages.length ? (
             <div className="global-search-section">
               <span>{t('tabMessages')}</span>
-              {globalResults.messages.map((message) => (
-                <button
-                  key={message.id}
-                  onClick={() => openConversationFromSearch(message.conversationId)}
-                  type="button"
-                >
-                  <MessageSquare size={18} />
-                  <span>
-                    <strong>{message.text || t('attachmentMsg')}</strong>
-                    <small>
-                      {message.conversationName} - {message.senderName}
-                      {message.time ? ` - ${message.time}` : ''}
-                    </small>
-                  </span>
-                </button>
-              ))}
+              {globalResults.messages.map((message, idx) => {
+                const flatIndex = (globalResults.conversations.length || 0) + idx
+                return (
+                  <button
+                    className={activeSearchIndex === flatIndex ? 'is-kbd-active' : ''}
+                    key={message.id}
+                    onClick={() => openMessageFromSearch(message.conversationId, message.id)}
+                    type="button"
+                  >
+                    <MessageSquare size={18} />
+                    <span>
+                      <strong>
+                        {message.text ? (
+                          <HighlightText query={query} text={message.text} />
+                        ) : (
+                          t('attachmentMsg')
+                        )}
+                      </strong>
+                      <small>
+                        {message.conversationName} - {message.senderName}
+                        {message.time ? ` - ${message.time}` : ''}
+                      </small>
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           ) : null}
 
           {globalResults?.users.length ? (
             <div className="global-search-section">
               <span>{t('tabUsers')}</span>
-              {globalResults.users.map((user) => (
-                <button
-                  disabled={user.friendshipStatus === 'blocked'}
-                  key={user.id}
-                  onClick={() => {
-                    const directConversation = conversations.find(
-                      (conversation) =>
-                        conversation.type === 'direct' &&
-                        Boolean(user.contactId) &&
-                        conversation.contactId === user.contactId,
-                    )
+              {globalResults.users.map((user, idx) => {
+                const flatIndex =
+                  (globalResults.conversations.length || 0) +
+                  (globalResults.messages.length || 0) +
+                  idx
+                const subtitle = user.handle ? `@${user.handle}` : user.email || ''
+                return (
+                  <button
+                    className={activeSearchIndex === flatIndex ? 'is-kbd-active' : ''}
+                    disabled={user.friendshipStatus === 'blocked'}
+                    key={user.id}
+                    onClick={() => {
+                      void openUserFromSearch(user)
+                    }}
+                    type="button"
+                  >
+                    <AvatarFallback name={user.fullName} src={user.avatarUrl} />
+                    <span>
+                      <strong>
+                        <HighlightText query={query} text={user.fullName} />
+                      </strong>
+                      {subtitle ? (
+                        <small>
+                          <HighlightText query={query} text={subtitle} />
+                        </small>
+                      ) : null}
+                    </span>
+                    <UserRound size={16} />
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
 
-                    if (directConversation) {
-                      openConversationFromSearch(directConversation.id)
-                      return
-                    }
-
-                    void onStartDirectMessage(user)
-                  }}
-                  type="button"
-                >
-                  <AvatarFallback name={user.fullName} src={user.avatarUrl} />
-                  <span>
-                    <strong>{user.fullName}</strong>
-                    <small>{user.handle ? `@${user.handle}` : user.email}</small>
-                  </span>
-                  <UserRound size={16} />
-                </button>
-              ))}
+          {!isSearchingGlobally && !globalSearchError ? (
+            <div className="global-search-e2ee-note">
+              {t('globalSearchE2eeHint', {
+                defaultValue: 'Tin nhắn mã hóa đầu cuối (E2EE) không được lập chỉ mục tìm kiếm trên máy chủ.',
+              })}
             </div>
           ) : null}
         </section>

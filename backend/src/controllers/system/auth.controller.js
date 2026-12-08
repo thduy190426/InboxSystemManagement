@@ -12,6 +12,7 @@ const {
 } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { sendEmailVerificationCode, sendPasswordResetCode, sendSecurityAlertEmail } = require('../../services/mail.service')
+const { deletePushSubscription, deletePushSubscriptionsByUser } = require('../../services/push.service')
 const { invalidateTokenCache, invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { getSystemSettings } = require('../../services/platformSettings.service')
 const logger = require('../../utils/logger')
@@ -900,6 +901,7 @@ async function resetPassword(request, response, next) {
     )
 
     invalidateUserSessionCache(resetToken.user_id)
+    await deletePushSubscriptionsByUser(resetToken.user_id).catch(() => undefined)
     await updateUserPresenceFromSessions(resetToken.user_id)
 
     sendSecurityAlertEmail({
@@ -930,6 +932,14 @@ async function logout(request, response, next) {
         [hashToken(token), request.user.id],
       )
       invalidateTokenCache(token)
+    }
+
+    if (request.user?.session_id) {
+      await deletePushSubscriptionsByUser(request.user.id, request.user.session_id).catch(() => undefined)
+    }
+    const endpoint = typeof request.body?.endpoint === 'string' ? request.body.endpoint.trim() : ''
+    if (endpoint && endpoint.length <= 1024) {
+      await deletePushSubscription(request.user.id, endpoint).catch(() => undefined)
     }
 
     await updateUserPresenceFromSessions(request.user.id)

@@ -20,7 +20,15 @@ async function ensureOptimalIndexes() {
   const connection = await pool.getConnection()
   try {
     const indexes = [
+      "ALTER TABLE notifications MODIFY COLUMN type ENUM('message', 'mention', 'reaction', 'contact_request', 'contact_accepted', 'story_reply', 'story_reaction', 'call', 'system') NOT NULL",
+      'ALTER TABLE notifications ADD INDEX idx_notifications_user_created_id (user_id, created_at DESC, id DESC)',
+      'ALTER TABLE users ADD INDEX idx_users_active_lookup (is_active, deleted_at, deactivated_at, created_at)',
+      'ALTER TABLE users ADD FULLTEXT INDEX ft_users_search (full_name, display_name, handle)',
+      'ALTER TABLE contacts ADD INDEX idx_contacts_owner_status_contact (owner_user_id, status, contact_user_id)',
+      'ALTER TABLE contacts ADD INDEX idx_contacts_contact_status_created (contact_user_id, status, created_at)',
       'ALTER TABLE conversation_participants ADD INDEX idx_cp_user_conv_left (user_id, left_at, hidden_at, conversation_id)',
+      'ALTER TABLE conversation_participants ADD INDEX idx_cp_user_active_conv (user_id, left_at, hidden_at, archived_at, conversation_id)',
+      'ALTER TABLE conversation_participants ADD INDEX idx_cp_conv_left_user (conversation_id, left_at, user_id)',
       'ALTER TABLE messages ADD INDEX idx_messages_conv_del_created_id (conversation_id, deleted_at, created_at DESC, id DESC)',
       'ALTER TABLE message_attachments ADD INDEX idx_msg_attachments_msg_created (message_id, created_at, id)',
       'ALTER TABLE messages ADD INDEX idx_messages_sender_conv (sender_id, conversation_id, deleted_at)'
@@ -29,7 +37,9 @@ async function ensureOptimalIndexes() {
       try {
         await connection.query(sql)
       } catch (err) {
-        if (err.code !== 'ER_DUP_KEYNAME') logger.debug('Index warning:', err.message)
+        if (err.code !== 'ER_DUP_KEYNAME' && err.code !== 'ER_DUP_FIELDNAME') {
+          logger.debug('Index warning:', err.message)
+        }
       }
     }
   } catch (err) {

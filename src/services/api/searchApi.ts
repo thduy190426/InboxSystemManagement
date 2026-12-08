@@ -3,7 +3,7 @@ import i18n from '../../i18n'
 
 export type GlobalSearchConversation = {
   id: string
-  type: 'direct' | 'group' | 'support'
+  type: 'direct' | 'group' | 'support' | 'secret'
   name: string
   avatar: string | null
   lastMessage: string
@@ -24,10 +24,11 @@ export type GlobalSearchUser = {
   id: string
   fullName: string
   handle: string | null
-  email: string
+  email: string | null
   avatarUrl: string | null
   bio: string | null
   friendshipStatus: 'none' | 'pending' | 'accepted' | 'blocked'
+  requestDirection?: 'incoming' | 'outgoing' | null
   contactId: string | null
 }
 

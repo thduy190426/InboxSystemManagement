@@ -15,6 +15,17 @@ import {
 } from '../../services/api/userApi'
 import { type ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import { useTranslation } from 'react-i18next'
+import {
+  getNotificationPrefs,
+  subscribeNotificationPrefs,
+  updateNotificationPrefs,
+} from '../../services/storage/notificationPrefs'
+import {
+  getBrowserNotificationPermission,
+  registerWebPushSubscription,
+  requestBrowserNotificationPermission,
+  unregisterWebPushSubscription,
+} from '../../services/core/browserNotifications'
 
 
 type SessionViewModel = UserSession & {
@@ -29,6 +40,7 @@ export const SETTINGS_SECTION_IDS = [
   'privacy-activity',
   'device-settings',
   'app-settings',
+  'notification-settings',
   'privacy-profile',
   'password',
   'two-factor',
@@ -132,6 +144,17 @@ export function useSettingsPageController(props: SettingsPageProps) {
   const [showStatusMessage, setShowStatusMessage] = useState(currentUser?.showStatusMessage ?? true)
   const [allowCamera, setAllowCamera] = useState(() => localStorage.getItem('allowCamera') !== 'false')
   const [allowMicrophone, setAllowMicrophone] = useState(() => localStorage.getItem('allowMicrophone') !== 'false')
+  const [notificationPrefs, setNotificationPrefs] = useState(() => getNotificationPrefs())
+  const [isUpdatingPushPref, setIsUpdatingPushPref] = useState(false)
+  const [browserPushPermission, setBrowserPushPermission] = useState(() =>
+    getBrowserNotificationPermission(),
+  )
+
+  useEffect(() => {
+    const unsubscribe = subscribeNotificationPrefs(setNotificationPrefs)
+    setBrowserPushPermission(getBrowserNotificationPermission())
+    return unsubscribe
+  }, [])
 
   const [showAllSessions, setShowAllSessions] = useState(false)
   const [renderExpandedSessions, setRenderExpandedSessions] = useState(false)
@@ -450,6 +473,101 @@ export function useSettingsPageController(props: SettingsPageProps) {
     pushToast(value ? t('toastMicOn') : t('toastMicOff'), 'info')
   }
 
+  async function handleToggleWebPush(enabled: boolean) {
+    if (isUpdatingPushPref) return
+    setIsUpdatingPushPref(true)
+    try {
+      if (enabled) {
+        const permission = await requestBrowserNotificationPermission()
+        setBrowserPushPermission(permission)
+        if (permission !== 'granted') {
+          updateNotificationPrefs({ webPushEnabled: false })
+          pushToast(
+            permission === 'denied'
+              ? t('toastWebPushDenied', {
+                  defaultValue: 'Trình duyệt đang chặn thông báo. Hãy cấp quyền trong cài đặt trang web.',
+                })
+              : t('toastWebPushCancelled', {
+                  defaultValue: 'Chưa cấp quyền thông báo cho trình duyệt.',
+                }),
+            'error',
+          )
+          return
+        }
+
+        const result = await registerWebPushSubscription()
+        if (result.enabled) {
+          updateNotificationPrefs({ webPushEnabled: true })
+          pushToast(
+            t('toastWebPushOn', { defaultValue: 'Đã bật thông báo đẩy trên thiết bị này.' }),
+            'info',
+          )
+        } else {
+          updateNotificationPrefs({ webPushEnabled: false })
+          const fallbackMsg =
+            result.reason === 'ios-install-required'
+              ? t('toastWebPushIosInstall', {
+                  defaultValue: 'Trên iOS, hãy Thêm vào Màn hình chính để nhận thông báo đẩy.',
+                })
+              : result.reason === 'missing-vapid'
+                ? t('toastWebPushMissingVapid', {
+                    defaultValue: 'Máy chủ chưa cấu hình khóa Web Push.',
+                  })
+                : t('toastWebPushUnsupported', {
+                    defaultValue: 'Trình duyệt hiện tại không hỗ trợ Web Push.',
+                  })
+          pushToast(fallbackMsg, 'error')
+        }
+      } else {
+        updateNotificationPrefs({ webPushEnabled: false })
+        await unregisterWebPushSubscription({ unsubscribeBrowser: true })
+        pushToast(
+          t('toastWebPushOff', { defaultValue: 'Đã tắt thông báo đẩy trên thiết bị này.' }),
+          'info',
+        )
+      }
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : t('toastWebPushErr', { defaultValue: 'Không thể cập nhật cài đặt thông báo đẩy.' }),
+        'error',
+      )
+    } finally {
+      setIsUpdatingPushPref(false)
+    }
+  }
+
+  function handleToggleSound(enabled: boolean) {
+    updateNotificationPrefs({ soundEnabled: enabled })
+    pushToast(
+      enabled
+        ? t('toastSoundOn', { defaultValue: 'Đã bật âm thanh thông báo.' })
+        : t('toastSoundOff', { defaultValue: 'Đã tắt âm thanh thông báo.' }),
+      'info',
+    )
+  }
+
+  function handleToggleHidePreview(enabled: boolean) {
+    updateNotificationPrefs({ hidePreviewOnLockScreen: enabled })
+    pushToast(
+      enabled
+        ? t('toastHidePreviewOn', { defaultValue: 'Đã ẩn nội dung xem trước khi gửi thông báo.' })
+        : t('toastHidePreviewOff', { defaultValue: 'Đã hiện nội dung xem trước trong thông báo.' }),
+      'info',
+    )
+  }
+
+  function handleToggleDnd(enabled: boolean) {
+    updateNotificationPrefs({ doNotDisturb: enabled })
+    pushToast(
+      enabled
+        ? t('toastDndOn', { defaultValue: 'Đã bật chế độ Không làm phiền.' })
+        : t('toastDndOff', { defaultValue: 'Đã tắt chế độ Không làm phiền.' }),
+      'info',
+    )
+  }
+
   async function handlePrivacyChange(
     key: 'showActivityStatus' | 'showTypingIndicator' | 'showReadReceipts' | 'showPhone' | 'showAddress' |
          'showGender' | 'showBirthDate' | 'showBio' | 'showStatusMessage',
@@ -611,6 +729,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
     activeSessions,
     allowCamera,
     allowMicrophone,
+    browserPushPermission,
     confirmDialog,
     confirmRevokeOtherSessions,
     confirmRevokeSession,
@@ -635,6 +754,10 @@ export function useSettingsPageController(props: SettingsPageProps) {
     handlePasswordSubmit,
     handlePrivacyChange,
     handleToggleSessionHistory,
+    handleToggleDnd,
+    handleToggleHidePreview,
+    handleToggleSound,
+    handleToggleWebPush,
     hiddenSessionCount,
     highlightedSection,
     historySessions,
@@ -645,8 +768,10 @@ export function useSettingsPageController(props: SettingsPageProps) {
     isLoadingSessions,
     isRevokingOtherSessions,
     isSavingPrivacy,
+    isUpdatingPushPref,
     loadSessions,
     navRef,
+    notificationPrefs,
     otherRecentSessions,
     pageRef,
     passwordErrors,

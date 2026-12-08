@@ -55,7 +55,9 @@ CREATE TABLE users (
   KEY idx_users_presence (presence),
   KEY idx_users_role (role),
   KEY idx_users_deleted_at (deleted_at),
-  KEY idx_users_status_expires (status_expires_at)
+  KEY idx_users_status_expires (status_expires_at),
+  KEY idx_users_active_lookup (is_active, deleted_at, deactivated_at, created_at),
+  FULLTEXT KEY ft_users_search (full_name, display_name, handle)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE user_sessions (
@@ -144,6 +146,8 @@ CREATE TABLE contacts (
   UNIQUE KEY uq_contacts_pair (owner_user_id, contact_user_id),
   KEY idx_contacts_contact_user_id (contact_user_id),
   KEY idx_contacts_status (status),
+  KEY idx_contacts_owner_status_contact (owner_user_id, status, contact_user_id),
+  KEY idx_contacts_contact_status_created (contact_user_id, status, created_at),
   CONSTRAINT fk_contacts_owner
     FOREIGN KEY (owner_user_id) REFERENCES users (id)
     ON DELETE CASCADE,
@@ -212,6 +216,8 @@ CREATE TABLE conversation_participants (
   UNIQUE KEY uq_conversation_participants_member (conversation_id, user_id),
   KEY idx_conversation_participants_user_id (user_id),
   KEY idx_conversation_participants_last_read_message_id (last_read_message_id),
+  KEY idx_cp_user_active_conv (user_id, left_at, hidden_at, archived_at, conversation_id),
+  KEY idx_cp_conv_left_user (conversation_id, left_at, user_id),
   CONSTRAINT fk_conversation_participants_conversation
     FOREIGN KEY (conversation_id) REFERENCES conversations (id)
     ON DELETE CASCADE,
@@ -354,7 +360,7 @@ CREATE TABLE notifications (
   actor_id BIGINT UNSIGNED NULL,
   conversation_id BIGINT UNSIGNED NULL,
   message_id BIGINT UNSIGNED NULL,
-  type ENUM('message', 'mention', 'reaction', 'contact_request', 'call', 'system') NOT NULL,
+  type ENUM('message', 'mention', 'reaction', 'contact_request', 'contact_accepted', 'story_reply', 'story_reaction', 'call', 'system') NOT NULL,
   title VARCHAR(160) NOT NULL,
   body VARCHAR(500) NULL,
   read_at DATETIME NULL,
@@ -362,6 +368,7 @@ CREATE TABLE notifications (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_notifications_user_read (user_id, read_at, created_at),
+  KEY idx_notifications_user_created_id (user_id, created_at DESC, id DESC),
   KEY idx_notifications_actor_id (actor_id),
   KEY idx_notifications_conversation_id (conversation_id),
   KEY idx_notifications_message_id (message_id),
@@ -634,16 +641,21 @@ CREATE TABLE IF NOT EXISTS group_join_requests (
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
+  session_id BIGINT UNSIGNED NULL,
   endpoint TEXT NOT NULL,
   endpoint_hash CHAR(64) NOT NULL,
   p256dh_key TEXT NOT NULL,
   auth_key TEXT NOT NULL,
   user_agent VARCHAR(255) NULL,
+  last_used_at DATETIME NULL,
+  failure_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_push_subscriptions_endpoint (endpoint_hash),
   INDEX idx_push_subscriptions_user (user_id),
-  CONSTRAINT fk_push_subscriptions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  INDEX idx_push_subscriptions_session (session_id),
+  CONSTRAINT fk_push_subscriptions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_push_subscriptions_session FOREIGN KEY (session_id) REFERENCES user_sessions (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS admin_audit_logs (

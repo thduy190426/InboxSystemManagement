@@ -410,7 +410,7 @@ export function App() {
     if (currentUser?.id) {
       invalidateSavedAccountToken(currentUser.id)
     }
-    await unregisterWebPushSubscription().catch(() => undefined)
+    await unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     await logout().catch(() => undefined)
     setPausedUnrememberedSession(null)
     disconnectRealtimeSocket()
@@ -425,6 +425,7 @@ export function App() {
   }
 
   function handleAccountDeactivated() {
+    void unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     if (currentUser?.id) {
       invalidateSavedAccountToken(currentUser.id)
     }
@@ -441,6 +442,7 @@ export function App() {
   }
 
   function handleAccountDeleted() {
+    void unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     const deletedUserId = currentUser?.id
     if (deletedUserId) {
       invalidateSavedAccountToken(deletedUserId)
@@ -491,6 +493,9 @@ export function App() {
       return false
     }
 
+    if (previousSession && previousSession.user.id !== verifiedUser.id) {
+      await unregisterWebPushSubscription({ unsubscribeBrowser: false }).catch(() => undefined)
+    }
     const switched = switchActiveAccount(targetAccount.user.id)
     if (!switched) {
       pushToast(
@@ -535,8 +540,9 @@ export function App() {
     return true
   }
 
-  function handleAddAccount() {
+  async function handleAddAccount() {
     const activeSession = getStoredAuthSession()
+    await unregisterWebPushSubscription({ unsubscribeBrowser: false }).catch(() => undefined)
     if (activeSession && !isCurrentSessionRemembered()) {
       setPausedUnrememberedSession(activeSession)
     } else {

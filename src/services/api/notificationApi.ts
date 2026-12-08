@@ -1,13 +1,22 @@
 import type { AppNotification } from '../../types'
 import { requestJson } from './apiClient'
 
-type NotificationsResponse = {
+export type NotificationsPageResponse = {
   notifications: AppNotification[]
+  hasMore?: boolean
+  unreadCount?: number
+}
+
+export async function fetchNotificationsPage(limit = 50, offset = 0) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  })
+  return requestJson<NotificationsPageResponse>(`/notifications?${params.toString()}`)
 }
 
 export async function fetchNotifications() {
-  const response = await requestJson<NotificationsResponse>('/notifications')
-
+  const response = await fetchNotificationsPage(50, 0)
   return response.notifications
 }
 

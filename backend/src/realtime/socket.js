@@ -2,7 +2,7 @@ const { createHash } = require('crypto')
 const { randomUUID } = require('crypto')
 const { Server } = require('socket.io')
 const { pool } = require('../config/db')
-const { sendWebPushToUsers } = require('../services/push.service')
+const { deletePushSubscriptionsByUser, sendWebPushToUsers } = require('../services/push.service')
 const { sanitizeValue } = require('../middleware/requestLogger.middleware')
 const logger = require('../utils/logger')
 
@@ -347,8 +347,16 @@ async function createMissedCallNotifications(connection, call, messageId) {
     WHERE cp.call_log_id = ?
       AND cp.status = 'missed'
       AND cp.user_id <> ?
-      AND COALESCE(member.message_request_status, 'none') <> 'pending'`,
-    [call.conversation_id, call.id, call.started_by],
+      AND COALESCE(member.message_request_status, 'none') <> 'pending'
+      AND COALESCE(member.is_restricted, 0) = 0
+      AND (member.is_muted = 0 OR (member.muted_until IS NOT NULL AND member.muted_until <= CURRENT_TIMESTAMP))
+      AND NOT EXISTS (
+        SELECT 1 FROM contacts blk
+        WHERE ((blk.owner_user_id = cp.user_id AND blk.contact_user_id = ?)
+            OR (blk.owner_user_id = ? AND blk.contact_user_id = cp.user_id))
+          AND blk.status = 'blocked'
+      )`,
+    [call.conversation_id, call.id, call.started_by, call.started_by, call.started_by],
   )
 
   const missedUserIds = missedRows.map((row) => Number(row.user_id))
@@ -469,6 +477,14 @@ function scheduleMissedCall(callId) {
             type: 'call',
             conversationId: String(call.conversation_id),
           })
+          pushWebNotificationToUsers(
+            missedNotifiedUserIds,
+            {
+              type: 'dismiss',
+              tag: `call:${call.public_id}`,
+            },
+            { TTL: 60, urgency: 'high', topic: `call-${String(call.public_id).slice(0, 24)}` },
+          )
         }
         emitToConversation(call.conversation_id, 'conversation:changed', {
           conversationId: String(call.conversation_id),
@@ -705,7 +721,7 @@ function initRealtime(server, corsOrigin) {
           const otherMember = otherMemberRows[0]
           if (otherMember && (otherMember.message_request_status === 'pending' || otherMember.is_restricted)) {
             await connection.rollback()
-            ack?.({ ok: false, message: 'Người nhận chưa chấp nhận yêu cầu nhắn tin hoặc hội thoại đang bị hạn chế!' })
+            ack?.({ ok: false, message: 'Không thể bắt đầu cuộc gọi với người dùng này lúc này!' })
             return
           }
         }
@@ -849,14 +865,21 @@ function initRealtime(server, corsOrigin) {
         }
 
         const [eligiblePushRows] = await pool.execute(
-          `SELECT user_id
-          FROM conversation_participants
-          WHERE conversation_id = ?
-            AND user_id <> ?
-            AND left_at IS NULL
-            AND is_muted = 0
-            AND COALESCE(message_request_status, 'none') <> 'pending'`,
-          [conversationId, socket.user.id],
+          `SELECT cp.user_id
+          FROM conversation_participants AS cp
+          WHERE cp.conversation_id = ?
+            AND cp.user_id <> ?
+            AND cp.left_at IS NULL
+            AND (cp.is_muted = 0 OR (cp.muted_until IS NOT NULL AND cp.muted_until <= CURRENT_TIMESTAMP))
+            AND COALESCE(cp.is_restricted, 0) = 0
+            AND COALESCE(cp.message_request_status, 'none') <> 'pending'
+            AND NOT EXISTS (
+              SELECT 1 FROM contacts blk
+              WHERE ((blk.owner_user_id = cp.user_id AND blk.contact_user_id = ?)
+                  OR (blk.owner_user_id = ? AND blk.contact_user_id = cp.user_id))
+                AND blk.status = 'blocked'
+            )`,
+          [conversationId, socket.user.id, socket.user.id, socket.user.id],
         )
         const eligiblePushUserIds = eligiblePushRows.map((row) => Number(row.user_id))
 
@@ -867,11 +890,16 @@ function initRealtime(server, corsOrigin) {
           pushWebNotificationToUsers(
             eligiblePushUserIds,
             {
+              type: 'call',
               title: `Cuộc gọi ${type === 'video' ? 'video' : 'audio'} đến`,
-              body: socket.user.full_name,
+              body: socket.user.display_name || socket.user.full_name,
               tag: `call:${callId}`,
+              requireInteraction: true,
+              renotify: true,
+              conversationId: String(conversationId),
               url: `/chat/${conversationId}`,
             },
+            { TTL: 60, urgency: 'high', topic: `call-${String(callId).slice(0, 24)}` },
           )
         }
         scheduleMissedCall(callId)
@@ -1119,6 +1147,14 @@ function initRealtime(server, corsOrigin) {
             type: 'call',
             conversationId: String(call.conversation_id),
           })
+          pushWebNotificationToUsers(
+            missedNotifiedUserIds,
+            {
+              type: 'dismiss',
+              tag: `call:${call.public_id}`,
+            },
+            { TTL: 60, urgency: 'high', topic: `call-${String(call.public_id).slice(0, 24)}` },
+          )
         }
         emitToConversation(call.conversation_id, 'conversation:changed', {
           conversationId: String(call.conversation_id),
@@ -1213,14 +1249,37 @@ function initRealtime(server, corsOrigin) {
 
       try {
         const [memberRows] = await pool.execute(
-          `SELECT 1 FROM conversation_participants
-           WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+          `SELECT cp.id, c.type AS conversation_type
+           FROM conversation_participants cp
+           INNER JOIN conversations c ON c.id = cp.conversation_id
+           WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL AND c.deleted_at IS NULL
            LIMIT 1`,
           [numericConvId, socket.user.id],
         )
         if (!memberRows[0]) {
           socket.leave(getConversationRoom(conversationId))
           return
+        }
+        if (memberRows[0].conversation_type === 'direct') {
+          const [otherRows] = await pool.execute(
+            `SELECT cp.user_id, cp.is_restricted
+             FROM conversation_participants cp
+             WHERE cp.conversation_id = ? AND cp.user_id <> ? AND cp.left_at IS NULL
+             LIMIT 1`,
+            [numericConvId, socket.user.id],
+          )
+          const other = otherRows[0]
+          if (other) {
+            if (other.is_restricted) return
+            const [blockedRows] = await pool.execute(
+              `SELECT 1 FROM contacts
+               WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+                 AND status = 'blocked'
+               LIMIT 1`,
+              [socket.user.id, other.user_id, other.user_id, socket.user.id],
+            )
+            if (blockedRows[0]) return
+          }
         }
       } catch {
         return
@@ -1281,12 +1340,10 @@ function emitBroadcast(eventName, payload = {}) {
 }
 
 async function disconnectUserSockets(userIds = [], payload = {}) {
-  if (!io) {
-    return
-  }
-
   const uniqueIds = [...new Set(userIds.filter(Boolean))]
   for (const uid of uniqueIds) {
+    deletePushSubscriptionsByUser(uid).catch(() => undefined)
+    if (!io) continue
     const userRoom = getUserRoom(uid)
     io.to(userRoom).emit('auth:force-logout', {
       reason: payload.reason || 'session_revoked',

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Conversation, ContactUser, AppNotification } from '../../types'
 import { fetchConversations } from '../../services/api/chatApi'
 import { fetchFriends, fetchIncomingRequests } from '../../services/api/contactApi'
-import { fetchNotifications } from '../../services/api/notificationApi'
+import { fetchNotificationsPage, type NotificationsPageResponse } from '../../services/api/notificationApi'
 
 export function useChatData() {
   const queryClient = useQueryClient()
@@ -18,7 +18,7 @@ export function useChatData() {
     (updater: React.SetStateAction<any>) => {
       queryClient.setQueryData(['conversations'], updater)
     },
-    [queryClient]
+    [queryClient],
   )
 
   const { data: archivedConversations = [] } = useQuery<Conversation[]>({
@@ -30,7 +30,7 @@ export function useChatData() {
     (updater: React.SetStateAction<any>) => {
       queryClient.setQueryData(['archivedConversations'], updater)
     },
-    [queryClient]
+    [queryClient],
   )
 
   const { data: friends = [] } = useQuery<ContactUser[]>({
@@ -42,7 +42,7 @@ export function useChatData() {
     (updater: React.SetStateAction<any>) => {
       queryClient.setQueryData(['friends'], updater)
     },
-    [queryClient]
+    [queryClient],
   )
 
   const { data: friendRequests = [] } = useQuery<ContactUser[]>({
@@ -54,20 +54,48 @@ export function useChatData() {
     (updater: React.SetStateAction<any>) => {
       queryClient.setQueryData(['friendRequests'], updater)
     },
-    [queryClient]
+    [queryClient],
   )
 
-  const { data: notifications = [] } = useQuery<AppNotification[]>({
+  const {
+    data: notificationsPage,
+    isLoading: isNotificationsLoading,
+    isError: isNotificationsError,
+    refetch: refetchNotifications,
+  } = useQuery<NotificationsPageResponse>({
     queryKey: ['notifications'],
-    queryFn: () => fetchNotifications(),
+    queryFn: () => fetchNotificationsPage(50, 0),
     refetchInterval: 60000,
   })
 
+  const notifications = notificationsPage?.notifications ?? []
+  const notificationsHasMore = Boolean(notificationsPage?.hasMore)
+
   const setNotifications = useCallback(
-    (updater: React.SetStateAction<any>) => {
-      queryClient.setQueryData(['notifications'], updater)
+    (updater: React.SetStateAction<AppNotification[]>) => {
+      queryClient.setQueryData<NotificationsPageResponse>(['notifications'], (prev) => {
+        const currentList = prev?.notifications ?? []
+        const nextList =
+          typeof updater === 'function' ? updater(currentList) : updater
+        return {
+          notifications: nextList,
+          hasMore: prev?.hasMore ?? false,
+          unreadCount: nextList.filter((n) => !n.readAt).length,
+        }
+      })
     },
-    [queryClient]
+    [queryClient],
+  )
+
+  const setNotificationsHasMore = useCallback(
+    (hasMore: boolean) => {
+      queryClient.setQueryData<NotificationsPageResponse>(['notifications'], (prev) => ({
+        notifications: prev?.notifications ?? [],
+        hasMore,
+        unreadCount: prev?.unreadCount ?? 0,
+      }))
+    },
+    [queryClient],
   )
 
   const invalidateArchivedConversations = useCallback(() => {
@@ -86,6 +114,11 @@ export function useChatData() {
     friendRequests,
     setFriendRequests,
     notifications,
+    notificationsHasMore,
+    isNotificationsLoading,
+    isNotificationsError,
+    refetchNotifications,
     setNotifications,
+    setNotificationsHasMore,
   }
 }

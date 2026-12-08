@@ -1,6 +1,10 @@
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
-const { emitToUsers } = require('../../realtime/socket')
+const {
+  emitToUsers,
+  evictUsersFromConversation,
+  joinUsersToConversation,
+} = require('../../realtime/socket')
 const { sendWebPushToUsers } = require('../../services/push.service')
 const { attachMutualFriendsSummary, getMutualFriendsList } = require('../../utils/mutualFriends.util')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
@@ -27,11 +31,63 @@ function escapeLikePattern(value) {
   return String(value || '').replace(/[\\%_]/g, '\\$&')
 }
 
+function parsePositiveId(value) {
+  const numeric = Number(value)
+  return Number.isInteger(numeric) && numeric > 0 ? numeric : null
+}
+
+function parsePagination(query = {}, defaultLimit = 100, maxLimit = 200) {
+  const rawLimit = Number(query.limit)
+  const rawOffset = Number(query.offset)
+  const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, maxLimit) : defaultLimit
+  const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+  return { limit, offset }
+}
+
 function pushWebNotificationToUsers(userIds, payload) {
   sendWebPushToUsers(userIds, payload).catch((error) => {
     logger.error('Không thể gửi thông báo đẩy trên Web:', error)
   })
 }
+
+const effectivePresenceSql = `CASE
+  WHEN users.presence = 'online'
+    AND users.last_seen_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)
+    THEN 'online'
+  WHEN users.presence IN ('away', 'busy') THEN users.presence
+  ELSE 'offline'
+END`
+
+const USER_CONTACT_COLUMNS = `
+  users.id,
+  users.public_id,
+  users.full_name,
+  users.display_name,
+  users.handle,
+  users.email,
+  users.phone,
+  users.gender,
+  users.address,
+  users.birth_date,
+  users.avatar_url,
+  users.cover_url,
+  users.bio,
+  users.status_message,
+  users.status_emoji,
+  users.status_expires_at,
+  users.show_activity_status,
+  users.show_phone,
+  users.show_address,
+  users.show_gender,
+  users.show_birth_date,
+  users.show_bio,
+  users.show_status_message,
+  users.last_seen_at,
+  users.online_since,
+  users.created_at,
+  users.updated_at,
+  ${effectivePresenceSql} AS presence
+`
 
 function toContactUser(row) {
   const canShowActivity = row.show_activity_status === undefined || Boolean(row.show_activity_status)
@@ -77,6 +133,39 @@ function toContactUser(row) {
   }
 }
 
+function toBlockedContactUser(row) {
+  return {
+    id: row.public_id,
+    userId: row.id,
+    fullName: row.full_name,
+    displayName: row.display_name || row.full_name,
+    handle: row.handle,
+    email: null,
+    phone: null,
+    gender: null,
+    address: null,
+    birthDate: null,
+    avatarUrl: row.avatar_url,
+    coverUrl: null,
+    bio: null,
+    statusMessage: null,
+    statusEmoji: null,
+    presence: 'offline',
+    friendshipStatus: 'blocked',
+    requestDirection: null,
+    nickname: null,
+    contactId: row.contact_id ? String(row.contact_id) : null,
+    lastSeenAt: null,
+    onlineSince: null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+    contactCreatedAt: row.contact_created_at || null,
+    contactUpdatedAt: row.contact_updated_at || null,
+    mutualCount: 0,
+    mutualPreviews: [],
+  }
+}
+
 function normalizeNickname(value) {
   if (value === null || value === undefined) {
     return null
@@ -95,18 +184,52 @@ function normalizeNickname(value) {
   return nickname
 }
 
-const effectivePresenceSql = `CASE
-  WHEN users.presence = 'online'
-    AND users.last_seen_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)
-    THEN 'online'
-  WHEN users.presence IN ('away', 'busy') THEN users.presence
-  ELSE 'offline'
-END`
+async function cleanupSocialLinksOnBlock(userId, targetUserId) {
+  try {
+    await pool.execute(
+      'DELETE FROM user_follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)',
+      [userId, targetUserId, targetUserId, userId],
+    )
+  } catch {
+    // Table may not exist yet in fresh environments
+  }
+
+  try {
+    await pool.execute(
+      'DELETE FROM story_close_friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)',
+      [userId, targetUserId, targetUserId, userId],
+    )
+  } catch {
+    // Table may not exist yet
+  }
+}
+
+async function findDirectConversation(connectionOrPool, userAId, userBId) {
+  const [rows] = await connectionOrPool.execute(
+    `SELECT conversations.id
+    FROM conversations
+    INNER JOIN conversation_participants AS participant_a
+      ON participant_a.conversation_id = conversations.id
+      AND participant_a.user_id = ?
+      AND participant_a.left_at IS NULL
+    INNER JOIN conversation_participants AS participant_b
+      ON participant_b.conversation_id = conversations.id
+      AND participant_b.user_id = ?
+      AND participant_b.left_at IS NULL
+    WHERE conversations.type = 'direct'
+      AND conversations.deleted_at IS NULL
+    LIMIT 1`,
+    [userAId, userBId],
+  )
+
+  return rows[0]?.id || null
+}
 
 async function searchUsers(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const keyword = typeof request.query.q === 'string' ? request.query.q.trim() : ''
+    const keyword =
+      typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : ''
 
     if (keyword.length < 2) {
       return response.json({
@@ -119,34 +242,7 @@ async function searchUsers(request, response, next) {
     const likeKeyword = `%${escaped}%`
     const [rows] = await pool.execute(
       `SELECT
-        users.id,
-        users.public_id,
-        users.full_name,
-        users.display_name,
-        users.handle,
-        users.email,
-        users.phone,
-        users.gender,
-        users.address,
-        users.birth_date,
-        users.avatar_url,
-        users.cover_url,
-        users.bio,
-        users.status_message,
-        users.status_emoji,
-        users.status_expires_at,
-        users.show_activity_status,
-        users.show_phone,
-        users.show_address,
-        users.show_gender,
-        users.show_birth_date,
-        users.show_bio,
-        users.show_status_message,
-        users.last_seen_at,
-        users.online_since,
-        users.created_at,
-        users.updated_at,
-        ${effectivePresenceSql} AS presence,
+        ${USER_CONTACT_COLUMNS},
         contacts.id AS contact_id,
         contacts.nickname,
         contacts.status AS friendship_status,
@@ -163,6 +259,7 @@ async function searchUsers(request, response, next) {
         AND contacts.contact_user_id = users.id
       WHERE users.id <> ?
         AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
         AND users.is_active = 1
         AND NOT EXISTS (
           SELECT 1 FROM contacts blk
@@ -192,28 +289,13 @@ async function searchUsers(request, response, next) {
 
 async function listIncomingRequests(request, response, next) {
   try {
+    await ensureUserProfileColumns()
     const currentUserId = request.user.id
+    const { limit, offset } = parsePagination(request.query, 100, 200)
     const [rows] = await pool.execute(
       `SELECT
         contacts.id AS contact_id,
-        users.id,
-        users.public_id,
-        users.full_name,
-        users.handle,
-        users.email,
-        users.phone,
-        users.gender,
-        users.address,
-        users.birth_date,
-        users.avatar_url,
-        users.bio,
-        users.status_message,
-        users.show_activity_status,
-        users.last_seen_at,
-        users.online_since,
-        users.created_at,
-        users.updated_at,
-        ${effectivePresenceSql} AS presence,
+        ${USER_CONTACT_COLUMNS},
         contacts.status AS friendship_status,
         contacts.nickname,
         contacts.created_at AS contact_created_at,
@@ -224,8 +306,18 @@ async function listIncomingRequests(request, response, next) {
       WHERE contacts.contact_user_id = ?
         AND contacts.status = 'pending'
         AND contacts.requested_by <> ?
-      ORDER BY contacts.created_at DESC`,
-      [currentUserId, currentUserId],
+        AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
+        AND users.is_active = 1
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
+              OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
+      ORDER BY contacts.created_at DESC
+      LIMIT ${limit} OFFSET ${offset}`,
+      [currentUserId, currentUserId, currentUserId, currentUserId],
     )
 
     const enrichedRows = await attachMutualFriendsSummary(currentUserId, rows)
@@ -238,30 +330,94 @@ async function listIncomingRequests(request, response, next) {
   }
 }
 
-async function listFriends(request, response, next) {
+async function listOutgoingRequests(request, response, next) {
   try {
+    await ensureUserProfileColumns()
     const currentUserId = request.user.id
+    const { limit, offset } = parsePagination(request.query, 100, 200)
+    const [rows] = await pool.execute(
+      `SELECT
+        contacts.id AS contact_id,
+        ${USER_CONTACT_COLUMNS},
+        contacts.status AS friendship_status,
+        contacts.nickname,
+        contacts.created_at AS contact_created_at,
+        contacts.updated_at AS contact_updated_at,
+        'outgoing' AS request_direction
+      FROM contacts
+      INNER JOIN users ON users.id = contacts.contact_user_id
+      WHERE contacts.owner_user_id = ?
+        AND contacts.status = 'pending'
+        AND contacts.requested_by = ?
+        AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
+        AND users.is_active = 1
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
+              OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
+      ORDER BY contacts.created_at DESC
+      LIMIT ${limit} OFFSET ${offset}`,
+      [currentUserId, currentUserId, currentUserId, currentUserId],
+    )
+
+    const enrichedRows = await attachMutualFriendsSummary(currentUserId, rows)
+
+    response.json({
+      requests: enrichedRows.map(toContactUser),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function listBlockedUsers(request, response, next) {
+  try {
+    await ensureUserProfileColumns()
+    const currentUserId = request.user.id
+    const { limit, offset } = parsePagination(request.query, 100, 200)
     const [rows] = await pool.execute(
       `SELECT
         contacts.id AS contact_id,
         users.id,
         users.public_id,
         users.full_name,
+        users.display_name,
         users.handle,
-        users.email,
-        users.phone,
-        users.gender,
-        users.address,
-        users.birth_date,
         users.avatar_url,
-        users.bio,
-        users.status_message,
-        users.show_activity_status,
-        users.last_seen_at,
-        users.online_since,
         users.created_at,
         users.updated_at,
-        ${effectivePresenceSql} AS presence,
+        contacts.created_at AS contact_created_at,
+        contacts.updated_at AS contact_updated_at
+      FROM contacts
+      INNER JOIN users ON users.id = contacts.contact_user_id
+      WHERE contacts.owner_user_id = ?
+        AND contacts.status = 'blocked'
+        AND users.deleted_at IS NULL
+      ORDER BY contacts.updated_at DESC
+      LIMIT ${limit} OFFSET ${offset}`,
+      [currentUserId],
+    )
+
+    response.json({
+      blocked: rows.map(toBlockedContactUser),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function listFriends(request, response, next) {
+  try {
+    await ensureUserProfileColumns()
+    const currentUserId = request.user.id
+    const { limit, offset } = parsePagination(request.query, 200, 500)
+    const [rows] = await pool.execute(
+      `SELECT
+        contacts.id AS contact_id,
+        ${USER_CONTACT_COLUMNS},
         contacts.status AS friendship_status,
         contacts.nickname,
         contacts.created_at AS contact_created_at,
@@ -272,13 +428,23 @@ async function listFriends(request, response, next) {
       WHERE contacts.owner_user_id = ?
         AND contacts.status = 'accepted'
         AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
         AND users.is_active = 1
-      ORDER BY users.full_name ASC`,
-      [currentUserId],
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
+              OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
+      ORDER BY users.full_name ASC
+      LIMIT ${limit} OFFSET ${offset}`,
+      [currentUserId, currentUserId, currentUserId],
     )
 
+    const enrichedRows = await attachMutualFriendsSummary(currentUserId, rows)
+
     response.json({
-      friends: rows.map(toContactUser),
+      friends: enrichedRows.map(toContactUser),
     })
   } catch (error) {
     next(error)
@@ -291,34 +457,7 @@ async function listSuggestions(request, response, next) {
     await ensureUserProfileColumns()
     const [rows] = await pool.execute(
       `SELECT
-        users.id,
-        users.public_id,
-        users.full_name,
-        users.display_name,
-        users.handle,
-        users.email,
-        users.phone,
-        users.gender,
-        users.address,
-        users.birth_date,
-        users.avatar_url,
-        users.cover_url,
-        users.bio,
-        users.status_message,
-        users.status_emoji,
-        users.status_expires_at,
-        users.show_activity_status,
-        users.show_phone,
-        users.show_address,
-        users.show_gender,
-        users.show_birth_date,
-        users.show_bio,
-        users.show_status_message,
-        users.last_seen_at,
-        users.online_since,
-        users.created_at,
-        users.updated_at,
-        ${effectivePresenceSql} AS presence,
+        ${USER_CONTACT_COLUMNS},
         contacts.id AS contact_id,
         contacts.nickname,
         contacts.status AS friendship_status,
@@ -335,6 +474,7 @@ async function listSuggestions(request, response, next) {
         AND contacts.contact_user_id = users.id
       WHERE users.id <> ?
         AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
         AND users.is_active = 1
         AND users.is_email_verified = 1
         AND NOT EXISTS (
@@ -368,11 +508,15 @@ async function listSuggestions(request, response, next) {
 async function sendFriendRequest(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const targetPublicId = typeof request.body.userId === 'string' ? request.body.userId : ''
+    const targetPublicId = typeof request.body.userId === 'string' ? request.body.userId.trim() : ''
+
+    if (!targetPublicId) {
+      return response.status(400).json({ message: 'Thiếu mã người dùng!' })
+    }
 
     const [targetRows] = await pool.execute(
       `SELECT id, public_id, full_name FROM users
-      WHERE public_id = ? AND deleted_at IS NULL AND is_active = 1
+      WHERE public_id = ? AND deleted_at IS NULL AND deactivated_at IS NULL AND is_active = 1
       LIMIT 1`,
       [targetPublicId],
     )
@@ -384,20 +528,16 @@ async function sendFriendRequest(request, response, next) {
       })
     }
 
-    const [existingRows] = await pool.execute(
-      `SELECT id, status, requested_by
-      FROM contacts
-      WHERE owner_user_id = ? AND contact_user_id = ?
-      LIMIT 1`,
-      [currentUserId, targetUser.id],
+    const [blockRows] = await pool.execute(
+      `SELECT owner_user_id FROM contacts
+       WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+         AND status = 'blocked'
+       LIMIT 1`,
+      [currentUserId, targetUser.id, targetUser.id, currentUserId],
     )
-
-    if (existingRows[0]) {
-      return response.status(409).json({
-        message:
-          existingRows[0].status === 'accepted'
-            ? 'Hai người đã là bạn bè!'
-            : 'Lời mời kết bạn đã tồn tại!',
+    if (blockRows[0]) {
+      return response.status(403).json({
+        message: 'Không thể gửi lời mời kết bạn cho người dùng này!',
       })
     }
 
@@ -406,26 +546,65 @@ async function sendFriendRequest(request, response, next) {
     try {
       await connection.beginTransaction()
 
+      const minId = Math.min(currentUserId, targetUser.id)
+      const maxId = Math.max(currentUserId, targetUser.id)
       await connection.execute(
-        `INSERT INTO contacts (
-          owner_user_id,
-          contact_user_id,
-          status,
-          requested_by
-        ) VALUES (?, ?, 'pending', ?)`,
-        [currentUserId, targetUser.id, currentUserId],
+        'SELECT id FROM users WHERE id IN (?, ?) ORDER BY id ASC FOR UPDATE',
+        [minId, maxId],
       )
 
-      await connection.execute(
-        `INSERT INTO contacts (
-          owner_user_id,
-          contact_user_id,
-          status,
-          requested_by
-        ) VALUES (?, ?, 'pending', ?)`,
-        [targetUser.id, currentUserId, currentUserId],
+      const [existingRows] = await connection.execute(
+        `SELECT id, owner_user_id, status, requested_by
+         FROM contacts
+         WHERE (owner_user_id = ? AND contact_user_id = ?)
+            OR (owner_user_id = ? AND contact_user_id = ?)
+         FOR UPDATE`,
+        [currentUserId, targetUser.id, targetUser.id, currentUserId],
       )
 
+      if (existingRows.length > 0) {
+        await connection.rollback()
+        if (existingRows.some((r) => r.status === 'blocked')) {
+          return response.status(403).json({
+            message: 'Không thể gửi lời mời kết bạn cho người dùng này!',
+          })
+        }
+        if (existingRows.some((r) => r.status === 'accepted')) {
+          return response.status(409).json({ message: 'Hai người đã là bạn bè!' })
+        }
+        const incoming = existingRows.find((r) => Number(r.requested_by) === Number(targetUser.id))
+        if (incoming) {
+          return response.status(409).json({
+            message: 'Người này đã gửi lời mời kết bạn cho bạn. Hãy kiểm tra mục Lời mời kết bạn!',
+          })
+        }
+        return response.status(409).json({ message: 'Lời mời kết bạn đã tồn tại!' })
+      }
+
+      const pairRows =
+        minId === currentUserId
+          ? [
+              [currentUserId, targetUser.id, currentUserId],
+              [targetUser.id, currentUserId, currentUserId],
+            ]
+          : [
+              [targetUser.id, currentUserId, currentUserId],
+              [currentUserId, targetUser.id, currentUserId],
+            ]
+
+      for (const params of pairRows) {
+        await connection.execute(
+          `INSERT INTO contacts (
+            owner_user_id,
+            contact_user_id,
+            status,
+            requested_by
+          ) VALUES (?, ?, 'pending', ?)`,
+          params,
+        )
+      }
+
+      const senderName = request.user.display_name || request.user.full_name
       await connection.execute(
         `INSERT INTO notifications (
           user_id,
@@ -437,7 +616,7 @@ async function sendFriendRequest(request, response, next) {
         [
           targetUser.id,
           currentUserId,
-          `${request.user.full_name} đã gửi lời mời kết bạn!`,
+          `${senderName} đã gửi lời mời kết bạn!`,
           'Muốn kết bạn với bạn!',
         ],
       )
@@ -452,7 +631,7 @@ async function sendFriendRequest(request, response, next) {
         actorUserId: String(currentUserId),
       })
       pushWebNotificationToUsers([targetUser.id], {
-        title: `${request.user.full_name} đã gửi lời mời kết bạn!`,
+        title: `${senderName} đã gửi lời mời kết bạn!`,
         body: 'Muốn kết bạn với bạn!',
         tag: `contact-request:${currentUserId}`,
         url: '/notifications',
@@ -477,27 +656,6 @@ async function sendFriendRequest(request, response, next) {
   } catch (error) {
     next(error)
   }
-}
-
-async function findDirectConversation(connection, userAId, userBId) {
-  const [rows] = await connection.execute(
-    `SELECT conversations.id
-    FROM conversations
-    INNER JOIN conversation_participants AS participant_a
-      ON participant_a.conversation_id = conversations.id
-      AND participant_a.user_id = ?
-      AND participant_a.left_at IS NULL
-    INNER JOIN conversation_participants AS participant_b
-      ON participant_b.conversation_id = conversations.id
-      AND participant_b.user_id = ?
-      AND participant_b.left_at IS NULL
-    WHERE conversations.type = 'direct'
-      AND conversations.deleted_at IS NULL
-    LIMIT 1`,
-    [userAId, userBId],
-  )
-
-  return rows[0]?.id || null
 }
 
 async function ensureDirectConversation(connection, userAId, userBId) {
@@ -540,40 +698,68 @@ async function ensureDirectConversation(connection, userAId, userBId) {
 async function acceptFriendRequest(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const contactId = Number(request.params.contactId)
-
-    const [requestRows] = await pool.execute(
-      `SELECT id, owner_user_id, contact_user_id, requested_by, status
-      FROM contacts
-      WHERE id = ?
-        AND contact_user_id = ?
-        AND status = 'pending'
-      LIMIT 1`,
-      [contactId, currentUserId],
-    )
-    const friendRequest = requestRows[0]
-
-    if (!friendRequest) {
-      return response.status(404).json({
-        message: 'Không tìm thấy lời mời kết bạn!',
-      })
+    const contactId = parsePositiveId(request.params.contactId)
+    if (!contactId) {
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
     }
 
     await ensureMessageRequestStatusColumn()
-    const requesterId = friendRequest.owner_user_id
     const connection = await pool.getConnection()
 
     try {
       await connection.beginTransaction()
 
-      await connection.execute(
+      const [requestRows] = await connection.execute(
+        `SELECT id, owner_user_id, contact_user_id, requested_by, status
+        FROM contacts
+        WHERE id = ?
+          AND contact_user_id = ?
+          AND requested_by <> ?
+          AND status = 'pending'
+        LIMIT 1
+        FOR UPDATE`,
+        [contactId, currentUserId, currentUserId],
+      )
+      const friendRequest = requestRows[0]
+
+      if (!friendRequest) {
+        await connection.rollback()
+        return response.status(404).json({
+          message: 'Không tìm thấy lời mời kết bạn!',
+        })
+      }
+
+      const requesterId = friendRequest.owner_user_id
+      const [blockRows] = await connection.execute(
+        `SELECT 1 FROM contacts
+         WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+           AND status = 'blocked'
+         LIMIT 1
+         FOR UPDATE`,
+        [currentUserId, requesterId, requesterId, currentUserId],
+      )
+      if (blockRows[0]) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Không thể chấp nhận lời mời kết bạn khi đang có trạng thái chặn!',
+        })
+      }
+
+      const [updateResult] = await connection.execute(
         `UPDATE contacts
         SET status = 'accepted', accepted_at = CURRENT_TIMESTAMP
-        WHERE owner_user_id IN (?, ?)
-          AND contact_user_id IN (?, ?)
+        WHERE ((owner_user_id = ? AND contact_user_id = ?)
+            OR (owner_user_id = ? AND contact_user_id = ?))
+          AND status = 'pending'
           AND requested_by = ?`,
-        [currentUserId, requesterId, currentUserId, requesterId, friendRequest.requested_by],
+        [currentUserId, requesterId, requesterId, currentUserId, friendRequest.requested_by],
       )
+      if (!updateResult.affectedRows) {
+        await connection.rollback()
+        return response.status(409).json({
+          message: 'Lời mời kết bạn không còn hiệu lực!',
+        })
+      }
 
       const conversationId = await ensureDirectConversation(
         connection,
@@ -581,7 +767,34 @@ async function acceptFriendRequest(request, response, next) {
         requesterId,
       )
 
+      await connection.execute(
+        `DELETE FROM notifications
+         WHERE user_id = ? AND actor_id = ? AND type = 'contact_request'`,
+        [currentUserId, requesterId],
+      )
+
+      const accepterName = request.user.display_name || request.user.full_name
+      await connection.execute(
+        `INSERT INTO notifications (
+          user_id,
+          actor_id,
+          conversation_id,
+          type,
+          title,
+          body
+        ) VALUES (?, ?, ?, 'contact_accepted', ?, ?)`,
+        [
+          requesterId,
+          currentUserId,
+          conversationId,
+          `${accepterName} đã chấp nhận lời mời kết bạn!`,
+          'Hai bạn đã trở thành bạn bè.',
+        ],
+      )
+
       await connection.commit()
+
+      joinUsersToConversation(conversationId, [currentUserId, requesterId])
       emitToUsers([currentUserId, requesterId], 'contacts:changed', {
         conversationId: String(conversationId),
         eventType: 'contact:accepted',
@@ -591,6 +804,16 @@ async function acceptFriendRequest(request, response, next) {
         conversationId: String(conversationId),
         eventType: 'contact:accepted',
         actorUserId: String(currentUserId),
+      })
+      emitToUsers([currentUserId, requesterId], 'notifications:changed', {
+        eventType: 'contact_accepted',
+        actorUserId: String(currentUserId),
+      })
+      pushWebNotificationToUsers([requesterId], {
+        title: `${accepterName} đã chấp nhận lời mời kết bạn!`,
+        body: 'Hai bạn đã trở thành bạn bè.',
+        tag: `contact-accepted:${currentUserId}`,
+        url: '/contacts',
       })
 
       response.json({
@@ -611,7 +834,10 @@ async function acceptFriendRequest(request, response, next) {
 async function cancelFriendRequest(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const contactId = Number(request.params.contactId)
+    const contactId = parsePositiveId(request.params.contactId)
+    if (!contactId) {
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+    }
 
     const [requestRows] = await pool.execute(
       `SELECT owner_user_id, contact_user_id, requested_by, status
@@ -633,8 +859,9 @@ async function cancelFriendRequest(request, response, next) {
 
     await pool.execute(
       `DELETE FROM contacts
-      WHERE (owner_user_id = ? AND contact_user_id = ?)
-        OR (owner_user_id = ? AND contact_user_id = ?)`,
+      WHERE ((owner_user_id = ? AND contact_user_id = ?)
+         OR (owner_user_id = ? AND contact_user_id = ?))
+        AND status = 'pending'`,
       [
         currentUserId,
         friendRequest.contact_user_id,
@@ -642,7 +869,17 @@ async function cancelFriendRequest(request, response, next) {
         currentUserId,
       ],
     )
+    await pool.execute(
+      `DELETE FROM notifications
+       WHERE user_id = ? AND actor_id = ? AND type = 'contact_request'`,
+      [friendRequest.contact_user_id, currentUserId],
+    )
+
     emitToUsers([currentUserId, friendRequest.contact_user_id], 'contacts:changed', {
+      eventType: 'contact:cancelled',
+      actorUserId: String(currentUserId),
+    })
+    emitToUsers([friendRequest.contact_user_id], 'notifications:changed', {
       eventType: 'contact:cancelled',
       actorUserId: String(currentUserId),
     })
@@ -658,7 +895,10 @@ async function cancelFriendRequest(request, response, next) {
 async function declineFriendRequest(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const contactId = Number(request.params.contactId)
+    const contactId = parsePositiveId(request.params.contactId)
+    if (!contactId) {
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+    }
 
     const [requestRows] = await pool.execute(
       `SELECT owner_user_id, contact_user_id, requested_by, status
@@ -680,8 +920,9 @@ async function declineFriendRequest(request, response, next) {
 
     await pool.execute(
       `DELETE FROM contacts
-      WHERE (owner_user_id = ? AND contact_user_id = ?)
-        OR (owner_user_id = ? AND contact_user_id = ?)`,
+      WHERE ((owner_user_id = ? AND contact_user_id = ?)
+         OR (owner_user_id = ? AND contact_user_id = ?))
+        AND status = 'pending'`,
       [
         currentUserId,
         friendRequest.owner_user_id,
@@ -689,8 +930,17 @@ async function declineFriendRequest(request, response, next) {
         currentUserId,
       ],
     )
+    await pool.execute(
+      `DELETE FROM notifications
+       WHERE user_id = ? AND actor_id = ? AND type = 'contact_request'`,
+      [currentUserId, friendRequest.owner_user_id],
+    )
 
     emitToUsers([currentUserId, friendRequest.owner_user_id], 'contacts:changed', {
+      eventType: 'contact:declined',
+      actorUserId: String(currentUserId),
+    })
+    emitToUsers([currentUserId], 'notifications:changed', {
       eventType: 'contact:declined',
       actorUserId: String(currentUserId),
     })
@@ -706,7 +956,10 @@ async function declineFriendRequest(request, response, next) {
 async function blockContact(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const contactId = Number(request.params.contactId)
+    const contactId = parsePositiveId(request.params.contactId)
+    if (!contactId) {
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+    }
 
     const [contactRows] = await pool.execute(
       `SELECT owner_user_id, contact_user_id, status
@@ -731,20 +984,23 @@ async function blockContact(request, response, next) {
       WHERE owner_user_id = ? AND contact_user_id = ?`,
       [currentUserId, contact.contact_user_id],
     )
-    const { evictUsersFromConversation } = require('../../realtime/socket')
-    const [directRows] = await pool.execute(
-      `SELECT c.id
-      FROM conversations c
-      INNER JOIN conversation_participants p1 ON p1.conversation_id = c.id AND p1.user_id = ? AND p1.left_at IS NULL
-      INNER JOIN conversation_participants p2 ON p2.conversation_id = c.id AND p2.user_id = ? AND p2.left_at IS NULL
-      WHERE c.type = 'direct' AND c.deleted_at IS NULL
-      LIMIT 1`,
-      [currentUserId, contact.contact_user_id],
+    await cleanupSocialLinksOnBlock(currentUserId, contact.contact_user_id)
+    await pool.execute(
+      `DELETE FROM notifications
+       WHERE (user_id = ? AND actor_id = ?)
+          OR (user_id = ? AND actor_id = ?)`,
+      [currentUserId, contact.contact_user_id, contact.contact_user_id, currentUserId],
     )
-    if (directRows[0]) {
-      evictUsersFromConversation(directRows[0].id, [contact.contact_user_id])
+    emitToUsers([currentUserId, contact.contact_user_id], 'notifications:changed', {
+      eventType: 'contact:blocked',
+      actorUserId: String(currentUserId),
+    })
+
+    const directId = await findDirectConversation(pool, currentUserId, contact.contact_user_id)
+    if (directId) {
+      evictUsersFromConversation(directId, [contact.contact_user_id])
       emitToUsers([currentUserId, contact.contact_user_id], 'conversation:changed', {
-        conversationId: String(directRows[0].id),
+        conversationId: String(directId),
         actorUserId: String(currentUserId),
         eventType: 'contact:blocked',
       })
@@ -767,49 +1023,88 @@ async function blockContact(request, response, next) {
 async function unblockContact(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const contactId = Number(request.params.contactId)
-
-    const [contactRows] = await pool.execute(
-      `SELECT owner_user_id, contact_user_id, status
-      FROM contacts
-      WHERE id = ?
-        AND owner_user_id = ?
-        AND status = 'blocked'
-      LIMIT 1`,
-      [contactId, currentUserId],
-    )
-    const contact = contactRows[0]
-
-    if (!contact) {
-      return response.status(404).json({
-        message: 'Không tìm thấy liên hệ phù hợp để bỏ chặn!',
-      })
+    const contactId = parsePositiveId(request.params.contactId)
+    if (!contactId) {
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
     }
 
-    const [reciprocalRows] = await pool.execute(
-      `SELECT id FROM contacts
-       WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'accepted'
-       LIMIT 1`,
-      [contact.contact_user_id, currentUserId],
-    )
+    const connection = await pool.getConnection()
+    let targetUserId = null
     let nextStatus = 'none'
-    if (reciprocalRows.length > 0) {
-      await pool.execute(
-        `UPDATE contacts
-        SET status = 'accepted',
-          accepted_at = COALESCE(accepted_at, CURRENT_TIMESTAMP),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE owner_user_id = ? AND contact_user_id = ?`,
-        [currentUserId, contact.contact_user_id],
+    let hasReverseBlock = false
+
+    try {
+      await connection.beginTransaction()
+
+      const [contactRows] = await connection.execute(
+        `SELECT owner_user_id, contact_user_id, status
+        FROM contacts
+        WHERE id = ?
+          AND owner_user_id = ?
+          AND status = 'blocked'
+        LIMIT 1
+        FOR UPDATE`,
+        [contactId, currentUserId],
       )
-      nextStatus = 'accepted'
-    } else {
-      await pool.execute(
-        `DELETE FROM contacts WHERE owner_user_id = ? AND contact_user_id = ?`,
-        [currentUserId, contact.contact_user_id],
+      const contact = contactRows[0]
+
+      if (!contact) {
+        await connection.rollback()
+        return response.status(404).json({
+          message: 'Không tìm thấy liên hệ phù hợp để bỏ chặn!',
+        })
+      }
+
+      targetUserId = contact.contact_user_id
+      const [reciprocalRows] = await connection.execute(
+        `SELECT status FROM contacts
+         WHERE owner_user_id = ? AND contact_user_id = ?
+         LIMIT 1
+         FOR UPDATE`,
+        [targetUserId, currentUserId],
       )
+
+      const reciprocalStatus = reciprocalRows[0]?.status || null
+      hasReverseBlock = reciprocalStatus === 'blocked'
+
+      if (reciprocalStatus === 'accepted') {
+        await connection.execute(
+          `UPDATE contacts
+          SET status = 'accepted',
+            accepted_at = COALESCE(accepted_at, CURRENT_TIMESTAMP),
+            updated_at = CURRENT_TIMESTAMP
+          WHERE owner_user_id = ? AND contact_user_id = ?`,
+          [currentUserId, targetUserId],
+        )
+        nextStatus = 'accepted'
+      } else {
+        await connection.execute(
+          `DELETE FROM contacts WHERE owner_user_id = ? AND contact_user_id = ?`,
+          [currentUserId, targetUserId],
+        )
+      }
+
+      await connection.commit()
+    } catch (error) {
+      await connection.rollback()
+      throw error
+    } finally {
+      connection.release()
     }
-    emitToUsers([currentUserId, contact.contact_user_id], 'contacts:changed', {
+
+    if (!hasReverseBlock && targetUserId) {
+      const directId = await findDirectConversation(pool, currentUserId, targetUserId)
+      if (directId) {
+        joinUsersToConversation(directId, [currentUserId, targetUserId])
+        emitToUsers([currentUserId, targetUserId], 'conversation:changed', {
+          conversationId: String(directId),
+          actorUserId: String(currentUserId),
+          eventType: 'contact:unblocked',
+        })
+      }
+    }
+
+    emitToUsers([currentUserId, targetUserId], 'contacts:changed', {
       eventType: 'contact:unblocked',
       actorUserId: String(currentUserId),
     })
@@ -827,10 +1122,10 @@ async function unblockContact(request, response, next) {
 async function updateContactNickname(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const contactId = Number(request.params.contactId)
+    const contactId = parsePositiveId(request.params.contactId)
     const nickname = normalizeNickname(request.body.nickname)
 
-    if (!Number.isInteger(contactId)) {
+    if (!contactId) {
       return response.status(400).json({
         message: 'Liên hệ không hợp lệ!',
       })
@@ -887,7 +1182,10 @@ async function updateContactNickname(request, response, next) {
 async function unfriend(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const contactId = Number(request.params.contactId)
+    const contactId = parsePositiveId(request.params.contactId)
+    if (!contactId) {
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+    }
 
     const [contactRows] = await pool.execute(
       `SELECT owner_user_id, contact_user_id, status
@@ -908,8 +1206,9 @@ async function unfriend(request, response, next) {
 
     await pool.execute(
       `DELETE FROM contacts
-      WHERE (owner_user_id = ? AND contact_user_id = ? AND status <> 'blocked')
-         OR (owner_user_id = ? AND contact_user_id = ? AND status <> 'blocked')`,
+      WHERE ((owner_user_id = ? AND contact_user_id = ?)
+         OR (owner_user_id = ? AND contact_user_id = ?))
+        AND status <> 'blocked'`,
       [currentUserId, contact.contact_user_id, contact.contact_user_id, currentUserId],
     )
     emitToUsers([currentUserId, contact.contact_user_id], 'contacts:changed', {
@@ -928,27 +1227,22 @@ async function unfriend(request, response, next) {
 async function listMutualFriends(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const targetIdParam = request.params.userId
+    const targetIdParam = String(request.params.userId || '').trim()
+    const isNumeric = /^\d+$/.test(targetIdParam)
 
-    let targetUserId = Number(targetIdParam)
-    if (Number.isNaN(targetUserId)) {
-      const [uRows] = await pool.execute(
-        'SELECT id FROM users WHERE public_id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1',
-        [targetIdParam],
-      )
-      if (!uRows[0]) {
-        return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
-      }
-      targetUserId = uRows[0].id
-    } else {
-      const [uRows] = await pool.execute(
-        'SELECT id FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1',
-        [targetUserId],
-      )
-      if (!uRows[0]) {
-        return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
-      }
+    const [uRows] = await pool.execute(
+      `SELECT id FROM users
+       WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'}
+         AND is_active = 1
+         AND deleted_at IS NULL
+         AND deactivated_at IS NULL
+       LIMIT 1`,
+      [isNumeric ? Number(targetIdParam) : targetIdParam],
+    )
+    if (!uRows[0]) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
+    const targetUserId = uRows[0].id
 
     const [blockRows] = await pool.execute(
       `SELECT 1 FROM contacts
@@ -961,9 +1255,14 @@ async function listMutualFriends(request, response, next) {
       return response.json({ totalCount: 0, mutualFriends: [] })
     }
 
-    const mutualFriends = await getMutualFriendsList(currentUserId, targetUserId)
+    const pagination = parsePagination(request.query, 100, 200)
+    const { totalCount, mutualFriends } = await getMutualFriendsList(
+      currentUserId,
+      targetUserId,
+      pagination,
+    )
     response.json({
-      totalCount: mutualFriends.length,
+      totalCount,
       mutualFriends,
     })
   } catch (error) {
@@ -976,9 +1275,11 @@ module.exports = {
   blockContact,
   cancelFriendRequest,
   declineFriendRequest,
+  listBlockedUsers,
   listFriends,
   listIncomingRequests,
   listMutualFriends,
+  listOutgoingRequests,
   listSuggestions,
   searchUsers,
   sendFriendRequest,

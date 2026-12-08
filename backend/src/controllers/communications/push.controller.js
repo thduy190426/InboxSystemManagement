@@ -1,8 +1,12 @@
 const {
   deletePushSubscription,
   getVapidConfig,
+  isSafePushEndpoint,
   savePushSubscription,
 } = require('../../services/push.service')
+
+const BASE64URL_P256DH_RE = /^[A-Za-z0-9\-_]{32,200}=*$/
+const BASE64URL_AUTH_RE = /^[A-Za-z0-9\-_]{16,100}=*$/
 
 function getPushConfig(_request, response) {
   const config = getVapidConfig()
@@ -14,13 +18,23 @@ function getPushConfig(_request, response) {
 }
 
 function validateSubscription(subscription) {
-  return Boolean(
-    subscription &&
-      typeof subscription.endpoint === 'string' &&
-      subscription.keys &&
-      typeof subscription.keys.p256dh === 'string' &&
-      typeof subscription.keys.auth === 'string',
-  )
+  if (!subscription || typeof subscription !== 'object') {
+    return false
+  }
+  if (!isSafePushEndpoint(subscription.endpoint)) {
+    return false
+  }
+  if (!subscription.keys || typeof subscription.keys !== 'object') {
+    return false
+  }
+  const { p256dh, auth } = subscription.keys
+  if (typeof p256dh !== 'string' || !BASE64URL_P256DH_RE.test(p256dh)) {
+    return false
+  }
+  if (typeof auth !== 'string' || !BASE64URL_AUTH_RE.test(auth)) {
+    return false
+  }
+  return true
 }
 
 async function registerPushSubscription(request, response, next) {
@@ -33,7 +47,12 @@ async function registerPushSubscription(request, response, next) {
       })
     }
 
-    await savePushSubscription(request.user.id, subscription, request.get('user-agent') || '')
+    await savePushSubscription(
+      request.user.id,
+      subscription,
+      request.get('user-agent') || '',
+      request.user?.session_id || null,
+    )
 
     response.status(204).send()
   } catch (error) {
@@ -43,9 +62,9 @@ async function registerPushSubscription(request, response, next) {
 
 async function unregisterPushSubscription(request, response, next) {
   try {
-    const endpoint = request.body?.endpoint
+    const endpoint = typeof request.body?.endpoint === 'string' ? request.body.endpoint.trim() : ''
 
-    if (typeof endpoint !== 'string' || !endpoint) {
+    if (!endpoint || endpoint.length > 1024) {
       return response.status(422).json({
         message: 'Endpoint thông báo không hợp lệ!',
       })

@@ -224,7 +224,12 @@ export function useChatRealtime({
       fetchConversations()
         .then((nextConversations) => {
           setConversations(nextConversations)
-          notifyConversationUpdate(conversationId, nextConversations)
+          if (
+            payload.eventType === 'message:created' ||
+            payload.eventType === 'message:forwarded'
+          ) {
+            notifyConversationUpdate(conversationId, nextConversations)
+          }
         })
         .catch(() => undefined)
     }
@@ -324,14 +329,29 @@ export function useChatRealtime({
         return
       }
 
+      const targetConv = conversationsRef.current.find((c) => c.id === payload.conversationId)
+      const convMutedActive =
+        targetConv &&
+        Boolean(targetConv.muted) &&
+        (!targetConv.mutedUntil || new Date(targetConv.mutedUntil).getTime() > Date.now())
+      const isCallSuppressed = Boolean(
+        targetConv &&
+          (convMutedActive ||
+            targetConv.restricted ||
+            targetConv.blocked ||
+            targetConv.messageRequestStatus === 'pending'),
+      )
+
       setActiveCall(toCallSession(payload, 'incoming'))
-      showDedupedBrowserNotification(`call:${payload.callId}`, t('incomingCallPushTitle', {
-        type: payload.type === 'video' ? 'video' : 'audio',
-        defaultValue: `Cuộc gọi ${payload.type === 'video' ? 'video' : 'audio'} đến`,
-      }), {
-        body: payload.caller.fullName,
-        url: toAppPath({ view: 'chat', conversationId: payload.conversationId }),
-      })
+      if (!isCallSuppressed) {
+        showDedupedBrowserNotification(`call:${payload.callId}`, t('incomingCallPushTitle', {
+          type: payload.type === 'video' ? 'video' : 'audio',
+          defaultValue: `Cuộc gọi ${payload.type === 'video' ? 'video' : 'audio'} đến`,
+        }), {
+          body: payload.caller.fullName,
+          url: toAppPath({ view: 'chat', conversationId: payload.conversationId }),
+        })
+      }
     }
 
     function handleRingingCall(payload: Omit<CallSession, 'direction'>) {

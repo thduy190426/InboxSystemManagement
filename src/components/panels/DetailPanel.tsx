@@ -360,11 +360,19 @@ export function DetailPanel(props: DetailPanelProps) {
               placeholder={t('aliasPlaceholder')}
               value={directNickname}
             />
-            <button disabled={Boolean(busyAction) || !directNickname.trim() || directNickname.trim() === (activeConversation.nickname || '')} title={t('saveAliasTitle')} type="submit">
+            <button
+              disabled={
+                Boolean(busyAction) ||
+                (!directNickname.trim() && !activeConversation.nickname) ||
+                directNickname.trim() === (activeConversation.nickname || '')
+              }
+              title={t('saveAliasTitle')}
+              type="submit"
+            >
               <Save size={16} />
             </button>
             <button
-              disabled={Boolean(busyAction) || !directNickname.trim()}
+              disabled={Boolean(busyAction) || (!directNickname.trim() && !activeConversation.nickname)}
               onClick={() => {
                 setDirectNickname('')
                 void onUpdateContactNickname('')

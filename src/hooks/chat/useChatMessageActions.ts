@@ -183,20 +183,21 @@ export function useChatMessageActions({
     return searchConversationMessages(activeConversation.id, filters)
   }
 
-  async function handleJumpToMessage(messageId: string) {
-    if (!activeConversation) {
+  async function handleJumpToMessage(messageId: string, overrideConversationId?: string) {
+    const targetConversationId = overrideConversationId || activeConversation?.id
+    if (!targetConversationId) {
       return
     }
 
-    const messagePage = await fetchMessagesPage(activeConversation.id, {
+    const messagePage = await fetchMessagesPage(targetConversationId, {
       around: messageId,
       limit: MESSAGE_PAGE_LIMIT,
     })
 
     setMessagesByConversation((current: any) => ({
       ...current,
-      [activeConversation.id]: mergeLatestMessages(
-        current[activeConversation.id] ?? [],
+      [targetConversationId]: mergeLatestMessages(
+        current[targetConversationId] ?? [],
         messagePage.messages,
       ).sort((left: any, right: any) => Number(left.id) - Number(right.id)),
     }))

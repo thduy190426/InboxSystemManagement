@@ -2,11 +2,16 @@ const bcrypt = require('bcryptjs')
 const { createHash } = require('crypto')
 const { pool } = require('../../config/db')
 const { deleteStoredMedia } = require('../../config/upload')
-const { emitToUsers } = require('../../realtime/socket')
+const {
+  emitToUsers,
+  evictUsersFromConversation,
+  joinUsersToConversation,
+} = require('../../realtime/socket')
 const { validateChangePasswordPayload } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { sendSecurityAlertEmail } = require('../../services/mail.service')
+const { deletePushSubscriptionsByUser } = require('../../services/push.service')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util')
 
@@ -1306,6 +1311,7 @@ async function deactivateAccount(request, response, next) {
     committed = true
     inTransaction = false
     invalidateUserSessionCache(request.user.id)
+    await deletePushSubscriptionsByUser(request.user.id).catch(() => undefined)
 
     try {
       const [contactRows] = await pool.execute(
@@ -1361,7 +1367,7 @@ async function blockUser(request, response, next) {
        ON DUPLICATE KEY UPDATE status = 'blocked', updated_at = CURRENT_TIMESTAMP`,
       [currentUserId, targetId, currentUserId],
     )
-    // Remove follow relationships in both directions
+    // Remove follow and close-friend relationships in both directions
     try {
       await pool.execute(
         'DELETE FROM user_follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)',
@@ -1369,6 +1375,42 @@ async function blockUser(request, response, next) {
       )
     } catch {
       // user_follows may not exist yet
+    }
+    try {
+      await pool.execute(
+        'DELETE FROM story_close_friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)',
+        [currentUserId, targetId, targetId, currentUserId],
+      )
+    } catch {
+      // story_close_friends may not exist yet
+    }
+    await pool.execute(
+      `DELETE FROM notifications
+       WHERE (user_id = ? AND actor_id = ?)
+          OR (user_id = ? AND actor_id = ?)`,
+      [currentUserId, targetId, targetId, currentUserId],
+    )
+    emitToUsers([currentUserId, targetId], 'notifications:changed', {
+      eventType: 'contact:blocked',
+      actorUserId: String(currentUserId),
+    })
+
+    const [directRows] = await pool.execute(
+      `SELECT c.id
+       FROM conversations c
+       INNER JOIN conversation_participants p1 ON p1.conversation_id = c.id AND p1.user_id = ? AND p1.left_at IS NULL
+       INNER JOIN conversation_participants p2 ON p2.conversation_id = c.id AND p2.user_id = ? AND p2.left_at IS NULL
+       WHERE c.type = 'direct' AND c.deleted_at IS NULL
+       LIMIT 1`,
+      [currentUserId, targetId],
+    )
+    if (directRows[0]) {
+      evictUsersFromConversation(directRows[0].id, [targetId])
+      emitToUsers([currentUserId, targetId], 'conversation:changed', {
+        conversationId: String(directRows[0].id),
+        actorUserId: String(currentUserId),
+        eventType: 'contact:blocked',
+      })
     }
 
     emitToUsers([currentUserId, targetId], 'contacts:changed', {
@@ -1396,24 +1438,66 @@ async function unblockUser(request, response, next) {
       return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
     const targetId = Number(target.id)
-
-    const [reciprocalRows] = await pool.execute(
-      `SELECT id FROM contacts WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'accepted' LIMIT 1`,
-      [targetId, currentUserId],
-    )
+    const connection = await pool.getConnection()
+    let reciprocalStatus = null
     let nextStatus = 'none'
-    if (reciprocalRows.length > 0) {
-      await pool.execute(
-        `UPDATE contacts SET status = 'accepted', updated_at = CURRENT_TIMESTAMP
-         WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'blocked'`,
+
+    try {
+      await connection.beginTransaction()
+
+      await connection.execute(
+        `SELECT id FROM contacts
+         WHERE (owner_user_id = ? AND contact_user_id = ?)
+            OR (owner_user_id = ? AND contact_user_id = ?)
+         FOR UPDATE`,
+        [currentUserId, targetId, targetId, currentUserId],
+      )
+
+      const [reciprocalRows] = await connection.execute(
+        `SELECT status FROM contacts WHERE owner_user_id = ? AND contact_user_id = ? LIMIT 1 FOR UPDATE`,
+        [targetId, currentUserId],
+      )
+      reciprocalStatus = reciprocalRows[0]?.status || null
+      if (reciprocalStatus === 'accepted') {
+        await connection.execute(
+          `UPDATE contacts SET status = 'accepted', updated_at = CURRENT_TIMESTAMP
+           WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'blocked'`,
+          [currentUserId, targetId],
+        )
+        nextStatus = 'accepted'
+      } else {
+        await connection.execute(
+          `DELETE FROM contacts WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'blocked'`,
+          [currentUserId, targetId],
+        )
+      }
+
+      await connection.commit()
+    } catch (error) {
+      await connection.rollback()
+      throw error
+    } finally {
+      connection.release()
+    }
+
+    if (reciprocalStatus !== 'blocked') {
+      const [directRows] = await pool.execute(
+        `SELECT c.id
+         FROM conversations c
+         INNER JOIN conversation_participants p1 ON p1.conversation_id = c.id AND p1.user_id = ? AND p1.left_at IS NULL
+         INNER JOIN conversation_participants p2 ON p2.conversation_id = c.id AND p2.user_id = ? AND p2.left_at IS NULL
+         WHERE c.type = 'direct' AND c.deleted_at IS NULL
+         LIMIT 1`,
         [currentUserId, targetId],
       )
-      nextStatus = 'accepted'
-    } else {
-      await pool.execute(
-        `DELETE FROM contacts WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'blocked'`,
-        [currentUserId, targetId],
-      )
+      if (directRows[0]) {
+        joinUsersToConversation(directRows[0].id, [currentUserId, targetId])
+        emitToUsers([currentUserId, targetId], 'conversation:changed', {
+          conversationId: String(directRows[0].id),
+          actorUserId: String(currentUserId),
+          eventType: 'contact:unblocked',
+        })
+      }
     }
 
     emitToUsers([currentUserId, targetId], 'contacts:changed', {

@@ -5,7 +5,8 @@ const {
   deleteStoredMedia,
   validateMediaMagicBytes,
 } = require('../../config/upload');
-const { getIO } = require('../../realtime/socket');
+const { emitToUsers, getIO } = require('../../realtime/socket');
+const { sendWebPushToUsers } = require('../../services/push.service');
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util');
 const { applyTextModeration } = require('../../services/platformSettings.service');
 const logger = require('../../utils/logger');
@@ -949,6 +950,31 @@ exports.reactToStory = async (req, res, next) => {
       });
     }
 
+    if ((action === 'added' || action === 'updated') && String(userId) !== String(story.user_id)) {
+      try {
+        const actorName = req.user.display_name || req.user.full_name;
+        const notifTitle = `${actorName} đã thả cảm xúc vào tin của bạn!`.slice(0, 160);
+        await pool.execute(
+          `INSERT INTO notifications (user_id, actor_id, type, title, body)
+           VALUES (?, ?, 'story_reaction', ?, ?)`,
+          [story.user_id, userId, notifTitle, String(currentReaction || '').slice(0, 32)],
+        );
+        emitToUsers([story.user_id], 'notifications:changed', {
+          eventType: 'story_reaction',
+          actorUserId: String(userId),
+        });
+        sendWebPushToUsers([story.user_id], {
+          type: 'story_reaction',
+          title: notifTitle,
+          body: currentReaction || '❤️',
+          tag: `story-reaction:${storyId}:${userId}`,
+          url: '/',
+        }).catch(() => undefined);
+      } catch {
+        // Non-fatal
+      }
+    }
+
     res.json({
       success: true,
       storyId,
@@ -1080,6 +1106,53 @@ exports.replyToStory = async (req, res, next) => {
         conversationId,
         message: createdMessage,
       });
+    }
+
+    try {
+      const [prefRows] = await pool.query(
+        `SELECT is_muted, muted_until, is_restricted, message_request_status
+         FROM conversation_participants
+         WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+         LIMIT 1`,
+        [conversationId, authorId],
+      );
+      const pref = prefRows[0];
+      const muteActive =
+        pref &&
+        Boolean(pref.is_muted) &&
+        (!pref.muted_until || new Date(pref.muted_until).getTime() > Date.now());
+      const canNotify =
+        !muteActive &&
+        !pref?.is_restricted &&
+        pref?.message_request_status !== 'pending';
+      if (canNotify) {
+        const actorName = req.user.display_name || req.user.full_name;
+        const notifTitle = `${actorName} đã trả lời tin của bạn!`.slice(0, 160);
+        const notifBody = (content || 'Đã phản hồi tin của bạn').slice(0, 200);
+        await pool.execute(
+          `INSERT INTO notifications (user_id, actor_id, conversation_id, message_id, type, title, body)
+           VALUES (?, ?, ?, ?, 'story_reply', ?, ?)`,
+          [authorId, viewerId, conversationId, messageId, notifTitle, notifBody],
+        );
+        emitToUsers([authorId], 'notifications:changed', {
+          eventType: 'story_reply',
+          conversationId: String(conversationId),
+          messageId: String(messageId),
+          actorUserId: String(viewerId),
+        });
+        sendWebPushToUsers([authorId], {
+          type: 'story_reply',
+          title: notifTitle,
+          body: notifBody,
+          tag: `story-reply:${conversationId}`,
+          renotify: true,
+          conversationId: String(conversationId),
+          messageId: String(messageId),
+          url: `/chat/${conversationId}`,
+        }).catch(() => undefined);
+      }
+    } catch {
+      // Non-fatal
     }
 
     res.status(201).json({

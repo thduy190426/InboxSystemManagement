@@ -15,6 +15,15 @@ type PushConfigResponse = {
 
 export type BrowserNotificationPermission = NotificationPermission | 'unsupported'
 
+export function isIosNonStandaloneBrowser() {
+  if (typeof navigator === 'undefined') return false
+  const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent)
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+  return isIos && !isStandalone
+}
+
 export function getBrowserNotificationPermission(): BrowserNotificationPermission {
   if (!('Notification' in window)) {
     return 'unsupported'
@@ -42,8 +51,8 @@ export function showBrowserNotification(title: string, payload: BrowserNotificat
 
   const notification = new Notification(title, {
     body: payload.body,
-    icon: '/MessageIcon.jpg',
-    badge: '/MessageIcon.jpg',
+    icon: '/Favicon.png',
+    badge: '/Favicon.png',
     tag: payload.tag,
     requireInteraction: payload.requireInteraction,
     silent: payload.silent,
@@ -74,11 +83,22 @@ function urlBase64ToUint8Array(value: string) {
   return outputArray
 }
 
+function arrayBuffersEqual(a: ArrayBuffer | null | undefined, b: Uint8Array) {
+  if (!a || a.byteLength !== b.byteLength) return false
+  const viewA = new Uint8Array(a)
+  for (let i = 0; i < viewA.length; i += 1) {
+    if (viewA[i] !== b[i]) return false
+  }
+  return true
+}
+
 export async function registerWebPushSubscription() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return {
       enabled: false,
-      reason: 'unsupported' as const,
+      reason: isIosNonStandaloneBrowser()
+        ? ('ios-install-required' as const)
+        : ('unsupported' as const),
     }
   }
 
@@ -91,14 +111,24 @@ export async function registerWebPushSubscription() {
     }
   }
 
+  const expectedKey = urlBase64ToUint8Array(config.publicKey)
   const registration = await navigator.serviceWorker.register('/push-service-worker.js')
-  const existingSubscription = await registration.pushManager.getSubscription()
-  const subscription =
-    existingSubscription ||
-    (await registration.pushManager.subscribe({
-      applicationServerKey: urlBase64ToUint8Array(config.publicKey),
+  let subscription = await registration.pushManager.getSubscription()
+
+  if (subscription) {
+    const currentKey = subscription.options?.applicationServerKey
+    if (currentKey && !arrayBuffersEqual(currentKey, expectedKey)) {
+      await subscription.unsubscribe().catch(() => false)
+      subscription = null
+    }
+  }
+
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      applicationServerKey: expectedKey,
       userVisibleOnly: true,
-    }))
+    })
+  }
 
   await requestJson('/push/subscriptions', {
     body: JSON.stringify({
@@ -113,7 +143,7 @@ export async function registerWebPushSubscription() {
   }
 }
 
-export async function unregisterWebPushSubscription() {
+export async function unregisterWebPushSubscription(options?: { unsubscribeBrowser?: boolean }) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return
   }
@@ -132,7 +162,11 @@ export async function unregisterWebPushSubscription() {
       body: JSON.stringify({
         endpoint: subscription.endpoint,
       }),
-    })
+    }).catch(() => undefined)
+
+    if (options?.unsubscribeBrowser !== false) {
+      await subscription.unsubscribe().catch(() => false)
+    }
   } catch {
     // Ignore cleanup errors during logout/session expiry
   }

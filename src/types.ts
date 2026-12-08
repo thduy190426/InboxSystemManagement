@@ -65,7 +65,7 @@ export type MessagePoll = {
 
 export type AppNotification = {
   id: string
-  type: 'message' | 'mention' | 'reaction' | 'contact_request' | 'call' | 'system'
+  type: 'message' | 'mention' | 'reaction' | 'contact_request' | 'contact_accepted' | 'story_reply' | 'story_reaction' | 'call' | 'system'
   title: string
   body: string
   readAt: string | null
@@ -265,6 +265,7 @@ export type ContactUser = {
   id: string
   userId: number
   fullName: string
+  displayName?: string | null
   handle?: string | null
   email: string
   phone: string | null
@@ -272,8 +273,10 @@ export type ContactUser = {
   address?: string | null
   birthDate?: string | null
   avatarUrl: string | null
+  coverUrl?: string | null
   bio: string | null
   statusMessage: string | null
+  statusEmoji?: string | null
   presence: 'online' | 'away' | 'busy' | 'offline'
   friendshipStatus: 'none' | 'pending' | 'accepted' | 'blocked'
   requestDirection: 'incoming' | 'outgoing' | null

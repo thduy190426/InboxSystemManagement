@@ -231,12 +231,28 @@ const friendRequestRateLimit = createRateLimiter({
   message: 'Bạn gửi lời mời kết bạn quá nhanh. Vui lòng đợi một lát!',
 })
 
+const contactMutationRateLimit = createRateLimiter({
+  keyPrefix: 'contacts:mutation',
+  keyGenerator: userRateLimitKey,
+  limit: 30,
+  windowMs: 60 * 1000,
+  message: 'Bạn thao tác danh bạ quá nhanh. Vui lòng đợi một lát!',
+})
+
 const searchRateLimit = createRateLimiter({
   keyPrefix: 'contacts:search',
   keyGenerator: userRateLimitKey,
   limit: 30,
   windowMs: 60 * 1000,
   message: 'Tìm kiếm quá nhiều lần. Vui lòng chậm lại một chút!',
+})
+
+const pushSubscriptionRateLimit = createRateLimiter({
+  keyPrefix: 'push:subscriptions',
+  keyGenerator: userRateLimitKey,
+  limit: 20,
+  windowMs: 15 * 60 * 1000,
+  message: 'Bạn thay đổi đăng ký thông báo đẩy quá nhanh. Vui lòng thử lại sau!',
 })
 
 const changePasswordRateLimit = createRateLimiter({
@@ -302,7 +318,9 @@ module.exports = {
   reportMessageRateLimit,
   groupInviteRateLimit,
   friendRequestRateLimit,
+  contactMutationRateLimit,
   searchRateLimit,
+  pushSubscriptionRateLimit,
   changePasswordRateLimit,
   uploadAvatarRateLimit,
   updateProfileRateLimit,

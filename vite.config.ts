@@ -22,16 +22,31 @@ export default defineConfig({
         name: 'Inbox System Management',
         short_name: 'Inbox',
         description: 'Inbox System Management PWA',
+        lang: 'vi',
+        start_url: '/',
+        scope: '/',
         theme_color: '#0f172a',
         background_color: '#0f172a',
         display: 'standalone',
         icons: [
           {
             src: '/Favicon.png',
-            sizes: '192x192 512x512',
+            sizes: '192x192',
             type: 'image/png',
-            purpose: 'any maskable',
-          }
+            purpose: 'any',
+          },
+          {
+            src: '/Favicon.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/Favicon.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
         ]
       }
     })

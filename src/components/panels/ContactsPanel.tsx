@@ -2,20 +2,26 @@ import { useTranslation } from 'react-i18next'
 import type { FormEvent } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Ban,
   BookUser,
   CalendarDays,
   Check,
   Clock,
+  EyeOff,
   Ghost,
   IdCard,
   Inbox,
+  Loader2,
   MapPin,
   MessageCircle,
   Phone,
   Search,
   SearchX,
+  Send,
+  ShieldCheck,
   SlidersHorizontal,
   User,
+  UserCheck,
   UserMinus,
   UserPlus,
   Users,
@@ -26,11 +32,14 @@ import {
   acceptFriendRequest,
   cancelFriendRequest,
   declineFriendRequest,
+  fetchBlockedUsers,
   fetchFriends,
   fetchIncomingRequests,
+  fetchOutgoingRequests,
   fetchSuggestions,
   searchUsers,
   sendFriendRequest,
+  unblockContact,
   unfriend,
 } from '../../services/api/contactApi'
 import { getRealtimeSocket } from '../../services/realtime/realtime'
@@ -40,12 +49,16 @@ import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import { MutualFriendsBadge } from '../ui/MutualFriendsBadge'
 import { MutualFriendsModal, clearMutualFriendsCache } from '../ui/MutualFriendsModal'
 
+type ContactsTab = 'friends' | 'requests' | 'sent' | 'suggestions' | 'blocked'
+
 type ContactsPanelProps = {
   contactToOpen?: ContactUser | null
+  restrictedUsers?: ContactUser[]
   onAccepted: (conversationId: string) => void
   onCallContact?: (user: ContactUser, type: CallType) => Promise<void> | void
-  onMessage: (user: ContactUser) => Promise<void> | void
+  onMessage: (user: ContactUser) => Promise<boolean | void> | void
   onProfileOpened?: () => void
+  onToggleRestricted?: (targetId: string) => Promise<void> | void
   onViewFullProfile?: (user: ContactUser) => void
   pushToast: (text: string, tone?: 'info' | 'error') => void
 }
@@ -65,11 +78,15 @@ function getGenderLabel(gender: string | null | undefined, t: any) {
   return t('genderUnset')
 }
 
-function formatProfileDate(value?: string | null) {
+function formatProfileDate(value?: string | null, locale = 'vi-VN') {
   if (!value) return null
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return null
-  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
+  return new Intl.DateTimeFormat(locale, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date)
 }
 
 function readContactsQuery() {
@@ -94,25 +111,59 @@ type ContactProfileProps = {
   onViewFullProfile?: (user: ContactUser) => void
 }
 
-export function ContactProfile({ user, isClosing, onClose, onCallContact, onOpenMutualModal, onViewFullProfile }: ContactProfileProps) {
-  const { t } = useTranslation('panels')
+export function ContactProfile({
+  user,
+  isClosing,
+  onClose,
+  onCallContact,
+  onOpenMutualModal,
+  onViewFullProfile,
+}: ContactProfileProps) {
+  const { t, i18n } = useTranslation('panels')
+  const locale = i18n.language?.startsWith('en') ? 'en-US' : 'vi-VN'
   const safePresence = ['online', 'away', 'busy'].includes(user.presence) ? user.presence : 'offline'
   const presenceLabel =
-    safePresence === 'online' ? t('presenceOnline')
-    : safePresence === 'away' ? t('presenceAway')
-    : safePresence === 'busy' ? t('presenceBusy')
-    : t('presenceOffline')
+    safePresence === 'online'
+      ? t('presenceOnline')
+      : safePresence === 'away'
+      ? t('presenceAway')
+      : safePresence === 'busy'
+      ? t('presenceBusy')
+      : t('presenceOffline')
   const presenceClass = `cp-presence--${safePresence}`
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
 
   return (
     <div
       className={`cp-backdrop${isClosing ? ' cp-backdrop--exiting' : ''}`}
       role="presentation"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
     >
-      <section aria-modal="true" className="cp-dialog" role="dialog">
+      <section
+        aria-labelledby="cp-dialog-title"
+        aria-modal="true"
+        className="cp-dialog"
+        role="dialog"
+      >
         <div className="cp-hero">
-          <button className="cp-close-btn" onClick={onClose} title={t("close", { defaultValue: "Đóng" })} type="button">
+          <button
+            aria-label={t('closeBtn', { defaultValue: 'Đóng' })}
+            className="cp-close-btn"
+            onClick={onClose}
+            title={t('closeBtn', { defaultValue: 'Đóng' })}
+            type="button"
+          >
             <X size={16} />
           </button>
           <div className="cp-avatar-wrap">
@@ -120,7 +171,7 @@ export function ContactProfile({ user, isClosing, onClose, onCallContact, onOpen
             <span className={`cp-presence-dot ${presenceClass}`} />
           </div>
           <div className="cp-hero-text">
-            <strong>{user.nickname || user.fullName}</strong>
+            <strong id="cp-dialog-title">{user.nickname || user.fullName}</strong>
             {user.nickname && <span className="cp-full-name">{user.fullName}</span>}
             {user.handle && <span className="cp-handle">@{user.handle}</span>}
             <span className={`cp-presence-label ${presenceClass}`}>{presenceLabel}</span>
@@ -169,22 +220,22 @@ export function ContactProfile({ user, isClosing, onClose, onCallContact, onOpen
               <span className="cp-info-icon"><CalendarDays size={14} /></span>
               <div className="cp-info-text">
                 <small>{t('birthDateLabel')}</small>
-                <span>{formatProfileDate(user.birthDate) || t('genderUnset')}</span>
+                <span>{formatProfileDate(user.birthDate, locale) || t('genderUnset')}</span>
               </div>
             </div>
           )}
           <div className="cp-info-row">
             <span className="cp-info-icon"><Clock size={14} /></span>
             <div className="cp-info-text">
-              <small>Tham gia</small>
-              <span>{formatProfileDate(user.createdAt) || '—'}</span>
+              <small>{t('joinedLabel', { defaultValue: 'Tham gia' })}</small>
+              <span>{formatProfileDate(user.createdAt, locale) || '—'}</span>
             </div>
           </div>
           <div className="cp-info-row">
             <span className="cp-info-icon"><Clock size={14} /></span>
             <div className="cp-info-text">
               <small>{t('friendSinceLabel')}</small>
-              <span>{formatProfileDate(user.contactCreatedAt) || t('notFriendsYet')}</span>
+              <span>{formatProfileDate(user.contactCreatedAt, locale) || t('notFriendsYet')}</span>
             </div>
           </div>
           {Boolean(user.mutualCount && user.mutualCount > 0) && (
@@ -213,7 +264,7 @@ export function ContactProfile({ user, isClosing, onClose, onCallContact, onOpen
 
         {(onViewFullProfile || onCallContact) && (
           <div style={{ padding: '0 20px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {onCallContact && user.friendshipStatus !== 'blocked' && (
+            {onCallContact && user.friendshipStatus === 'accepted' && (
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   className="cp-btn cp-btn--ghost"
@@ -269,18 +320,33 @@ type ContactCardProps = {
   onOpenMutualModal?: (targetUserId: string, targetName: string) => void
 }
 
-function ContactCard({ user, busyId, onProfile, onMessage, onCallContact, action, onOpenMutualModal }: ContactCardProps) {
+function ContactCard({
+  user,
+  busyId,
+  onProfile,
+  onMessage,
+  onCallContact,
+  action,
+  onOpenMutualModal,
+}: ContactCardProps) {
   const { t } = useTranslation('panels')
   const safePresence = ['online', 'away', 'busy'].includes(user.presence) ? user.presence : 'offline'
   const isFriend = user.friendshipStatus === 'accepted'
+  const displayTitle = user.nickname || user.fullName
 
   return (
     <article className="cp-card">
       <div className="cp-card-main">
         <div
+          aria-label={`${t('profileBtn')}: ${displayTitle}`}
           className="cp-card-avatar-wrap"
           onClick={() => onProfile(user)}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onProfile(user) }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onProfile(user)
+            }
+          }}
           role="button"
           tabIndex={0}
           title={t('profileBtn')}
@@ -293,12 +359,17 @@ function ContactCard({ user, busyId, onProfile, onMessage, onCallContact, action
             <strong
               className="cp-card-name"
               onClick={() => onProfile(user)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onProfile(user) }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onProfile(user)
+                }
+              }}
               role="button"
               tabIndex={0}
               title={user.fullName}
             >
-              {user.nickname || user.fullName}
+              {displayTitle}
             </strong>
             <span className="cp-card-badge">{getGenderLabel(user.gender, t)}</span>
           </div>
@@ -348,6 +419,7 @@ function ContactCard({ user, busyId, onProfile, onMessage, onCallContact, action
         {onCallContact && isFriend && user.friendshipStatus !== 'blocked' ? (
           <>
             <button
+              aria-label={`${t('callAudioBtn')}: ${displayTitle}`}
               className="cp-btn cp-btn--ghost cp-btn--sm"
               onClick={() => onCallContact(user, 'audio')}
               title={t('callAudioBtn')}
@@ -356,6 +428,7 @@ function ContactCard({ user, busyId, onProfile, onMessage, onCallContact, action
               <Phone size={14} />
             </button>
             <button
+              aria-label={`${t('callVideoBtn')}: ${displayTitle}`}
               className="cp-btn cp-btn--ghost cp-btn--sm"
               onClick={() => onCallContact(user, 'video')}
               title={t('callVideoBtn')}
@@ -375,12 +448,23 @@ type SectionProps = {
   icon: React.ReactNode
   title: string
   count: number
+  isLoading?: boolean
+  loadingText?: string
   emptyIcon: React.ReactNode
   emptyText: string
   children: React.ReactNode
 }
 
-function ContactSection({ icon, title, count, emptyIcon, emptyText, children }: SectionProps) {
+function ContactSection({
+  icon,
+  title,
+  count,
+  isLoading = false,
+  loadingText,
+  emptyIcon,
+  emptyText,
+  children,
+}: SectionProps) {
   return (
     <section className="cp-section">
       <div className="cp-section-header">
@@ -389,7 +473,14 @@ function ContactSection({ icon, title, count, emptyIcon, emptyText, children }: 
         <span className="cp-section-count">{count}</span>
       </div>
       <div className="cp-section-body">
-        {count > 0 ? children : (
+        {isLoading && count === 0 ? (
+          <div className="cp-empty">
+            <Loader2 size={24} className="mf-spinner" />
+            <span>{loadingText || '...'}</span>
+          </div>
+        ) : count > 0 ? (
+          children
+        ) : (
           <div className="cp-empty">
             <span className="cp-empty-icon">{emptyIcon}</span>
             <span>{emptyText}</span>
@@ -402,22 +493,27 @@ function ContactSection({ icon, title, count, emptyIcon, emptyText, children }: 
 
 export function ContactsPanel({
   contactToOpen = null,
+  restrictedUsers = [],
   onAccepted,
   onCallContact,
   onMessage,
   onProfileOpened,
+  onToggleRestricted,
   onViewFullProfile,
   pushToast,
 }: ContactsPanelProps) {
-  const { t } = useTranslation('panels')
-  const [activeTab, setActiveTab] = useState<'friends' | 'requests' | 'suggestions'>('friends')
+  const { t, i18n } = useTranslation('panels')
+  const [activeTab, setActiveTab] = useState<ContactsTab>('friends')
   const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'recent'>('all')
   const [sortOrder, setSortOrder] = useState<'default' | 'az' | 'za'>('default')
   const [query, setQuery] = useState(readContactsQuery)
   const [results, setResults] = useState<ContactUser[]>([])
   const [friends, setFriends] = useState<ContactUser[]>([])
   const [requests, setRequests] = useState<ContactUser[]>([])
+  const [sentRequests, setSentRequests] = useState<ContactUser[]>([])
   const [suggestions, setSuggestions] = useState<ContactUser[]>([])
+  const [blockedUsers, setBlockedUsers] = useState<ContactUser[]>([])
+  const [isDirectoryLoading, setIsDirectoryLoading] = useState(true)
   const [isLoading, setIsLoading] = useState(false)
   const [busyId, setBusyId] = useState('')
   const [message, setMessage] = useState('')
@@ -428,6 +524,9 @@ export function ContactsPanel({
   const [mutualModalUser, setMutualModalUser] = useState<{ id: string; name: string } | null>(null)
   const pendingContactActionsRef = useRef(new Set<string>())
   const queryRef = useRef(query)
+  const searchRequestIdRef = useRef(0)
+
+  const sortLocale = i18n.language?.startsWith('en') ? 'en' : 'vi'
 
   const onlineCount = useMemo(() => {
     return friends.filter((f) => f.presence === 'online').length
@@ -437,16 +536,18 @@ export function ContactsPanel({
     return friends.filter((f) => ['online', 'away', 'busy'].includes(f.presence)).length
   }, [friends])
 
+  const matchesQuery = (user: ContactUser, q: string) =>
+    (user.nickname?.toLowerCase().includes(q)) ||
+    (user.fullName?.toLowerCase().includes(q)) ||
+    (user.handle?.toLowerCase().includes(q)) ||
+    (user.email?.toLowerCase().includes(q)) ||
+    (user.phone?.toLowerCase().includes(q))
+
   const filteredFriends = useMemo(() => {
     let list = friends.slice()
     const q = query.trim().toLowerCase()
     if (q) {
-      list = list.filter((friend) =>
-        (friend.fullName?.toLowerCase().includes(q)) ||
-        (friend.handle?.toLowerCase().includes(q)) ||
-        (friend.email?.toLowerCase().includes(q)) ||
-        (friend.phone?.toLowerCase().includes(q))
-      )
+      list = list.filter((friend) => matchesQuery(friend, q))
     }
 
     if (statusFilter === 'online') {
@@ -456,35 +557,51 @@ export function ContactsPanel({
     }
 
     if (sortOrder === 'az') {
-      list.sort((a, b) => (a.fullName || '').localeCompare(b.fullName || '', 'vi', { sensitivity: 'base' }))
+      list.sort((a, b) =>
+        (a.nickname || a.fullName || '').localeCompare(b.nickname || b.fullName || '', sortLocale, {
+          sensitivity: 'base',
+        }),
+      )
     } else if (sortOrder === 'za') {
-      list.sort((a, b) => (b.fullName || '').localeCompare(a.fullName || '', 'vi', { sensitivity: 'base' }))
+      list.sort((a, b) =>
+        (b.nickname || b.fullName || '').localeCompare(a.nickname || a.fullName || '', sortLocale, {
+          sensitivity: 'base',
+        }),
+      )
     }
 
     return list
-  }, [friends, query, statusFilter, sortOrder])
+  }, [friends, query, statusFilter, sortOrder, sortLocale])
 
   const filteredSuggestions = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return suggestions
-    return suggestions.filter((user) =>
-      (user.fullName?.toLowerCase().includes(q)) ||
-      (user.handle?.toLowerCase().includes(q)) ||
-      (user.email?.toLowerCase().includes(q)) ||
-      (user.phone?.toLowerCase().includes(q))
-    )
+    return suggestions.filter((user) => matchesQuery(user, q))
   }, [suggestions, query])
 
   const filteredRequests = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return requests
-    return requests.filter((req) =>
-      (req.fullName?.toLowerCase().includes(q)) ||
-      (req.handle?.toLowerCase().includes(q)) ||
-      (req.email?.toLowerCase().includes(q)) ||
-      (req.phone?.toLowerCase().includes(q))
-    )
+    return requests.filter((req) => matchesQuery(req, q))
   }, [requests, query])
+
+  const filteredSentRequests = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return sentRequests
+    return sentRequests.filter((req) => matchesQuery(req, q))
+  }, [sentRequests, query])
+
+  const filteredBlockedUsers = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return blockedUsers
+    return blockedUsers.filter((user) => matchesQuery(user, q))
+  }, [blockedUsers, query])
+
+  const filteredRestrictedUsers = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return restrictedUsers
+    return restrictedUsers.filter((user) => matchesQuery(user, q))
+  }, [restrictedUsers, query])
 
   function handleViewFullProfile(user: ContactUser) {
     setSelectedUser(null)
@@ -495,30 +612,51 @@ export function ContactsPanel({
     setMutualModalUser({ id: userId, name })
   }
 
-  useEffect(() => { queryRef.current = query }, [query])
+  useEffect(() => {
+    queryRef.current = query
+  }, [query])
+
+  async function runGuardedSearch(keyword: string) {
+    const reqId = ++searchRequestIdRef.current
+    const users = await searchUsers(keyword)
+    if (reqId !== searchRequestIdRef.current) {
+      return null
+    }
+    setResults(users)
+    return users
+  }
 
   async function loadDirectory() {
-    const [nextFriends, nextRequests, nextSuggestions] = await Promise.all([
-      fetchFriends(), fetchIncomingRequests(), fetchSuggestions(),
-    ])
+    const [nextFriends, nextRequests, nextOutgoing, nextSuggestions, nextBlocked] =
+      await Promise.all([
+        fetchFriends(),
+        fetchIncomingRequests(),
+        fetchOutgoingRequests(),
+        fetchSuggestions(),
+        fetchBlockedUsers(),
+      ])
     setFriends(nextFriends)
     setRequests(nextRequests)
+    setSentRequests(nextOutgoing)
     setSuggestions(nextSuggestions)
+    setBlockedUsers(nextBlocked)
   }
 
   async function loadDirectoryAndCurrentSearch() {
     await loadDirectory()
     const keyword = queryRef.current.trim()
     if (keyword.length >= 2) {
-      const users = await searchUsers(keyword)
-      setResults(users)
+      await runGuardedSearch(keyword)
     }
   }
 
   useEffect(() => {
-    loadDirectoryAndCurrentSearch().catch((err) => {
-      pushToast(err instanceof Error ? err.message : t('contactsLoadErr'), 'error')
-    })
+    setIsDirectoryLoading(true)
+    loadDirectoryAndCurrentSearch()
+      .catch((err) => {
+        pushToast(err instanceof Error ? err.message : t('contactsLoadErr'), 'error')
+      })
+      .finally(() => setIsDirectoryLoading(false))
   }, [])
 
   useEffect(() => {
@@ -527,79 +665,138 @@ export function ContactsPanel({
       setQuery(nextQuery)
       queryRef.current = nextQuery
       if (nextQuery.length >= 2) {
+        const reqId = ++searchRequestIdRef.current
         setIsLoading(true)
         setMessage('')
         searchUsers(nextQuery)
-          .then(setResults)
-          .catch((err) => pushToast(err instanceof Error ? err.message : t('searchErr'), 'error'))
-          .finally(() => setIsLoading(false))
+          .then((users) => {
+            if (reqId === searchRequestIdRef.current) {
+              setResults(users)
+            }
+          })
+          .catch((err) => {
+            if (reqId === searchRequestIdRef.current) {
+              pushToast(err instanceof Error ? err.message : t('searchErr'), 'error')
+            }
+          })
+          .finally(() => {
+            if (reqId === searchRequestIdRef.current) {
+              setIsLoading(false)
+            }
+          })
         return
       }
+      searchRequestIdRef.current += 1
       setResults([])
       setMessage('')
     }
     window.addEventListener('popstate', handleLocationChange)
     return () => window.removeEventListener('popstate', handleLocationChange)
-  }, [pushToast])
+  }, [pushToast, t])
 
   useEffect(() => {
     const socket = getRealtimeSocket()
     if (!socket) return
+
     function handleRealtimeContactsChanged() {
       clearMutualFriendsCache()
       loadDirectoryAndCurrentSearch().catch(() => undefined)
     }
+
+    function handlePresenceChanged(payload: { userId?: string | number; presence?: ContactUser['presence'] }) {
+      if (!payload?.userId || !payload?.presence) return
+      const targetUserId = String(payload.userId)
+      const nextPresence = payload.presence
+      const updateList = (list: ContactUser[]) => {
+        let changed = false
+        const mapped = list.map((item) => {
+          if (String(item.userId) === targetUserId && item.presence !== nextPresence) {
+            changed = true
+            return { ...item, presence: nextPresence }
+          }
+          return item
+        })
+        return changed ? mapped : list
+      }
+      setFriends(updateList)
+      setRequests(updateList)
+      setSentRequests(updateList)
+      setSuggestions(updateList)
+      setResults(updateList)
+    }
+
     socket.on('contacts:changed', handleRealtimeContactsChanged)
-    socket.on('presence:changed', handleRealtimeContactsChanged)
+    socket.on('presence:changed', handlePresenceChanged)
     return () => {
       socket.off('contacts:changed', handleRealtimeContactsChanged)
-      socket.off('presence:changed', handleRealtimeContactsChanged)
+      socket.off('presence:changed', handlePresenceChanged)
     }
   }, [])
 
   useEffect(() => {
     if (!contactToOpen) return
-    const allKnownUsers = [...friends, ...requests, ...suggestions, ...results]
-    const latestUser = allKnownUsers.find((u) => {
-      if (contactToOpen.contactId && u.contactId === contactToOpen.contactId) return true
-      return u.id === contactToOpen.id || u.userId === contactToOpen.userId
-    }) ?? contactToOpen
+    const allKnownUsers = [...friends, ...requests, ...sentRequests, ...suggestions, ...results]
+    const latestUser =
+      allKnownUsers.find((u) => {
+        if (contactToOpen.contactId && u.contactId === contactToOpen.contactId) return true
+        return u.id === contactToOpen.id || u.userId === contactToOpen.userId
+      }) ?? contactToOpen
     openContactProfile(latestUser)
     onProfileOpened?.()
-  }, [contactToOpen, friends, onProfileOpened, requests, results, suggestions])
+  }, [contactToOpen, friends, onProfileOpened, requests, sentRequests, results, suggestions])
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const keyword = query.trim()
-    if (keyword.length < 2) { setResults([]); setMessage(t('minSearchLen')); return }
+    if (keyword.length < 2) {
+      setResults([])
+      setMessage(t('minSearchLen'))
+      return
+    }
+    const reqId = searchRequestIdRef.current + 1
     try {
       setIsLoading(true)
       setMessage('')
       updateContactsQuery(keyword)
-      setResults(await searchUsers(keyword))
+      await runGuardedSearch(keyword)
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : t('searchUserErr'), 'error')
+      if (reqId === searchRequestIdRef.current) {
+        pushToast(err instanceof Error ? err.message : t('searchUserErr'), 'error')
+      }
     } finally {
-      setIsLoading(false)
+      if (reqId === searchRequestIdRef.current) {
+        setIsLoading(false)
+      }
     }
   }
 
   function handleQueryChange(value: string) {
     setQuery(value)
-    if (!value.trim()) { updateContactsQuery(''); setResults([]); setMessage('') }
+    if (!value.trim()) {
+      searchRequestIdRef.current += 1
+      updateContactsQuery('')
+      setResults([])
+      setMessage('')
+    }
   }
 
   async function handleSendRequest(user: ContactUser) {
-    const isCancelling = user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' && Boolean(user.contactId)
-    const isAccepting = user.friendshipStatus === 'pending' && user.requestDirection === 'incoming' && Boolean(user.contactId)
-    
+    const isCancelling =
+      user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' && Boolean(user.contactId)
+    const isAccepting =
+      user.friendshipStatus === 'pending' && user.requestDirection === 'incoming' && Boolean(user.contactId)
+
     if (user.friendshipStatus === 'pending' && !user.contactId) {
       pushToast(t('syncErr'), 'error')
       await loadDirectoryAndCurrentSearch()
       return
     }
 
-    const actionKey = isCancelling ? `cancel:${user.contactId}` : isAccepting ? `accept:${user.contactId}` : `send:${user.id}`
+    const actionKey = isCancelling
+      ? `cancel:${user.contactId}`
+      : isAccepting
+      ? `accept:${user.contactId}`
+      : `send:${user.id}`
     if (pendingContactActionsRef.current.has(actionKey)) return
     pendingContactActionsRef.current.add(actionKey)
     try {
@@ -628,6 +825,20 @@ export function ContactsPanel({
     }
   }
 
+  async function handleCancelOutgoingRequest(reqUser: ContactUser) {
+    if (!reqUser.contactId) return
+    try {
+      setBusyId(reqUser.id)
+      await cancelFriendRequest(reqUser.contactId)
+      await loadDirectoryAndCurrentSearch()
+      pushToast(t('reqCanceled'), 'info')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : t('reqHandleErr'), 'error')
+    } finally {
+      setBusyId('')
+    }
+  }
+
   async function handleAcceptRequest(request: ContactUser) {
     if (!request.contactId) return
     try {
@@ -637,7 +848,9 @@ export function ContactsPanel({
       onAccepted(res.conversationId)
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('reqAcceptErr'), 'error')
-    } finally { setBusyId('') }
+    } finally {
+      setBusyId('')
+    }
   }
 
   async function handleDeclineRequest(request: ContactUser) {
@@ -649,7 +862,9 @@ export function ContactsPanel({
       pushToast(t('reqRejected'), 'info')
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('reqRejectErr'), 'error')
-    } finally { setBusyId('') }
+    } finally {
+      setBusyId('')
+    }
   }
 
   async function handleUnfriend(friend: ContactUser) {
@@ -661,17 +876,53 @@ export function ContactsPanel({
       pushToast(t('unfriended'), 'info')
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('unfriendErr'), 'error')
-    } finally { setBusyId('') }
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function handleUnblockUser(blocked: ContactUser) {
+    if (!blocked.contactId) return
+    try {
+      setBusyId(blocked.id)
+      await unblockContact(blocked.contactId)
+      await loadDirectoryAndCurrentSearch()
+      pushToast(t('unblockedToast', { defaultValue: 'Đã bỏ chặn người dùng!' }), 'info')
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : t('unblockErr', { defaultValue: 'Không thể bỏ chặn người dùng!' }),
+        'error',
+      )
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  function confirmUnblockUser(blocked: ContactUser) {
+    setConfirmDialog({
+      title: t('unblockBtn', { defaultValue: 'Bỏ chặn' }),
+      description: t('unblockConfirmDesc', {
+        defaultValue: `Bạn có chắc chắn muốn bỏ chặn {{name}} không?`,
+        name: blocked.fullName,
+      }),
+      confirmLabel: t('unblockBtn', { defaultValue: 'Bỏ chặn' }),
+      tone: 'default',
+      onConfirm: () => handleUnblockUser(blocked),
+    })
   }
 
   async function handleMessageUser(user: ContactUser) {
     try {
       setBusyId(`message:${user.id}`)
-      await onMessage(user)
-      closeContactProfile()
+      const opened = await onMessage(user)
+      if (opened !== false) {
+        closeContactProfile()
+      }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('openChatErr'), 'error')
-    } finally { setBusyId('') }
+    } finally {
+      setBusyId('')
+    }
   }
 
   async function handleConfirmDialog() {
@@ -680,28 +931,60 @@ export function ContactsPanel({
       setIsConfirming(true)
       await confirmDialog.onConfirm()
       setConfirmDialog(null)
-    } finally { setIsConfirming(false) }
+    } finally {
+      setIsConfirming(false)
+    }
   }
 
   function confirmUnfriend(friend: ContactUser) {
     setConfirmDialog({
       title: t('unfriendConfirmTitle'),
-      description: t('unfriendConfirmDesc', { defaultValue: `Bạn sẽ hủy kết bạn với {{name}}. Hai bạn cần gửi lại lời mời nếu muốn kết bạn tiếp.`, name: friend.nickname || friend.fullName }),
+      description: t('unfriendConfirmDesc', {
+        defaultValue: `Bạn sẽ hủy kết bạn với {{name}}. Hai bạn cần gửi lại lời mời nếu muốn kết bạn tiếp.`,
+        name: friend.nickname || friend.fullName,
+      }),
       confirmLabel: t('unfriendConfirmBtn'),
       tone: 'danger',
       onConfirm: () => handleUnfriend(friend),
     })
   }
 
+  function resolveKnownUser(user: ContactUser): ContactUser {
+    const matched = [...friends, ...requests, ...sentRequests, ...suggestions, ...results].find(
+      (item) => item.id === user.id || (user.userId && item.userId === user.userId),
+    )
+    return matched || user
+  }
+
   function openContactProfile(user: ContactUser) {
     setIsProfileClosing(false)
-    setSelectedUser(user)
+    setSelectedUser(resolveKnownUser(user))
   }
 
   function closeContactProfile() {
     setIsProfileClosing(true)
-    window.setTimeout(() => { setSelectedUser(null); setIsProfileClosing(false) }, 140)
+    window.setTimeout(() => {
+      setSelectedUser(null)
+      setIsProfileClosing(false)
+    }, 140)
   }
+
+  const tabsOrder: ContactsTab[] = ['friends', 'requests', 'sent', 'suggestions', 'blocked']
+
+  function handleTabKeyDown(e: React.KeyboardEvent, tab: ContactsTab) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const currentIndex = tabsOrder.indexOf(tab)
+    const nextIndex =
+      e.key === 'ArrowRight'
+        ? (currentIndex + 1) % tabsOrder.length
+        : (currentIndex - 1 + tabsOrder.length) % tabsOrder.length
+    const nextTab = tabsOrder[nextIndex]
+    setActiveTab(nextTab)
+    document.getElementById(`cp-tab-${nextTab}`)?.focus()
+  }
+
+  const totalBlockedCount = blockedUsers.length + restrictedUsers.length
 
   return (
     <section className="cp-page" aria-labelledby="contacts-title">
@@ -715,10 +998,14 @@ export function ContactsPanel({
 
       <div className="cp-tabs-bar" role="tablist">
         <button
-          className={`cp-tab-btn ${activeTab === 'friends' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('friends')}
-          role="tab"
+          aria-controls="cp-tabpanel"
           aria-selected={activeTab === 'friends'}
+          className={`cp-tab-btn ${activeTab === 'friends' ? 'is-active' : ''}`}
+          id="cp-tab-friends"
+          onClick={() => setActiveTab('friends')}
+          onKeyDown={(e) => handleTabKeyDown(e, 'friends')}
+          role="tab"
+          tabIndex={activeTab === 'friends' ? 0 : -1}
           type="button"
         >
           <Users size={16} />
@@ -727,10 +1014,14 @@ export function ContactsPanel({
         </button>
 
         <button
-          className={`cp-tab-btn ${activeTab === 'requests' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('requests')}
-          role="tab"
+          aria-controls="cp-tabpanel"
           aria-selected={activeTab === 'requests'}
+          className={`cp-tab-btn ${activeTab === 'requests' ? 'is-active' : ''}`}
+          id="cp-tab-requests"
+          onClick={() => setActiveTab('requests')}
+          onKeyDown={(e) => handleTabKeyDown(e, 'requests')}
+          role="tab"
+          tabIndex={activeTab === 'requests' ? 0 : -1}
           type="button"
         >
           <Inbox size={16} />
@@ -741,15 +1032,55 @@ export function ContactsPanel({
         </button>
 
         <button
-          className={`cp-tab-btn ${activeTab === 'suggestions' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('suggestions')}
+          aria-controls="cp-tabpanel"
+          aria-selected={activeTab === 'sent'}
+          className={`cp-tab-btn ${activeTab === 'sent' ? 'is-active' : ''}`}
+          id="cp-tab-sent"
+          onClick={() => setActiveTab('sent')}
+          onKeyDown={(e) => handleTabKeyDown(e, 'sent')}
           role="tab"
+          tabIndex={activeTab === 'sent' ? 0 : -1}
+          type="button"
+        >
+          <Send size={16} />
+          <span>{t('tabSentRequests', { defaultValue: 'Đã gửi' })}</span>
+          {sentRequests.length > 0 && (
+            <span className="cp-tab-badge">{sentRequests.length}</span>
+          )}
+        </button>
+
+        <button
+          aria-controls="cp-tabpanel"
           aria-selected={activeTab === 'suggestions'}
+          className={`cp-tab-btn ${activeTab === 'suggestions' ? 'is-active' : ''}`}
+          id="cp-tab-suggestions"
+          onClick={() => setActiveTab('suggestions')}
+          onKeyDown={(e) => handleTabKeyDown(e, 'suggestions')}
+          role="tab"
+          tabIndex={activeTab === 'suggestions' ? 0 : -1}
           type="button"
         >
           <UserPlus size={16} />
           <span>{t('tabSuggestions', { defaultValue: 'Gợi ý' })}</span>
           <span className="cp-tab-badge">{suggestions.length}</span>
+        </button>
+
+        <button
+          aria-controls="cp-tabpanel"
+          aria-selected={activeTab === 'blocked'}
+          className={`cp-tab-btn ${activeTab === 'blocked' ? 'is-active' : ''}`}
+          id="cp-tab-blocked"
+          onClick={() => setActiveTab('blocked')}
+          onKeyDown={(e) => handleTabKeyDown(e, 'blocked')}
+          role="tab"
+          tabIndex={activeTab === 'blocked' ? 0 : -1}
+          type="button"
+        >
+          <Ban size={16} />
+          <span>{t('tabBlocked', { defaultValue: 'Đã chặn' })}</span>
+          {totalBlockedCount > 0 && (
+            <span className="cp-tab-badge">{totalBlockedCount}</span>
+          )}
         </button>
       </div>
 
@@ -757,6 +1088,7 @@ export function ContactsPanel({
         <form className="cp-search" onSubmit={handleSearch}>
           <span className="cp-search-icon"><Search size={16} /></span>
           <input
+            aria-label={t('searchAriaLabel', { defaultValue: 'Tìm kiếm danh bạ' })}
             className="cp-search-input"
             onChange={(e) => handleQueryChange(e.target.value)}
             placeholder={
@@ -764,30 +1096,33 @@ export function ContactsPanel({
                 ? t('searchPlaceholderFriends', { defaultValue: 'Tìm nhanh trong bạn bè hoặc tìm toàn hệ thống...' })
                 : activeTab === 'requests'
                 ? t('searchPlaceholderRequests', { defaultValue: 'Tìm trong danh sách lời mời...' })
+                : activeTab === 'sent'
+                ? t('searchPlaceholderSent', { defaultValue: 'Tìm trong lời mời đã gửi...' })
+                : activeTab === 'blocked'
+                ? t('searchPlaceholderBlocked', { defaultValue: 'Tìm trong danh sách đã chặn...' })
                 : activeTab === 'suggestions'
                 ? t('searchPlaceholderSuggestions', { defaultValue: 'Tìm trong danh sách gợi ý...' })
                 : t('searchPlaceholderContact', { defaultValue: 'Tìm theo tên hoặc số điện thoại...' })
             }
             value={query}
-            aria-label={t('searchAriaLabel', { defaultValue: 'Tìm kiếm danh bạ' })}
           />
           {query.trim().length > 0 && (
             <button
+              aria-label={t('clearSearchBtn', { defaultValue: 'Xóa tìm kiếm' })}
               className="cp-btn cp-btn--ghost cp-btn--sm"
               onClick={() => handleQueryChange('')}
-              type="button"
               title={t('clearSearchBtn', { defaultValue: 'Xóa tìm kiếm' })}
-              aria-label={t('clearSearchBtn', { defaultValue: 'Xóa tìm kiếm' })}
+              type="button"
             >
               <X size={14} />
             </button>
           )}
           <button
+            aria-label={t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
             className="cp-btn cp-btn--primary cp-btn--sm"
             disabled={isLoading || query.trim().length < 2}
-            type="submit"
             title={t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
-            aria-label={t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
+            type="submit"
           >
             {isLoading ? t('searchingBtn') : t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
           </button>
@@ -841,11 +1176,16 @@ export function ContactsPanel({
         )}
       </div>
 
-      <div className="cp-tab-pane">
+      <div
+        aria-labelledby={`cp-tab-${activeTab}`}
+        className="cp-tab-pane"
+        id="cp-tabpanel"
+        role="tabpanel"
+      >
         {results.length > 0 && (
           <ContactSection
             icon={<Search size={15} />}
-            title={`${t('searchResultsSection')} (${results.length})`}
+            title={t('searchResultsSection')}
             count={results.length}
             emptyIcon={<SearchX size={28} strokeWidth={1.5} />}
             emptyText={t('noSearchResults')}
@@ -853,7 +1193,7 @@ export function ContactsPanel({
             <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 16px 8px' }}>
               <button
                 className="cp-btn cp-btn--ghost cp-btn--sm"
-                onClick={() => { setResults([]); updateContactsQuery(''); }}
+                onClick={() => handleQueryChange('')}
                 type="button"
               >
                 <X size={14} />
@@ -891,8 +1231,14 @@ export function ContactsPanel({
             icon={<Users size={15} />}
             title={t('friendsSection')}
             count={filteredFriends.length}
+            isLoading={isDirectoryLoading}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
             emptyIcon={<Users size={28} strokeWidth={1.5} />}
-            emptyText={query || statusFilter !== 'all' ? t('noFilteredFriends', { defaultValue: 'Không tìm thấy bạn bè phù hợp!' }) : t('noFriends')}
+            emptyText={
+              query || statusFilter !== 'all'
+                ? t('noFilteredFriends', { defaultValue: 'Không tìm thấy bạn bè phù hợp!' })
+                : t('noFriends')
+            }
           >
             <div className="cp-cards-grid">
               {filteredFriends.map((friend) => (
@@ -903,6 +1249,7 @@ export function ContactsPanel({
                   onProfile={openContactProfile}
                   onMessage={handleMessageUser}
                   onCallContact={onCallContact ? (u, type) => void onCallContact(u, type) : undefined}
+                  onOpenMutualModal={openMutualModal}
                   action={
                     <button
                       className="cp-btn cp-btn--danger cp-btn--sm"
@@ -925,6 +1272,8 @@ export function ContactsPanel({
             icon={<Inbox size={15} />}
             title={t('friendRequestsSection')}
             count={filteredRequests.length}
+            isLoading={isDirectoryLoading}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
             emptyIcon={<Ghost size={28} strokeWidth={1.5} />}
             emptyText={t('noFriendRequests')}
           >
@@ -933,9 +1282,15 @@ export function ContactsPanel({
                 <article className="cp-card" key={request.id}>
                   <div className="cp-card-main">
                     <div
+                      aria-label={`${t('profileBtn')}: ${request.fullName}`}
                       className="cp-card-avatar-wrap"
                       onClick={() => openContactProfile(request)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openContactProfile(request) }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          openContactProfile(request)
+                        }
+                      }}
                       role="button"
                       tabIndex={0}
                       title={t('profileBtn')}
@@ -947,7 +1302,12 @@ export function ContactsPanel({
                         <strong
                           className="cp-card-name"
                           onClick={() => openContactProfile(request)}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openContactProfile(request) }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              openContactProfile(request)
+                            }
+                          }}
                           role="button"
                           tabIndex={0}
                           title={request.fullName}
@@ -995,11 +1355,49 @@ export function ContactsPanel({
           </ContactSection>
         )}
 
+        {activeTab === 'sent' && (
+          <ContactSection
+            icon={<Send size={15} />}
+            title={t('sentRequestsSection', { defaultValue: 'Lời mời đã gửi' })}
+            count={filteredSentRequests.length}
+            isLoading={isDirectoryLoading}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
+            emptyIcon={<Send size={28} strokeWidth={1.5} />}
+            emptyText={t('noSentRequests', { defaultValue: 'Bạn chưa gửi lời mời kết bạn nào đang chờ.' })}
+          >
+            <div className="cp-cards-grid">
+              {filteredSentRequests.map((reqUser) => (
+                <ContactCard
+                  key={reqUser.id}
+                  user={reqUser}
+                  busyId={busyId}
+                  onProfile={openContactProfile}
+                  onMessage={handleMessageUser}
+                  onOpenMutualModal={openMutualModal}
+                  action={
+                    <button
+                      className="cp-btn cp-btn--ghost cp-btn--sm"
+                      disabled={busyId === reqUser.id}
+                      onClick={() => handleCancelOutgoingRequest(reqUser)}
+                      type="button"
+                    >
+                      <X size={14} />
+                      <span>{busyId === reqUser.id ? t('processingBtn') : t('statusCancelReq')}</span>
+                    </button>
+                  }
+                />
+              ))}
+            </div>
+          </ContactSection>
+        )}
+
         {activeTab === 'suggestions' && (
           <ContactSection
             icon={<UserPlus size={15} />}
             title={t('suggestionsSection')}
             count={filteredSuggestions.length}
+            isLoading={isDirectoryLoading}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
             emptyIcon={<UserPlus size={28} strokeWidth={1.5} />}
             emptyText={t('noSuggestions')}
           >
@@ -1027,6 +1425,89 @@ export function ContactsPanel({
               ))}
             </div>
           </ContactSection>
+        )}
+
+        {activeTab === 'blocked' && (
+          <div className="cp-blocked-stack">
+            <ContactSection
+              icon={<Ban size={15} />}
+              title={t('blockedSection', { defaultValue: 'Người dùng đã chặn' })}
+              count={filteredBlockedUsers.length}
+              isLoading={isDirectoryLoading}
+              loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
+              emptyIcon={<ShieldCheck size={28} strokeWidth={1.5} />}
+              emptyText={t('noBlockedUsers', { defaultValue: 'Bạn chưa chặn người dùng nào.' })}
+            >
+              <div className="cp-cards-grid">
+                {filteredBlockedUsers.map((blocked) => (
+                  <article className="cp-card" key={blocked.id}>
+                    <div className="cp-card-main">
+                      <div className="cp-card-avatar-wrap">
+                        <AvatarFallback name={blocked.fullName} src={blocked.avatarUrl} />
+                      </div>
+                      <div className="cp-card-info">
+                        <div className="cp-card-title-row">
+                          <strong className="cp-card-name">{blocked.displayName || blocked.fullName}</strong>
+                        </div>
+                        {blocked.handle && <small className="cp-card-bio">@{blocked.handle}</small>}
+                      </div>
+                    </div>
+                    <div className="cp-card-actions">
+                      <button
+                        className="cp-btn cp-btn--primary cp-btn--sm"
+                        disabled={busyId === blocked.id}
+                        onClick={() => confirmUnblockUser(blocked)}
+                        type="button"
+                      >
+                        <UserCheck size={14} />
+                        <span>{busyId === blocked.id ? t('processingBtn') : t('unblockBtn', { defaultValue: 'Bỏ chặn' })}</span>
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </ContactSection>
+
+            {restrictedUsers.length > 0 && onToggleRestricted && (
+              <ContactSection
+                icon={<EyeOff size={15} />}
+                title={t('restrictedAccTitle', { defaultValue: 'Tài khoản đã hạn chế' })}
+                count={filteredRestrictedUsers.length}
+                emptyIcon={<ShieldCheck size={28} strokeWidth={1.5} />}
+                emptyText={t('noRestrictedAcc', { defaultValue: 'Không có tài khoản bị hạn chế.' })}
+              >
+                <div className="cp-cards-grid">
+                  {filteredRestrictedUsers.map((restricted) => (
+                    <article className="cp-card" key={restricted.id}>
+                      <div className="cp-card-main">
+                        <div className="cp-card-avatar-wrap">
+                          <AvatarFallback name={restricted.fullName} src={restricted.avatarUrl} />
+                        </div>
+                        <div className="cp-card-info">
+                          <div className="cp-card-title-row">
+                            <strong className="cp-card-name">{restricted.nickname || restricted.fullName}</strong>
+                          </div>
+                          {restricted.handle && <small className="cp-card-bio">@{restricted.handle}</small>}
+                        </div>
+                      </div>
+                      <div className="cp-card-actions">
+                        <button
+                          className="cp-btn cp-btn--ghost cp-btn--sm"
+                          onClick={() => {
+                            void onToggleRestricted(restricted.contactId || restricted.id)
+                          }}
+                          type="button"
+                        >
+                          <ShieldCheck size={14} />
+                          <span>{t('unrestrictBtn', { defaultValue: 'Bỏ hạn chế' })}</span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </ContactSection>
+            )}
+          </div>
         )}
       </div>
 
@@ -1058,7 +1539,6 @@ export function ContactsPanel({
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => void handleConfirmDialog()}
       />
-
     </section>
   )
 }

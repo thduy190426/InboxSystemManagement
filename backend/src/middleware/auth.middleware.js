@@ -67,10 +67,12 @@ async function authenticate(request, response, next) {
         users.id,
         users.public_id,
         users.full_name,
+        users.display_name,
         users.email,
         users.avatar_url,
         users.role,
-        users.presence
+        users.presence,
+        user_sessions.id AS session_id
       FROM user_sessions
       INNER JOIN users ON users.id = user_sessions.user_id
       WHERE user_sessions.refresh_token_hash = ?

@@ -809,25 +809,31 @@ async function emitConversationChanged(connection, conversationId, actorUserId, 
 
 async function loadConversationPushRecipientIds(connection, conversationId, actorUserId) {
   const [rows] = await connection.execute(
-    `SELECT user_id
-    FROM conversation_participants
-    WHERE conversation_id = ?
-      AND user_id <> ?
-      AND left_at IS NULL
-      AND COALESCE(is_restricted, 0) = 0
-      AND COALESCE(message_request_status, 'none') <> 'pending'
+    `SELECT cp.user_id
+    FROM conversation_participants AS cp
+    WHERE cp.conversation_id = ?
+      AND cp.user_id <> ?
+      AND cp.left_at IS NULL
+      AND COALESCE(cp.is_restricted, 0) = 0
+      AND COALESCE(cp.message_request_status, 'none') <> 'pending'
       AND (
-        is_muted = 0
-        OR (muted_until IS NOT NULL AND muted_until <= CURRENT_TIMESTAMP)
+        cp.is_muted = 0
+        OR (cp.muted_until IS NOT NULL AND cp.muted_until <= CURRENT_TIMESTAMP)
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM contacts blk
+        WHERE ((blk.owner_user_id = cp.user_id AND blk.contact_user_id = ?)
+            OR (blk.owner_user_id = ? AND blk.contact_user_id = cp.user_id))
+          AND blk.status = 'blocked'
       )`,
-    [conversationId, actorUserId],
+    [conversationId, actorUserId, actorUserId, actorUserId],
   )
 
   return rows.map((row) => row.user_id)
 }
 
-function pushWebNotificationToUsers(userIds, payload) {
-  sendWebPushToUsers(userIds, payload).catch((error) => {
+function pushWebNotificationToUsers(userIds, payload, options = {}) {
+  sendWebPushToUsers(userIds, payload, options).catch((error) => {
     logger.error('Không thể gửi thông báo đẩy trên Web:', error)
   })
 }
@@ -1009,11 +1015,21 @@ async function loadConversationMembers(connection, conversationId, currentUserId
       users.online_since,
       conversation_participants.role,
       conversation_participants.custom_title,
+      conversation_participants.is_muted,
+      conversation_participants.muted_until,
+      conversation_participants.is_restricted,
+      conversation_participants.message_request_status,
       conversation_participants.joined_at,
       conversation_participants.created_at,
       conversation_participants.updated_at,
       conversation_participants.last_read_message_id,
       conversation_participants.last_read_at,
+      EXISTS (
+        SELECT 1 FROM contacts blk
+        WHERE ((blk.owner_user_id = users.id AND blk.contact_user_id = ?)
+            OR (blk.owner_user_id = ? AND blk.contact_user_id = users.id))
+          AND blk.status = 'blocked'
+      ) AS is_blocked_with_actor,
       CASE
         WHEN users.show_activity_status = 1
           AND users.presence = 'online'
@@ -1031,26 +1047,39 @@ async function loadConversationMembers(connection, conversationId, currentUserId
     ORDER BY
       FIELD(conversation_participants.role, 'owner', 'admin', 'moderator', 'member'),
       users.full_name ASC`,
-    [conversationId],
+    [currentUserId, currentUserId, conversationId],
   )
 
-  return rows.map((row) => ({
-    id: row.public_id,
-    userId: Number(row.id),
-    fullName: row.full_name,
-    handle: row.handle,
-    nickname: row.custom_title || null,
-    email: row.email,
-    avatarUrl: row.avatar_url,
-    role: row.role,
-    presence: row.presence,
-    onlineSince: row.show_activity_status ? row.online_since || null : null,
-    joinedAt: formatRelativeTime(row.joined_at),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    lastReadMessageId: row.last_read_message_id ? String(row.last_read_message_id) : null,
-    lastReadAt: row.last_read_at || null,
-  }))
+  const nowMs = Date.now()
+  return rows.map((row) => {
+    const muteActive =
+      Boolean(row.is_muted) &&
+      (!row.muted_until || new Date(row.muted_until).getTime() > nowMs)
+    const canNotifyMention =
+      !muteActive &&
+      !row.is_restricted &&
+      row.message_request_status !== 'pending' &&
+      !row.is_blocked_with_actor
+
+    return {
+      id: row.public_id,
+      userId: Number(row.id),
+      fullName: row.full_name,
+      handle: row.handle,
+      nickname: row.custom_title || null,
+      email: row.email,
+      avatarUrl: row.avatar_url,
+      role: row.role,
+      canNotifyMention,
+      presence: row.presence,
+      onlineSince: row.show_activity_status ? row.online_since || null : null,
+      joinedAt: formatRelativeTime(row.joined_at),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      lastReadMessageId: row.last_read_message_id ? String(row.last_read_message_id) : null,
+      lastReadAt: row.last_read_at || null,
+    }
+  })
 }
 
 function normalizeNickname(value) {
@@ -1176,7 +1205,9 @@ async function syncMentionNotifications(
     notifyNewMentions = false,
   },
 ) {
-  const mentionedMembers = resolveMentionedMembers(text, members || [], actorUserId)
+  const mentionedMembers = resolveMentionedMembers(text, members || [], actorUserId).filter(
+    (member) => member.canNotifyMention !== false,
+  )
   const mentionedUserIds = mentionedMembers.map((member) => member.userId)
 
   const [existingMentionRows] = await connection.execute(
@@ -2663,6 +2694,44 @@ async function requestGroupJoin(request, response, next) {
 
     await connection.commit()
     await emitConversationChanged(connection, invite.conversation_id, currentUserId, 'group:join:requested')
+    try {
+      const [adminRows] = await pool.execute(
+        `SELECT cp.user_id FROM conversation_participants cp
+         WHERE cp.conversation_id = ?
+           AND cp.role IN ('owner', 'admin', 'moderator')
+           AND cp.left_at IS NULL
+           AND cp.user_id <> ?
+           AND COALESCE(cp.is_restricted, 0) = 0
+           AND (cp.is_muted = 0 OR (cp.muted_until IS NOT NULL AND cp.muted_until <= CURRENT_TIMESTAMP))`,
+        [invite.conversation_id, currentUserId],
+      )
+      const adminIds = adminRows.map((r) => Number(r.user_id))
+      if (adminIds.length > 0) {
+        const reqName = request.user.display_name || request.user.full_name
+        const notifTitle = `${reqName} yêu cầu tham gia nhóm ${invite.title || ''}`.trim().slice(0, 160)
+        for (const aid of adminIds) {
+          await pool.execute(
+            `INSERT INTO notifications (user_id, actor_id, conversation_id, type, title, body)
+             VALUES (?, ?, ?, 'system', ?, ?)`,
+            [aid, currentUserId, invite.conversation_id, notifTitle, invite.title || 'Nhóm chat'],
+          )
+        }
+        emitToUsers(adminIds, 'notifications:changed', {
+          eventType: 'group:join:requested',
+          conversationId: String(invite.conversation_id),
+        })
+        pushWebNotificationToUsers(adminIds, {
+          type: 'system',
+          title: notifTitle,
+          body: 'Nhấn để xem xét yêu cầu tham gia nhóm.',
+          tag: `group-join:${invite.conversation_id}`,
+          conversationId: String(invite.conversation_id),
+          url: `/chat/${invite.conversation_id}`,
+        })
+      }
+    } catch {
+      // Non-fatal
+    }
 
     response.status(202).json({
       status: 'pending',
@@ -2864,6 +2933,30 @@ async function reviewGroupJoinRequest(request, response, next) {
     await connection.commit()
     if (action === 'approve') {
       await joinUsersToConversation(conversationId, [joinRequest.user_id])
+      try {
+        const [convTitleRows] = await pool.execute('SELECT title FROM conversations WHERE id = ? LIMIT 1', [conversationId])
+        const convTitle = convTitleRows[0]?.title || 'Nhóm chat'
+        const notifTitle = `Bạn đã được duyệt tham gia ${convTitle}`.slice(0, 160)
+        await pool.execute(
+          `INSERT INTO notifications (user_id, actor_id, conversation_id, type, title, body)
+           VALUES (?, ?, ?, 'system', ?, ?)`,
+          [joinRequest.user_id, currentUserId, conversationId, notifTitle, 'Nhấn để mở cuộc trò chuyện.'],
+        )
+        emitToUsers([joinRequest.user_id], 'notifications:changed', {
+          eventType: 'group:join:approved',
+          conversationId: String(conversationId),
+        })
+        pushWebNotificationToUsers([joinRequest.user_id], {
+          type: 'system',
+          title: notifTitle,
+          body: 'Nhấn để mở cuộc trò chuyện.',
+          tag: `group-approved:${conversationId}`,
+          conversationId: String(conversationId),
+          url: `/chat/${conversationId}`,
+        })
+      } catch {
+        // Non-fatal
+      }
     }
     await emitConversationChanged(
       connection,
@@ -4316,13 +4409,13 @@ async function createMessage(request, response, next) {
       const conversation = conversationRows[0]
       let mentionedMembers = []
 
-      if (conversation?.type === 'group' || conversation?.type === 'support') {
+      if (!isE2ee && (conversation?.type === 'group' || conversation?.type === 'support')) {
         const members = await loadConversationMembers(connection, conversationId, currentUserId)
         ;({ mentionedMembers } = await syncMentionNotifications(connection, {
           conversationId,
           messageId: result.insertId,
           actorUserId: currentUserId,
-          actorName: request.user.full_name,
+          actorName: request.user.display_name || request.user.full_name,
           text: moderatedText,
           members,
         }))
@@ -4372,31 +4465,45 @@ async function createMessage(request, response, next) {
 
       await connection.commit()
       await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
+      const senderLabel = request.user.display_name || request.user.full_name
+      const safePushBody = isE2ee
+        ? 'Đã gửi một tin nhắn được mã hóa đầu cuối!'
+        : (moderatedText || '').slice(0, 300) || 'Đã gửi một tin nhắn mới!'
       pushWebNotificationToUsers(pushRecipientIds, {
-        title: request.user.full_name,
-        body: text || 'Đã gửi một tin nhắn mới!',
+        type: 'message',
+        title: senderLabel,
+        body: safePushBody,
         tag: `conversation:${conversationId}`,
+        renotify: true,
+        conversationId: String(conversationId),
+        messageId: String(result.insertId),
         url: `/chat/${conversationId}`,
       })
-      emitToUsers(
-        mentionedUserIds,
-        'notifications:changed',
-        {
-          eventType: 'mention',
-          conversationId: String(conversationId),
-          messageId: String(result.insertId),
-          actorUserId: String(currentUserId),
-        },
-      )
-      pushWebNotificationToUsers(
-        mentionedUserIds,
-        {
-          title: `${request.user.full_name} đã nhắc đến bạn!`,
-          body: text.slice(0, 500),
-          tag: `mention:${result.insertId}`,
-          url: `/chat/${conversationId}`,
-        },
-      )
+      if (mentionedUserIds.length > 0) {
+        emitToUsers(
+          mentionedUserIds,
+          'notifications:changed',
+          {
+            eventType: 'mention',
+            conversationId: String(conversationId),
+            messageId: String(result.insertId),
+            actorUserId: String(currentUserId),
+          },
+        )
+        pushWebNotificationToUsers(
+          mentionedUserIds,
+          {
+            type: 'mention',
+            title: `${senderLabel} đã nhắc đến bạn!`,
+            body: isE2ee ? 'Tin nhắn được mã hóa đầu cuối' : moderatedText.slice(0, 300),
+            tag: `mention:${result.insertId}`,
+            renotify: true,
+            conversationId: String(conversationId),
+            messageId: String(result.insertId),
+            url: `/chat/${conversationId}`,
+          },
+        )
+      }
 
       response.status(201).json({
         message: createdMessage,
@@ -4585,14 +4692,20 @@ async function createAttachmentMessage(request, response, next) {
     await connection.commit()
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
     pushWebNotificationToUsers(pushRecipientIds, {
-      title: request.user.full_name,
+      type: 'message',
+      title: request.user.display_name || request.user.full_name,
       body:
         messageType === 'image'
           ? 'Đã gửi một ảnh!'
-          : messageType === 'audio'
-            ? 'Đã gửi một tin nhắn thoại!'
-            : 'Đã gửi một tệp!',
+          : messageType === 'video'
+            ? 'Đã gửi một video!'
+            : messageType === 'audio'
+              ? 'Đã gửi một tin nhắn thoại!'
+              : 'Đã gửi một tệp!',
       tag: `conversation:${conversationId}`,
+      renotify: true,
+      conversationId: String(conversationId),
+      messageId: String(result.insertId),
       url: `/chat/${conversationId}`,
     })
 
@@ -4730,9 +4843,13 @@ async function createGifMessage(request, response, next) {
     await connection.commit()
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
     pushWebNotificationToUsers(pushRecipientIds, {
-      title: request.user.full_name,
+      type: 'message',
+      title: request.user.display_name || request.user.full_name,
       body: 'Đã gửi một GIF!',
       tag: `conversation:${conversationId}`,
+      renotify: true,
+      conversationId: String(conversationId),
+      messageId: String(result.insertId),
       url: `/chat/${conversationId}`,
     })
 
@@ -4845,13 +4962,13 @@ async function updateMessage(request, response, next) {
     )
     const conversation = conversationRows[0]
 
-    if (conversation?.type === 'group' || conversation?.type === 'support') {
+    if (!message.is_e2ee && (conversation?.type === 'group' || conversation?.type === 'support')) {
       const members = await loadConversationMembers(connection, conversationId, currentUserId)
       await syncMentionNotifications(connection, {
         conversationId,
         messageId,
         actorUserId: currentUserId,
-        actorName: request.user.full_name,
+        actorName: request.user.display_name || request.user.full_name,
         text: moderatedEditText,
         members,
         notifyNewMentions: true,
@@ -5012,12 +5129,33 @@ async function recallMessage(request, response, next) {
       [messageId],
     )
 
+    const [affectedNotifRows] = await connection.execute(
+      `SELECT DISTINCT user_id FROM notifications
+       WHERE conversation_id = ? AND message_id = ? AND type IN ('mention', 'reaction')`,
+      [conversationId, messageId],
+    )
+    const affectedNotifUserIds = affectedNotifRows.map((r) => Number(r.user_id))
+    if (affectedNotifUserIds.length > 0) {
+      await connection.execute(
+        `DELETE FROM notifications
+         WHERE conversation_id = ? AND message_id = ? AND type IN ('mention', 'reaction')`,
+        [conversationId, messageId],
+      )
+    }
+
     await updateConversationLastMessage(connection, conversationId)
 
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
 
     await connection.commit()
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:recalled')
+    if (affectedNotifUserIds.length > 0) {
+      emitToUsers(affectedNotifUserIds, 'notifications:changed', {
+        eventType: 'message:recalled',
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+      })
+    }
 
     response.json({
       conversation,
@@ -5181,7 +5319,7 @@ async function forwardMessage(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, type, body
+      `SELECT id, type, body, is_e2ee
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -5301,6 +5439,11 @@ async function forwardMessage(request, response, next) {
     })
     const message = messages.find((item) => item.id === String(result.insertId))
     const conversation = await loadConversationSummary(connection, targetConversationId, currentUserId)
+    const pushRecipientIds = await loadConversationPushRecipientIds(
+      connection,
+      targetConversationId,
+      currentUserId,
+    )
 
     await connection.commit()
     await emitConversationChanged(
@@ -5309,6 +5452,29 @@ async function forwardMessage(request, response, next) {
       currentUserId,
       'message:forwarded',
     )
+    if (pushRecipientIds.length > 0) {
+      const fwdBody = sourceMessage.is_e2ee
+        ? 'Đã chuyển tiếp một tin nhắn được mã hóa!'
+        : sourceMessage.type === 'image'
+          ? 'Đã chuyển tiếp một hình ảnh!'
+          : sourceMessage.type === 'video'
+            ? 'Đã chuyển tiếp một video!'
+            : sourceMessage.type === 'audio'
+              ? 'Đã chuyển tiếp một tin nhắn thoại!'
+              : sourceMessage.type === 'file'
+                ? 'Đã chuyển tiếp một tệp!'
+                : (sourceMessage.body || 'Đã chuyển tiếp một tin nhắn!').slice(0, 250)
+      pushWebNotificationToUsers(pushRecipientIds, {
+        type: 'message',
+        title: request.user.display_name || request.user.full_name,
+        body: fwdBody,
+        tag: `conversation:${targetConversationId}`,
+        renotify: true,
+        conversationId: String(targetConversationId),
+        messageId: String(result.insertId),
+        url: `/chat/${targetConversationId}`,
+      })
+    }
 
     response.status(201).json({
       message,
@@ -5362,7 +5528,7 @@ async function toggleMessageReaction(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, type
+      `SELECT id, sender_id, type
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -5393,6 +5559,7 @@ async function toggleMessageReaction(request, response, next) {
       [messageId, currentUserId, emoji],
     )
 
+    let reactionTargetUserId = null
     if (existingRows[0]) {
       await connection.execute(
         `DELETE FROM message_reactions
@@ -5405,6 +5572,30 @@ async function toggleMessageReaction(request, response, next) {
         VALUES (?, ?, ?)`,
         [messageId, currentUserId, emoji],
       )
+      const targetSenderId = Number(messageRows[0].sender_id)
+      if (targetSenderId && targetSenderId !== currentUserId) {
+        const allowedRecipients = await loadConversationPushRecipientIds(
+          connection,
+          conversationId,
+          currentUserId,
+        )
+        if (allowedRecipients.includes(targetSenderId)) {
+          reactionTargetUserId = targetSenderId
+          const reactorName = request.user.display_name || request.user.full_name
+          await connection.execute(
+            `INSERT INTO notifications (user_id, actor_id, conversation_id, message_id, type, title, body)
+             VALUES (?, ?, ?, ?, 'reaction', ?, ?)`,
+            [
+              targetSenderId,
+              currentUserId,
+              conversationId,
+              messageId,
+              `${reactorName} đã thả cảm xúc vào tin nhắn!`.slice(0, 160),
+              emoji,
+            ],
+          )
+        }
+      }
     }
 
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
@@ -5414,6 +5605,25 @@ async function toggleMessageReaction(request, response, next) {
 
     await connection.commit()
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:reaction')
+    if (reactionTargetUserId) {
+      const reactorName = request.user.display_name || request.user.full_name
+      emitToUsers([reactionTargetUserId], 'notifications:changed', {
+        eventType: 'reaction',
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+        actorUserId: String(currentUserId),
+      })
+      pushWebNotificationToUsers([reactionTargetUserId], {
+        type: 'reaction',
+        title: `${reactorName} đã thả cảm xúc vào tin nhắn!`,
+        body: `Cảm xúc: ${emoji}`,
+        tag: `reaction:${messageId}:${currentUserId}`,
+        renotify: true,
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+        url: `/chat/${conversationId}`,
+      })
+    }
 
     response.json({
       message,
@@ -5643,7 +5853,7 @@ async function markConversationRead(request, response, next) {
       [lastMessageId, conversationId, currentUserId],
     )
 
-    await connection.execute(
+    const [notifReadResult] = await connection.execute(
       `UPDATE notifications
       SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP)
       WHERE user_id = ?
@@ -5656,6 +5866,12 @@ async function markConversationRead(request, response, next) {
 
     await connection.commit()
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:read')
+    if (notifReadResult.affectedRows > 0) {
+      emitToUsers([currentUserId], 'notifications:changed', {
+        eventType: 'notification:conversation_read',
+        conversationId: String(conversationId),
+      })
+    }
 
     response.json({
       messages,
@@ -6296,9 +6512,26 @@ async function createPollMessage(request, response, next) {
 
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, { messageId })
     const createdMessage = messages.find((m) => m.id === String(messageId))
+    const pushRecipientIds = await loadConversationPushRecipientIds(
+      connection,
+      conversationId,
+      currentUserId,
+    )
 
     await connection.commit()
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
+    if (pushRecipientIds.length > 0) {
+      pushWebNotificationToUsers(pushRecipientIds, {
+        type: 'message',
+        title: request.user.display_name || request.user.full_name,
+        body: `Đã tạo bình chọn: ${moderatedQuestion.slice(0, 200)}`,
+        tag: `conversation:${conversationId}`,
+        renotify: true,
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+        url: `/chat/${conversationId}`,
+      })
+    }
 
     response.status(201).json({ message: createdMessage })
   } catch (error) {
