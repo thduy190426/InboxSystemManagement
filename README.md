@@ -101,14 +101,15 @@ Primary application flow:
 
 ### Realtime Chat
 
-- Conversation inbox with All, Unread, Requests, Groups, and Archived filters, numeric unread badges on rows and filter tabs, and per-user archive/restore/clear history.
+- Conversation inbox with All, Unread, Requests, Groups, Secret, and Archived filters, numeric unread badges on rows and filter tabs, and per-user archive/restore/clear history.
 - Full Inbox context menu: Pin/Unpin, Mute/Unmute, Mark as Unread/Read, Archive/Restore, and Delete.
 - Message Requests banner with Accept/Decline actions and Restrict/Unrestrict account controls.
 - Search across users, contacts, conversations, and message content (filtering out hidden, cleared, archived, and E2EE messages) with Enter-key in-chat search.
 - Resizable and collapsible inbox sidebar.
-- One-to-one, secret (E2EE), and group conversations with per-conversation draft/reply persistence and customizable chat theme bubble colors and backgrounds.
+- One-to-one, **Secret Chat (E2EE)**, and group conversations with per-conversation draft/reply persistence and customizable chat theme bubble colors and backgrounds.
+- Signal-based End-to-End Encryption (`Secret Chat` via `POST /api/conversations/secret`): automatic key sync & one-time prekey replenishment (`GET /api/e2ee/keys/count`, `POST /api/e2ee/keys/prekeys`), serialized session ratchets, persistent per-user `localforage` plaintext cache (`e2eePlaintextCache`), 60-digit **Safety Number** verification (`SafetyNumberModal`), inline session reset on key mismatch, strict ciphertext validation without trimming, and full exclusion of secret threads from attachments, GIFs, stickers, location shares, polls, edits, forwards, link previews, admin reports, search, and Service Worker background sync.
 - Group creation and governance for owners and admins: invite links (`/chat?join=...` and `/join/:token` preserved across login), join request approval queue, `requireJoinApproval` and `onlyAdminsCanSend` toggles, searchable member list, multi-select Add Members, nicknames, leaving, and disbanding with instant Socket.IO room eviction.
-- Rich composer and media pipeline: text messages, link previews, cursor-position emoji insertion, Jumbo Emoji (1–3 emoji messages), GIFs, stickers, drag-and-drop & `Ctrl+V` paste uploads, PDF/Office/ZIP/TXT/CSV documents, multi-file staging overlay with captions, aspect cropping (`1:1`, `4:3`, `16:9`), upload progress & cancellation, and protected view-once media.
+- Rich composer and media pipeline: text messages, SSRF-hardened link previews (`/api/link-preview` with pinned DNS lookups, full IPv4/IPv6 private-CIDR blocking, manual redirect validation, 5s bounded `512 KB` HTML parsing, `http:`/`https:` sanitization, smart URL extraction, and Light Mode contrast fixes), cursor-position emoji insertion, Jumbo Emoji (1–3 emoji messages), GIFs, stickers, drag-and-drop & `Ctrl+V` paste uploads, PDF/Office/ZIP/TXT/CSV documents, multi-file staging overlay with captions, aspect cropping (`1:1`, `4:3`, `16:9`), upload progress & cancellation, and protected view-once media.
 - Multi-image Gallery Lightbox with Prev/Next carousel, zoom controls, and keyboard shortcuts.
 - Seekable voice message player with live elapsed time, `1x / 1.5x / 2x` speed toggle, single active audio stream, and live camera preview when recording video messages.
 - Virtualized message thread (`react-virtuoso`) with stable older-message pagination, unread separator line, floating scroll-to-latest badge, and Socket.IO reconnect status banner with automatic resync.
@@ -164,10 +165,11 @@ Primary application flow:
 - Notification & Sound preferences (`Web Push`, notification/call sounds, lock-screen preview hiding, and Do Not Disturb mode synced across browser tabs).
 - Password changes (plus initial password setup for OAuth-linked accounts).
 - Two-factor authentication setup and removal.
-- Active session management.
-- Privacy controls for presence, phone number, birthday, address, gender, bio, and read receipts.
+- Active session inspection (active session pinned first) and remote revocation with immediate per-session Socket.IO disconnection (`socket.data.sessionId`) across password changes, session revocation, deactivation, and deletion.
+- Granular privacy controls persisted and enforced across REST, Socket.IO, and UI: online activity (`show_activity_status` with 2-minute `last_seen_at` staleness and peer presence sync), typing indicators (`show_typing_indicator`), read receipts (`show_read_receipts`), phone number, birthday, address, gender, bio, and personal status.
+- Device media permissions (`allowCamera`, `allowMicrophone` via `devicePermissions.ts`) enforced in WebRTC audio/video calls, chat audio/video recordings, and Story camera viewfinder.
 - Product tour reset and replay.
-- Account deactivation and permanent account deletion with confirmation safeguards.
+- Account deactivation (preserving `deactivation_reason`) and rate-limited permanent account deletion accepting `XOA TAI KHOAN` / `DELETE ACCOUNT` alongside `422 INVALID_CURRENT_PASSWORD` field validation.
 
 ### Notifications and Web Push
 
@@ -273,21 +275,22 @@ InboxSystemManagement/
 │   │   ├── profile/                # Profile header, cover, about, timeline, friends, followers, report modal
 │   │   ├── providers/              # Theme provider
 │   │   ├── story/                  # Story feed, editor, viewer, widgets
-│   │   ├── ui/                     # Shared UI primitives, MutualFriendsModal & ErrorBoundary
+│   │   ├── ui/                     # Shared UI primitives, SafetyNumberModal, LinkPreview, MutualFriendsModal & ErrorBoundary
 │   │   └── views/                  # Chat, profile, settings, and admin/ (Users, Drawer, Reports, Audit, Charts) views
 │   ├── features/                   # Feature configuration and tour steps
-│   ├── hooks/                      # Domain-specific React hooks (chat/, views/, tutorial/)
-│   ├── lib/e2ee/                   # E2EE engine, key manager, signal store
+│   ├── hooks/                      # Domain-specific React hooks (chat/, views/, media/, tutorial/)
+│   ├── lib/e2ee/                   # E2EE engine, key manager, Signal store, persistent plaintext cache
 │   ├── locales/                    # English and Vietnamese dictionaries
 │   ├── pages/                      # Auth, legal, and redesigned 404 error pages
 │   ├── services/
 │   │   ├── api/                    # REST API clients
 │   │   ├── core/                   # Routing, queryClient, notifications, IndexedDB, offline queue
 │   │   ├── realtime/               # Socket.IO and RTC configuration
-│   │   ├── storage/                # Authentication and notification preferences storage
+│   │   ├── storage/                # Auth, notification preferences, and device permissions storage
 │   │   └── tutorial/               # Product tour service
 │   ├── stores/                     # Zustand stores
 │   ├── styles/                     # Story and tour styles
+│   ├── utils/                      # URL extraction and call summary formatters
 │   ├── App.tsx                     # Application shell and routing
 │   ├── main.tsx                    # React entry point
 │   ├── push-service-worker.js      # VitePWA InjectManifest service worker (Web Push & offline sync)
@@ -405,9 +408,9 @@ The application is configured through frontend `VITE_*` variables and backend en
 
 The MySQL schema in `database/schema.sql` defines the foundational persistence model for the platform. Major table groups include:
 
-- **Identity and access:** `users` (including cover/avatar public IDs, status emoji/expiry, and 6 `show_*` privacy flags), sessions, password reset tokens, verification tokens, roles, and account state.
+- **Identity and access:** `users` (including cover/avatar public IDs, status emoji/expiry, `deactivation_reason`, and 8 `show_*` privacy flags including `show_typing_indicator` and `show_read_receipts`), sessions, password reset tokens, verification tokens, roles, and account state.
 - **Social graph & timeline:** contacts, friend requests, blocked relationships, private nicknames, mutual friends, `user_follows`, `profile_posts`, `profile_post_media`, `profile_post_likes`, and `profile_post_comments`.
-- **Messaging:** conversations (with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages, attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
+- **Messaging & E2EE:** conversations (`direct`, `group`, `support`, `secret` with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages (`is_e2ee`, `e2ee_type`), attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), Signal key tables (`e2ee_identity_keys`, `e2ee_signed_prekeys`, `e2ee_one_time_prekeys`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
 - **Stories:** Story entries, viewers, reactions, audience settings, close friends, archives, and highlights.
 - **Notifications:** `notifications` (including `story_reply` and `story_reaction` types plus paginated user/timestamp indexing) and `push_subscriptions` (with `session_id` foreign key, `last_used_at`, and `failure_count` tracking).
 - **Moderation and administration:** `message_reports` and `user_reports` (with `reviewed_by`, `reviewed_at`, `resolution_note`, `action_taken`), `admin_audit_logs`, `admin_platform_settings` (moderation rules & system switches), banned words, blocked extensions, user lock/role state, and administrative controls.
@@ -429,14 +432,14 @@ The backend registers its API under the `/api` prefix.
 | `/api/auth` | Authentication, registration, OAuth, password reset, 2FA, sessions |
 | `/api/admin` | Dashboard stats, user management, session revocation (`/users/:id/sessions/...`), message & user reports (`/message-reports`, `/user-reports`), moderation & system settings, paginated audit logs (`/audit-logs`) |
 | `/api/contacts` | Friend requests (incoming/outgoing), contacts, suggestions (`/suggestions`), mutual friends (`/:userId/mutual-friends`), blocking, nicknames |
-| `/api/conversations` | Conversations, messages, groups, invite/join (`/join/:token`), unread toggle (`/unread`), shared links (`/links`), view-once media (`/messages/:messageId/view-once`), files, polls & close poll (`/polls/:messageId/close`) |
+| `/api/conversations` | Conversations, secret chat creation (`POST /secret`), messages, groups, invite/join (`/join/:token`), unread toggle (`/unread`), shared links (`/links`), view-once media (`/messages/:messageId/view-once`), files, polls & close poll (`/polls/:messageId/close`) |
 | `/api/notifications` | Paginated notifications, read-all (`/read-all`), single read (`/:notificationId/read`), conversation read (`/conversations/:conversationId/read`), delete & clear |
 | `/api/push` | Public VAPID config (`/config`) and rate-limited subscription registration/removal (`/subscriptions`) |
 | `/api/search` | Unified global search across users, contacts/nicknames, conversations, and non-E2EE messages (`/`) |
 | `/api/users` | Public/personal profiles (`/:userId`), avatar/cover uploads (`/me/cover`), granular privacy (`/me/privacy`), block/unblock (`/:userId/block`), user reports (`/:userId/report`), timeline posts/comments/reactions (`/:userId/posts`), follows (`/:userId/follow`, `/followers`, `/following`), and profile friends (`/:userId/friends`) |
 | `/api/stories` | Story feed, viewers, archive, highlights |
-| `/api/e2ee` | E2EE key bundle and secret chat support |
-| `/api/link-preview` | URL metadata preview |
+| `/api/e2ee` | Identity & prekey bundles (`/keys`, `/keys/:userId`), remaining one-time prekey count (`/keys/count`), and additive prekey replenishment (`/keys/prekeys`) |
+| `/api/link-preview` | Rate-limited, SSRF-hardened bounded URL metadata preview |
 
 Most domain routes require authenticated access through the `authenticate` middleware. Administrative routes also require elevated privileges through `requireAdmin`.
 
