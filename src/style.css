@@ -18164,6 +18164,223 @@ html.dark .public-profile-shell .pp-input[type="date"] {
   cursor: pointer;
 }
 
+/* Profile Danger Button & Media / Comment Controls */
+.profile-btn--danger {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: #ffffff;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+.profile-btn--danger:hover:not(:disabled) {
+  background: linear-gradient(135deg, #dc2626, #b91c1c);
+  box-shadow: 0 6px 18px rgba(239, 68, 68, 0.35);
+}
+
+.post-media-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 10px;
+  overflow: hidden;
+  position: relative;
+}
+
+.post-media-btn:focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: 2px;
+}
+
+.post-media-btn img,
+.post-media-video-thumb video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.post-media-video-thumb {
+  position: relative;
+  width: 100%;
+  height: 220px;
+  background: #0f172a;
+}
+
+.post-media-video-badge {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+}
+
+.comment-bubble-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.comment-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.comment-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.comment-action-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+}
+
+.comment-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* Light Mode Overrides for Profile & Social Timeline */
+:root:not(.dark) .timeline-post-inline-editor {
+  background: #f8fafc;
+  border-color: rgba(13, 148, 136, 0.35);
+}
+
+:root:not(.dark) .timeline-post-inline-editor .composer-textarea {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+:root:not(.dark) .profile-options-dropdown {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+:root:not(.dark) .profile-dropdown-item {
+  color: #334155;
+}
+
+:root:not(.dark) .profile-dropdown-item:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+:root:not(.dark) .profile-dropdown-item--danger {
+  color: #dc2626;
+}
+
+:root:not(.dark) .profile-dropdown-item--danger:hover {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+:root:not(.dark) .report-modal-card {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+}
+
+:root:not(.dark) .report-modal-desc {
+  color: #475569;
+}
+
+:root:not(.dark) .report-modal-desc strong,
+:root:not(.dark) .report-label {
+  color: #0f172a;
+}
+
+:root:not(.dark) .report-reason-item {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #1e293b;
+}
+
+:root:not(.dark) .report-reason-item:hover {
+  background: #f1f5f9;
+  border-color: rgba(13, 148, 136, 0.45);
+}
+
+:root:not(.dark) .profile-btn--secondary {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+:root:not(.dark) .profile-btn--secondary:hover:not(:disabled) {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+:root:not(.dark) .profile-stats-bar,
+:root:not(.dark) .profile-highlights-wrapper,
+:root:not(.dark) .profile-nav-tabs,
+:root:not(.dark) .composer-toolbar,
+:root:not(.dark) .post-actions-bar,
+:root:not(.dark) .post-comments-container {
+  border-color: #e2e8f0;
+}
+
+:root:not(.dark) .composer-textarea,
+:root:not(.dark) .composer-privacy-select,
+:root:not(.dark) .comment-input-field {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+:root:not(.dark) .composer-btn-icon,
+:root:not(.dark) .followers-subtab-btn {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+:root:not(.dark) .composer-btn-icon:hover,
+:root:not(.dark) .followers-subtab-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+:root:not(.dark) .comment-bubble {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+:root:not(.dark) .comment-action-icon {
+  color: #64748b;
+}
+
+:root:not(.dark) .comment-action-icon:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+:root:not(.dark) .empty-tab-state {
+  color: #64748b;
+}
+
 /* Auth Language Switcher */
 .auth-lang-switcher {
   position: absolute;

@@ -1,5 +1,5 @@
 import type { ChangeEvent, FormEvent } from 'react'
-import { useState, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Image as ImageIcon,
   Globe,
@@ -12,9 +12,12 @@ import {
   X,
   Sparkles,
   Edit3,
+  Check,
+  Film,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import { PostMediaLightbox } from './PostMediaLightbox'
 import type { AuthUser } from '../../services/api/authApi'
 import type {
@@ -29,14 +32,31 @@ import {
   PROFILE_LIMITS,
 } from '../../utils/profileValidation'
 
+const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
+const MAX_VIDEO_SIZE_BYTES = 25 * 1024 * 1024
+
+function isVideoUrl(url: string): boolean {
+  return /\.(mp4|webm|mov)(\?|$)/i.test(url) || url.startsWith('data:video/')
+}
+
+type PendingMediaItem = {
+  file: File
+  previewUrl: string
+  isVideo: boolean
+}
+
 type TimelineTabProps = {
   posts: TimelinePost[]
   currentUser: AuthUser | null
   isOwnProfile: boolean
   isLoading?: boolean
+  hasMore?: boolean
+  isLoadingMore?: boolean
+  onLoadMore?: () => Promise<void> | void
   onCreatePost: (payload: {
     content: string
     mediaUrls: string[]
+    files?: File[]
     privacy: PostPrivacy
   }) => Promise<void>
   onDeletePost: (postId: string) => Promise<void>
@@ -50,6 +70,8 @@ type TimelineTabProps = {
   ) => Promise<void>
   onToggleReaction: (postId: string, type: PostReactionType) => Promise<void>
   onAddComment: (postId: string, content: string) => Promise<void>
+  onUpdateComment?: (postId: string, commentId: string, content: string) => Promise<void>
+  onDeleteComment?: (postId: string, commentId: string) => Promise<void>
 }
 
 export function TimelineTab({
@@ -57,16 +79,23 @@ export function TimelineTab({
   currentUser,
   isOwnProfile,
   isLoading = false,
+  hasMore = false,
+  isLoadingMore = false,
+  onLoadMore,
   onCreatePost,
   onDeletePost,
   onUpdatePost,
   onToggleReaction,
   onAddComment,
+  onUpdateComment,
+  onDeleteComment,
 }: TimelineTabProps) {
   const { t } = useTranslation('profile')
 
   const [content, setContent] = useState('')
-  const [mediaUrls, setMediaUrls] = useState<string[]>([])
+  const [selectedMedia, setSelectedMedia] = useState<PendingMediaItem[]>([])
+  const selectedMediaRef = useRef<PendingMediaItem[]>([])
+  selectedMediaRef.current = selectedMedia
   const [privacy, setPrivacy] = useState<PostPrivacy>('public')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [composerError, setComposerError] = useState<string | null>(null)
@@ -74,7 +103,12 @@ export function TimelineTab({
 
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({})
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({})
+  const [commentErrors, setCommentErrors] = useState<Record<string, string | null>>({})
   const [submittingCommentPostId, setSubmittingCommentPostId] = useState<string | null>(null)
+
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
+  const [editCommentContent, setEditCommentContent] = useState('')
+  const [isUpdatingComment, setIsUpdatingComment] = useState(false)
 
   const [lightboxState, setLightboxState] = useState<{
     images: string[]
@@ -87,6 +121,15 @@ export function TimelineTab({
   const [editMediaUrls, setEditMediaUrls] = useState<string[]>([])
   const [isUpdatingPost, setIsUpdatingPost] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
+
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
+  const [isConfirmWorking, setIsConfirmWorking] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      selectedMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    }
+  }, [])
 
   function startEditingPost(post: TimelinePost) {
     setEditingPostId(post.id)
@@ -131,54 +174,90 @@ export function TimelineTab({
     setEditMediaUrls((prev) => prev.filter((_, i) => i !== index))
   }
 
-  function handleImageSelect(event: ChangeEvent<HTMLInputElement>) {
+  function handleMediaSelect(event: ChangeEvent<HTMLInputElement>) {
     const files = event.target.files
     if (!files || files.length === 0) return
 
     setComposerError(null)
     const incomingFiles = Array.from(files)
 
-    if (mediaUrls.length + incomingFiles.length > PROFILE_LIMITS.POST_MAX_MEDIA) {
+    if (selectedMedia.length + incomingFiles.length > PROFILE_LIMITS.POST_MAX_MEDIA) {
       setComposerError(
         t('errors.postMediaTooMany', {
-          defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} hình ảnh!`,
+          defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} tệp media!`,
         }),
       )
       event.target.value = ''
       return
     }
 
+    const validItems: PendingMediaItem[] = []
     for (const file of incomingFiles) {
-      const validation = validateImageFile(
-        file,
-        {
-          maxSizeBytes: PROFILE_LIMITS.MAX_MEDIA_FILE_SIZE,
-          label: t('postMediaPhotoLabel', { defaultValue: 'ảnh đính kèm' }),
-        },
-        t,
-      )
-      if (!validation.isValid) {
-        setComposerError(
-          validation.error || t('errors.invalidImage', { defaultValue: 'Ảnh không hợp lệ!' }),
+      if (file.type.startsWith('video/')) {
+        if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
+          setComposerError(
+            t('errors.invalidImageType', {
+              defaultValue: 'Định dạng tệp không được hỗ trợ (hỗ trợ ảnh JPG/PNG/WebP/GIF hoặc video MP4/WebM/MOV)!',
+            }),
+          )
+          validItems.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+          event.target.value = ''
+          return
+        }
+        if (file.size > MAX_VIDEO_SIZE_BYTES) {
+          setComposerError(
+            t('errors.imageTooLarge', {
+              label: 'video',
+              maxMb: 25,
+              defaultValue: 'Dung lượng video vượt quá 25MB!',
+            }),
+          )
+          validItems.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+          event.target.value = ''
+          return
+        }
+        validItems.push({
+          file,
+          previewUrl: URL.createObjectURL(file),
+          isVideo: true,
+        })
+      } else {
+        const validation = validateImageFile(
+          file,
+          {
+            maxSizeBytes: PROFILE_LIMITS.MAX_MEDIA_FILE_SIZE,
+            label: t('postMediaPhotoLabel', { defaultValue: 'ảnh đính kèm' }),
+          },
+          t,
         )
-        event.target.value = ''
-        return
+        if (!validation.isValid) {
+          setComposerError(
+            validation.error || t('errors.invalidImage', { defaultValue: 'Ảnh không hợp lệ!' }),
+          )
+          validItems.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+          event.target.value = ''
+          return
+        }
+        validItems.push({
+          file,
+          previewUrl: URL.createObjectURL(file),
+          isVideo: false,
+        })
       }
     }
 
-    incomingFiles.forEach((file) => {
-      const reader = new FileReader()
-      reader.onload = () => {
-        const url = reader.result as string
-        setMediaUrls((prev) => [...prev, url])
-      }
-      reader.readAsDataURL(file)
-    })
+    setSelectedMedia((prev) => [...prev, ...validItems])
     event.target.value = ''
   }
 
   function handleRemoveMedia(index: number) {
-    setMediaUrls((prev) => prev.filter((_, i) => i !== index))
+    setSelectedMedia((prev) => {
+      const target = prev[index]
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl)
+      }
+      return prev.filter((_, i) => i !== index)
+    })
     setComposerError(null)
   }
 
@@ -186,7 +265,7 @@ export function TimelineTab({
     event.preventDefault()
     setComposerError(null)
 
-    const validation = validatePostContent(content, mediaUrls.length, t)
+    const validation = validatePostContent(content, selectedMedia.length, t)
     if (!validation.isValid) {
       setComposerError(
         validation.error || t('errors.postInvalid', { defaultValue: 'Bài viết không hợp lệ!' }),
@@ -198,11 +277,15 @@ export function TimelineTab({
       setIsSubmitting(true)
       await onCreatePost({
         content: content.trim(),
-        mediaUrls,
+        mediaUrls: [],
+        files: selectedMedia.map((item) => item.file),
         privacy,
       })
+      selectedMedia.forEach((item) => URL.revokeObjectURL(item.previewUrl))
       setContent('')
-      setMediaUrls([])
+      setSelectedMedia([])
+    } catch {
+      // Error toast is already displayed by ProfilePage
     } finally {
       setIsSubmitting(false)
     }
@@ -216,19 +299,59 @@ export function TimelineTab({
   }
 
   async function handleSendComment(postId: string) {
-    const text = commentInputs[postId]?.trim()
-    const validation = validateCommentContent(text || '', t)
+    const text = commentInputs[postId]?.trim() || ''
+    const validation = validateCommentContent(text, t)
     if (!validation.isValid) {
+      setCommentErrors((prev) => ({
+        ...prev,
+        [postId]: validation.error || t('errors.commentEmpty', { defaultValue: 'Nội dung bình luận không hợp lệ!' }),
+      }))
       return
     }
 
+    setCommentErrors((prev) => ({ ...prev, [postId]: null }))
     try {
       setSubmittingCommentPostId(postId)
       await onAddComment(postId, text)
       setCommentInputs((prev) => ({ ...prev, [postId]: '' }))
       setExpandedComments((prev) => ({ ...prev, [postId]: true }))
+    } catch {
+      // Error toast handled by parent
     } finally {
       setSubmittingCommentPostId(null)
+    }
+  }
+
+  async function handleSaveCommentEdit(postId: string, commentId: string) {
+    if (!onUpdateComment) return
+    const text = editCommentContent.trim()
+    const validation = validateCommentContent(text, t)
+    if (!validation.isValid) {
+      setCommentErrors((prev) => ({
+        ...prev,
+        [postId]: validation.error || t('errors.commentEmpty', { defaultValue: 'Nội dung bình luận không hợp lệ!' }),
+      }))
+      return
+    }
+    try {
+      setIsUpdatingComment(true)
+      await onUpdateComment(postId, commentId, text)
+      setEditingCommentId(null)
+      setEditCommentContent('')
+      setCommentErrors((prev) => ({ ...prev, [postId]: null }))
+    } finally {
+      setIsUpdatingComment(false)
+    }
+  }
+
+  async function executeConfirmDialog() {
+    if (!confirmDialog) return
+    try {
+      setIsConfirmWorking(true)
+      await confirmDialog.onConfirm()
+      setConfirmDialog(null)
+    } finally {
+      setIsConfirmWorking(false)
     }
   }
 
@@ -279,6 +402,7 @@ export function TimelineTab({
               src={currentUser.avatarUrl}
             />
             <textarea
+              aria-label={t('composerPlaceholder', { defaultValue: 'Bạn đang nghĩ gì thế?' })}
               className="composer-textarea"
               maxLength={PROFILE_LIMITS.POST_CONTENT_MAX}
               onChange={(e) => {
@@ -292,17 +416,22 @@ export function TimelineTab({
           </div>
 
           {composerError && (
-            <div className="pp-field-error" style={{ padding: '4px 16px', color: '#ef4444' }}>
+            <div className="pp-field-error" role="alert" style={{ padding: '4px 16px', color: '#ef4444' }}>
               {composerError}
             </div>
           )}
 
-          {mediaUrls.length > 0 && (
+          {selectedMedia.length > 0 && (
             <div className="composer-media-previews">
-              {mediaUrls.map((url, idx) => (
-                <div className="composer-media-item" key={idx}>
-                  <img alt="" src={url} />
+              {selectedMedia.map((item, idx) => (
+                <div className="composer-media-item" key={item.previewUrl}>
+                  {item.isVideo ? (
+                    <video muted playsInline src={item.previewUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <img alt="" src={item.previewUrl} />
+                  )}
                   <button
+                    aria-label={t('close', { defaultValue: 'Xóa tệp' })}
                     className="composer-media-remove"
                     onClick={() => handleRemoveMedia(idx)}
                     type="button"
@@ -317,10 +446,10 @@ export function TimelineTab({
           <div className="composer-toolbar">
             <div className="composer-actions-left">
               <input
-                accept="image/*"
+                accept="image/*,video/mp4,video/webm,video/quicktime"
                 className="sr-only"
                 multiple
-                onChange={handleImageSelect}
+                onChange={handleMediaSelect}
                 ref={imageInputRef}
                 style={{ display: 'none' }}
                 type="file"
@@ -332,11 +461,12 @@ export function TimelineTab({
               >
                 <ImageIcon size={16} />
                 <span>
-                  {t('addPhotos', { defaultValue: 'Thêm hình ảnh' })} ({mediaUrls.length}/{PROFILE_LIMITS.POST_MAX_MEDIA})
+                  {t('addPhotos', { defaultValue: 'Thêm ảnh / video' })} ({selectedMedia.length}/{PROFILE_LIMITS.POST_MAX_MEDIA})
                 </span>
               </button>
 
               <select
+                aria-label={t('privacyPublic', { defaultValue: 'Quyền riêng tư bài viết' })}
                 className="composer-privacy-select"
                 onChange={(e) => setPrivacy(e.target.value as PostPrivacy)}
                 value={privacy}
@@ -349,7 +479,7 @@ export function TimelineTab({
 
             <button
               className="profile-btn profile-btn--primary"
-              disabled={isSubmitting || (!content.trim() && mediaUrls.length === 0)}
+              disabled={isSubmitting || (!content.trim() && selectedMedia.length === 0)}
               type="submit"
             >
               {isSubmitting ? (
@@ -405,6 +535,7 @@ export function TimelineTab({
                   {isAuthor && editingPostId !== post.id && (
                     <div style={{ display: 'flex', gap: '4px' }}>
                       <button
+                        aria-label={t('editPost', { defaultValue: 'Chỉnh sửa bài viết' })}
                         className="profile-btn profile-btn--ghost"
                         onClick={() => startEditingPost(post)}
                         style={{ padding: '6px' }}
@@ -414,14 +545,19 @@ export function TimelineTab({
                         <Edit3 size={15} />
                       </button>
                       <button
+                        aria-label={t('deletePost', { defaultValue: 'Xóa bài viết' })}
                         className="profile-btn profile-btn--ghost"
                         onClick={() => {
-                          const confirmMsg = t('deletePostConfirm', {
-                            defaultValue: 'Bạn có chắc chắn muốn xóa bài viết này không?',
+                          setConfirmDialog({
+                            title: t('deletePost', { defaultValue: 'Xóa bài viết' }),
+                            description: t('deletePostConfirm', {
+                              defaultValue: 'Bạn có chắc chắn muốn xóa bài viết này không?',
+                            }),
+                            confirmLabel: t('deletePost', { defaultValue: 'Xóa bài viết' }),
+                            cancelLabel: t('cancel', { defaultValue: 'Hủy' }),
+                            tone: 'danger',
+                            onConfirm: () => onDeletePost(post.id),
                           })
-                          if (window.confirm(confirmMsg)) {
-                            onDeletePost(post.id)
-                          }
                         }}
                         style={{ padding: '6px' }}
                         title={t('deletePost', { defaultValue: 'Xóa bài viết' })}
@@ -447,7 +583,7 @@ export function TimelineTab({
                     />
 
                     {editError && (
-                      <div className="pp-field-error" style={{ padding: '4px 0', color: '#ef4444' }}>
+                      <div className="pp-field-error" role="alert" style={{ padding: '4px 0', color: '#ef4444' }}>
                         {editError}
                       </div>
                     )}
@@ -455,9 +591,14 @@ export function TimelineTab({
                     {editMediaUrls.length > 0 && (
                       <div className="composer-media-previews" style={{ marginTop: '8px' }}>
                         {editMediaUrls.map((url, idx) => (
-                          <div className="composer-media-item" key={idx}>
-                            <img alt="" src={url} />
+                          <div className="composer-media-item" key={`${url}-${idx}`}>
+                            {isVideoUrl(url) ? (
+                              <video muted playsInline src={url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            ) : (
+                              <img alt="" src={url} />
+                            )}
                             <button
+                              aria-label={t('close', { defaultValue: 'Xóa ảnh' })}
                               className="composer-media-remove"
                               onClick={() => handleRemoveEditMedia(idx)}
                               type="button"
@@ -510,19 +651,30 @@ export function TimelineTab({
 
                     {post.mediaUrls.length > 0 && (
                       <div className="post-media-grid">
-                        {post.mediaUrls.map((imgUrl, i) => (
-                          <img
-                            alt=""
-                            key={i}
+                        {post.mediaUrls.map((mediaUrl, i) => (
+                          <button
+                            aria-label={`${t('lightboxTitle', { defaultValue: 'Xem media bài viết' })} ${i + 1}`}
+                            className="post-media-btn"
+                            key={`${mediaUrl}-${i}`}
                             onClick={() =>
                               setLightboxState({
                                 images: post.mediaUrls,
                                 initialIndex: i,
                               })
                             }
-                            src={imgUrl}
-                            style={{ cursor: 'pointer' }}
-                          />
+                            type="button"
+                          >
+                            {isVideoUrl(mediaUrl) ? (
+                              <div className="post-media-video-thumb">
+                                <video muted playsInline preload="metadata" src={mediaUrl} />
+                                <span className="post-media-video-badge" aria-hidden="true">
+                                  <Film size={14} />
+                                </span>
+                              </div>
+                            ) : (
+                              <img alt="" src={mediaUrl} />
+                            )}
+                          </button>
                         ))}
                       </div>
                     )}
@@ -557,32 +709,131 @@ export function TimelineTab({
 
                 {isCommentsOpen && (
                   <div className="post-comments-container">
-                    {post.comments.map((comment) => (
-                      <div className="comment-item-row" key={comment.id}>
-                        <AvatarFallback
-                          className="comment-avatar"
-                          name={comment.userName}
-                          src={comment.userAvatar}
-                        />
-                        <div className="comment-bubble">
-                          <div className="comment-author-name">{comment.userName}</div>
-                          <div className="comment-content-text">{comment.content}</div>
+                    {post.comments.map((comment) => {
+                      const isCommentAuthor =
+                        currentUser && String(comment.userId) === String(currentUser.id)
+                      const canDeleteComment = isCommentAuthor || isAuthor
+                      const isEditingThisComment = editingCommentId === comment.id
+
+                      return (
+                        <div className="comment-item-row" key={comment.id}>
+                          <AvatarFallback
+                            className="comment-avatar"
+                            name={comment.userName}
+                            src={comment.userAvatar}
+                          />
+                          <div className="comment-bubble">
+                            <div className="comment-bubble-header">
+                              <div className="comment-author-name">{comment.userName}</div>
+                              {!isEditingThisComment && (isCommentAuthor || canDeleteComment) && (
+                                <div className="comment-actions">
+                                  {isCommentAuthor && onUpdateComment && (
+                                    <button
+                                      aria-label={t('editComment', { defaultValue: 'Sửa bình luận' })}
+                                      className="comment-action-icon"
+                                      onClick={() => {
+                                        setEditingCommentId(comment.id)
+                                        setEditCommentContent(comment.content)
+                                      }}
+                                      title={t('editComment', { defaultValue: 'Sửa bình luận' })}
+                                      type="button"
+                                    >
+                                      <Edit3 size={12} />
+                                    </button>
+                                  )}
+                                  {canDeleteComment && onDeleteComment && (
+                                    <button
+                                      aria-label={t('deleteComment', { defaultValue: 'Xóa bình luận' })}
+                                      className="comment-action-icon"
+                                      onClick={() => {
+                                        setConfirmDialog({
+                                          title: t('deleteComment', { defaultValue: 'Xóa bình luận' }),
+                                          description: t('deleteCommentConfirm', {
+                                            defaultValue: 'Bạn có chắc chắn muốn xóa bình luận này không?',
+                                          }),
+                                          confirmLabel: t('deleteComment', { defaultValue: 'Xóa' }),
+                                          cancelLabel: t('cancel', { defaultValue: 'Hủy' }),
+                                          tone: 'danger',
+                                          onConfirm: () => onDeleteComment(post.id, comment.id),
+                                        })
+                                      }}
+                                      title={t('deleteComment', { defaultValue: 'Xóa bình luận' })}
+                                      type="button"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {isEditingThisComment ? (
+                              <div className="comment-edit-row">
+                                <input
+                                  className="comment-input-field"
+                                  disabled={isUpdatingComment}
+                                  maxLength={PROFILE_LIMITS.COMMENT_CONTENT_MAX}
+                                  onChange={(e) => setEditCommentContent(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault()
+                                      handleSaveCommentEdit(post.id, comment.id)
+                                    } else if (e.key === 'Escape') {
+                                      setEditingCommentId(null)
+                                    }
+                                  }}
+                                  type="text"
+                                  value={editCommentContent}
+                                />
+                                <button
+                                  aria-label={t('savePost', { defaultValue: 'Lưu' })}
+                                  className="comment-send-btn"
+                                  disabled={isUpdatingComment || !editCommentContent.trim()}
+                                  onClick={() => handleSaveCommentEdit(post.id, comment.id)}
+                                  type="button"
+                                >
+                                  <Check size={14} />
+                                </button>
+                                <button
+                                  aria-label={t('cancel', { defaultValue: 'Hủy' })}
+                                  className="comment-action-icon"
+                                  disabled={isUpdatingComment}
+                                  onClick={() => setEditingCommentId(null)}
+                                  type="button"
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="comment-content-text">{comment.content}</div>
+                            )}
+                          </div>
                         </div>
+                      )
+                    })}
+
+                    {commentErrors[post.id] && (
+                      <div className="pp-field-error" role="alert" style={{ color: '#ef4444', fontSize: '0.8rem' }}>
+                        {commentErrors[post.id]}
                       </div>
-                    ))}
+                    )}
 
                     {currentUser && (
                       <div className="comment-input-row">
                         <input
+                          aria-label={t('writeComment', { defaultValue: 'Viết bình luận công khai...' })}
                           className="comment-input-field"
                           disabled={submittingCommentPostId === post.id}
                           maxLength={PROFILE_LIMITS.COMMENT_CONTENT_MAX}
-                          onChange={(e) =>
+                          onChange={(e) => {
                             setCommentInputs((prev) => ({
                               ...prev,
                               [post.id]: e.target.value,
                             }))
-                          }
+                            if (commentErrors[post.id]) {
+                              setCommentErrors((prev) => ({ ...prev, [post.id]: null }))
+                            }
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' && !e.shiftKey) {
                               e.preventDefault()
@@ -596,6 +847,7 @@ export function TimelineTab({
                           value={commentInputs[post.id] || ''}
                         />
                         <button
+                          aria-label={t('commentBtn', { defaultValue: 'Gửi bình luận' })}
                           className="comment-send-btn"
                           disabled={
                             submittingCommentPostId === post.id ||
@@ -614,6 +866,21 @@ export function TimelineTab({
             )
           })
         )}
+
+        {hasMore && onLoadMore && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+            <button
+              className="profile-btn profile-btn--secondary"
+              disabled={isLoadingMore}
+              onClick={() => onLoadMore()}
+              type="button"
+            >
+              {isLoadingMore
+                ? t('loadingPosts', { defaultValue: 'Đang tải...' })
+                : t('loadMorePosts', { defaultValue: 'Xem thêm bài viết' })}
+            </button>
+          </div>
+        )}
       </div>
 
       {lightboxState && (
@@ -623,6 +890,13 @@ export function TimelineTab({
           onClose={() => setLightboxState(null)}
         />
       )}
+
+      <ConfirmDialog
+        dialog={confirmDialog}
+        isWorking={isConfirmWorking}
+        onCancel={() => setConfirmDialog(null)}
+        onConfirm={executeConfirmDialog}
+      />
     </div>
   )
 }

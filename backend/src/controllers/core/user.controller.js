@@ -1,11 +1,35 @@
 const bcrypt = require('bcryptjs')
 const { createHash } = require('crypto')
 const { pool } = require('../../config/db')
+const { deleteStoredMedia } = require('../../config/upload')
 const { emitToUsers } = require('../../realtime/socket')
 const { validateChangePasswordPayload } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { sendSecurityAlertEmail } = require('../../services/mail.service')
+const { applyTextModeration } = require('../../services/platformSettings.service')
+const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util')
+
+const RESERVED_HANDLES = new Set([
+  'admin',
+  'administrator',
+  'root',
+  'system',
+  'support',
+  'me',
+  'api',
+  'auth',
+  'login',
+  'register',
+  'settings',
+  'profile',
+  'stories',
+  'chat',
+  'help',
+  'official',
+  'moderator',
+  'owner',
+])
 
 let userReportsTablePromise = null
 
@@ -77,8 +101,11 @@ function countRemainingBackupCodes(rawValue) {
 
 function toPublicUser(row) {
   const twoFactorEnabled = Boolean(row.two_factor_enabled)
+  const statusExpired =
+    row.status_expires_at && new Date(row.status_expires_at).getTime() <= Date.now()
   return {
     id: row.public_id,
+    userId: row.id ? Number(row.id) : undefined,
     fullName: row.full_name,
     displayName: row.display_name,
     handle: row.handle,
@@ -88,8 +115,11 @@ function toPublicUser(row) {
     address: row.address,
     birthDate: formatDateOnly(row.birth_date),
     avatarUrl: row.avatar_url,
+    coverUrl: row.cover_url || null,
     bio: row.bio,
-    statusMessage: row.status_message,
+    statusMessage: statusExpired ? null : row.status_message,
+    statusEmoji: statusExpired ? null : row.status_emoji || null,
+    statusExpiresAt: statusExpired ? null : row.status_expires_at || null,
     role: row.role,
     presence: row.presence,
     isEmailVerified: Boolean(row.is_email_verified),
@@ -99,6 +129,12 @@ function toPublicUser(row) {
     lastSeenAt: row.last_seen_at,
     onlineSince: row.online_since,
     showActivityStatus: row.show_activity_status === undefined ? true : Boolean(row.show_activity_status),
+    showPhone: row.show_phone === undefined ? false : Boolean(row.show_phone),
+    showAddress: row.show_address === undefined ? false : Boolean(row.show_address),
+    showGender: row.show_gender === undefined ? true : Boolean(row.show_gender),
+    showBirthDate: row.show_birth_date === undefined ? false : Boolean(row.show_birth_date),
+    showBio: row.show_bio === undefined ? true : Boolean(row.show_bio),
+    showStatusMessage: row.show_status_message === undefined ? true : Boolean(row.show_status_message),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -140,6 +176,7 @@ async function getCurrentUser(userId) {
 
   const [rows] = await pool.execute(
     `SELECT
+      id,
       public_id,
       full_name,
       display_name,
@@ -150,8 +187,13 @@ async function getCurrentUser(userId) {
       address,
       birth_date,
       avatar_url,
+      avatar_public_id,
+      cover_url,
+      cover_public_id,
       bio,
       status_message,
+      status_emoji,
+      status_expires_at,
       role,
       presence,
       is_email_verified,
@@ -161,10 +203,17 @@ async function getCurrentUser(userId) {
       last_seen_at,
       online_since,
       show_activity_status,
+      show_phone,
+      show_address,
+      show_gender,
+      show_birth_date,
+      show_bio,
+      show_status_message,
       created_at,
       updated_at
     FROM users
     WHERE id = ?
+      AND deleted_at IS NULL
     LIMIT 1`,
     [userId],
   )
@@ -174,22 +223,38 @@ async function getCurrentUser(userId) {
 
 function validatePrivacyPayload(payload) {
   const source = payload && typeof payload === 'object' ? payload : {}
+  const errors = {}
+  const data = {}
+  const booleanFields = [
+    'showActivityStatus',
+    'showPhone',
+    'showAddress',
+    'showGender',
+    'showBirthDate',
+    'showBio',
+    'showStatusMessage',
+  ]
 
-  if (typeof source.showActivityStatus !== 'boolean') {
-    return {
-      errors: {
-        showActivityStatus: 'Thiết lập trạng thái hoạt động không hợp lệ!',
-      },
-      isValid: false,
+  let hasAny = false
+  for (const field of booleanFields) {
+    if (source[field] !== undefined) {
+      if (typeof source[field] !== 'boolean') {
+        errors[field] = 'Thiết lập quyền riêng tư không hợp lệ!'
+      } else {
+        data[field] = source[field]
+        hasAny = true
+      }
     }
   }
 
+  if (!hasAny && Object.keys(errors).length === 0) {
+    errors.showActivityStatus = 'Thiết lập trạng thái hoạt động không hợp lệ!'
+  }
+
   return {
-    data: {
-      showActivityStatus: source.showActivityStatus,
-    },
-    errors: {},
-    isValid: true,
+    data,
+    errors,
+    isValid: Object.keys(errors).length === 0,
   }
 }
 
@@ -219,7 +284,7 @@ function normalizeBirthDate(value) {
   const normalized = typeof value === 'string' ? value.trim() : ''
 
   if (!normalized) {
-    return { error: 'Ngày sinh là bắt buộc!' }
+    return { value: null }
   }
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
@@ -232,11 +297,31 @@ function normalizeBirthDate(value) {
     return { error: 'Ngày sinh không hợp lệ!' }
   }
 
-  if (normalized > new Date().toISOString().slice(0, 10)) {
+  const today = new Date()
+  if (normalized > today.toISOString().slice(0, 10)) {
     return { error: 'Ngày sinh không được lớn hơn ngày hiện tại!' }
   }
 
+  const year = date.getUTCFullYear()
+  const currentYear = today.getUTCFullYear()
+  if (currentYear - year > 120) {
+    return { error: 'Năm sinh không hợp lệ!' }
+  }
+  if (currentYear - year < 13) {
+    return { error: 'Người dùng phải từ 13 tuổi trở lên!' }
+  }
+
   return { value: normalized }
+}
+
+function resolveStatusExpiresAt(duration) {
+  if (!duration || duration === 'none' || duration === 'forever') return null
+  const now = Date.now()
+  if (duration === '1h') return new Date(now + 60 * 60 * 1000)
+  if (duration === '4h') return new Date(now + 4 * 60 * 60 * 1000)
+  if (duration === 'today' || duration === '24h') return new Date(now + 24 * 60 * 60 * 1000)
+  if (duration === '1w' || duration === '7d') return new Date(now + 7 * 24 * 60 * 60 * 1000)
+  return null
 }
 
 function validateProfilePayload(payload) {
@@ -247,77 +332,67 @@ function validateProfilePayload(payload) {
   const gender = normalizeRequiredString(source.gender)
   const address = normalizeRequiredString(source.address)
   const birthDate = normalizeBirthDate(source.birthDate)
-  const bio = normalizeRequiredString(source.bio)
+  const bio = typeof source.bio === 'string' ? source.bio.trim() : ''
   const statusMessage = normalizeRequiredString(source.statusMessage)
+  const statusEmoji = typeof source.statusEmoji === 'string' ? source.statusEmoji.trim().slice(0, 16) : ''
+  const statusDuration = typeof source.statusDuration === 'string' ? source.statusDuration.trim() : 'none'
   const errors = {}
   const allowedGenders = new Set(['male', 'female', 'other', 'prefer_not_to_say'])
 
   if (!displayName) {
     errors.displayName = 'Tên hiển thị là bắt buộc!'
+  } else if (displayName.length < 2) {
+    errors.displayName = 'Tên hiển thị phải có ít nhất 2 ký tự!'
+  } else if (displayName.length > 50) {
+    errors.displayName = 'Tên hiển thị không được vượt quá 50 ký tự!'
   }
 
-  if (!phone) {
-    errors.phone = 'Số điện thoại là bắt buộc!'
-  }
-
-  if (!gender) {
-    errors.gender = 'Giới tính là bắt buộc!'
-  }
-
-  if (!address) {
-    errors.address = 'Địa chỉ là bắt buộc!'
-  }
-
-  if (!bio) {
-    errors.bio = 'Giới thiệu là bắt buộc!'
-  }
-
-  if (!statusMessage) {
-    errors.statusMessage = 'Trạng thái cá nhân là bắt buộc!'
-  }
-
-  if (displayName && displayName.length > 80) {
-    errors.displayName = 'Tên hiển thị không được vượt quá 80 ký tự!'
-  }
-
-  if (phone && !/^\+?[0-9\s.-]{8,32}$/.test(phone)) {
+  if (phone && !/^\+?[0-9\s.-]{8,20}$/.test(phone)) {
     errors.phone = 'Số điện thoại không hợp lệ!'
   }
 
-  if (handle && !/^[a-z0-9][a-z0-9._]{2,31}$/.test(handle)) {
-    errors.handle = 'Tên định danh phải có 3-32 ký tự, chỉ gồm chữ thường, số, dấu chấm hoặc gạch dưới!'
+  if (handle) {
+    if (
+      !/^[a-z0-9][a-z0-9._]{1,30}[a-z0-9]$/.test(handle) ||
+      handle.includes('..') ||
+      RESERVED_HANDLES.has(handle)
+    ) {
+      errors.handle = 'Tên định danh phải có 3-32 ký tự (chữ thường, số, ., _), không chứa ".." và không trùng từ khóa hệ thống!'
+    }
   }
 
   if (gender && !allowedGenders.has(gender)) {
     errors.gender = 'Giới tính không hợp lệ!'
   }
 
-  if (address && address.length > 255) {
-    errors.address = 'Địa chỉ không được vượt quá 255 ký tự!'
+  if (address && address.length > 200) {
+    errors.address = 'Địa chỉ không được vượt quá 200 ký tự!'
   }
 
   if (birthDate.error) {
     errors.birthDate = birthDate.error
   }
 
-  if (bio && bio.length > 255) {
-    errors.bio = 'Giới thiệu không được vượt quá 255 ký tự!'
+  if (bio && bio.length > 300) {
+    errors.bio = 'Giới thiệu không được vượt quá 300 ký tự!'
   }
 
-  if (statusMessage && statusMessage.length > 120) {
-    errors.statusMessage = 'Trạng thái không được vượt quá 120 ký tự!'
+  if (statusMessage && statusMessage.length > 100) {
+    errors.statusMessage = 'Trạng thái không được vượt quá 100 ký tự!'
   }
 
   return {
     data: {
       displayName,
       handle: handle || null,
-      phone,
-      gender,
-      address,
-      birthDate: birthDate.value,
-      bio,
-      statusMessage,
+      phone: phone || null,
+      gender: gender || null,
+      address: address || null,
+      birthDate: birthDate.value || null,
+      bio: bio || null,
+      statusMessage: statusMessage || null,
+      statusEmoji: statusEmoji || null,
+      statusExpiresAt: statusMessage || statusEmoji ? resolveStatusExpiresAt(statusDuration) : null,
     },
     errors,
     isValid: Object.keys(errors).length === 0,
@@ -370,12 +445,207 @@ function validateDeactivateAccountPayload(payload) {
   }
 }
 
+async function notifyFriendsProfileUpdated(userId, publicUser) {
+  try {
+    const [contactRows] = await pool.execute(
+      `SELECT CASE WHEN owner_user_id = ? THEN contact_user_id ELSE owner_user_id END AS uid
+       FROM contacts
+       WHERE (owner_user_id = ? OR contact_user_id = ?) AND status = 'accepted'`,
+      [userId, userId, userId],
+    )
+    const recipientIds = [...new Set(contactRows.map((r) => Number(r.uid)))]
+    if (recipientIds.length > 0) {
+      emitToUsers(recipientIds, 'user:profile_updated', {
+        userId: String(userId),
+        publicId: publicUser.id,
+        displayName: publicUser.displayName,
+        avatarUrl: publicUser.avatarUrl,
+        coverUrl: publicUser.coverUrl,
+        statusMessage: publicUser.statusMessage,
+        statusEmoji: publicUser.statusEmoji,
+      })
+    }
+  } catch {
+    // Non-blocking realtime sync
+  }
+}
+
 async function getProfile(request, response, next) {
   try {
     const user = await getCurrentUser(request.user.id)
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+    }
 
     response.json({
       user: toPublicUser(user),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function getPublicProfile(request, response, next) {
+  try {
+    await ensureUserProfileColumns()
+    const viewerId = Number(request.user.id)
+    const rawTarget = String(request.params.userId || '').trim()
+    if (!rawTarget) {
+      return response.status(400).json({ message: 'Thiếu mã người dùng!' })
+    }
+
+    const isNumeric = /^\d+$/.test(rawTarget)
+    const cleanHandle = rawTarget.replace(/^@/, '').toLowerCase()
+    const [rows] = await pool.execute(
+      `SELECT
+        id, public_id, full_name, display_name, handle, email, phone, gender,
+        address, birth_date, avatar_url, cover_url, bio, status_message, status_emoji,
+        status_expires_at, role, presence, last_seen_at, online_since,
+        show_activity_status, show_phone, show_address, show_gender,
+        show_birth_date, show_bio, show_status_message, created_at, updated_at
+       FROM users
+       WHERE ${isNumeric ? 'id = ?' : '(public_id = ? OR handle = ?)'}
+         AND is_active = 1
+         AND deleted_at IS NULL
+         AND deactivated_at IS NULL
+       LIMIT 1`,
+      isNumeric ? [Number(rawTarget)] : [rawTarget, cleanHandle],
+    )
+    const target = rows[0]
+    if (!target) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+
+    const targetId = Number(target.id)
+    const isOwnProfile = targetId === viewerId
+
+    // Check bidirectional blocks
+    let friendshipStatus = 'none'
+    let requestDirection = null
+    let contactId = null
+    if (!isOwnProfile) {
+      const [relRows] = await pool.execute(
+        `SELECT id, owner_user_id, contact_user_id, status, requested_by
+         FROM contacts
+         WHERE (owner_user_id = ? AND contact_user_id = ?)
+            OR (owner_user_id = ? AND contact_user_id = ?)`,
+        [viewerId, targetId, targetId, viewerId],
+      )
+      const outgoing = relRows.find((r) => Number(r.owner_user_id) === viewerId)
+      const incoming = relRows.find((r) => Number(r.owner_user_id) === targetId)
+
+      if (incoming?.status === 'blocked') {
+        return response.status(403).json({ message: 'Bạn không thể xem trang cá nhân này!' })
+      }
+      if (outgoing?.status === 'blocked') {
+        friendshipStatus = 'blocked'
+        contactId = String(outgoing.id)
+      } else if (outgoing) {
+        friendshipStatus = outgoing.status
+        contactId = String(outgoing.id)
+        if (outgoing.status === 'pending') {
+          requestDirection = Number(outgoing.requested_by) === viewerId ? 'outgoing' : 'incoming'
+        }
+      } else if (incoming && incoming.status === 'pending') {
+        friendshipStatus = 'pending'
+        contactId = String(incoming.id)
+        requestDirection = 'incoming'
+      }
+    }
+
+    const isFriend = friendshipStatus === 'accepted'
+    const canShowActivity = isOwnProfile || Boolean(target.show_activity_status)
+    const showPhone = isOwnProfile || (isFriend && Boolean(target.show_phone))
+    const showAddress = isOwnProfile || (isFriend && Boolean(target.show_address))
+    const showGender = isOwnProfile || Boolean(target.show_gender)
+    const showBirthDate = isOwnProfile || Boolean(target.show_birth_date)
+    const showBio = isOwnProfile || Boolean(target.show_bio)
+    const statusExpired =
+      target.status_expires_at && new Date(target.status_expires_at).getTime() <= Date.now()
+    const showStatus = !statusExpired && (isOwnProfile || Boolean(target.show_status_message))
+
+    let followersCount = 0
+    let followingCount = 0
+    let isFollowing = false
+    let friendsCount = 0
+    let postsCount = 0
+
+    try {
+      const [[fCountRow]] = await pool.execute(
+        `SELECT COUNT(*) AS cnt FROM contacts c
+         JOIN users u ON u.id = c.contact_user_id
+         WHERE c.owner_user_id = ? AND c.status = 'accepted' AND u.is_active = 1 AND u.deleted_at IS NULL`,
+        [targetId],
+      )
+      friendsCount = Number(fCountRow?.cnt || 0)
+    } catch {
+      friendsCount = 0
+    }
+
+    try {
+      const [[flrRow]] = await pool.execute('SELECT COUNT(*) AS cnt FROM user_follows WHERE following_id = ?', [targetId])
+      const [[flgRow]] = await pool.execute('SELECT COUNT(*) AS cnt FROM user_follows WHERE follower_id = ?', [targetId])
+      followersCount = Number(flrRow?.cnt || 0)
+      followingCount = Number(flgRow?.cnt || 0)
+      if (!isOwnProfile) {
+        const [myFollowRows] = await pool.execute(
+          'SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ? LIMIT 1',
+          [viewerId, targetId],
+        )
+        isFollowing = myFollowRows.length > 0
+      }
+    } catch {
+      // user_follows table may not exist yet
+    }
+
+    try {
+      const [[pRow]] = await pool.execute(
+        `SELECT COUNT(*) AS cnt FROM profile_posts
+         WHERE user_id = ? AND deleted_at IS NULL
+           AND (? = 1 OR privacy = 'public' OR (? = 1 AND privacy = 'friends'))`,
+        [targetId, isOwnProfile ? 1 : 0, isFriend ? 1 : 0],
+      )
+      postsCount = Number(pRow?.cnt || 0)
+    } catch {
+      // profile_posts table may not exist yet
+    }
+
+    const [enriched] = await attachMutualFriendsSummary(viewerId, [{ id: targetId }])
+
+    response.json({
+      user: {
+        id: target.public_id,
+        userId: targetId,
+        fullName: target.full_name,
+        displayName: target.display_name || target.full_name,
+        handle: target.handle,
+        email: isOwnProfile || isFriend ? target.email : null,
+        phone: showPhone ? target.phone : null,
+        gender: showGender ? target.gender : null,
+        address: showAddress ? target.address : null,
+        birthDate: showBirthDate ? formatDateOnly(target.birth_date) : null,
+        avatarUrl: target.avatar_url,
+        coverUrl: target.cover_url || null,
+        bio: showBio ? target.bio : null,
+        statusMessage: showStatus ? target.status_message : null,
+        statusEmoji: showStatus ? target.status_emoji || null : null,
+        statusExpiresAt: showStatus ? target.status_expires_at || null : null,
+        role: target.role,
+        presence: canShowActivity ? target.presence : 'offline',
+        lastSeenAt: canShowActivity ? target.last_seen_at : null,
+        onlineSince: canShowActivity ? target.online_since : null,
+        friendshipStatus,
+        requestDirection,
+        contactId,
+        isFollowing,
+        followersCount,
+        followingCount,
+        friendsCount,
+        postsCount,
+        mutualCount: enriched?.mutualCount || 0,
+        mutualPreviews: enriched?.mutualPreviews || [],
+        createdAt: target.created_at,
+      },
     })
   } catch (error) {
     next(error)
@@ -395,7 +665,40 @@ async function updateProfile(request, response, next) {
 
     await ensureUserProfileColumns()
 
-    const { displayName, handle, phone, gender, address, birthDate, bio, statusMessage } = validation.data
+    const {
+      displayName,
+      handle,
+      phone,
+      gender,
+      address,
+      birthDate,
+      bio,
+      statusMessage,
+      statusEmoji,
+      statusExpiresAt,
+    } = validation.data
+
+    // Apply content moderation to free-text profile fields
+    const fieldsToModerate = [
+      ['displayName', displayName],
+      ['bio', bio],
+      ['statusMessage', statusMessage],
+      ['address', address],
+    ]
+    const moderated = { displayName, bio, statusMessage, address }
+    for (const [key, val] of fieldsToModerate) {
+      if (val) {
+        const mod = await applyTextModeration(val)
+        if (mod.blocked) {
+          return response.status(422).json({
+            code: 'MODERATION_BLOCKED',
+            message: mod.errorMessage,
+            errors: { [key]: mod.errorMessage },
+          })
+        }
+        moderated[key] = mod.text
+      }
+    }
 
     try {
       await pool.execute(
@@ -409,9 +712,23 @@ async function updateProfile(request, response, next) {
           birth_date = ?,
           bio = ?,
           status_message = ?,
+          status_emoji = ?,
+          status_expires_at = ?,
           updated_at = CURRENT_TIMESTAMP
         WHERE id = ?`,
-        [displayName, handle, phone, gender, address, birthDate, bio, statusMessage, request.user.id],
+        [
+          moderated.displayName,
+          handle,
+          phone,
+          gender,
+          moderated.address,
+          birthDate,
+          moderated.bio,
+          moderated.statusMessage,
+          statusEmoji,
+          statusExpiresAt,
+          request.user.id,
+        ],
       )
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') {
@@ -436,10 +753,15 @@ async function updateProfile(request, response, next) {
     }
 
     const user = await getCurrentUser(request.user.id)
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+    }
+    const publicUser = toPublicUser(user)
+    void notifyFriendsProfileUpdated(request.user.id, publicUser)
 
     response.json({
       message: 'Cập nhật hồ sơ thành công!',
-      user: toPublicUser(user),
+      user: publicUser,
     })
   } catch (error) {
     next(error)
@@ -455,19 +777,80 @@ async function updateAvatar(request, response, next) {
     }
 
     const avatarUrl = request.file.cloudinary?.secureUrl || request.file.cloudinary?.url
+    const avatarPublicId = request.file.cloudinary?.publicId || null
+    if (!avatarUrl) {
+      return response.status(500).json({ message: 'Không thể lưu ảnh đại diện!' })
+    }
+
+    await ensureUserProfileColumns()
+    const previousUser = await getCurrentUser(request.user.id)
 
     await pool.execute(
       `UPDATE users
-      SET avatar_url = ?, updated_at = CURRENT_TIMESTAMP
+      SET avatar_url = ?, avatar_public_id = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
-      [avatarUrl, request.user.id],
+      [avatarUrl, avatarPublicId, request.user.id],
     )
 
+    if (previousUser?.avatar_url && previousUser.avatar_url !== avatarUrl) {
+      void deleteStoredMedia(previousUser.avatar_url, previousUser.avatar_public_id || null, 'image')
+    }
+
     const user = await getCurrentUser(request.user.id)
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+    }
+    const publicUser = toPublicUser(user)
+    void notifyFriendsProfileUpdated(request.user.id, publicUser)
 
     response.json({
       message: 'Cập nhật ảnh đại diện thành công!',
-      user: toPublicUser(user),
+      user: publicUser,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function updateCover(request, response, next) {
+  try {
+    if (!request.file) {
+      return response.status(422).json({
+        message: 'Vui lòng chọn ảnh bìa!',
+      })
+    }
+
+    const coverUrl = request.file.cloudinary?.secureUrl || request.file.cloudinary?.url
+    const coverPublicId = request.file.cloudinary?.publicId || null
+    if (!coverUrl) {
+      return response.status(500).json({ message: 'Không thể lưu ảnh bìa!' })
+    }
+
+    await ensureUserProfileColumns()
+    const previousUser = await getCurrentUser(request.user.id)
+
+    await pool.execute(
+      `UPDATE users
+      SET cover_url = ?, cover_public_id = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [coverUrl, coverPublicId, request.user.id],
+    )
+
+    if (previousUser?.cover_url && previousUser.cover_url !== coverUrl) {
+      void deleteStoredMedia(previousUser.cover_url, previousUser.cover_public_id || null, 'image')
+    }
+
+    const user = await getCurrentUser(request.user.id)
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+    }
+    const publicUser = toPublicUser(user)
+    void notifyFriendsProfileUpdated(request.user.id, publicUser)
+
+    response.json({
+      message: 'Cập nhật ảnh bìa thành công!',
+      coverUrl,
+      user: publicUser,
     })
   } catch (error) {
     next(error)
@@ -487,35 +870,58 @@ async function updatePrivacy(request, response, next) {
 
     await ensureUserProfileColumns()
 
+    const columnMap = {
+      showActivityStatus: 'show_activity_status',
+      showPhone: 'show_phone',
+      showAddress: 'show_address',
+      showGender: 'show_gender',
+      showBirthDate: 'show_birth_date',
+      showBio: 'show_bio',
+      showStatusMessage: 'show_status_message',
+    }
+    const setClauses = []
+    const params = []
+    for (const [key, col] of Object.entries(columnMap)) {
+      if (validation.data[key] !== undefined) {
+        setClauses.push(`${col} = ?`)
+        params.push(validation.data[key] ? 1 : 0)
+      }
+    }
+    params.push(request.user.id)
+
     await pool.execute(
       `UPDATE users
-      SET show_activity_status = ?,
+      SET ${setClauses.join(', ')},
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
-      [validation.data.showActivityStatus ? 1 : 0, request.user.id],
+      params,
     )
 
     const user = await getCurrentUser(request.user.id)
-    const [contactRows] = await pool.execute(
-      `SELECT contact_user_id AS user_id
-      FROM contacts
-      WHERE owner_user_id = ? AND status = 'accepted'`,
-      [request.user.id],
-    )
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+    }
 
-    emitToUsers(
-      contactRows.map((row) => Number(row.user_id)),
-      'presence:changed',
-      {
-        userId: String(request.user.id),
-        presence: validation.data.showActivityStatus ? user.presence : 'offline',
-      },
-    )
+    if (validation.data.showActivityStatus !== undefined) {
+      const [contactRows] = await pool.execute(
+        `SELECT contact_user_id AS user_id
+        FROM contacts
+        WHERE owner_user_id = ? AND status = 'accepted'`,
+        [request.user.id],
+      )
+
+      emitToUsers(
+        contactRows.map((row) => Number(row.user_id)),
+        'presence:changed',
+        {
+          userId: String(request.user.id),
+          presence: validation.data.showActivityStatus ? user.presence : 'offline',
+        },
+      )
+    }
 
     response.json({
-      message: validation.data.showActivityStatus
-        ? 'Đã bật hiển thị trạng thái hoạt động!'
-        : 'Đã ẩn trạng thái hoạt động!',
+      message: 'Đã cập nhật thiết lập quyền riêng tư!',
       user: toPublicUser(user),
     })
   } catch (error) {
@@ -773,6 +1179,7 @@ async function deleteAccount(request, response, next) {
 
     const deletedMarker = `deleted-${user.id}-${Date.now()}`
 
+    const existingMedia = await getCurrentUser(request.user.id)
     await connection.beginTransaction()
     await connection.execute(
       `UPDATE users
@@ -786,8 +1193,13 @@ async function deleteAccount(request, response, next) {
         address = NULL,
         birth_date = NULL,
         avatar_url = NULL,
+        avatar_public_id = NULL,
+        cover_url = NULL,
+        cover_public_id = NULL,
         bio = NULL,
         status_message = NULL,
+        status_emoji = NULL,
+        status_expires_at = NULL,
         presence = 'offline',
         online_since = NULL,
         show_activity_status = 0,
@@ -815,6 +1227,13 @@ async function deleteAccount(request, response, next) {
     }
     await connection.commit()
     invalidateUserSessionCache(request.user.id)
+
+    if (existingMedia?.avatar_url) {
+      void deleteStoredMedia(existingMedia.avatar_url, existingMedia.avatar_public_id || null, 'image')
+    }
+    if (existingMedia?.cover_url) {
+      void deleteStoredMedia(existingMedia.cover_url, existingMedia.cover_public_id || null, 'image')
+    }
 
     response.json({
       message: 'Tài khoản đã được xoá!',
@@ -921,22 +1340,124 @@ async function deactivateAccount(request, response, next) {
   }
 }
 
+async function blockUser(request, response, next) {
+  try {
+    const currentUserId = Number(request.user.id)
+    const rawTarget = String(request.params.userId || '').trim()
+    const isNumeric = /^\d+$/.test(rawTarget)
+    const [targetRows] = await pool.execute(
+      `SELECT id FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND is_active = 1 AND deleted_at IS NULL LIMIT 1`,
+      [isNumeric ? Number(rawTarget) : rawTarget],
+    )
+    const target = targetRows[0]
+    if (!target || Number(target.id) === currentUserId) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng hợp lệ để chặn!' })
+    }
+    const targetId = Number(target.id)
+
+    await pool.execute(
+      `INSERT INTO contacts (owner_user_id, contact_user_id, status, requested_by)
+       VALUES (?, ?, 'blocked', ?)
+       ON DUPLICATE KEY UPDATE status = 'blocked', updated_at = CURRENT_TIMESTAMP`,
+      [currentUserId, targetId, currentUserId],
+    )
+    // Remove follow relationships in both directions
+    try {
+      await pool.execute(
+        'DELETE FROM user_follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)',
+        [currentUserId, targetId, targetId, currentUserId],
+      )
+    } catch {
+      // user_follows may not exist yet
+    }
+
+    emitToUsers([currentUserId, targetId], 'contacts:changed', {
+      eventType: 'contact:blocked',
+      actorUserId: String(currentUserId),
+    })
+
+    response.json({ message: 'Đã chặn người dùng!', friendshipStatus: 'blocked' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function unblockUser(request, response, next) {
+  try {
+    const currentUserId = Number(request.user.id)
+    const rawTarget = String(request.params.userId || '').trim()
+    const isNumeric = /^\d+$/.test(rawTarget)
+    const [targetRows] = await pool.execute(
+      `SELECT id FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND deleted_at IS NULL LIMIT 1`,
+      [isNumeric ? Number(rawTarget) : rawTarget],
+    )
+    const target = targetRows[0]
+    if (!target) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+    const targetId = Number(target.id)
+
+    const [reciprocalRows] = await pool.execute(
+      `SELECT id FROM contacts WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'accepted' LIMIT 1`,
+      [targetId, currentUserId],
+    )
+    let nextStatus = 'none'
+    if (reciprocalRows.length > 0) {
+      await pool.execute(
+        `UPDATE contacts SET status = 'accepted', updated_at = CURRENT_TIMESTAMP
+         WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'blocked'`,
+        [currentUserId, targetId],
+      )
+      nextStatus = 'accepted'
+    } else {
+      await pool.execute(
+        `DELETE FROM contacts WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'blocked'`,
+        [currentUserId, targetId],
+      )
+    }
+
+    emitToUsers([currentUserId, targetId], 'contacts:changed', {
+      eventType: 'contact:unblocked',
+      actorUserId: String(currentUserId),
+    })
+
+    response.json({ message: 'Đã bỏ chặn người dùng!', friendshipStatus: nextStatus })
+  } catch (error) {
+    next(error)
+  }
+}
+
 async function reportUser(request, response, next) {
   try {
     await ensureUserReportsTable()
     const rawTarget = String(request.params.userId || '').trim()
-    const reason = String(request.body?.reason || '').trim().slice(0, 120)
-    const notes = String(request.body?.notes || '').trim().slice(0, 500) || null
+    const rawReason = typeof request.body?.reason === 'string' ? request.body.reason.trim() : ''
+    const rawNotes = typeof request.body?.notes === 'string' ? request.body.notes.trim() : ''
 
-    if (!rawTarget || !reason) {
+    if (!rawTarget || rawReason.length < 2) {
       return response.status(422).json({
         message: 'Vui lòng cung cấp lý do báo cáo người dùng!',
+      })
+    }
+    if (rawReason.length > 120) {
+      return response.status(422).json({
+        message: 'Lý do báo cáo không được vượt quá 120 ký tự!',
+      })
+    }
+    if (rawNotes.length > 500) {
+      return response.status(422).json({
+        message: 'Ghi chú báo cáo không được vượt quá 500 ký tự!',
       })
     }
 
     const isNumeric = /^\d+$/.test(rawTarget)
     const [targetRows] = await pool.execute(
-      `SELECT id FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND deleted_at IS NULL LIMIT 1`,
+      `SELECT id, full_name FROM users
+       WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'}
+         AND is_active = 1
+         AND deleted_at IS NULL
+         AND deactivated_at IS NULL
+       LIMIT 1`,
       [isNumeric ? Number(rawTarget) : rawTarget],
     )
     const target = targetRows[0]
@@ -946,11 +1467,40 @@ async function reportUser(request, response, next) {
       })
     }
 
+    const [existingPending] = await pool.execute(
+      `SELECT id FROM user_reports
+       WHERE reporter_id = ? AND reported_user_id = ? AND status = 'pending'
+       LIMIT 1`,
+      [request.user.id, target.id],
+    )
+    if (existingPending.length > 0) {
+      return response.status(409).json({
+        message: 'Bạn đã gửi báo cáo cho người dùng này và đang chờ quản trị viên xử lý!',
+      })
+    }
+
     await pool.execute(
       `INSERT INTO user_reports (reporter_id, reported_user_id, reason, notes)
        VALUES (?, ?, ?, ?)`,
-      [request.user.id, target.id, reason, notes],
+      [request.user.id, target.id, rawReason, rawNotes || null],
     )
+
+    try {
+      const [admins] = await pool.execute(
+        `SELECT id FROM users WHERE role IN ('admin', 'owner') AND is_active = 1 AND deleted_at IS NULL`,
+      )
+      emitToUsers(
+        admins.map((a) => Number(a.id)),
+        'admin:user_reported',
+        {
+          reportedUserId: String(target.id),
+          reporterId: String(request.user.id),
+          reason: rawReason,
+        },
+      )
+    } catch {
+      // Non-blocking admin alert
+    }
 
     response.status(201).json({
       message: 'Cảm ơn bạn, báo cáo đã được gửi tới đội ngũ quản trị viên.',
@@ -961,15 +1511,19 @@ async function reportUser(request, response, next) {
 }
 
 module.exports = {
+  blockUser,
   changePassword,
   deactivateAccount,
   deleteAccount,
   getProfile,
+  getPublicProfile,
   listSessions,
   reportUser,
   revokeOtherSessions,
   revokeSession,
+  unblockUser,
   updateAvatar,
+  updateCover,
   updatePrivacy,
   updateProfile,
 }

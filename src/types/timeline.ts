@@ -18,6 +18,7 @@ export type PostComment = {
   userHandle?: string | null
   content: string
   createdAt: string
+  updatedAt?: string
 }
 
 export type TimelinePost = {
@@ -45,5 +46,6 @@ export type FollowStats = {
 export type CreatePostPayload = {
   content: string
   mediaUrls?: string[]
+  files?: File[]
   privacy?: PostPrivacy
 }

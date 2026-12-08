@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
+import { fetchPublicProfile } from '../../services/api/userApi'
 import type { ContactUser } from '../../types'
 import { useChatAppController } from '../../hooks/chat/useChatAppController'
 const AdminPage = lazy(() => import('./AdminPage').then(m => ({ default: m.AdminPage })))
@@ -32,7 +33,35 @@ type ChatAppProps = {
 
 export function ChatApp(props: ChatAppProps) {
   const ctrl = useChatAppController(props)
+  const [fullProfileUser, setFullProfileUser] = useState<ContactUser | AuthUser | null>(null)
   useAutoTour('chat', ctrl.activeView === 'chat' && !ctrl.isLoading, props.currentUser?.id)
+
+  useEffect(() => {
+    if (!props.currentUser) return
+    const params = new URLSearchParams(window.location.search)
+    const profileParam = params.get('profile')?.trim()
+    if (!profileParam) return
+
+    params.delete('profile')
+    const nextSearch = params.toString()
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+    window.history.replaceState({}, '', nextUrl)
+
+    if (String(profileParam) === String(props.currentUser.id)) {
+      setFullProfileUser(null)
+      ctrl.handleChangeView('profile')
+      return
+    }
+
+    fetchPublicProfile(profileParam)
+      .then(({ user }) => {
+        setFullProfileUser(user)
+        ctrl.handleChangeView('profile')
+      })
+      .catch((err) => {
+        ctrl.pushToast(err instanceof Error ? err.message : 'Không thể tải trang cá nhân!', 'error')
+      })
+  }, [props.currentUser?.id])
   
   function renderNavRail() {
     return (
@@ -141,7 +170,8 @@ export function ChatApp(props: ChatAppProps) {
             onCallContact={ctrl.handleStartDirectCall}
             onMessage={ctrl.handleStartDirectMessage}
             onViewFullProfile={(user) => {
-              ctrl.setProfileContactToOpen(user)
+              ctrl.setProfileContactToOpen(null)
+              setFullProfileUser(user)
               ctrl.handleChangeView('profile')
             }}
             pushToast={ctrl.pushToast}
@@ -157,7 +187,7 @@ export function ChatApp(props: ChatAppProps) {
           <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
             <ProfilePage
               currentUser={props.currentUser}
-              onBackToMyProfile={() => ctrl.setProfileContactToOpen(null)}
+              onBackToMyProfile={() => setFullProfileUser(null)}
               onSendMessage={(user) => {
                 void ctrl.handleStartDirectMessage({
                   id: user.id,
@@ -168,10 +198,10 @@ export function ChatApp(props: ChatAppProps) {
               }}
               onUserChange={props.onUserChange}
               onViewUserProfile={(user) => {
-                ctrl.setProfileContactToOpen(user as ContactUser)
+                setFullProfileUser(user as ContactUser)
               }}
               pushToast={ctrl.pushToast}
-              targetUser={ctrl.profileContactToOpen}
+              targetUser={fullProfileUser}
             />
           </Suspense>
         </main>
@@ -425,7 +455,8 @@ export function ChatApp(props: ChatAppProps) {
             onClose={ctrl.closeContactProfile}
             onCallContact={ctrl.handleStartDirectCall}
             onViewFullProfile={(user) => {
-              ctrl.setProfileContactToOpen(user)
+              ctrl.setProfileContactToOpen(null)
+              setFullProfileUser(user)
               ctrl.handleChangeView('profile')
             }}
             user={ctrl.profileContactToOpen}

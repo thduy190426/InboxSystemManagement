@@ -301,13 +301,41 @@ function moderationUploadMiddleware(options = {}) {
   }
 }
 
+function magicBytesImageMiddleware(request, response, next) {
+  if (!request.file) {
+    next()
+    return
+  }
+  if (!validateMediaMagicBytes(request.file.buffer, request.file.mimetype)) {
+    return response.status(422).json({
+      message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng!',
+    })
+  }
+  next()
+}
+
 const avatarUpload = {
   single(fieldName) {
     return [
       avatarMulter.single(fieldName),
+      magicBytesImageMiddleware,
       moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
       cloudinaryUploadMiddleware({
         folder: 'avatars',
+        resourceType: 'image',
+      }),
+    ]
+  },
+}
+
+const coverUpload = {
+  single(fieldName) {
+    return [
+      avatarMulter.single(fieldName),
+      magicBytesImageMiddleware,
+      moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
+      cloudinaryUploadMiddleware({
+        folder: 'covers',
         resourceType: 'image',
       }),
     ]
@@ -331,6 +359,7 @@ const backgroundUpload = {
   single(fieldName) {
     return [
       avatarMulter.single(fieldName),
+      magicBytesImageMiddleware,
       moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
       cloudinaryUploadMiddleware({
         folder: 'backgrounds',
@@ -439,6 +468,7 @@ module.exports = {
   isCloudinaryConfigured,
   shouldUseLocalUploadFallback,
   avatarUpload,
+  coverUpload,
   messageUpload,
   backgroundUpload,
   moderationUploadMiddleware,

@@ -1,4 +1,6 @@
 import type { AuthUser } from './authApi'
+import { apiFetch, requestJson } from './apiClient'
+import { fetchPublicProfile, uploadCover } from './userApi'
 import type { ContactUser } from '../../types'
 import type {
   TimelinePost,
@@ -9,258 +11,185 @@ import type {
   PostPrivacy,
 } from '../../types/timeline'
 
-const POSTS_STORAGE_KEY = 'inbox_timeline_posts'
-const COVERS_STORAGE_KEY = 'inbox_profile_covers'
-const FOLLOWS_STORAGE_KEY = 'inbox_profile_follows'
-
-function loadPostsFromStorage(): TimelinePost[] {
-  try {
-    const raw = localStorage.getItem(POSTS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as TimelinePost[]
-    const cleaned = parsed.filter((p) => !p.id.startsWith('post-seed-'))
-    if (cleaned.length !== parsed.length) {
-      savePostsToStorage(cleaned)
-    }
-    return cleaned
-  } catch {
-    return []
-  }
-}
-
-function savePostsToStorage(posts: TimelinePost[]) {
-  try {
-    localStorage.setItem(POSTS_STORAGE_KEY, JSON.stringify(posts))
-  } catch (err) {
-    console.warn('[timelineApi] Failed to save posts to localStorage:', err)
-  }
-}
-
-function loadCoversFromStorage(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(COVERS_STORAGE_KEY)
-    if (!raw) return {}
-    return JSON.parse(raw) as Record<string, string>
-  } catch {
-    return {}
-  }
-}
-
-function saveCoversToStorage(covers: Record<string, string>) {
-  try {
-    localStorage.setItem(COVERS_STORAGE_KEY, JSON.stringify(covers))
-  } catch (err) {
-    console.warn('[timelineApi] Failed to save covers to localStorage:', err)
-  }
-}
-
-function loadFollowsFromStorage(): Set<string> {
-  try {
-    const raw = localStorage.getItem(FOLLOWS_STORAGE_KEY)
-    if (!raw) return new Set()
-    const parsed = (JSON.parse(raw) as string[]).filter((pair) => !pair.startsWith('seed-'))
-    return new Set(parsed)
-  } catch {
-    return new Set()
-  }
-}
-
-function saveFollowsToStorage(follows: Set<string>) {
-  try {
-    localStorage.setItem(FOLLOWS_STORAGE_KEY, JSON.stringify(Array.from(follows)))
-  } catch (err) {
-    console.warn('[timelineApi] Failed to save follows to localStorage:', err)
-  }
+export type PaginatedPostsResponse = {
+  posts: TimelinePost[]
+  total: number
+  hasMore: boolean
 }
 
 export const timelineApi = {
-  async fetchUserPosts(userId: string): Promise<TimelinePost[]> {
-    const allPosts = loadPostsFromStorage()
-    const userPosts = allPosts.filter((p) => String(p.userId) === String(userId))
-    return userPosts.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  async fetchUserPosts(userId: string, params?: { limit?: number; offset?: number }): Promise<TimelinePost[]> {
+    const res = await timelineApi.fetchUserPostsPage(userId, params)
+    return res.posts
   },
 
-  async createPost(user: AuthUser, payload: CreatePostPayload): Promise<TimelinePost> {
-    const newPost: TimelinePost = {
-      id: `post-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      userId: String(user.id),
-      authorName: user.displayName || user.fullName,
-      authorAvatar: user.avatarUrl,
-      authorHandle: user.handle,
-      authorRole: user.role,
-      content: payload.content,
-      mediaUrls: payload.mediaUrls || [],
-      privacy: payload.privacy || 'public',
-      reactions: [],
-      comments: [],
-      createdAt: new Date().toISOString(),
+  async fetchUserPostsPage(
+    userId: string,
+    params?: { limit?: number; offset?: number },
+  ): Promise<PaginatedPostsResponse> {
+    const search = new URLSearchParams()
+    if (params?.limit) search.set('limit', String(params.limit))
+    if (params?.offset) search.set('offset', String(params.offset))
+    const qs = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<PaginatedPostsResponse>(
+      `/users/${encodeURIComponent(userId)}/posts${qs}`,
+      {},
+      'Không thể tải bài viết dòng thời gian!',
+    )
+  },
+
+  async createPost(_user: AuthUser, payload: CreatePostPayload): Promise<TimelinePost> {
+    const formData = new FormData()
+    formData.append('content', payload.content || '')
+    formData.append('privacy', payload.privacy || 'public')
+    if (Array.isArray(payload.files)) {
+      payload.files.forEach((file) => {
+        formData.append('media', file)
+      })
     }
 
-    const allPosts = loadPostsFromStorage()
-    allPosts.unshift(newPost)
-    savePostsToStorage(allPosts)
-    return newPost
+    const response = await apiFetch('/users/me/posts', {
+      method: 'POST',
+      body: formData,
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data?.message || 'Không thể đăng bài viết!')
+    }
+    return data.post as TimelinePost
   },
 
-  async deletePost(postId: string, userId: string): Promise<boolean> {
-    const allPosts = loadPostsFromStorage()
-    const filtered = allPosts.filter((p) => p.id !== postId || String(p.userId) !== String(userId))
-    savePostsToStorage(filtered)
+  async deletePost(postId: string, _userId?: string): Promise<boolean> {
+    await requestJson<{ success: boolean }>(
+      `/users/posts/${encodeURIComponent(postId)}`,
+      { method: 'DELETE' },
+      'Không thể xóa bài viết!',
+    )
     return true
   },
 
   async updatePost(
     postId: string,
-    userId: string,
+    _userId: string,
     updates: { content?: string; privacy?: PostPrivacy; mediaUrls?: string[] },
   ): Promise<TimelinePost> {
-    const allPosts = loadPostsFromStorage()
-    const targetPost = allPosts.find((p) => p.id === postId && String(p.userId) === String(userId))
-    if (!targetPost) {
-      throw new Error('Bài viết không tồn tại hoặc bạn không có quyền chỉnh sửa')
-    }
-
-    if (updates.content !== undefined) {
-      targetPost.content = updates.content
-    }
-    if (updates.privacy !== undefined) {
-      targetPost.privacy = updates.privacy
-    }
-    if (updates.mediaUrls !== undefined) {
-      targetPost.mediaUrls = updates.mediaUrls
-    }
-    targetPost.updatedAt = new Date().toISOString()
-
-    savePostsToStorage(allPosts)
-    return { ...targetPost }
+    const res = await requestJson<{ post: TimelinePost }>(
+      `/users/posts/${encodeURIComponent(postId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      },
+      'Không thể cập nhật bài viết!',
+    )
+    return res.post
   },
 
   async toggleReaction(
     postId: string,
-    user: AuthUser,
+    _user: AuthUser,
     type: PostReactionType = 'like',
   ): Promise<TimelinePost> {
-    const allPosts = loadPostsFromStorage()
-    const targetPost = allPosts.find((p) => p.id === postId)
-    if (!targetPost) {
-      throw new Error('Bài viết không tồn tại')
-    }
-
-    const existingIdx = targetPost.reactions.findIndex((r) => String(r.userId) === String(user.id))
-    if (existingIdx >= 0) {
-      if (targetPost.reactions[existingIdx].type === type) {
-        targetPost.reactions.splice(existingIdx, 1)
-      } else {
-        targetPost.reactions[existingIdx].type = type
-      }
-    } else {
-      targetPost.reactions.push({
-        userId: String(user.id),
-        userName: user.displayName || user.fullName,
-        type,
-        createdAt: new Date().toISOString(),
-      })
-    }
-
-    savePostsToStorage(allPosts)
-    return { ...targetPost }
+    const res = await requestJson<{ post: TimelinePost }>(
+      `/users/posts/${encodeURIComponent(postId)}/react`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ type }),
+      },
+      'Không thể gửi tương tác!',
+    )
+    return res.post
   },
 
-  async addComment(postId: string, user: AuthUser, content: string): Promise<PostComment> {
-    const allPosts = loadPostsFromStorage()
-    const targetPost = allPosts.find((p) => p.id === postId)
-    if (!targetPost) {
-      throw new Error('Bài viết không tồn tại')
-    }
-
-    const newComment: PostComment = {
-      id: `comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      postId,
-      userId: String(user.id),
-      userName: user.displayName || user.fullName,
-      userAvatar: user.avatarUrl,
-      userHandle: user.handle,
-      content: content.trim(),
-      createdAt: new Date().toISOString(),
-    }
-
-    targetPost.comments.push(newComment)
-    savePostsToStorage(allPosts)
-    return newComment
+  async addComment(postId: string, _user: AuthUser, content: string): Promise<PostComment> {
+    const res = await requestJson<{ comment: PostComment }>(
+      `/users/posts/${encodeURIComponent(postId)}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      },
+      'Không thể gửi bình luận!',
+    )
+    return res.comment
   },
 
-  async fetchFollowStats(targetUserId: string, currentUserId: string): Promise<FollowStats> {
-    const follows = loadFollowsFromStorage()
-    let followersCount = 0
-    let followingCount = 0
-    let isFollowing = false
+  async updateComment(postId: string, commentId: string, content: string): Promise<PostComment> {
+    const res = await requestJson<{ comment: PostComment }>(
+      `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ content }),
+      },
+      'Không thể cập nhật bình luận!',
+    )
+    return res.comment
+  },
 
-    follows.forEach((pair) => {
-      const [follower, following] = pair.split(':')
-      if (following === String(targetUserId)) {
-        followersCount++
-      }
-      if (follower === String(targetUserId)) {
-        followingCount++
-      }
-      if (follower === String(currentUserId) && following === String(targetUserId)) {
-        isFollowing = true
-      }
-    })
+  async deleteComment(postId: string, commentId: string): Promise<boolean> {
+    await requestJson<{ success: boolean }>(
+      `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+      'Không thể xóa bình luận!',
+    )
+    return true
+  },
 
-    return {
-      followersCount,
-      followingCount,
-      isFollowing,
-    }
+  async fetchFollowStats(targetUserId: string, _currentUserId?: string): Promise<FollowStats> {
+    return requestJson<FollowStats>(
+      `/users/${encodeURIComponent(targetUserId)}/follow-stats`,
+      {},
+      'Không thể tải thống kê theo dõi!',
+    )
   },
 
   async toggleFollowUser(
     targetUserId: string,
-    currentUserId: string,
+    _currentUserId?: string,
   ): Promise<{ isFollowing: boolean; stats: FollowStats }> {
-    const follows = loadFollowsFromStorage()
-    const key = `${currentUserId}:${targetUserId}`
-    let nextFollowing = false
-
-    if (follows.has(key)) {
-      follows.delete(key)
-      nextFollowing = false
-    } else {
-      follows.add(key)
-      nextFollowing = true
-    }
-
-    saveFollowsToStorage(follows)
-    const stats = await timelineApi.fetchFollowStats(targetUserId, currentUserId)
-    return { isFollowing: nextFollowing, stats }
+    return requestJson<{ isFollowing: boolean; stats: FollowStats }>(
+      `/users/${encodeURIComponent(targetUserId)}/follow`,
+      { method: 'POST' },
+      'Không thể cập nhật trạng thái theo dõi!',
+    )
   },
 
-  async fetchFollowersList(_userId: string): Promise<ContactUser[]> {
-    return []
+  async fetchFollowersList(userId: string): Promise<ContactUser[]> {
+    const res = await requestJson<{ users: ContactUser[] }>(
+      `/users/${encodeURIComponent(userId)}/followers`,
+      {},
+      'Không thể tải danh sách người theo dõi!',
+    )
+    return res.users || []
   },
 
-  async fetchFollowingList(_userId: string): Promise<ContactUser[]> {
-    return []
+  async fetchFollowingList(userId: string): Promise<ContactUser[]> {
+    const res = await requestJson<{ users: ContactUser[] }>(
+      `/users/${encodeURIComponent(userId)}/following`,
+      {},
+      'Không thể tải danh sách đang theo dõi!',
+    )
+    return res.users || []
   },
 
-  async uploadCoverPhoto(file: File, userId: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => {
-        const dataUrl = reader.result as string
-        const covers = loadCoversFromStorage()
-        covers[String(userId)] = dataUrl
-        saveCoversToStorage(covers)
-        resolve(dataUrl)
-      }
-      reader.onerror = (err) => reject(err)
-      reader.readAsDataURL(file)
-    })
+  async fetchUserFriends(userId: string): Promise<ContactUser[]> {
+    const res = await requestJson<{ friends: ContactUser[] }>(
+      `/users/${encodeURIComponent(userId)}/friends`,
+      {},
+      'Không thể tải danh sách bạn bè!',
+    )
+    return res.friends || []
+  },
+
+  async uploadCoverPhoto(file: File, _userId?: string): Promise<string> {
+    const res = await uploadCover(file)
+    return res.coverUrl || res.user?.coverUrl || ''
   },
 
   async getCoverPhoto(userId: string): Promise<string | null> {
-    const covers = loadCoversFromStorage()
-    return covers[String(userId)] || null
+    try {
+      const res = await fetchPublicProfile(userId)
+      return res.user?.coverUrl || null
+    } catch {
+      return null
+    }
   },
 }

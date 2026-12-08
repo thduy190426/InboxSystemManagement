@@ -151,6 +151,30 @@ export function deleteAccount(payload: DeleteAccountPayload) {
   )
 }
 
+export function fetchPublicProfile(userId: string) {
+  return requestJson<{ user: AuthUser & Record<string, any> }>(
+    `/users/${encodeURIComponent(userId)}`,
+    {},
+    i18n.t('api.error', { defaultValue: 'Không thể tải trang cá nhân!' }),
+  )
+}
+
+export function blockUserById(userId: string) {
+  return requestJson<{ message: string; friendshipStatus: string }>(
+    `/users/${encodeURIComponent(userId)}/block`,
+    { method: 'POST' },
+    i18n.t('api.error', { defaultValue: 'Không thể chặn người dùng!' }),
+  )
+}
+
+export function unblockUserById(userId: string) {
+  return requestJson<{ message: string; friendshipStatus: string }>(
+    `/users/${encodeURIComponent(userId)}/block`,
+    { method: 'DELETE' },
+    i18n.t('api.error', { defaultValue: 'Không thể bỏ chặn người dùng!' }),
+  )
+}
+
 export function reportUser(userId: string, payload: { reason: string; notes?: string }) {
   return requestJson<{ message: string }>(
     `/users/${encodeURIComponent(userId)}/report`,
@@ -160,6 +184,24 @@ export function reportUser(userId: string, payload: { reason: string; notes?: st
     },
     i18n.t('api.error', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
   )
+}
+
+export async function uploadCover(file: File) {
+  const formData = new FormData()
+  formData.append('cover', file)
+
+  const response = await apiFetch('/users/me/cover', {
+    method: 'PATCH',
+    body: formData,
+  })
+
+  const body = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh bìa!' }))
+  }
+
+  return body as AvatarResponse & { coverUrl: string }
 }
 
 export async function uploadAvatar(file: File) {

@@ -18,10 +18,15 @@ CREATE TABLE users (
   gender ENUM('male', 'female', 'other', 'prefer_not_to_say', 'unknown') NULL,
   address VARCHAR(255) NULL,
   birth_date DATE NULL,
-  password_hash VARCHAR(255) NOT NULL,
+  password_hash VARCHAR(255) NULL,
   avatar_url VARCHAR(500) NULL,
-  bio VARCHAR(255) NULL,
+  avatar_public_id VARCHAR(255) NULL,
+  cover_url VARCHAR(500) NULL,
+  cover_public_id VARCHAR(255) NULL,
+  bio VARCHAR(300) NULL,
   status_message VARCHAR(120) NULL,
+  status_emoji VARCHAR(16) NULL,
+  status_expires_at DATETIME NULL,
   presence ENUM('online', 'away', 'busy', 'offline') NOT NULL DEFAULT 'offline',
   role ENUM('user', 'agent', 'admin', 'owner') NOT NULL DEFAULT 'user',
   is_email_verified TINYINT(1) NOT NULL DEFAULT 0,
@@ -32,6 +37,12 @@ CREATE TABLE users (
   last_seen_at DATETIME NULL,
   online_since DATETIME NULL,
   show_activity_status TINYINT(1) NOT NULL DEFAULT 1,
+  show_phone TINYINT(1) NOT NULL DEFAULT 0,
+  show_address TINYINT(1) NOT NULL DEFAULT 0,
+  show_gender TINYINT(1) NOT NULL DEFAULT 1,
+  show_birth_date TINYINT(1) NOT NULL DEFAULT 0,
+  show_bio TINYINT(1) NOT NULL DEFAULT 1,
+  show_status_message TINYINT(1) NOT NULL DEFAULT 1,
   deactivated_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -43,7 +54,8 @@ CREATE TABLE users (
   UNIQUE KEY uq_users_phone (phone),
   KEY idx_users_presence (presence),
   KEY idx_users_role (role),
-  KEY idx_users_deleted_at (deleted_at)
+  KEY idx_users_deleted_at (deleted_at),
+  KEY idx_users_status_expires (status_expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE user_sessions (
@@ -541,65 +553,6 @@ CREATE TABLE IF NOT EXISTS message_reports (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
-CREATE TABLE IF NOT EXISTS stories (
-  id CHAR(36) NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  media_url VARCHAR(500) NOT NULL,
-  media_type ENUM('image', 'video') NOT NULL DEFAULT 'image',
-  text_content TEXT NULL,
-  privacy ENUM('public', 'friends', 'close_friends', 'only_me') NOT NULL DEFAULT 'friends',
-  views_count INT UNSIGNED NOT NULL DEFAULT 0,
-  reactions_count INT UNSIGNED NOT NULL DEFAULT 0,
-  expires_at DATETIME NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_stories_user_id (user_id),
-  KEY idx_stories_expires_at (expires_at),
-  CONSTRAINT fk_stories_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS story_views (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  story_id CHAR(36) NOT NULL,
-  viewer_id BIGINT UNSIGNED NOT NULL,
-  viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_story_viewer (story_id, viewer_id),
-  KEY idx_story_views_story (story_id),
-  KEY idx_story_views_viewer (viewer_id),
-  CONSTRAINT fk_story_views_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
-  CONSTRAINT fk_story_views_user FOREIGN KEY (viewer_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS story_reactions (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  story_id CHAR(36) NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  reaction VARCHAR(16) NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_story_user_reaction (story_id, user_id),
-  KEY idx_story_reactions_story (story_id),
-  KEY idx_story_reactions_user (user_id),
-  CONSTRAINT fk_story_reactions_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
-  CONSTRAINT fk_story_reactions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS story_close_friends (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id BIGINT UNSIGNED NOT NULL,
-  friend_id BIGINT UNSIGNED NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_user_close_friend (user_id, friend_id),
-  KEY idx_close_friends_user (user_id),
-  KEY idx_close_friends_friend (friend_id),
-  CONSTRAINT fk_close_friends_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-  CONSTRAINT fk_close_friends_friend FOREIGN KEY (friend_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
 CREATE TABLE e2ee_devices (
   user_id BIGINT UNSIGNED NOT NULL,
   device_id INT UNSIGNED NOT NULL,
@@ -693,54 +646,6 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   CONSTRAINT fk_push_subscriptions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS story_highlights (
-  id CHAR(36) NOT NULL PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  title VARCHAR(100) NOT NULL,
-  cover_url VARCHAR(500) NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_story_highlights_user (user_id),
-  CONSTRAINT fk_story_highlights_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS story_highlight_items (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  highlight_id CHAR(36) NOT NULL,
-  story_id CHAR(36) NOT NULL,
-  order_index INT UNSIGNED NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_story_highlight_items_hl (highlight_id, order_index),
-  CONSTRAINT fk_story_hl_items_hl FOREIGN KEY (highlight_id) REFERENCES story_highlights (id) ON DELETE CASCADE,
-  CONSTRAINT fk_story_hl_items_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS story_poll_votes (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  story_id CHAR(36) NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  option_idx TINYINT UNSIGNED NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_story_user_poll (story_id, user_id),
-  KEY idx_poll_story (story_id),
-  KEY idx_poll_user (user_id),
-  CONSTRAINT fk_story_poll_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
-  CONSTRAINT fk_story_poll_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS story_slider_votes (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  story_id CHAR(36) NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  value FLOAT NOT NULL DEFAULT 50,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_story_user_slider (story_id, user_id),
-  KEY idx_slider_story (story_id),
-  KEY idx_slider_user (user_id),
-  CONSTRAINT fk_story_slider_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
-  CONSTRAINT fk_story_slider_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS admin_audit_logs (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   admin_id VARCHAR(64) NOT NULL,
@@ -776,7 +681,8 @@ CREATE TABLE IF NOT EXISTS user_reports (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_user_reports_reported (reported_user_id, created_at),
-  INDEX idx_user_reports_status (status, created_at)
+  INDEX idx_user_reports_status (status, created_at),
+  INDEX idx_user_reports_reporter_target (reporter_id, reported_user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Stories & Highlights
@@ -895,5 +801,75 @@ CREATE TABLE IF NOT EXISTS story_highlight_items (
   KEY idx_highlight_items_st (story_id),
   CONSTRAINT fk_highlight_items_hl FOREIGN KEY (highlight_id) REFERENCES story_highlights (id) ON DELETE CASCADE,
   CONSTRAINT fk_highlight_items_st FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Profile Social Timeline & Follows
+CREATE TABLE IF NOT EXISTS profile_posts (
+  id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  content TEXT NULL,
+  privacy ENUM('public', 'friends', 'only_me') NOT NULL DEFAULT 'public',
+  likes_count INT UNSIGNED NOT NULL DEFAULT 0,
+  comments_count INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  PRIMARY KEY (id),
+  KEY idx_profile_posts_user_created (user_id, created_at),
+  KEY idx_profile_posts_privacy_created (privacy, created_at),
+  CONSTRAINT fk_profile_posts_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS profile_post_media (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  post_id CHAR(36) NOT NULL,
+  media_url VARCHAR(500) NOT NULL,
+  media_public_id VARCHAR(255) NULL,
+  media_type ENUM('image', 'video') NOT NULL DEFAULT 'image',
+  order_index INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_profile_post_media_post (post_id, order_index),
+  CONSTRAINT fk_profile_post_media_post FOREIGN KEY (post_id) REFERENCES profile_posts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS profile_post_likes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  post_id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  reaction VARCHAR(16) NOT NULL DEFAULT 'like',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_profile_post_user_like (post_id, user_id),
+  KEY idx_profile_post_likes_post (post_id),
+  CONSTRAINT fk_profile_post_likes_post FOREIGN KEY (post_id) REFERENCES profile_posts (id) ON DELETE CASCADE,
+  CONSTRAINT fk_profile_post_likes_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS profile_post_comments (
+  id CHAR(36) NOT NULL,
+  post_id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  content TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  PRIMARY KEY (id),
+  KEY idx_profile_post_comments_post (post_id, created_at),
+  CONSTRAINT fk_profile_post_comments_post FOREIGN KEY (post_id) REFERENCES profile_posts (id) ON DELETE CASCADE,
+  CONSTRAINT fk_profile_post_comments_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_follows (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  follower_id BIGINT UNSIGNED NOT NULL,
+  following_id BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_follow (follower_id, following_id),
+  KEY idx_user_follows_follower (follower_id),
+  KEY idx_user_follows_following (following_id),
+  CONSTRAINT fk_user_follows_follower FOREIGN KEY (follower_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_user_follows_following FOREIGN KEY (following_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

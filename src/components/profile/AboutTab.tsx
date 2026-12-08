@@ -71,9 +71,13 @@ export function AboutTab({
   const [errors, setErrors] = useState<ProfileErrors>({})
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
 
+  const displayNameVal = ('displayName' in user && user.displayName) || ''
+  const statusEmojiVal = ('statusEmoji' in user && user.statusEmoji) || '💬'
+  const statusDurationVal = ('statusDuration' in user && user.statusDuration) || 'none'
+
   useEffect(() => {
     setForm({
-      displayName: ('displayName' in user && user.displayName) || user.fullName || '',
+      displayName: displayNameVal || user.fullName || '',
       handle: user.handle || '',
       phone: user.phone || '',
       gender: user.gender || '',
@@ -81,11 +85,24 @@ export function AboutTab({
       birthDate: user.birthDate ? user.birthDate.slice(0, 10) : '',
       bio: user.bio || '',
       statusMessage: user.statusMessage || '',
-      statusEmoji: ('statusEmoji' in user && user.statusEmoji) || '💬',
-      statusDuration: ('statusDuration' in user && user.statusDuration) || 'none',
+      statusEmoji: statusEmojiVal,
+      statusDuration: statusDurationVal,
     })
     setErrors({})
-  }, [user.id, user.fullName, user.handle, user.phone, user.gender, user.address, user.birthDate, user.bio, user.statusMessage])
+  }, [
+    user.id,
+    user.fullName,
+    displayNameVal,
+    user.handle,
+    user.phone,
+    user.gender,
+    user.address,
+    user.birthDate,
+    user.bio,
+    user.statusMessage,
+    statusEmojiVal,
+    statusDurationVal,
+  ])
 
   const formValidation = useMemo(() => validateProfileForm(form, t), [form, t])
   const isFormValid = formValidation.isValid
@@ -115,8 +132,12 @@ export function AboutTab({
       return
     }
 
-    await onSaveProfile(form)
-    onToggleEdit(false)
+    try {
+      await onSaveProfile(form)
+      onToggleEdit(false)
+    } catch {
+      // Keep edit form open so user can fix server validation errors
+    }
   }
 
   function getGenderLabel(gender?: string | null) {
@@ -143,7 +164,7 @@ export function AboutTab({
               type="button"
             >
               <X size={15} />
-              <span>{t('collapse', { defaultValue: 'Đóng' })}</span>
+              <span>{t('close', { defaultValue: 'Đóng' })}</span>
             </button>
           </div>
 
@@ -253,7 +274,7 @@ export function AboutTab({
                 </button>
                 {isEmojiPickerOpen && (
                   <div style={{ position: 'absolute', top: '100%', left: 0, zIndex: 50, marginTop: '4px', maxWidth: 'calc(100vw - 48px)' }}>
-                    <Suspense fallback={<div>Loading...</div>}>
+                    <Suspense fallback={<div>{t('loading', { defaultValue: 'Đang tải...' })}</div>}>
                       <EmojiPicker
                         emojiStyle={'native' as EmojiStyle}
                         onEmojiClick={handleEmojiClick}
@@ -272,6 +293,20 @@ export function AboutTab({
                   style={{ flexGrow: 1 }}
                   value={form.statusMessage}
                 />
+                <select
+                  aria-label={t('statusDurationLabel', { defaultValue: 'Thời hạn trạng thái' })}
+                  className="pp-input pp-select"
+                  name="statusDuration"
+                  onChange={handleChange}
+                  style={{ width: '150px', flexShrink: 0 }}
+                  value={form.statusDuration || 'none'}
+                >
+                  <option value="none">{t('statusDurationNone', { defaultValue: 'Không tự xóa' })}</option>
+                  <option value="1h">{t('statusDuration1h', { defaultValue: '1 giờ' })}</option>
+                  <option value="4h">{t('statusDuration4h', { defaultValue: '4 giờ' })}</option>
+                  <option value="today">{t('statusDurationToday', { defaultValue: '24 giờ' })}</option>
+                  <option value="1w">{t('statusDuration1w', { defaultValue: '1 tuần' })}</option>
+                </select>
               </div>
               {errors.statusMessage && <span className="pp-field-error">{errors.statusMessage}</span>}
             </label>
@@ -304,7 +339,7 @@ export function AboutTab({
               onClick={() => onToggleEdit(false)}
               type="button"
             >
-              <span>{t('collapse', { defaultValue: 'Hủy' })}</span>
+              <span>{t('cancel', { defaultValue: 'Hủy' })}</span>
             </button>
             <button
               className="profile-btn profile-btn--primary"
@@ -336,6 +371,15 @@ export function AboutTab({
           </div>
 
           <div className="profile-info-grid">
+            {!user.email &&
+              !(user.phone && user.showPhone !== false) &&
+              !(user.gender && user.showGender !== false) &&
+              !(user.birthDate && user.showBirthDate !== false) &&
+              !(user.address && user.showAddress !== false) && (
+                <div className="empty-tab-state" style={{ gridColumn: '1 / -1' }}>
+                  <p>{t('noPublicInfo', { defaultValue: 'Chưa có thông tin giới thiệu công khai.' })}</p>
+                </div>
+              )}
             {user.email && (
               <div className="profile-info-card" title={user.email}>
                 <div className="profile-info-card-left">

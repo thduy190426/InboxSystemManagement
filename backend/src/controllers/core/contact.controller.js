@@ -3,7 +3,29 @@ const { pool } = require('../../config/db')
 const { emitToUsers } = require('../../realtime/socket')
 const { sendWebPushToUsers } = require('../../services/push.service')
 const { attachMutualFriendsSummary, getMutualFriendsList } = require('../../utils/mutualFriends.util')
+const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const logger = require('../../utils/logger')
+
+let messageRequestColReady = null
+async function ensureMessageRequestStatusColumn() {
+  if (!messageRequestColReady) {
+    messageRequestColReady = pool
+      .execute(
+        `ALTER TABLE conversation_participants
+         ADD COLUMN message_request_status ENUM('none', 'pending') NOT NULL DEFAULT 'none'`,
+      )
+      .catch((error) => {
+        if (error && error.code === 'ER_DUP_FIELDNAME') return
+        messageRequestColReady = null
+        throw error
+      })
+  }
+  await messageRequestColReady
+}
+
+function escapeLikePattern(value) {
+  return String(value || '').replace(/[\\%_]/g, '\\$&')
+}
 
 function pushWebNotificationToUsers(userIds, payload) {
   sendWebPushToUsers(userIds, payload).catch((error) => {
@@ -13,20 +35,32 @@ function pushWebNotificationToUsers(userIds, payload) {
 
 function toContactUser(row) {
   const canShowActivity = row.show_activity_status === undefined || Boolean(row.show_activity_status)
+  const isFriend = row.friendship_status === 'accepted'
+  const showPhone = row.show_phone !== undefined ? Boolean(row.show_phone) : false
+  const showAddress = row.show_address !== undefined ? Boolean(row.show_address) : false
+  const showGender = row.show_gender === undefined ? true : Boolean(row.show_gender)
+  const showBirthDate = row.show_birth_date !== undefined ? Boolean(row.show_birth_date) : false
+  const showBio = row.show_bio === undefined ? true : Boolean(row.show_bio)
+  const showStatus = row.show_status_message === undefined ? true : Boolean(row.show_status_message)
+  const statusExpired =
+    row.status_expires_at && new Date(row.status_expires_at).getTime() <= Date.now()
 
   return {
     id: row.public_id,
     userId: row.id,
     fullName: row.full_name,
+    displayName: row.display_name || row.full_name,
     handle: row.handle,
-    email: row.email,
-    phone: row.phone,
-    gender: row.gender || null,
-    address: row.address || null,
-    birthDate: row.birth_date || null,
+    email: isFriend ? row.email : null,
+    phone: isFriend && showPhone ? row.phone : null,
+    gender: showGender ? row.gender || null : null,
+    address: isFriend && showAddress ? row.address || null : null,
+    birthDate: showBirthDate ? row.birth_date || null : null,
     avatarUrl: row.avatar_url,
-    bio: row.bio,
-    statusMessage: row.status_message,
+    coverUrl: row.cover_url || null,
+    bio: showBio ? row.bio : null,
+    statusMessage: showStatus && !statusExpired ? row.status_message : null,
+    statusEmoji: showStatus && !statusExpired ? row.status_emoji || null : null,
     presence: canShowActivity ? row.presence : 'offline',
     friendshipStatus: row.friendship_status || 'none',
     requestDirection: row.request_direction || null,
@@ -80,12 +114,15 @@ async function searchUsers(request, response, next) {
       })
     }
 
-    const likeKeyword = `%${keyword}%`
+    await ensureUserProfileColumns()
+    const escaped = escapeLikePattern(keyword)
+    const likeKeyword = `%${escaped}%`
     const [rows] = await pool.execute(
       `SELECT
         users.id,
         users.public_id,
         users.full_name,
+        users.display_name,
         users.handle,
         users.email,
         users.phone,
@@ -93,9 +130,18 @@ async function searchUsers(request, response, next) {
         users.address,
         users.birth_date,
         users.avatar_url,
+        users.cover_url,
         users.bio,
         users.status_message,
+        users.status_emoji,
+        users.status_expires_at,
         users.show_activity_status,
+        users.show_phone,
+        users.show_address,
+        users.show_gender,
+        users.show_birth_date,
+        users.show_bio,
+        users.show_status_message,
         users.last_seen_at,
         users.online_since,
         users.created_at,
@@ -118,15 +164,20 @@ async function searchUsers(request, response, next) {
       WHERE users.id <> ?
         AND users.deleted_at IS NULL
         AND users.is_active = 1
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
+              OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
         AND (
-          users.full_name LIKE ?
-          OR users.handle LIKE ?
-          OR users.email LIKE ?
-          OR users.phone LIKE ?
+          users.full_name LIKE ? ESCAPE '\\\\'
+          OR users.display_name LIKE ? ESCAPE '\\\\'
+          OR users.handle LIKE ? ESCAPE '\\\\'
         )
       ORDER BY users.full_name ASC
       LIMIT 20`,
-      [currentUserId, currentUserId, currentUserId, likeKeyword, likeKeyword, likeKeyword, likeKeyword],
+      [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, likeKeyword, likeKeyword, likeKeyword],
     )
 
     const enrichedRows = await attachMutualFriendsSummary(currentUserId, rows)
@@ -237,11 +288,13 @@ async function listFriends(request, response, next) {
 async function listSuggestions(request, response, next) {
   try {
     const currentUserId = request.user.id
+    await ensureUserProfileColumns()
     const [rows] = await pool.execute(
       `SELECT
         users.id,
         users.public_id,
         users.full_name,
+        users.display_name,
         users.handle,
         users.email,
         users.phone,
@@ -249,9 +302,18 @@ async function listSuggestions(request, response, next) {
         users.address,
         users.birth_date,
         users.avatar_url,
+        users.cover_url,
         users.bio,
         users.status_message,
+        users.status_emoji,
+        users.status_expires_at,
         users.show_activity_status,
+        users.show_phone,
+        users.show_address,
+        users.show_gender,
+        users.show_birth_date,
+        users.show_bio,
+        users.show_status_message,
         users.last_seen_at,
         users.online_since,
         users.created_at,
@@ -275,6 +337,12 @@ async function listSuggestions(request, response, next) {
         AND users.deleted_at IS NULL
         AND users.is_active = 1
         AND users.is_email_verified = 1
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
+              OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
         AND (
           contacts.id IS NULL
           OR (
@@ -284,7 +352,7 @@ async function listSuggestions(request, response, next) {
         )
       ORDER BY users.created_at DESC
       LIMIT 20`,
-      [currentUserId, currentUserId, currentUserId, currentUserId],
+      [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId],
     )
 
     const enrichedRows = await attachMutualFriendsSummary(currentUserId, rows)
@@ -433,17 +501,6 @@ async function findDirectConversation(connection, userAId, userBId) {
 }
 
 async function ensureDirectConversation(connection, userAId, userBId) {
-  await connection.execute(
-    `ALTER TABLE conversation_participants
-      ADD COLUMN message_request_status ENUM('none', 'pending') NOT NULL DEFAULT 'none'`,
-  ).catch((error) => {
-    if (error && error.code === 'ER_DUP_FIELDNAME') {
-      return
-    }
-
-    throw error
-  })
-
   const existingConversationId = await findDirectConversation(connection, userAId, userBId)
 
   if (existingConversationId) {
@@ -502,6 +559,7 @@ async function acceptFriendRequest(request, response, next) {
       })
     }
 
+    await ensureMessageRequestStatusColumn()
     const requesterId = friendRequest.owner_user_id
     const connection = await pool.getConnection()
 
@@ -728,14 +786,29 @@ async function unblockContact(request, response, next) {
       })
     }
 
-    await pool.execute(
-      `UPDATE contacts
-      SET status = 'accepted',
-        accepted_at = COALESCE(accepted_at, CURRENT_TIMESTAMP),
-        updated_at = CURRENT_TIMESTAMP
-      WHERE owner_user_id = ? AND contact_user_id = ?`,
-      [currentUserId, contact.contact_user_id],
+    const [reciprocalRows] = await pool.execute(
+      `SELECT id FROM contacts
+       WHERE owner_user_id = ? AND contact_user_id = ? AND status = 'accepted'
+       LIMIT 1`,
+      [contact.contact_user_id, currentUserId],
     )
+    let nextStatus = 'none'
+    if (reciprocalRows.length > 0) {
+      await pool.execute(
+        `UPDATE contacts
+        SET status = 'accepted',
+          accepted_at = COALESCE(accepted_at, CURRENT_TIMESTAMP),
+          updated_at = CURRENT_TIMESTAMP
+        WHERE owner_user_id = ? AND contact_user_id = ?`,
+        [currentUserId, contact.contact_user_id],
+      )
+      nextStatus = 'accepted'
+    } else {
+      await pool.execute(
+        `DELETE FROM contacts WHERE owner_user_id = ? AND contact_user_id = ?`,
+        [currentUserId, contact.contact_user_id],
+      )
+    }
     emitToUsers([currentUserId, contact.contact_user_id], 'contacts:changed', {
       eventType: 'contact:unblocked',
       actorUserId: String(currentUserId),
@@ -744,7 +817,7 @@ async function unblockContact(request, response, next) {
     response.json({
       message: 'Đã bỏ chặn người dùng!',
       contactId: String(contactId),
-      friendshipStatus: 'accepted',
+      friendshipStatus: nextStatus,
     })
   } catch (error) {
     next(error)

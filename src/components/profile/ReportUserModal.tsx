@@ -8,7 +8,7 @@ export type ReportUserModalProps = {
   targetUser: AuthUser | ContactUser
   isOpen: boolean
   onClose: () => void
-  onSubmit: (reason: string, notes: string) => void
+  onSubmit: (reason: string, notes: string) => Promise<void> | void
 }
 
 export function ReportUserModal({
@@ -24,12 +24,18 @@ export function ReportUserModal({
 
   useEffect(() => {
     if (!isOpen) return
+    setReason('spam')
+    setNotes('')
+  }, [isOpen, targetUser.id])
+
+  useEffect(() => {
+    if (!isOpen) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !isSubmitting) onClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  }, [isOpen, isSubmitting, onClose])
 
   if (!isOpen) return null
 
@@ -71,12 +77,15 @@ export function ReportUserModal({
     },
   ]
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSubmitting) return
     setIsSubmitting(true)
     try {
-      onSubmit(reason, notes.trim())
+      await onSubmit(reason, notes.trim())
       onClose()
+    } catch {
+      // Keep modal open on failure so user can see error toast and retry
     } finally {
       setIsSubmitting(false)
     }
@@ -84,10 +93,11 @@ export function ReportUserModal({
 
   return (
     <div
+      aria-labelledby="report-user-modal-title"
       aria-modal="true"
       className="profile-modal-backdrop"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !isSubmitting) {
           onClose()
         }
       }}
@@ -99,7 +109,7 @@ export function ReportUserModal({
             <div className="report-modal-icon-badge">
               <AlertTriangle size={18} />
             </div>
-            <h3 className="profile-modal-title">
+            <h3 className="profile-modal-title" id="report-user-modal-title">
               {t('reportTitle', { defaultValue: 'Báo cáo tài khoản' })}
             </h3>
           </div>
@@ -143,7 +153,7 @@ export function ReportUserModal({
             </div>
 
             <div style={{ marginTop: '14px' }}>
-              <label className="report-label">
+              <label className="report-label" htmlFor="report-user-notes">
                 {t('reportNotesLabel', {
                   defaultValue: 'Chi tiết bổ sung (tùy chọn)',
                 })}
@@ -151,6 +161,7 @@ export function ReportUserModal({
               </label>
               <textarea
                 className="composer-textarea"
+                id="report-user-notes"
                 maxLength={500}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t('reportNotesPlaceholder', {

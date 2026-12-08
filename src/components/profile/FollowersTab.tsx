@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Sparkles, UserCheck, Heart, User as UserIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -7,6 +7,7 @@ import type { ContactUser } from '../../types'
 type FollowersTabProps = {
   followers: ContactUser[]
   following: ContactUser[]
+  initialSubTab?: 'followers' | 'following'
   isLoading?: boolean
   onToggleFollow?: (user: ContactUser) => Promise<void> | void
   onViewUserProfile?: (user: ContactUser) => void
@@ -15,12 +16,17 @@ type FollowersTabProps = {
 export function FollowersTab({
   followers,
   following,
+  initialSubTab = 'followers',
   isLoading = false,
   onToggleFollow,
   onViewUserProfile,
 }: FollowersTabProps) {
   const { t } = useTranslation('profile')
-  const [subTab, setSubTab] = useState<'followers' | 'following'>('followers')
+  const [subTab, setSubTab] = useState<'followers' | 'following'>(initialSubTab)
+
+  useEffect(() => {
+    setSubTab(initialSubTab)
+  }, [initialSubTab])
 
   if (isLoading) {
     return (
@@ -108,12 +114,12 @@ export function FollowersTab({
 
                 {onToggleFollow && (
                   <button
-                    className={`profile-btn ${subTab === 'following' ? 'profile-btn--following' : 'profile-btn--accent'}`}
+                    className={`profile-btn ${(item as any).isFollowing ? 'profile-btn--following' : 'profile-btn--accent'}`}
                     onClick={() => onToggleFollow(item)}
                     style={{ padding: '7px 12px', fontSize: '12px' }}
                     type="button"
                   >
-                    {subTab === 'following' ? (
+                    {(item as any).isFollowing ? (
                       <>
                         <UserCheck size={13} />
                         <span>{t('followingBtn', { defaultValue: 'Đang theo dõi' })}</span>

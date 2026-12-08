@@ -11,10 +11,12 @@ export type AuthUser = {
   address: string | null
   birthDate: string | null
   avatarUrl: string | null
+  coverUrl?: string | null
   bio: string | null
   statusMessage: string | null
   statusEmoji?: string | null
   statusDuration?: string | null
+  statusExpiresAt?: string | null
   role: string
   presence: string
   isEmailVerified: boolean

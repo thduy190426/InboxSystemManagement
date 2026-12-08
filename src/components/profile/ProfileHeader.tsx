@@ -34,6 +34,7 @@ type ProfileHeaderProps = {
   }
   isFollowing?: boolean
   friendshipStatus?: string
+  requestDirection?: string | null
   isFollowLoading?: boolean
   isFriendLoading?: boolean
   onEditProfile?: () => void
@@ -46,6 +47,8 @@ type ProfileHeaderProps = {
   onCopyProfileLink?: () => void
   onReportUser?: () => void
   onBlockUser?: () => void
+  onUnblockUser?: () => void
+  pushToast?: (text: string, tone?: 'info' | 'error') => void
 }
 
 export function ProfileHeader({
@@ -54,6 +57,7 @@ export function ProfileHeader({
   stats,
   isFollowing = false,
   friendshipStatus = 'none',
+  requestDirection = null,
   isFollowLoading = false,
   isFriendLoading = false,
   onEditProfile,
@@ -66,6 +70,8 @@ export function ProfileHeader({
   onCopyProfileLink,
   onReportUser,
   onBlockUser,
+  onUnblockUser,
+  pushToast,
 }: ProfileHeaderProps) {
   const { t } = useTranslation('profile')
   const avatarInputRef = useRef<HTMLInputElement>(null)
@@ -79,8 +85,15 @@ export function ProfileHeader({
         setIsMenuOpen(false)
       }
     }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMenuOpen(false)
+    }
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
   }, [isMenuOpen])
 
   const displayName =
@@ -99,8 +112,24 @@ export function ProfileHeader({
     event.target.value = ''
   }
 
+  const isBlocked = friendshipStatus === 'blocked'
+
   const renderFriendButton = () => {
     if (isOwnProfile) return null
+
+    if (isBlocked) {
+      return (
+        <button
+          className="profile-btn profile-btn--secondary"
+          disabled={isFriendLoading}
+          onClick={onUnblockUser}
+          type="button"
+        >
+          <UserCheck size={15} />
+          <span>{t('unblockUser', { defaultValue: 'Bỏ chặn' })}</span>
+        </button>
+      )
+    }
 
     let icon = <UserPlus size={15} />
     let label = t('friendAdd', { defaultValue: 'Thêm bạn bè' })
@@ -110,6 +139,10 @@ export function ProfileHeader({
       icon = <UserCheck size={15} />
       label = t('friendStatus', { defaultValue: 'Bạn bè' })
       btnClass = 'profile-btn profile-btn--ghost'
+    } else if (friendshipStatus === 'pending' && requestDirection === 'incoming') {
+      icon = <UserCheck size={15} />
+      label = t('friendAccept', { defaultValue: 'Chấp nhận lời mời' })
+      btnClass = 'profile-btn profile-btn--primary'
     } else if (friendshipStatus === 'pending') {
       icon = <UserX size={15} />
       label = t('friendCancel', { defaultValue: 'Hủy lời mời' })
@@ -201,7 +234,7 @@ export function ProfileHeader({
             </button>
           ) : (
             <>
-              {onSendMessage && (
+              {onSendMessage && !isBlocked && (
                 <button
                   className="profile-btn profile-btn--primary"
                   onClick={onSendMessage}
@@ -214,24 +247,26 @@ export function ProfileHeader({
 
               {renderFriendButton()}
 
-              <button
-                className={`profile-btn ${isFollowing ? 'profile-btn--following' : 'profile-btn--accent'}`}
-                disabled={isFollowLoading}
-                onClick={onFollowToggle}
-                type="button"
-              >
-                {isFollowing ? (
-                  <>
-                    <UserCheck size={15} />
-                    <span>{t('followingBtn', { defaultValue: 'Đang theo dõi' })}</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={15} />
-                    <span>{t('followBtn', { defaultValue: 'Theo dõi' })}</span>
-                  </>
-                )}
-              </button>
+              {!isBlocked && (
+                <button
+                  className={`profile-btn ${isFollowing ? 'profile-btn--following' : 'profile-btn--accent'}`}
+                  disabled={isFollowLoading}
+                  onClick={onFollowToggle}
+                  type="button"
+                >
+                  {isFollowing ? (
+                    <>
+                      <UserCheck size={15} />
+                      <span>{t('followingBtn', { defaultValue: 'Đang theo dõi' })}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={15} />
+                      <span>{t('followBtn', { defaultValue: 'Theo dõi' })}</span>
+                    </>
+                  )}
+                </button>
+              )}
 
               <div className="profile-options-menu-wrapper" ref={menuRef} style={{ position: 'relative' }}>
                 <button
@@ -279,13 +314,18 @@ export function ProfileHeader({
                       className="profile-dropdown-item profile-dropdown-item--danger"
                       onClick={() => {
                         setIsMenuOpen(false)
-                        onBlockUser?.()
+                        if (isBlocked) onUnblockUser?.()
+                        else onBlockUser?.()
                       }}
                       role="menuitem"
                       type="button"
                     >
                       <UserX size={14} />
-                      <span>{t('blockUser', { defaultValue: 'Chặn người này' })}</span>
+                      <span>
+                        {isBlocked
+                          ? t('unblockUser', { defaultValue: 'Bỏ chặn người này' })
+                          : t('blockUser', { defaultValue: 'Chặn người này' })}
+                      </span>
                     </button>
                   </div>
                 )}
@@ -334,7 +374,7 @@ export function ProfileHeader({
 
         <button
           className="profile-stat-item"
-          onClick={() => onStatClick?.('followers')}
+          onClick={() => onStatClick?.('following')}
           type="button"
         >
           <span className="profile-stat-icon"><Sparkles size={16} /></span>
@@ -352,7 +392,8 @@ export function ProfileHeader({
         </div>
         <StoryHighlightBar
           isOwnProfile={isOwnProfile}
-          userId={Number(user.id)}
+          pushToast={pushToast}
+          userId={'userId' in user && user.userId ? Number(user.userId) : undefined}
         />
       </div>
     </div>

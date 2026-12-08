@@ -62,7 +62,9 @@ export function FriendsTab({
                   <div className="friend-card-name">{friend.fullName}</div>
                   <div className="friend-card-sub">
                     {friend.handle ? `@${friend.handle}` : null}
-                    {friend.mutualCount ? ` • ${friend.mutualCount} bạn chung` : ''}
+                    {friend.mutualCount
+                      ? ` • ${t('mutualFriendsCount', { count: friend.mutualCount, defaultValue: `${friend.mutualCount} bạn chung` })}`
+                      : ''}
                   </div>
                 </div>
               </div>
@@ -70,6 +72,7 @@ export function FriendsTab({
               <div style={{ display: 'flex', gap: '6px' }}>
                 {onSendMessage && (
                   <button
+                    aria-label={t('messageBtn', { defaultValue: 'Nhắn tin' })}
                     className="profile-btn profile-btn--secondary"
                     onClick={() => onSendMessage(friend)}
                     style={{ padding: '7px 12px' }}
@@ -81,6 +84,7 @@ export function FriendsTab({
                 )}
                 {onViewFriendProfile && (
                   <button
+                    aria-label={t('viewProfileBtn', { defaultValue: 'Xem trang cá nhân' })}
                     className="profile-btn profile-btn--ghost"
                     onClick={() => onViewFriendProfile(friend)}
                     style={{ padding: '7px 12px' }}

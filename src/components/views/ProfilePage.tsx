@@ -11,18 +11,22 @@ import { useAutoTour } from '../../hooks/tutorial/useAutoTour'
 import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
 import {
+  blockUserById,
+  fetchPublicProfile,
   reportUser,
+  unblockUserById,
   updateProfile,
   uploadAvatar,
   type ProfilePayload,
 } from '../../services/api/userApi'
 import {
-  fetchFriends,
+  acceptFriendRequest,
   sendFriendRequest,
   cancelFriendRequest,
-  blockContact,
+  unfriend,
 } from '../../services/api/contactApi'
 import { ReportUserModal } from '../profile/ReportUserModal'
+import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import { timelineApi } from '../../services/api/timelineApi'
 import type {
   TimelinePost,
@@ -54,6 +58,8 @@ export type ProfilePageProps = {
 
 type TabType = 'timeline' | 'about' | 'friends' | 'followers'
 
+const POSTS_PAGE_SIZE = 20
+
 export function ProfilePage({
   currentUser,
   targetUser,
@@ -68,9 +74,14 @@ export function ProfilePage({
 
   const isOwnProfile =
     !targetUser || String(targetUser.id) === String(currentUser?.id)
-  const displayUser = isOwnProfile ? currentUser : targetUser
+
+  const [loadedPublicProfile, setLoadedPublicProfile] = useState<(AuthUser & Record<string, any>) | null>(null)
+  const [profileLoadError, setProfileLoadError] = useState<string | null>(null)
+
+  const displayUser = isOwnProfile ? currentUser : (loadedPublicProfile || targetUser)
 
   const [activeTab, setActiveTab] = useState<TabType>('timeline')
+  const [followersSubTab, setFollowersSubTab] = useState<'followers' | 'following'>('followers')
   const [isEditingAbout, setIsEditingAbout] = useState(false)
 
   const [coverUrl, setCoverUrl] = useState<string | null>(null)
@@ -80,7 +91,10 @@ export function ProfilePage({
   const [isAvatarUploading, setIsAvatarUploading] = useState(false)
 
   const [posts, setPosts] = useState<TimelinePost[]>([])
+  const [postsTotal, setPostsTotal] = useState(0)
+  const [postsHasMore, setPostsHasMore] = useState(false)
   const [isPostsLoading, setIsPostsLoading] = useState(false)
+  const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false)
 
   const [friends, setFriends] = useState<ContactUser[]>([])
   const [isFriendsLoading, setIsFriendsLoading] = useState(false)
@@ -97,88 +111,167 @@ export function ProfilePage({
   const [friendshipStatus, setFriendshipStatus] = useState<string>(
     targetUser && 'friendshipStatus' in targetUser ? targetUser.friendshipStatus : 'none',
   )
+  const [requestDirection, setRequestDirection] = useState<'incoming' | 'outgoing' | null>(null)
+  const [contactId, setContactId] = useState<string | null>(
+    targetUser && 'contactId' in targetUser ? (targetUser.contactId ?? null) : null,
+  )
 
-  useEffect(() => {
-    setFriendshipStatus(
-      targetUser && 'friendshipStatus' in targetUser ? targetUser.friendshipStatus : 'none',
-    )
-  }, [targetUser])
   const [isFriendLoading, setIsFriendLoading] = useState(false)
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
+  const [isConfirmWorking, setIsConfirmWorking] = useState(false)
 
-  const loadProfileData = useCallback(async () => {
-    if (!displayUser) return
+  const targetUserId = isOwnProfile ? currentUser?.id : targetUser?.id
 
-    try {
-      const cover = await timelineApi.getCoverPhoto(displayUser.id)
-      setCoverUrl(cover)
-    } catch {
-      
-    }
-
-    if (currentUser) {
-      try {
-        const stats = await timelineApi.fetchFollowStats(displayUser.id, currentUser.id)
-        setFollowStats(stats)
-      } catch {
+  const refreshPublicProfile = useCallback(async () => {
+    if (isOwnProfile) {
+      setLoadedPublicProfile(null)
+      setProfileLoadError(null)
+      setCoverUrl(currentUser?.coverUrl ?? null)
+      setFriendshipStatus('none')
+      setRequestDirection(null)
+      setContactId(null)
+      if (currentUser?.id) {
+        try {
+          const stats = await timelineApi.fetchFollowStats(currentUser.id, currentUser.id)
+          setFollowStats(stats)
+        } catch {
+          // Non-fatal
+        }
       }
+      return
     }
-  }, [displayUser, currentUser])
+
+    if (!targetUser?.id) return
+    setProfileLoadError(null)
+    try {
+      const { user } = await fetchPublicProfile(targetUser.id)
+      setLoadedPublicProfile(user)
+      setCoverUrl(user.coverUrl ?? null)
+      setFriendshipStatus(user.friendshipStatus || 'none')
+      setRequestDirection(user.requestDirection ?? null)
+      setContactId(user.contactId ?? null)
+      if (user.followStats) {
+        setFollowStats(user.followStats)
+      } else {
+        setFollowStats({
+          followersCount: Number(user.followersCount ?? 0),
+          followingCount: Number(user.followingCount ?? 0),
+          isFollowing: Boolean(user.isFollowing),
+        })
+      }
+    } catch (err) {
+      setLoadedPublicProfile(null)
+      setProfileLoadError(
+        err instanceof Error
+          ? err.message
+          : t('loading', { defaultValue: 'Không thể tải trang cá nhân này.' }),
+      )
+    }
+  }, [isOwnProfile, currentUser?.id, currentUser?.coverUrl, targetUser?.id, t])
 
   useEffect(() => {
-    loadProfileData()
-  }, [loadProfileData])
+    setActiveTab('timeline')
+    setIsEditingAbout(false)
+    setLoadedPublicProfile(null)
+    setFriendshipStatus(
+      targetUser && 'friendshipStatus' in targetUser ? targetUser.friendshipStatus : 'none',
+    )
+    setContactId(targetUser && 'contactId' in targetUser ? (targetUser.contactId ?? null) : null)
+    setRequestDirection(null)
+    refreshPublicProfile()
+  }, [targetUserId, refreshPublicProfile, targetUser])
 
   const loadPosts = useCallback(async () => {
-    if (!displayUser) return
+    if (!targetUserId) return
     try {
       setIsPostsLoading(true)
-      const fetched = await timelineApi.fetchUserPosts(displayUser.id)
-      setPosts(fetched)
+      const page = await timelineApi.fetchUserPostsPage(targetUserId, {
+        limit: POSTS_PAGE_SIZE,
+        offset: 0,
+      })
+      setPosts(page.posts)
+      setPostsTotal(page.total)
+      setPostsHasMore(page.hasMore)
     } catch (err) {
-      console.error(err)
+      setPosts([])
+      setPostsTotal(0)
+      setPostsHasMore(false)
+      if (!profileLoadError) {
+        pushToast(
+          err instanceof Error ? err.message : t('postCreateFailed', { defaultValue: 'Không thể tải bài viết!' }),
+          'error',
+        )
+      }
     } finally {
       setIsPostsLoading(false)
     }
-  }, [displayUser])
+  }, [targetUserId, profileLoadError, pushToast, t])
 
   useEffect(() => {
     loadPosts()
   }, [loadPosts])
 
+  async function handleLoadMorePosts() {
+    if (!targetUserId || isLoadingMorePosts || !postsHasMore) return
+    try {
+      setIsLoadingMorePosts(true)
+      const page = await timelineApi.fetchUserPostsPage(targetUserId, {
+        limit: POSTS_PAGE_SIZE,
+        offset: posts.length,
+      })
+      setPosts((prev) => {
+        const existing = new Set(prev.map((p) => p.id))
+        const next = page.posts.filter((p) => !existing.has(p.id))
+        return [...prev, ...next]
+      })
+      setPostsTotal(page.total)
+      setPostsHasMore(page.hasMore)
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : t('loadingPosts', { defaultValue: 'Không thể tải thêm bài viết!' }),
+        'error',
+      )
+    } finally {
+      setIsLoadingMorePosts(false)
+    }
+  }
+
   const loadFriends = useCallback(async () => {
+    if (!targetUserId) return
     try {
       setIsFriendsLoading(true)
-      const list = await fetchFriends()
+      const list = await timelineApi.fetchUserFriends(targetUserId)
       setFriends(list)
-    } catch (err) {
-      console.error(err)
+    } catch {
+      setFriends([])
     } finally {
       setIsFriendsLoading(false)
     }
-  }, [])
+  }, [targetUserId])
 
   useEffect(() => {
     loadFriends()
   }, [loadFriends])
 
   const loadFollowersAndFollowing = useCallback(async () => {
-    if (!displayUser) return
+    if (!targetUserId) return
     try {
       setIsFollowersLoading(true)
       const [fList, fgList] = await Promise.all([
-        timelineApi.fetchFollowersList(displayUser.id),
-        timelineApi.fetchFollowingList(displayUser.id),
+        timelineApi.fetchFollowersList(targetUserId),
+        timelineApi.fetchFollowingList(targetUserId),
       ])
       setFollowers(fList)
       setFollowing(fgList)
-    } catch (err) {
-      console.error(err)
+    } catch {
+      setFollowers([])
+      setFollowing([])
     } finally {
       setIsFollowersLoading(false)
     }
-  }, [displayUser])
+  }, [targetUserId])
 
   useEffect(() => {
     loadFollowersAndFollowing()
@@ -207,12 +300,11 @@ export function ProfilePage({
       setIsUploadingCover(true)
       const newUrl = await timelineApi.uploadCoverPhoto(file, currentUser.id)
       setCoverUrl(newUrl)
+      onUserChange({ ...currentUser, coverUrl: newUrl })
       pushToast(t('coverUpdated'), 'info')
     } catch (err) {
       pushToast(
-        err instanceof Error
-          ? err.message
-          : t('coverUpdateFailed'),
+        err instanceof Error ? err.message : t('coverUpdateFailed'),
         'error',
       )
     } finally {
@@ -255,12 +347,17 @@ export function ProfilePage({
     reader.onload = () => {
       setCropImageSrc(reader.result?.toString() || null)
     }
+    reader.onerror = () => {
+      pushToast(t('avatarUpdateFailed'), 'error')
+    }
     reader.readAsDataURL(file)
   }
 
   async function handleCroppedAvatar(croppedBlob: Blob) {
     setCropImageSrc(null)
-    const file = new File([croppedBlob], 'avatar.jpg', { type: 'image/jpeg' })
+    const mime = croppedBlob.type || 'image/jpeg'
+    const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg'
+    const file = new File([croppedBlob], `avatar.${ext}`, { type: mime })
     try {
       setIsAvatarUploading(true)
       const response = await uploadAvatar(file)
@@ -276,20 +373,21 @@ export function ProfilePage({
   async function handleCreatePost(payload: {
     content: string
     mediaUrls: string[]
+    files?: File[]
     privacy: PostPrivacy
   }) {
     if (!currentUser) return
     try {
       const newPost = await timelineApi.createPost(currentUser, payload)
       setPosts((prev) => [newPost, ...prev])
+      setPostsTotal((prev) => prev + 1)
       pushToast(t('postCreated'), 'info')
     } catch (err) {
       pushToast(
-        err instanceof Error
-          ? err.message
-          : t('postCreateFailed'),
+        err instanceof Error ? err.message : t('postCreateFailed'),
         'error',
       )
+      throw err
     }
   }
 
@@ -298,9 +396,13 @@ export function ProfilePage({
     try {
       await timelineApi.deletePost(postId, currentUser.id)
       setPosts((prev) => prev.filter((p) => p.id !== postId))
+      setPostsTotal((prev) => Math.max(0, prev - 1))
       pushToast(t('postDeleted'), 'info')
     } catch (err) {
-      console.error(err)
+      pushToast(
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể xóa bài viết!' }),
+        'error',
+      )
     }
   }
 
@@ -330,7 +432,10 @@ export function ProfilePage({
       const updatedPost = await timelineApi.toggleReaction(postId, currentUser, type)
       setPosts((prev) => prev.map((p) => (p.id === postId ? updatedPost : p)))
     } catch (err) {
-      console.error(err)
+      pushToast(
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể thả cảm xúc!' }),
+        'error',
+      )
     }
   }
 
@@ -344,7 +449,53 @@ export function ProfilePage({
         ),
       )
     } catch (err) {
-      console.error(err)
+      pushToast(
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể gửi bình luận!' }),
+        'error',
+      )
+      throw err
+    }
+  }
+
+  async function handleUpdateComment(postId: string, commentId: string, content: string) {
+    try {
+      const updated = await timelineApi.updateComment(postId, commentId, content)
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                comments: p.comments.map((c) => (c.id === commentId ? { ...c, ...updated } : c)),
+              }
+            : p,
+        ),
+      )
+      pushToast(t('commentUpdated', { defaultValue: 'Đã cập nhật bình luận!' }), 'info')
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể cập nhật bình luận!' }),
+        'error',
+      )
+      throw err
+    }
+  }
+
+  async function handleDeleteComment(postId: string, commentId: string) {
+    try {
+      await timelineApi.deleteComment(postId, commentId)
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? { ...p, comments: p.comments.filter((c) => c.id !== commentId) }
+            : p,
+        ),
+      )
+      pushToast(t('commentDeleted', { defaultValue: 'Đã xóa bình luận!' }), 'info')
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể xóa bình luận!' }),
+        'error',
+      )
     }
   }
 
@@ -371,8 +522,12 @@ export function ProfilePage({
           'info',
         )
       }
+      loadFollowersAndFollowing()
     } catch (err) {
-      console.error(err)
+      pushToast(
+        err instanceof Error ? err.message : t('friendActionError'),
+        'error',
+      )
     } finally {
       setIsFollowLoading(false)
     }
@@ -380,20 +535,69 @@ export function ProfilePage({
 
   async function handleFriendAction() {
     if (!displayUser) return
+
+    if (friendshipStatus === 'accepted') {
+      if (!contactId) {
+        pushToast(t('friendActionError'), 'error')
+        return
+      }
+      setConfirmDialog({
+        title: t('friendStatusAccepted', { defaultValue: 'Hủy kết bạn' }),
+        description: t('unfriendConfirm', {
+          name: displayUser.fullName,
+          defaultValue: `Bạn có chắc chắn muốn hủy kết bạn với ${displayUser.fullName} không?`,
+        }),
+        confirmLabel: t('friendStatusAccepted', { defaultValue: 'Hủy kết bạn' }),
+        cancelLabel: t('cancel', { defaultValue: 'Hủy' }),
+        tone: 'danger',
+        onConfirm: async () => {
+          try {
+            setIsFriendLoading(true)
+            await unfriend(contactId)
+            setFriendshipStatus('none')
+            setRequestDirection(null)
+            setContactId(null)
+            pushToast(t('unfriendSuccess', { defaultValue: 'Đã hủy kết bạn.' }), 'info')
+            loadFriends()
+            loadPosts()
+          } catch (err) {
+            pushToast(err instanceof Error ? err.message : t('friendActionError'), 'error')
+          } finally {
+            setIsFriendLoading(false)
+          }
+        },
+      })
+      return
+    }
+
     try {
       setIsFriendLoading(true)
       if (friendshipStatus === 'none') {
         await sendFriendRequest(displayUser.id)
         setFriendshipStatus('pending')
+        setRequestDirection('outgoing')
         pushToast(t('friendRequestSent'), 'info')
+        await refreshPublicProfile()
+      } else if (friendshipStatus === 'pending' && requestDirection === 'incoming') {
+        if (!contactId) {
+          pushToast(t('friendActionError'), 'error')
+          return
+        }
+        await acceptFriendRequest(contactId)
+        setFriendshipStatus('accepted')
+        setRequestDirection(null)
+        pushToast(t('friendStatusAccepted', { defaultValue: 'Đã chấp nhận lời mời kết bạn!' }), 'info')
+        loadFriends()
+        loadPosts()
       } else if (friendshipStatus === 'pending') {
-        const contactId = targetUser && 'contactId' in targetUser ? targetUser.contactId : null
         if (!contactId) {
           pushToast(t('friendActionError'), 'error')
           return
         }
         await cancelFriendRequest(contactId)
         setFriendshipStatus('none')
+        setRequestDirection(null)
+        setContactId(null)
         pushToast(t('friendRequestCancelled'), 'info')
       }
     } catch (err) {
@@ -420,40 +624,58 @@ export function ProfilePage({
     }
   }
 
-  async function handleBlockUser() {
-    if (!targetUser || !currentUser) return
-    const confirmMsg = t('blockConfirm', {
-      defaultValue:
-        'Bạn có chắc chắn muốn chặn người dùng này không? Họ sẽ không thể gửi tin nhắn hoặc xem bài viết của bạn.',
+  function handleBlockUser() {
+    if (!displayUser || !currentUser || isOwnProfile) return
+    setConfirmDialog({
+      title: t('blockUser', { defaultValue: 'Chặn người dùng' }),
+      description: t('blockConfirm', {
+        defaultValue:
+          'Bạn có chắc chắn muốn chặn người dùng này không? Họ sẽ không thể gửi tin nhắn hoặc xem bài viết của bạn.',
+      }),
+      confirmLabel: t('blockUser', { defaultValue: 'Chặn người dùng' }),
+      cancelLabel: t('cancel', { defaultValue: 'Hủy' }),
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          await blockUserById(displayUser.id)
+          setFriendshipStatus('blocked')
+          setRequestDirection(null)
+          setPosts([])
+          setFriends([])
+          pushToast(t('blockSuccess', { defaultValue: 'Đã chặn người dùng thành công.' }), 'info')
+        } catch (err) {
+          pushToast(
+            err instanceof Error
+              ? err.message
+              : t('blockFailed', { defaultValue: 'Không thể chặn người dùng!' }),
+            'error',
+          )
+        }
+      },
     })
-    if (!window.confirm(confirmMsg)) return
+  }
 
+  async function handleUnblockUser() {
+    if (!displayUser || !currentUser || isOwnProfile) return
     try {
-      const contactId = 'contactId' in targetUser ? targetUser.contactId : null
-      if (!contactId) {
-        pushToast(
-          t('blockFailed', { defaultValue: 'Không thể chặn người dùng!' }),
-          'error',
-        )
-        return
-      }
-      await blockContact(contactId)
-      setFriendshipStatus('blocked')
-      pushToast(t('blockSuccess', { defaultValue: 'Đã chặn người dùng thành công.' }), 'info')
+      const res = await unblockUserById(displayUser.id)
+      setFriendshipStatus(res.friendshipStatus || 'none')
+      pushToast(t('unblockSuccess', { defaultValue: 'Đã bỏ chặn người dùng.' }), 'info')
+      await refreshPublicProfile()
+      loadPosts()
+      loadFriends()
     } catch (err) {
       pushToast(
-        err instanceof Error
-          ? err.message
-          : t('blockFailed', { defaultValue: 'Không thể chặn người dùng!' }),
+        err instanceof Error ? err.message : t('blockFailed', { defaultValue: 'Không thể bỏ chặn người dùng!' }),
         'error',
       )
     }
   }
 
   async function handleReportSubmit(reason: string, notes: string) {
-    if (!targetUser) return
+    if (!displayUser || isOwnProfile) return
     try {
-      const response = await reportUser(String(targetUser.id), { reason, notes })
+      const response = await reportUser(String(displayUser.id), { reason, notes })
       pushToast(
         response?.message ||
           t('reportSuccess', {
@@ -468,6 +690,7 @@ export function ProfilePage({
           : t('reportFailed', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
         'error',
       )
+      throw err
     }
   }
 
@@ -479,9 +702,42 @@ export function ProfilePage({
       pushToast(t('profileSaved'), 'info')
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('profileSaveFailed'), 'error')
+      throw err
     } finally {
       setIsSavingProfile(false)
     }
+  }
+
+  async function executeConfirmDialog() {
+    if (!confirmDialog) return
+    try {
+      setIsConfirmWorking(true)
+      await confirmDialog.onConfirm()
+      setConfirmDialog(null)
+    } finally {
+      setIsConfirmWorking(false)
+    }
+  }
+
+  if (profileLoadError && !displayUser) {
+    return (
+      <div className="public-profile-viewport">
+        <div className="public-profile-shell" style={{ padding: '60px 20px', textAlign: 'center' }}>
+          <p>{profileLoadError}</p>
+          {onBackToMyProfile && (
+            <button
+              className="profile-btn profile-btn--secondary"
+              onClick={onBackToMyProfile}
+              style={{ marginTop: '14px' }}
+              type="button"
+            >
+              <ArrowLeft size={15} />
+              <span>{t('backToMyProfile', { defaultValue: 'Quay lại trang cá nhân của tôi' })}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    )
   }
 
   if (!displayUser) {
@@ -497,160 +753,199 @@ export function ProfilePage({
   return (
     <div className="public-profile-viewport">
       <section className="public-profile-shell" aria-labelledby="profile-heading">
-      {!isOwnProfile && onBackToMyProfile && (
-        <div style={{ marginBottom: '14px' }}>
-          <button
-            className="profile-btn profile-btn--secondary"
-            onClick={onBackToMyProfile}
-            type="button"
-          >
-            <ArrowLeft size={15} />
-            <span>{t('backToMyProfile', { defaultValue: 'Quay lại trang cá nhân của tôi' })}</span>
-          </button>
-        </div>
-      )}
+        {!isOwnProfile && onBackToMyProfile && (
+          <div style={{ marginBottom: '14px' }}>
+            <button
+              className="profile-btn profile-btn--secondary"
+              onClick={onBackToMyProfile}
+              type="button"
+            >
+              <ArrowLeft size={15} />
+              <span>{t('backToMyProfile', { defaultValue: 'Quay lại trang cá nhân của tôi' })}</span>
+            </button>
+          </div>
+        )}
 
-      <ProfileCover
-        coverUrl={coverUrl}
-        isOwnProfile={isOwnProfile}
-        isUploading={isUploadingCover}
-        onCoverChange={handleCoverChange}
-      />
-
-      <ProfileHeader
-        friendshipStatus={friendshipStatus}
-        isAvatarUploading={isAvatarUploading}
-        isFollowLoading={isFollowLoading}
-        isFollowing={followStats.isFollowing}
-        isFriendLoading={isFriendLoading}
-        isOwnProfile={isOwnProfile}
-        onAvatarChange={handleAvatarSelect}
-        onBlockUser={handleBlockUser}
-        onCopyProfileLink={handleCopyProfileLink}
-        onEditProfile={() => {
-          setActiveTab('about')
-          setIsEditingAbout(true)
-        }}
-        onFollowToggle={handleToggleFollow}
-        onFriendAction={handleFriendAction}
-        onReportUser={() => setIsReportModalOpen(true)}
-        onSendMessage={() => onSendMessage?.(displayUser)}
-        onStatClick={(tab) => setActiveTab(tab as TabType)}
-        stats={{
-          postsCount: posts.length,
-          friendsCount: friends.length,
-          followersCount: followStats.followersCount,
-          followingCount: followStats.followingCount,
-        }}
-        user={displayUser}
-      />
-
-      <nav className="profile-nav-tabs" aria-label="Profile tabs">
-        <button
-          className={`profile-nav-tab${activeTab === 'timeline' ? ' profile-nav-tab--active' : ''}`}
-          onClick={() => setActiveTab('timeline')}
-          type="button"
-        >
-          <FileText size={16} />
-          <span>{t('tabTimeline', { defaultValue: 'Dòng thời gian' })}</span>
-          <span className="profile-nav-tab-badge">{posts.length}</span>
-        </button>
-
-        <button
-          className={`profile-nav-tab${activeTab === 'about' ? ' profile-nav-tab--active' : ''}`}
-          onClick={() => setActiveTab('about')}
-          type="button"
-        >
-          <IdCard size={16} />
-          <span>{t('tabAbout', { defaultValue: 'Giới thiệu' })}</span>
-        </button>
-
-        <button
-          className={`profile-nav-tab${activeTab === 'friends' ? ' profile-nav-tab--active' : ''}`}
-          onClick={() => setActiveTab('friends')}
-          type="button"
-        >
-          <Users size={16} />
-          <span>{t('tabFriends', { defaultValue: 'Bạn bè' })}</span>
-          <span className="profile-nav-tab-badge">{friends.length}</span>
-        </button>
-
-        <button
-          className={`profile-nav-tab${activeTab === 'followers' ? ' profile-nav-tab--active' : ''}`}
-          onClick={() => setActiveTab('followers')}
-          type="button"
-        >
-          <Heart size={16} />
-          <span>{t('tabFollowers', { defaultValue: 'Người theo dõi' })}</span>
-          <span className="profile-nav-tab-badge">{followStats.followersCount}</span>
-        </button>
-      </nav>
-
-      {activeTab === 'timeline' && (
-        <TimelineTab
-          currentUser={currentUser}
-          isLoading={isPostsLoading}
+        <ProfileCover
+          coverUrl={coverUrl}
           isOwnProfile={isOwnProfile}
-          onAddComment={handleAddComment}
-          onCreatePost={handleCreatePost}
-          onDeletePost={handleDeletePost}
-          onToggleReaction={handleToggleReaction}
-          onUpdatePost={handleUpdatePost}
-          posts={posts}
+          isUploading={isUploadingCover}
+          onCoverChange={handleCoverChange}
         />
-      )}
 
-      {activeTab === 'about' && (
-        <AboutTab
-          isEditing={isEditingAbout}
+        <ProfileHeader
+          friendshipStatus={friendshipStatus}
+          isAvatarUploading={isAvatarUploading}
+          isFollowLoading={isFollowLoading}
+          isFollowing={followStats.isFollowing}
+          isFriendLoading={isFriendLoading}
           isOwnProfile={isOwnProfile}
-          isSaving={isSavingProfile}
-          onSaveProfile={handleSaveProfile}
-          onToggleEdit={setIsEditingAbout}
+          onAvatarChange={handleAvatarSelect}
+          onBlockUser={handleBlockUser}
+          onCopyProfileLink={handleCopyProfileLink}
+          onEditProfile={() => {
+            setActiveTab('about')
+            setIsEditingAbout(true)
+          }}
+          onFollowToggle={handleToggleFollow}
+          onFriendAction={handleFriendAction}
+          onReportUser={() => setIsReportModalOpen(true)}
+          onSendMessage={() => onSendMessage?.(displayUser)}
+          onStatClick={(tab) => {
+            if (tab === 'following') {
+              setFollowersSubTab('following')
+              setActiveTab('followers')
+            } else if (tab === 'followers') {
+              setFollowersSubTab('followers')
+              setActiveTab('followers')
+            } else {
+              setActiveTab(tab as TabType)
+            }
+          }}
+          onUnblockUser={handleUnblockUser}
+          pushToast={pushToast}
+          requestDirection={requestDirection}
+          stats={{
+            postsCount: postsTotal || posts.length,
+            friendsCount: friends.length,
+            followersCount: followStats.followersCount,
+            followingCount: followStats.followingCount,
+          }}
           user={displayUser}
         />
-      )}
 
-      {activeTab === 'friends' && (
-        <FriendsTab
-          friends={friends}
-          isLoading={isFriendsLoading}
-          onSendMessage={onSendMessage}
-          onViewFriendProfile={onViewUserProfile}
-        />
-      )}
+        <nav aria-label="Profile tabs" className="profile-nav-tabs" role="tablist">
+          <button
+            aria-selected={activeTab === 'timeline'}
+            className={`profile-nav-tab${activeTab === 'timeline' ? ' profile-nav-tab--active' : ''}`}
+            onClick={() => setActiveTab('timeline')}
+            role="tab"
+            type="button"
+          >
+            <FileText size={16} />
+            <span>{t('tabTimeline', { defaultValue: 'Dòng thời gian' })}</span>
+            <span className="profile-nav-tab-badge">{postsTotal || posts.length}</span>
+          </button>
 
-      {activeTab === 'followers' && (
-        <FollowersTab
-          followers={followers}
-          following={following}
-          isLoading={isFollowersLoading}
-          onToggleFollow={async (user) => {
-            if (!currentUser) return
-            await timelineApi.toggleFollowUser(user.id, currentUser.id)
-            loadFollowersAndFollowing()
-          }}
-          onViewUserProfile={onViewUserProfile}
-        />
-      )}
+          <button
+            aria-selected={activeTab === 'about'}
+            className={`profile-nav-tab${activeTab === 'about' ? ' profile-nav-tab--active' : ''}`}
+            onClick={() => setActiveTab('about')}
+            role="tab"
+            type="button"
+          >
+            <IdCard size={16} />
+            <span>{t('tabAbout', { defaultValue: 'Giới thiệu' })}</span>
+          </button>
 
-      {cropImageSrc && (
-        <AvatarCropper
-          imageSrc={cropImageSrc}
-          onCancel={() => setCropImageSrc(null)}
-          onCropped={handleCroppedAvatar}
-        />
-      )}
+          <button
+            aria-selected={activeTab === 'friends'}
+            className={`profile-nav-tab${activeTab === 'friends' ? ' profile-nav-tab--active' : ''}`}
+            onClick={() => setActiveTab('friends')}
+            role="tab"
+            type="button"
+          >
+            <Users size={16} />
+            <span>{t('tabFriends', { defaultValue: 'Bạn bè' })}</span>
+            <span className="profile-nav-tab-badge">{friends.length}</span>
+          </button>
 
-      {targetUser && (
-        <ReportUserModal
-          isOpen={isReportModalOpen}
-          onClose={() => setIsReportModalOpen(false)}
-          onSubmit={handleReportSubmit}
-          targetUser={targetUser}
+          <button
+            aria-selected={activeTab === 'followers'}
+            className={`profile-nav-tab${activeTab === 'followers' ? ' profile-nav-tab--active' : ''}`}
+            onClick={() => setActiveTab('followers')}
+            role="tab"
+            type="button"
+          >
+            <Heart size={16} />
+            <span>{t('tabFollowers', { defaultValue: 'Người theo dõi' })}</span>
+            <span className="profile-nav-tab-badge">{followStats.followersCount}</span>
+          </button>
+        </nav>
+
+        {activeTab === 'timeline' && (
+          <TimelineTab
+            currentUser={currentUser}
+            hasMore={postsHasMore}
+            isLoading={isPostsLoading}
+            isLoadingMore={isLoadingMorePosts}
+            isOwnProfile={isOwnProfile}
+            onAddComment={handleAddComment}
+            onCreatePost={handleCreatePost}
+            onDeleteComment={handleDeleteComment}
+            onDeletePost={handleDeletePost}
+            onLoadMore={handleLoadMorePosts}
+            onToggleReaction={handleToggleReaction}
+            onUpdateComment={handleUpdateComment}
+            onUpdatePost={handleUpdatePost}
+            posts={posts}
+          />
+        )}
+
+        {activeTab === 'about' && (
+          <AboutTab
+            isEditing={isEditingAbout}
+            isOwnProfile={isOwnProfile}
+            isSaving={isSavingProfile}
+            onSaveProfile={handleSaveProfile}
+            onToggleEdit={setIsEditingAbout}
+            user={displayUser}
+          />
+        )}
+
+        {activeTab === 'friends' && (
+          <FriendsTab
+            friends={friends}
+            isLoading={isFriendsLoading}
+            onSendMessage={onSendMessage}
+            onViewFriendProfile={onViewUserProfile}
+          />
+        )}
+
+        {activeTab === 'followers' && (
+          <FollowersTab
+            followers={followers}
+            following={following}
+            initialSubTab={followersSubTab}
+            isLoading={isFollowersLoading}
+            onToggleFollow={async (user) => {
+              if (!currentUser) return
+              try {
+                await timelineApi.toggleFollowUser(user.id, currentUser.id)
+                loadFollowersAndFollowing()
+                refreshPublicProfile()
+              } catch (err) {
+                pushToast(err instanceof Error ? err.message : t('friendActionError'), 'error')
+              }
+            }}
+            onViewUserProfile={onViewUserProfile}
+          />
+        )}
+
+        {cropImageSrc && (
+          <AvatarCropper
+            imageSrc={cropImageSrc}
+            onCancel={() => setCropImageSrc(null)}
+            onCropped={handleCroppedAvatar}
+          />
+        )}
+
+        {!isOwnProfile && displayUser && (
+          <ReportUserModal
+            isOpen={isReportModalOpen}
+            onClose={() => setIsReportModalOpen(false)}
+            onSubmit={handleReportSubmit}
+            targetUser={displayUser}
+          />
+        )}
+
+        <ConfirmDialog
+          dialog={confirmDialog}
+          isWorking={isConfirmWorking}
+          onCancel={() => setConfirmDialog(null)}
+          onConfirm={executeConfirmDialog}
         />
-      )}
-    </section>
-  </div>
+      </section>
+    </div>
   )
 }
