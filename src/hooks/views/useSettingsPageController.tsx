@@ -55,7 +55,7 @@ const initialDeleteForm: DeleteAccountPayload = {
   confirmationText: '',
 }
 
-function validatePasswordForm(form: ChangePasswordPayload, t: any) {
+function validatePasswordForm(form: ChangePasswordPayload, t: any, requireCurrentPassword = true) {
   const errors: Partial<Record<keyof ChangePasswordPayload, string>> = {}
   const requirements = [
     form.newPassword.length >= 8 || t('reqMin8'),
@@ -67,7 +67,7 @@ function validatePasswordForm(form: ChangePasswordPayload, t: any) {
     /[^A-Za-z0-9]/.test(form.newPassword) || t('reqSpecial'),
   ].filter((r): r is string => typeof r === 'string')
 
-  if (!form.currentPassword) errors.currentPassword = t('errCurrentPwd')
+  if (requireCurrentPassword && !form.currentPassword) errors.currentPassword = t('errCurrentPwd')
   if (!form.newPassword) {
     errors.newPassword = t('errNewPwd')
   } else if (requirements.length) {
@@ -83,15 +83,15 @@ function validatePasswordForm(form: ChangePasswordPayload, t: any) {
   return errors
 }
 
-function validateDeactivateForm(form: DeactivateAccountPayload, t: any) {
+function validateDeactivateForm(form: DeactivateAccountPayload, t: any, requirePassword = true) {
   const errors: Partial<Record<keyof DeactivateAccountPayload, string>> = {}
-  if (!form.password) errors.password = t('errDeactivatePwd')
+  if (requirePassword && !form.password) errors.password = t('errDeactivatePwd')
   return errors
 }
 
-function validateDeleteForm(form: DeleteAccountPayload, t: any) {
+function validateDeleteForm(form: DeleteAccountPayload, t: any, requirePassword = true) {
   const errors: Partial<Record<keyof DeleteAccountPayload, string>> = {}
-  if (!form.password) errors.password = t('errDeletePwd')
+  if (requirePassword && !form.password) errors.password = t('errDeletePwd')
   if (form.confirmationText.trim() !== t('deleteConfirmText'))
     errors.confirmationText = t('errDeleteConfirm')
   return errors
@@ -415,7 +415,8 @@ export function useSettingsPageController(props: SettingsPageProps) {
 
   async function handlePasswordSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const errors = validatePasswordForm(passwordForm, t)
+    const requireCurrentPassword = currentUser?.hasPassword !== false
+    const errors = validatePasswordForm(passwordForm, t, requireCurrentPassword)
     if (Object.keys(errors).length > 0) {
       setPasswordErrors(errors)
       pushToast(t('toastPwdInvalid'), 'error')
@@ -426,6 +427,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
       setPasswordErrors({})
       const res = await changePassword(passwordForm)
       setPasswordForm(initialPasswordForm)
+      if (res.user) {
+        onUserChange(res.user)
+      }
       pushToast(res.message || t('toastPwdChanged'), 'info')
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('toastPwdErr'), 'error')
@@ -491,7 +495,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
 
   async function handleDeactivateAccountSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const errors = validateDeactivateForm(deactivateForm, t)
+    const errors = validateDeactivateForm(deactivateForm, t, currentUser?.hasPassword !== false)
     if (Object.keys(errors).length > 0) {
       setDeactivateErrors(errors)
       pushToast(errors.password || t('toastDeleteInvalid'), 'error')
@@ -521,7 +525,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
 
   async function handleDeleteAccountSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const errors = validateDeleteForm(deleteForm, t)
+    const errors = validateDeleteForm(deleteForm, t, currentUser?.hasPassword !== false)
     if (Object.keys(errors).length > 0) {
       setDeleteErrors(errors)
       pushToast(t('toastDeleteInvalid'), 'error')

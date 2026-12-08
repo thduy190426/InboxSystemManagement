@@ -70,6 +70,7 @@ CREATE TABLE password_reset_tokens (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id BIGINT UNSIGNED NOT NULL,
   token_hash VARCHAR(255) NOT NULL,
+  failed_attempts INT UNSIGNED NOT NULL DEFAULT 0,
   expires_at DATETIME NOT NULL,
   used_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -87,6 +88,7 @@ CREATE TABLE user_verification_tokens (
   user_id BIGINT UNSIGNED NOT NULL,
   channel ENUM('email') NOT NULL,
   token_hash VARCHAR(255) NOT NULL,
+  failed_attempts INT UNSIGNED NOT NULL DEFAULT 0,
   expires_at DATETIME NOT NULL,
   used_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -96,6 +98,22 @@ CREATE TABLE user_verification_tokens (
   KEY idx_user_verification_tokens_user_channel (user_id, channel),
   KEY idx_user_verification_tokens_expires_at (expires_at),
   CONSTRAINT fk_user_verification_tokens_user
+    FOREIGN KEY (user_id) REFERENCES users (id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE two_factor_challenges (
+  challenge_key VARCHAR(128) NOT NULL,
+  kind ENUM('login', 'setup') NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  secret VARCHAR(255) NULL,
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (challenge_key),
+  KEY idx_two_factor_challenges_user_kind (user_id, kind),
+  KEY idx_two_factor_challenges_expires_at (expires_at),
+  CONSTRAINT fk_two_factor_challenges_user
     FOREIGN KEY (user_id) REFERENCES users (id)
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

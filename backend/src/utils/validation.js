@@ -56,6 +56,11 @@ function getPasswordErrors(password, fullName, email) {
     errors.push('có ký tự đặc biệt!')
   }
 
+  const normalizedEmailLocal = normalizeEmail(email).split('@')[0] || ''
+  if (normalizedEmailLocal.length >= 4 && password.toLowerCase().includes(normalizedEmailLocal)) {
+    errors.push('không chứa tên tài khoản Email!')
+  }
+
   return errors
 }
 
@@ -64,11 +69,18 @@ function validateRegisterPayload(payload) {
   const fullName = normalizeString(source.fullName)
   const email = normalizeEmail(source.email)
   const phone = normalizePhone(source.phone)
+  const gender = typeof source.gender === 'string' ? source.gender.trim().toLowerCase() : ''
   const password = typeof source.password === 'string' ? source.password : ''
   const confirmPassword =
     typeof source.confirmPassword === 'string' ? source.confirmPassword : ''
 
   const errors = {}
+
+  if (!gender) {
+    errors.gender = 'Giới tính là bắt buộc!'
+  } else if (!['male', 'female', 'other'].includes(gender)) {
+    errors.gender = 'Giới tính không hợp lệ!'
+  }
 
   if (!fullName) {
     errors.fullName = 'Họ và tên là bắt buộc!'
@@ -119,6 +131,7 @@ function validateRegisterPayload(payload) {
       fullName,
       email,
       phone,
+      gender,
       password,
       confirmPassword,
     },
@@ -289,7 +302,8 @@ function validateResendVerificationPayload(payload) {
   }
 }
 
-function validateChangePasswordPayload(payload, user = {}) {
+function validateChangePasswordPayload(payload, user = {}, options = {}) {
+  const requireCurrentPassword = options.requireCurrentPassword !== false
   const source = payload && typeof payload === 'object' ? payload : {}
   const currentPassword =
     typeof source.currentPassword === 'string' ? source.currentPassword : ''
@@ -298,7 +312,7 @@ function validateChangePasswordPayload(payload, user = {}) {
     typeof source.confirmNewPassword === 'string' ? source.confirmNewPassword : ''
   const errors = {}
 
-  if (!currentPassword) {
+  if (requireCurrentPassword && !currentPassword) {
     errors.currentPassword = 'Mật khẩu hiện tại là bắt buộc!'
   }
 

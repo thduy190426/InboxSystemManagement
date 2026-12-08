@@ -1,5 +1,6 @@
 const express = require('express')
 const {
+  getAuthConfig,
   forgotPassword,
   login,
   logout,
@@ -13,6 +14,7 @@ const {
   setup2FA,
   verifySetup2FA,
   disable2FA,
+  regenerateBackupCodes,
   login2FA,
 } = require('../../controllers/system/auth.controller')
 const { authenticate } = require('../../middleware/auth.middleware')
@@ -30,6 +32,7 @@ const {
 
 const router = express.Router()
 
+router.get('/config', getAuthConfig)
 router.post('/register', registerRateLimit, register)
 router.post('/login', loginRateLimit, login)
 router.post('/login-2fa', loginRateLimit, login2FA)
@@ -44,5 +47,6 @@ router.post('/presence', authenticate, presenceRateLimit, touchPresence)
 router.post('/2fa/setup', authenticate, setup2FA)
 router.post('/2fa/verify-setup', authenticate, verify2FASetupRateLimit, verifySetup2FA)
 router.post('/2fa/disable', authenticate, verify2FASetupRateLimit, disable2FA)
+router.post('/2fa/backup-codes/regenerate', authenticate, verify2FASetupRateLimit, regenerateBackupCodes)
 
 module.exports = router

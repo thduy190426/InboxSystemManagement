@@ -43,6 +43,7 @@ import {
 import type { AuthUser } from '../../services/api/authApi'
 import {
   getSavedAccounts,
+  isSavedAccountSessionActive,
   removeSavedAccount,
   type SavedAccount,
 } from '../../services/storage/authStorage'
@@ -62,7 +63,7 @@ export type SettingsPageProps = {
   onUserChange: (user: AuthUser) => void
   pushToast: (text: string, tone?: 'info' | 'error') => void
   onChangeView?: (view: AppView) => void
-  onSwitchAccount?: (account: SavedAccount) => void
+  onSwitchAccount?: (account: SavedAccount) => Promise<boolean> | void
   onAddAccount?: () => void
 }
 
@@ -280,7 +281,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
   useEffect(() => {
     setSavedAccounts(getSavedAccounts())
-  }, [props.currentUser?.id])
+  }, [props.currentUser])
 
   const {
     currentUser, onUserChange, pushToast
@@ -526,12 +527,17 @@ export function SettingsPage(props: SettingsPageProps) {
             id="password"
             isHighlighted={highlightedSection === 'password'}
             icon={<KeyRound size={16} />}
-            title={t('changePwd')}
-            description={t('changePwdDesc')}
+            title={currentUser?.hasPassword === false ? t('setInitialPwdTitle', { defaultValue: 'Thiết lập mật khẩu đăng nhập' }) : t('changePwd')}
+            description={currentUser?.hasPassword === false ? t('setInitialPwdDesc', { defaultValue: 'Tài khoản liên kết OAuth chưa có mật khẩu. Tạo mật khẩu để có thể đăng nhập bằng Email.' }) : t('changePwdDesc')}
             footer={
               <button
                 className="sp-btn sp-btn--primary"
-                disabled={isChangingPassword || (!passwordForm.currentPassword && !passwordForm.newPassword && !passwordForm.confirmNewPassword)}
+                disabled={
+                  isChangingPassword ||
+                  (currentUser?.hasPassword !== false
+                    ? (!passwordForm.currentPassword && !passwordForm.newPassword && !passwordForm.confirmNewPassword)
+                    : (!passwordForm.newPassword && !passwordForm.confirmNewPassword))
+                }
                 form="password-form"
                 type="submit"
               >
@@ -541,22 +547,24 @@ export function SettingsPage(props: SettingsPageProps) {
             }
           >
             <form id="password-form" className="sp-field-group" onSubmit={handlePasswordSubmit}>
-              <div className="sp-field">
-                <label htmlFor="currentPassword">
-                  <Lock size={13} />
-                  <span>{t('currentPwd')}</span>
-                </label>
-                <input
-                  autoComplete="current-password"
-                  id="currentPassword"
-                  name="currentPassword"
-                  onChange={handlePasswordFieldChange}
-                  placeholder="••••••••"
-                  type="password"
-                  value={passwordForm.currentPassword}
-                />
-                {passwordErrors.currentPassword && <span className="sp-field-error">{passwordErrors.currentPassword}</span>}
-              </div>
+              {currentUser?.hasPassword !== false ? (
+                <div className="sp-field">
+                  <label htmlFor="currentPassword">
+                    <Lock size={13} />
+                    <span>{t('currentPwd')}</span>
+                  </label>
+                  <input
+                    autoComplete="current-password"
+                    id="currentPassword"
+                    name="currentPassword"
+                    onChange={handlePasswordFieldChange}
+                    placeholder="••••••••"
+                    type="password"
+                    value={passwordForm.currentPassword}
+                  />
+                  {passwordErrors.currentPassword && <span className="sp-field-error">{passwordErrors.currentPassword}</span>}
+                </div>
+              ) : null}
               <div className="sp-field">
                 <label htmlFor="newPassword">
                   <KeyRound size={13} />
@@ -606,14 +614,25 @@ export function SettingsPage(props: SettingsPageProps) {
           >
             <TwoFactorSettings
               isEnabled={!!currentUser?.twoFactorEnabled}
-              onEnabled={() => {
+              hasPassword={currentUser?.hasPassword !== false}
+              backupCodesRemaining={currentUser?.backupCodesRemaining ?? 0}
+              onEnabled={(remaining) => {
                 if (currentUser) {
-                  onUserChange({ ...currentUser, twoFactorEnabled: true })
+                  onUserChange({
+                    ...currentUser,
+                    twoFactorEnabled: true,
+                    backupCodesRemaining: remaining ?? currentUser.backupCodesRemaining ?? 8,
+                  })
                 }
               }}
               onDisabled={() => {
                 if (currentUser) {
-                  onUserChange({ ...currentUser, twoFactorEnabled: false })
+                  onUserChange({ ...currentUser, twoFactorEnabled: false, backupCodesRemaining: 0 })
+                }
+              }}
+              onBackupCodesRegenerated={(remaining) => {
+                if (currentUser) {
+                  onUserChange({ ...currentUser, backupCodesRemaining: remaining })
                 }
               }}
               pushToast={pushToast}
@@ -729,6 +748,7 @@ export function SettingsPage(props: SettingsPageProps) {
                 )}
                 {savedAccounts.map((account: SavedAccount) => {
                   const isCurrent = String(account.user.id) === String(currentUser?.id) || account.user.email === currentUser?.email
+                  const isSessionActive = isSavedAccountSessionActive(account)
                   return (
                     <div
                       key={account.user.id}
@@ -774,7 +794,7 @@ export function SettingsPage(props: SettingsPageProps) {
                             <strong style={{ fontSize: '14px', color: 'var(--text)' }}>
                               {account.user.displayName || account.user.fullName}
                             </strong>
-                            {isCurrent && (
+                            {isCurrent ? (
                               <span
                                 style={{
                                   fontSize: '11px',
@@ -786,6 +806,12 @@ export function SettingsPage(props: SettingsPageProps) {
                                 }}
                               >
                                 {t('accountSwitcher.activeNow', { defaultValue: 'Đang hoạt động' })}
+                              </span>
+                            ) : (
+                              <span className={`recent-account-session-badge ${isSessionActive ? 'is-active' : 'is-expired'}`}>
+                                {isSessionActive
+                                  ? t('accountSwitcher.sessionReady', { defaultValue: 'Phiên sẵn sàng' })
+                                  : t('accountSwitcher.sessionExpiredShort', { defaultValue: 'Hết phiên • Cần đăng nhập lại' })}
                               </span>
                             )}
                           </div>
@@ -832,14 +858,20 @@ export function SettingsPage(props: SettingsPageProps) {
                             type="button"
                             className="sp-btn sp-btn--danger"
                             onClick={() => {
-                              const confirmMsg = t('accountSwitcher.removeAccountConfirm', {
-                                name: account.user.displayName || account.user.fullName || account.user.email,
-                                defaultValue: `Bạn có chắc chắn muốn xóa tài khoản ${account.user.displayName || account.user.fullName || account.user.email} khỏi thiết bị này không?`,
+                              const accountName = account.user.displayName || account.user.fullName || account.user.email
+                              setConfirmDialog({
+                                title: t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' }),
+                                description: t('accountSwitcher.removeAccountConfirm', {
+                                  name: accountName,
+                                  defaultValue: `Bạn có chắc chắn muốn xóa tài khoản ${accountName} khỏi thiết bị này không?`,
+                                }),
+                                confirmLabel: t('delete', { defaultValue: 'Xóa' }),
+                                tone: 'danger',
+                                onConfirm: () => {
+                                  removeSavedAccount(account.user.id)
+                                  setSavedAccounts(getSavedAccounts())
+                                },
                               })
-                              if (window.confirm(confirmMsg)) {
-                                removeSavedAccount(account.user.id)
-                                setSavedAccounts(getSavedAccounts())
-                              }
                             }}
                             title={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                             style={{ padding: '6px 8px' }}
@@ -962,7 +994,7 @@ export function SettingsPage(props: SettingsPageProps) {
             footer={
               <button
                 className="sp-btn sp-btn--warning"
-                disabled={isDeactivatingAccount || !deactivateForm.password}
+                disabled={isDeactivatingAccount || (currentUser?.hasPassword !== false && !deactivateForm.password)}
                 form="deactivate-form"
                 type="submit"
               >
@@ -991,22 +1023,24 @@ export function SettingsPage(props: SettingsPageProps) {
                   <option value="other">{t('deactivateReasonOther')}</option>
                 </select>
               </div>
-              <div className="sp-field">
-                <label htmlFor="deactivate-password" className="sp-field-label--warning">
-                  <Lock size={13} />
-                  <span>{t('currentPwd')}</span>
-                </label>
-                <input
-                  autoComplete="current-password"
-                  id="deactivate-password"
-                  name="password"
-                  onChange={handleDeactivateFieldChange}
-                  placeholder={t('pwdPlaceholder')}
-                  type="password"
-                  value={deactivateForm.password}
-                />
-                {deactivateErrors.password && <span className="sp-field-error">{deactivateErrors.password}</span>}
-              </div>
+              {currentUser?.hasPassword !== false ? (
+                <div className="sp-field">
+                  <label htmlFor="deactivate-password" className="sp-field-label--warning">
+                    <Lock size={13} />
+                    <span>{t('currentPwd')}</span>
+                  </label>
+                  <input
+                    autoComplete="current-password"
+                    id="deactivate-password"
+                    name="password"
+                    onChange={handleDeactivateFieldChange}
+                    placeholder={t('pwdPlaceholder')}
+                    type="password"
+                    value={deactivateForm.password}
+                  />
+                  {deactivateErrors.password && <span className="sp-field-error">{deactivateErrors.password}</span>}
+                </div>
+              ) : null}
             </form>
           </Card>
 
@@ -1021,7 +1055,12 @@ export function SettingsPage(props: SettingsPageProps) {
             footer={
               <button
                 className="sp-btn sp-btn--danger"
-                disabled={isDeletingAccount || (!deleteForm.password && !deleteForm.confirmationText)}
+                disabled={
+                  isDeletingAccount ||
+                  (currentUser?.hasPassword !== false
+                    ? (!deleteForm.password && !deleteForm.confirmationText)
+                    : !deleteForm.confirmationText)
+                }
                 form="delete-form"
                 type="submit"
               >
@@ -1031,22 +1070,24 @@ export function SettingsPage(props: SettingsPageProps) {
             }
           >
             <form id="delete-form" className="sp-field-group" onSubmit={handleDeleteAccountSubmit}>
-              <div className="sp-field">
-                <label htmlFor="delete-password" className="sp-field-label--danger">
-                  <Lock size={13} />
-                  <span>{t('currentPwd')}</span>
-                </label>
-                <input
-                  autoComplete="current-password"
-                  id="delete-password"
-                  name="password"
-                  onChange={handleDeleteFieldChange}
-                  placeholder={t('pwdPlaceholder')}
-                  type="password"
-                  value={deleteForm.password}
-                />
-                {deleteErrors.password && <span className="sp-field-error">{deleteErrors.password}</span>}
-              </div>
+              {currentUser?.hasPassword !== false ? (
+                <div className="sp-field">
+                  <label htmlFor="delete-password" className="sp-field-label--danger">
+                    <Lock size={13} />
+                    <span>{t('currentPwd')}</span>
+                  </label>
+                  <input
+                    autoComplete="current-password"
+                    id="delete-password"
+                    name="password"
+                    onChange={handleDeleteFieldChange}
+                    placeholder={t('pwdPlaceholder')}
+                    type="password"
+                    value={deleteForm.password}
+                  />
+                  {deleteErrors.password && <span className="sp-field-error">{deleteErrors.password}</span>}
+                </div>
+              ) : null}
               <div className="sp-field">
                 <label htmlFor="delete-confirm" className="sp-field-label--danger">
                   <AlertTriangle size={13} />

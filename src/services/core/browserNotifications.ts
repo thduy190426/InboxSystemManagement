@@ -112,3 +112,28 @@ export async function registerWebPushSubscription() {
     reason: 'registered' as const,
   }
 }
+
+export async function unregisterWebPushSubscription() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return
+  }
+
+  try {
+    const registration =
+      (await navigator.serviceWorker.getRegistration('/push-service-worker.js')) ||
+      (await navigator.serviceWorker.getRegistration())
+    const subscription = await registration?.pushManager.getSubscription()
+    if (!subscription?.endpoint) {
+      return
+    }
+
+    await requestJson('/push/subscriptions', {
+      method: 'DELETE',
+      body: JSON.stringify({
+        endpoint: subscription.endpoint,
+      }),
+    })
+  } catch {
+    // Ignore cleanup errors during logout/session expiry
+  }
+}

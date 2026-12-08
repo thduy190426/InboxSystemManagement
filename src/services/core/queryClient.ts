@@ -22,17 +22,19 @@ export const queryClientPersister = createAsyncStoragePersister({
   key: QUERY_CACHE_KEY,
 })
 
-const e2eeSignalStore = localforage.createInstance({
-  name: 'InboxSystemE2EE',
-  storeName: 'signal_store',
-})
-
-export async function clearAllUserCaches() {
+export async function clearAllUserCaches(options?: { clearE2eeForUserId?: string }) {
   queryClient.clear()
   clearE2eePlaintextCache()
-  await Promise.allSettled([
+  const cleanupTasks: Promise<unknown>[] = [
     localforage.removeItem(QUERY_CACHE_KEY),
     clearOfflineUserCaches(),
-    e2eeSignalStore.clear(),
-  ])
+  ]
+  if (options?.clearE2eeForUserId) {
+    const userSignalStore = localforage.createInstance({
+      name: 'InboxSystemE2EE',
+      storeName: `signal_store_${options.clearE2eeForUserId}`,
+    })
+    cleanupTasks.push(userSignalStore.clear())
+  }
+  await Promise.allSettled(cleanupTasks)
 }

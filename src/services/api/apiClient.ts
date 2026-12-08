@@ -19,6 +19,7 @@ type ApiFetchOptions = RequestInit & {
 
 export class ApiRequestError extends Error {
   status: number
+  code?: string
   errors?: Record<string, string>
   retryAfterSeconds?: number
 
@@ -27,10 +28,12 @@ export class ApiRequestError extends Error {
     status: number,
     errors?: Record<string, string>,
     retryAfterSeconds?: number,
+    code?: string,
   ) {
     super(message)
     this.name = 'ApiRequestError'
     this.status = status
+    this.code = code
     this.errors = errors
     this.retryAfterSeconds = retryAfterSeconds
   }
@@ -150,6 +153,7 @@ export async function requestJson<T>(
       response.status,
       errorBody.errors,
       retryAfterSeconds,
+      errorBody.code,
     )
   }
 

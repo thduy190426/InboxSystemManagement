@@ -8,19 +8,23 @@ const PrivacyPolicyPage = lazy(() => import('./pages/legal/PrivacyPolicyPage').t
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage').then(m => ({ default: m.RegisterPage })))
 const TermsPage = lazy(() => import('./pages/legal/TermsPage').then(m => ({ default: m.TermsPage })))
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage').then(m => ({ default: m.ForgotPasswordPage })))
+const VerifyAccountPage = lazy(() => import('./pages/auth/VerifyAccountPage').then(m => ({ default: m.VerifyAccountPage })))
+import type { RegisterErrors } from './pages/auth/RegisterPage'
 
 import {
   ApiError,
+  fetchAuthConfig,
   login,
   loginWithGoogle,
   loginWithFacebook,
   login2FA,
   logout,
   register,
+  type AuthConfig,
   type AuthUser,
   verifyAccountSession,
 } from './services/api/authApi'
-import { onMaintenanceMode, onSessionExpired } from './services/api/apiClient'
+import { API_BASE_URL, onMaintenanceMode, onSessionExpired } from './services/api/apiClient'
 import { fetchPublicSystemStatus, type PublicSystemStatus } from './services/api/adminApi'
 import {
   extractGroupJoinToken,
@@ -36,13 +40,16 @@ import {
 import {
   clearStoredAuthSession,
   getStoredAuthSession,
+  isCurrentSessionRemembered,
   storeAuthSession,
   updateStoredAuthUser,
   switchActiveAccount,
   invalidateSavedAccountToken,
   isSavedAccountSessionActive,
   type SavedAccount,
+  type StoredAuthSession,
 } from './services/storage/authStorage'
+import { unregisterWebPushSubscription } from './services/core/browserNotifications'
 import { disconnectRealtimeSocket } from './services/realtime/realtime'
 import { clearAllUserCaches } from './services/core/queryClient'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
@@ -218,8 +225,14 @@ export function App() {
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [authError, setAuthError] = useState<string>('')
+  const [registerFieldErrors, setRegisterFieldErrors] = useState<RegisterErrors>({})
+  const [prefilledLoginEmail, setPrefilledLoginEmail] = useState<string>('')
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string>('')
+  const [pendingVerifyDevCode, setPendingVerifyDevCode] = useState<string | null>(null)
+  const [autoSendVerifyOnMount, setAutoSendVerifyOnMount] = useState(false)
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
   const twoFactorRememberRef = useRef<boolean>(true)
+  const [pausedUnrememberedSession, setPausedUnrememberedSession] = useState<StoredAuthSession | null>(null)
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     storedAuthSession?.user ?? null,
   )
@@ -227,6 +240,7 @@ export function App() {
     maintenanceMode: false,
     allowRegistration: true,
   })
+  const [authConfig, setAuthConfig] = useState<AuthConfig | undefined>(undefined)
   const [maintenanceMessage, setMaintenanceMessage] = useState<string>('')
 
   useEffect(() => {
@@ -236,6 +250,10 @@ export function App() {
           setSystemStatus(res.settings)
         }
       })
+      .catch(() => undefined)
+
+    fetchAuthConfig()
+      .then((cfg) => setAuthConfig(cfg))
       .catch(() => undefined)
 
     const offMaintenance = onMaintenanceMode((detail) => {
@@ -343,9 +361,21 @@ export function App() {
   )
 
   function navigateAuth(nextScreen: AuthScreen) {
+    setAuthError('')
+    setRegisterFieldErrors({})
     window.history.pushState(null, '', toAuthPath(nextScreen))
     setIsRouteKnown(true)
     setAuthScreen(nextScreen)
+  }
+
+  function revokeTokenInBackground(token?: string | null) {
+    if (!token) return
+    void fetch(`${API_BASE_URL}/auth/logout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }).catch(() => undefined)
   }
 
   function handleAuthSuccess(
@@ -353,6 +383,14 @@ export function App() {
     rememberLogin: boolean,
     successMessage: string = t('loginSuccess'),
   ) {
+    if (
+      pausedUnrememberedSession?.refreshToken &&
+      pausedUnrememberedSession.user.id !== response.user.id
+    ) {
+      revokeTokenInBackground(pausedUnrememberedSession.refreshToken)
+    }
+    setPausedUnrememberedSession(null)
+
     storeAuthSession(response, rememberLogin)
     setCurrentUser(response.user)
 
@@ -372,7 +410,9 @@ export function App() {
     if (currentUser?.id) {
       invalidateSavedAccountToken(currentUser.id)
     }
+    await unregisterWebPushSubscription().catch(() => undefined)
     await logout().catch(() => undefined)
+    setPausedUnrememberedSession(null)
     disconnectRealtimeSocket()
     clearStoredAuthSession()
     void clearAllUserCaches()
@@ -388,6 +428,7 @@ export function App() {
     if (currentUser?.id) {
       invalidateSavedAccountToken(currentUser.id)
     }
+    setPausedUnrememberedSession(null)
     disconnectRealtimeSocket()
     clearStoredAuthSession()
     void clearAllUserCaches()
@@ -400,12 +441,14 @@ export function App() {
   }
 
   function handleAccountDeleted() {
-    if (currentUser?.id) {
-      invalidateSavedAccountToken(currentUser.id)
+    const deletedUserId = currentUser?.id
+    if (deletedUserId) {
+      invalidateSavedAccountToken(deletedUserId)
     }
+    setPausedUnrememberedSession(null)
     disconnectRealtimeSocket()
     clearStoredAuthSession()
-    void clearAllUserCaches()
+    void clearAllUserCaches({ clearE2eeForUserId: deletedUserId })
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -420,6 +463,9 @@ export function App() {
   }
 
   async function handleSwitchAccount(targetAccount: SavedAccount): Promise<boolean> {
+    const previousSession = getStoredAuthSession()
+    const wasPreviousRemembered = isCurrentSessionRemembered()
+
     if (!isSavedAccountSessionActive(targetAccount) || !targetAccount.refreshToken) {
       invalidateSavedAccountToken(targetAccount.user.id)
       pushToast(
@@ -457,8 +503,25 @@ export function App() {
       return false
     }
 
+    if (
+      previousSession?.refreshToken &&
+      !wasPreviousRemembered &&
+      previousSession.user.id !== verifiedUser.id
+    ) {
+      revokeTokenInBackground(previousSession.refreshToken)
+    }
+
+    if (
+      pausedUnrememberedSession?.refreshToken &&
+      pausedUnrememberedSession.user.id !== verifiedUser.id
+    ) {
+      revokeTokenInBackground(pausedUnrememberedSession.refreshToken)
+    }
+    setPausedUnrememberedSession(null)
+
     disconnectRealtimeSocket()
     await clearAllUserCaches()
+    updateStoredAuthUser(verifiedUser)
     setCurrentUser(verifiedUser)
     setIsAuthenticated(true)
     pushToast(
@@ -473,13 +536,40 @@ export function App() {
   }
 
   function handleAddAccount() {
+    const activeSession = getStoredAuthSession()
+    if (activeSession && !isCurrentSessionRemembered()) {
+      setPausedUnrememberedSession(activeSession)
+    } else {
+      setPausedUnrememberedSession(null)
+    }
     disconnectRealtimeSocket()
     clearStoredAuthSession()
     void clearAllUserCaches()
     setIsAuthenticated(false)
     setCurrentUser(null)
+    setPrefilledLoginEmail('')
+    setAuthError('')
     setAuthScreen('login')
     window.history.pushState(null, '', toAuthPath('login'))
+  }
+
+  function handleCancelAddAccount() {
+    if (!pausedUnrememberedSession) return
+    storeAuthSession(
+      {
+        message: '',
+        user: pausedUnrememberedSession.user,
+        session: {
+          refreshToken: pausedUnrememberedSession.refreshToken,
+          expiresAt: pausedUnrememberedSession.expiresAt,
+        },
+      },
+      false,
+    )
+    setCurrentUser(pausedUnrememberedSession.user)
+    setPausedUnrememberedSession(null)
+    setIsAuthenticated(true)
+    window.history.replaceState(null, '', toAppPath({ view: 'chat' }))
   }
 
   async function handleLogin(payload: Record<string, string>) {
@@ -501,6 +591,15 @@ export function App() {
 
       handleAuthSuccess(response, payload.rememberLogin === 'true')
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'EMAIL_VERIFICATION_REQUIRED') {
+        const emailToVerify = (payload.email || '').trim().toLowerCase()
+        setPendingVerifyEmail(emailToVerify)
+        setPendingVerifyDevCode(null)
+        setAutoSendVerifyOnMount(true)
+        navigateAuth('verify-account')
+        pushToast(error.message, 'info')
+        return
+      }
       const message = error instanceof ApiError ? error.message : t('loginErr')
       setAuthError(message)
       pushToast(message, 'error')
@@ -526,18 +625,18 @@ export function App() {
     }
   }
 
-  async function handleGoogleLoginAction(token: string) {
+  async function handleGoogleLoginAction(token: string, rememberLogin = true) {
     setIsSubmitting(true)
     setAuthError('')
 
     try {
       const response = await loginWithGoogle(token)
       if (response.requires2FA) {
-        twoFactorRememberRef.current = true
+        twoFactorRememberRef.current = rememberLogin
         setTwoFactorToken(response.tempToken!)
         return
       }
-      handleAuthSuccess(response, true)
+      handleAuthSuccess(response, rememberLogin)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('googleLoginErr')
       setAuthError(message)
@@ -547,18 +646,18 @@ export function App() {
     }
   }
 
-  async function handleFacebookLoginAction(token: string) {
+  async function handleFacebookLoginAction(token: string, rememberLogin = true) {
     setIsSubmitting(true)
     setAuthError('')
 
     try {
       const response = await loginWithFacebook(token)
       if (response.requires2FA) {
-        twoFactorRememberRef.current = true
+        twoFactorRememberRef.current = rememberLogin
         setTwoFactorToken(response.tempToken!)
         return
       }
-      handleAuthSuccess(response, true)
+      handleAuthSuccess(response, rememberLogin)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('facebookLoginErr')
       setAuthError(message)
@@ -570,6 +669,8 @@ export function App() {
 
   async function handleRegister(payload: Record<string, string>) {
     setIsSubmitting(true)
+    setAuthError('')
+    setRegisterFieldErrors({})
 
     try {
       const response = await register({
@@ -579,16 +680,30 @@ export function App() {
         gender: payload.gender,
         password: payload.password,
         confirmPassword: payload.confirmPassword,
+        ...(payload.recaptchaToken ? { recaptchaToken: payload.recaptchaToken } : {}),
       })
 
-      window.history.replaceState(null, '', toAuthPath('login'))
-      setIsRouteKnown(true)
-      setAuthScreen('login')
-      setAuthError('')
+      const registeredEmail = payload.email.trim().toLowerCase()
       pushToast(response.message, 'info')
-
+      if (response.requiresVerification || response.verification?.requiredChannels?.includes('email')) {
+        setPendingVerifyEmail(registeredEmail)
+        setPendingVerifyDevCode(response.verification?.emailCode ?? null)
+        setAutoSendVerifyOnMount(false)
+        navigateAuth('verify-account')
+      } else {
+        setPrefilledLoginEmail(registeredEmail)
+        navigateAuth('login')
+      }
     } catch (error) {
-      pushToast(error instanceof ApiError ? error.message : t('registerErr'), 'error')
+      if (error instanceof ApiError) {
+        setAuthError(error.message)
+        if (error.errors) {
+          setRegisterFieldErrors(error.errors as RegisterErrors)
+        }
+        pushToast(error.message, 'error')
+      } else {
+        pushToast(t('registerErr'), 'error')
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -644,7 +759,7 @@ export function App() {
               <h1 style={{ margin: '0 0 12px', fontSize: '24px' }}>
                 {t('app.maintenanceTitle', { defaultValue: 'Hệ thống đang tạm bảo trì' })}
               </h1>
-              <p style={{ color: 'rgba(241, 245, 249, 0.85)', marginBottom: '24px', lineHeight: 1.6 }}>
+              <p className="auth-maintenance-desc">
                 {maintenanceMessage || t('app.maintenanceDesc', { defaultValue: 'Chúng tôi đang nâng cấp hệ thống để phục vụ tốt hơn. Chỉ Quản trị viên mới có thể truy cập trong thời gian này.' })}
               </p>
               <button
@@ -680,6 +795,9 @@ export function App() {
       return (
         <RegisterPage
           allowRegistration={systemStatus.allowRegistration}
+          recaptchaEnabled={authConfig?.recaptchaEnabled}
+          errorMessage={authError}
+          serverErrors={registerFieldErrors}
           isSubmitting={isSubmitting}
           onSubmit={handleRegister}
           onSwitchMode={() => navigateAuth('login')}
@@ -688,10 +806,37 @@ export function App() {
       )
     }
 
+    if (authScreen === 'verify-account') {
+      return (
+        <VerifyAccountPage
+          initialEmail={pendingVerifyEmail}
+          initialDevCode={pendingVerifyDevCode}
+          autoSendOnMount={autoSendVerifyOnMount}
+          onVerified={(verifiedEmail) => {
+            setPrefilledLoginEmail(verifiedEmail)
+            setPendingVerifyEmail('')
+            setPendingVerifyDevCode(null)
+            setAutoSendVerifyOnMount(false)
+            navigateAuth('login')
+          }}
+          onBackToLogin={(backEmail) => {
+            if (backEmail) setPrefilledLoginEmail(backEmail)
+            setAutoSendVerifyOnMount(false)
+            navigateAuth('login')
+          }}
+        />
+      )
+    }
+
     if (authScreen === 'forgot-password' || authScreen === 'reset-password') {
       return (
         <ForgotPasswordPage
-          onBackToLogin={() => navigateAuth('login')}
+          initialEmail={prefilledLoginEmail}
+          recaptchaEnabled={authConfig?.recaptchaEnabled}
+          onBackToLogin={(resetEmail) => {
+            if (resetEmail) setPrefilledLoginEmail(resetEmail)
+            navigateAuth('login')
+          }}
         />
       )
     }
@@ -700,22 +845,27 @@ export function App() {
       <LoginPage
         allowRegistration={systemStatus.allowRegistration}
         maintenanceMode={systemStatus.maintenanceMode}
+        authConfig={authConfig}
+        initialPrefilledEmail={prefilledLoginEmail}
+        hasPendingReturnSession={Boolean(pausedUnrememberedSession)}
+        onCancelAddAccount={handleCancelAddAccount}
         errorMessage={authError}
         isSubmitting={isSubmitting}
         onSubmit={handleLogin}
         onSwitchMode={() => {
-          setAuthError('')
           navigateAuth('register')
         }}
         onGoogleLogin={handleGoogleLoginAction}
         onFacebookLogin={handleFacebookLoginAction}
         onForgotPassword={() => {
-          setAuthError('')
           navigateAuth('forgot-password')
         }}
         twoFactorToken={twoFactorToken}
         onLogin2FA={handleLogin2FA}
-        onCancel2FA={() => setTwoFactorToken(null)}
+        onCancel2FA={() => {
+          setTwoFactorToken(null)
+          setAuthError('')
+        }}
         onSelectSavedAccount={handleSwitchAccount}
       />
     )

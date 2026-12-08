@@ -42,18 +42,18 @@ export type ProfilePayload = {
 }
 
 export type ChangePasswordPayload = {
-  currentPassword: string
+  currentPassword?: string
   newPassword: string
   confirmNewPassword: string
 }
 
 export type DeactivateAccountPayload = {
-  password: string
+  password?: string
   reason?: string
 }
 
 export type DeleteAccountPayload = {
-  password: string
+  password?: string
   confirmationText: string
 }
 
@@ -84,7 +84,7 @@ export function updateProfile(payload: ProfilePayload) {
 }
 
 export function changePassword(payload: ChangePasswordPayload) {
-  return requestJson<{ message: string }>(
+  return requestJson<{ message: string; user?: AuthUser }>(
     '/users/me/password',
     {
       method: 'PATCH',

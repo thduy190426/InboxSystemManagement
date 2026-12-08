@@ -5,6 +5,7 @@ const { emitToUsers } = require('../../realtime/socket')
 const { validateChangePasswordPayload } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
+const { sendSecurityAlertEmail } = require('../../services/mail.service')
 
 let userReportsTablePromise = null
 
@@ -64,7 +65,18 @@ async function updateUserPresenceFromSessions(userId) {
   }
 }
 
+function countRemainingBackupCodes(rawValue) {
+  if (!rawValue) return 0
+  try {
+    const parsed = typeof rawValue === 'string' ? JSON.parse(rawValue) : rawValue
+    return Array.isArray(parsed) ? parsed.length : 0
+  } catch {
+    return 0
+  }
+}
+
 function toPublicUser(row) {
+  const twoFactorEnabled = Boolean(row.two_factor_enabled)
   return {
     id: row.public_id,
     fullName: row.full_name,
@@ -81,6 +93,9 @@ function toPublicUser(row) {
     role: row.role,
     presence: row.presence,
     isEmailVerified: Boolean(row.is_email_verified),
+    twoFactorEnabled,
+    hasPassword: row.password_hash === undefined ? true : Boolean(row.password_hash),
+    backupCodesRemaining: twoFactorEnabled ? countRemainingBackupCodes(row.two_factor_backup_codes) : 0,
     lastSeenAt: row.last_seen_at,
     onlineSince: row.online_since,
     showActivityStatus: row.show_activity_status === undefined ? true : Boolean(row.show_activity_status),
@@ -140,6 +155,9 @@ async function getCurrentUser(userId) {
       role,
       presence,
       is_email_verified,
+      two_factor_enabled,
+      two_factor_backup_codes,
+      password_hash,
       last_seen_at,
       online_since,
       show_activity_status,
@@ -306,14 +324,15 @@ function validateProfilePayload(payload) {
   }
 }
 
-function validateDeleteAccountPayload(payload) {
+function validateDeleteAccountPayload(payload, options = {}) {
+  const requirePassword = options.requirePassword !== false
   const source = payload && typeof payload === 'object' ? payload : {}
   const password = typeof source.password === 'string' ? source.password : ''
   const confirmationText =
     typeof source.confirmationText === 'string' ? source.confirmationText.trim() : ''
   const errors = {}
 
-  if (!password) {
+  if (requirePassword && !password) {
     errors.password = 'Mật khẩu hiện tại là bắt buộc!'
   }
 
@@ -514,10 +533,15 @@ async function changePassword(request, response, next) {
       })
     }
 
-    const validation = validateChangePasswordPayload(request.body, {
-      fullName: user.full_name,
-      email: user.email,
-    })
+    const hasExistingPassword = Boolean(user.password_hash)
+    const validation = validateChangePasswordPayload(
+      request.body,
+      {
+        fullName: user.full_name,
+        email: user.email,
+      },
+      { requireCurrentPassword: hasExistingPassword },
+    )
 
     if (!validation.isValid) {
       return response.status(422).json({
@@ -527,15 +551,17 @@ async function changePassword(request, response, next) {
     }
 
     const { currentPassword, newPassword } = validation.data
-    const isCurrentPasswordValid = await bcrypt.compare(currentPassword, user.password_hash)
+    if (hasExistingPassword) {
+      const isCurrentPasswordValid = await bcrypt.compare(currentPassword, user.password_hash)
 
-    if (!isCurrentPasswordValid) {
-      return response.status(401).json({
-        message: 'Mật khẩu hiện tại không đúng!',
-        errors: {
-          currentPassword: 'Mật khẩu hiện tại không đúng!',
-        },
-      })
+      if (!isCurrentPasswordValid) {
+        return response.status(401).json({
+          message: 'Mật khẩu hiện tại không đúng!',
+          errors: {
+            currentPassword: 'Mật khẩu hiện tại không đúng!',
+          },
+        })
+      }
     }
 
     const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10)
@@ -562,9 +588,21 @@ async function changePassword(request, response, next) {
     }
 
     invalidateUserSessionCache(request.user.id)
+    const updatedUser = await getCurrentUser(request.user.id)
+
+    sendSecurityAlertEmail({
+      email: user.email,
+      fullName: user.full_name,
+      subject: hasExistingPassword ? 'Cảnh báo bảo mật: Mật khẩu đã được thay đổi' : 'Đã thiết lập mật khẩu đăng nhập',
+      title: hasExistingPassword ? 'Mật khẩu tài khoản đã thay đổi' : 'Đã thiết lập mật khẩu đăng nhập',
+      description: hasExistingPassword
+        ? 'Mật khẩu tài khoản Inbox System của bạn vừa được thay đổi thành công.'
+        : 'Bạn vừa thiết lập mật khẩu đăng nhập cho tài khoản liên kết OAuth.',
+    }).catch(() => undefined)
 
     response.json({
-      message: 'Đổi mật khẩu thành công!',
+      message: hasExistingPassword ? 'Đổi mật khẩu thành công!' : 'Đã thiết lập mật khẩu đăng nhập thành công!',
+      user: updatedUser ? toPublicUser(updatedUser) : undefined,
     })
   } catch (error) {
     next(error)
@@ -708,7 +746,10 @@ async function deleteAccount(request, response, next) {
       })
     }
 
-    const validation = validateDeleteAccountPayload(request.body)
+    const hasExistingPassword = Boolean(user.password_hash)
+    const validation = validateDeleteAccountPayload(request.body, {
+      requirePassword: hasExistingPassword,
+    })
 
     if (!validation.isValid) {
       return response.status(422).json({
@@ -717,15 +758,17 @@ async function deleteAccount(request, response, next) {
       })
     }
 
-    const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
+    if (hasExistingPassword) {
+      const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
 
-    if (!isPasswordValid) {
-      return response.status(401).json({
-        message: 'Mật khẩu hiện tại không đúng!',
-        errors: {
-          password: 'Mật khẩu hiện tại không đúng!',
-        },
-      })
+      if (!isPasswordValid) {
+        return response.status(401).json({
+          message: 'Mật khẩu hiện tại không đúng!',
+          errors: {
+            password: 'Mật khẩu hiện tại không đúng!',
+          },
+        })
+      }
     }
 
     const deletedMarker = `deleted-${user.id}-${Date.now()}`

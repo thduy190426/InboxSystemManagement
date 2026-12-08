@@ -9,11 +9,13 @@ import { SignalProtocolAddress } from '@privacyresearch/libsignal-protocol-types
 
 export class IndexedDBSignalProtocolStore implements StorageType {
   private store: LocalForage
+  readonly userId: string
 
-  constructor() {
+  constructor(userId?: string) {
+    this.userId = userId ? String(userId) : 'default'
     this.store = localforage.createInstance({
       name: 'InboxSystemE2EE',
-      storeName: 'signal_store'
+      storeName: userId ? `signal_store_${this.userId}` : 'signal_store',
     })
   }
 

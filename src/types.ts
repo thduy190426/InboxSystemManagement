@@ -321,8 +321,8 @@ export type AuthPageProps = {
   isSubmitting?: boolean
   onSubmit: (payload: Record<string, string>) => Promise<void> | void
   onSwitchMode: () => void
-  onGoogleLogin?: (token: string) => Promise<void> | void
-  onFacebookLogin?: (token: string) => Promise<void> | void
+  onGoogleLogin?: (token: string, rememberLogin?: boolean) => Promise<void> | void
+  onFacebookLogin?: (token: string, rememberLogin?: boolean) => Promise<void> | void
 }
 
 export type Story = {

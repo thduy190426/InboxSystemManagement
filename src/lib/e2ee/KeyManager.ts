@@ -6,20 +6,34 @@ import { requestJson } from '../../services/api/apiClient'
 
 export class E2EEKeyManager {
   private store: IndexedDBSignalProtocolStore
-  private initialized: boolean = false
+  private activeUserId: string = 'default'
+  private initializedUserId: string | null = null
 
   constructor() {
     this.store = new IndexedDBSignalProtocolStore()
+  }
+
+  setActiveUser(userId?: string) {
+    const nextUserId = userId ? String(userId) : 'default'
+    if (this.activeUserId === nextUserId) {
+      return
+    }
+    this.activeUserId = nextUserId
+    this.store = new IndexedDBSignalProtocolStore(userId)
+    this.initializedUserId = null
   }
 
   async getStore() {
     return this.store
   }
 
-  async initializeKeysIfNeeded(): Promise<void> {
+  async initializeKeysIfNeeded(userId?: string): Promise<void> {
+    if (userId) {
+      this.setActiveUser(userId)
+    }
     const existingRegistrationId = await this.store.getLocalRegistrationId()
     if (existingRegistrationId !== undefined) {
-      this.initialized = true
+      this.initializedUserId = this.activeUserId
       return
     }
 
@@ -79,11 +93,11 @@ export class E2EEKeyManager {
       body: JSON.stringify(payload)
     })
     
-    this.initialized = true
+    this.initializedUserId = this.activeUserId
   }
 
   isInitialized() {
-    return this.initialized
+    return this.initializedUserId === this.activeUserId
   }
 }
 

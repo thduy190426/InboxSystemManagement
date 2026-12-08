@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
 import {
   getSavedAccounts,
+  isSavedAccountSessionActive,
   removeSavedAccount,
   type SavedAccount,
 } from '../../services/storage/authStorage'
@@ -34,12 +35,14 @@ export function AccountSwitcherMenu({
   const [switchingId, setSwitchingId] = useState<string | number | null>(null)
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
 
   
   useEffect(() => {
     if (isOpen) {
       setSavedAccounts(getSavedAccounts())
       setAccountToDelete(null)
+      window.requestAnimationFrame(() => closeButtonRef.current?.focus())
     }
   }, [isOpen])
 
@@ -167,6 +170,7 @@ export function AccountSwitcherMenu({
           animation: 'accountSwitcherFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
         role="dialog"
+        aria-modal="true"
         aria-label={t('accountSwitcher.title', { defaultValue: 'Chuyển tài khoản' })}
       >
         <div
@@ -200,6 +204,8 @@ export function AccountSwitcherMenu({
             </p>
           </div>
           <button
+            ref={closeButtonRef}
+            aria-label={t('close', { defaultValue: 'Đóng' })}
             onClick={onClose}
             type="button"
             style={{
@@ -358,6 +364,7 @@ export function AccountSwitcherMenu({
 
           {otherAccounts.map((account) => {
             const isDeleting = accountToDelete?.user.id === account.user.id
+            const isSessionActive = isSavedAccountSessionActive(account)
 
             return (
               <div
@@ -388,6 +395,7 @@ export function AccountSwitcherMenu({
                       }
                     } finally {
                       setSwitchingId(null)
+                      setSavedAccounts(getSavedAccounts())
                     }
                   }
                 }}
@@ -447,6 +455,11 @@ export function AccountSwitcherMenu({
                     >
                       {account.user.email}
                     </div>
+                    <span className={`recent-account-session-badge ${isSessionActive ? 'is-active' : 'is-expired'}`}>
+                      {isSessionActive
+                        ? t('accountSwitcher.sessionReady', { defaultValue: 'Phiên sẵn sàng' })
+                        : t('accountSwitcher.sessionExpiredShort', { defaultValue: 'Hết phiên • Cần đăng nhập lại' })}
+                    </span>
                   </div>
                 </div>
 
@@ -457,6 +470,7 @@ export function AccountSwitcherMenu({
                 ) : (
                   <button
                     type="button"
+                    aria-label={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                     onClick={(e) => {
                       e.stopPropagation()
                       setAccountToDelete(account)

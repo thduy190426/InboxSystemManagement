@@ -19,6 +19,8 @@ export type AuthUser = {
   presence: string
   isEmailVerified: boolean
   twoFactorEnabled?: boolean
+  hasPassword?: boolean
+  backupCodesRemaining?: number
   lastSeenAt: string | null
   onlineSince?: string | null
   showActivityStatus: boolean
@@ -34,11 +36,18 @@ export type AuthUser = {
   updatedAt: string
 }
 
+export type AuthConfig = {
+  googleEnabled: boolean
+  facebookEnabled: boolean
+  recaptchaEnabled: boolean
+}
+
 export type AuthResponse = {
   message: string
   user: AuthUser
   wasReactivated?: boolean
   requires2FA?: boolean
+  requiresVerification?: boolean
   tempToken?: string
   session?: {
     refreshToken: string
@@ -67,10 +76,12 @@ export type RegisterPayload = {
   gender?: string
   password: string
   confirmPassword: string
+  recaptchaToken?: string
 }
 
 export type ForgotPasswordPayload = {
   email: string
+  recaptchaToken?: string
 }
 
 export type ForgotPasswordResponse = {
@@ -111,7 +122,21 @@ export type ResendVerificationResponse = {
   verificationCode?: string | null
 }
 
-export class ApiError extends ApiRequestError {}
+export class ApiError extends ApiRequestError {
+  email?: string
+
+  constructor(
+    message: string,
+    status: number,
+    errors?: Record<string, string>,
+    retryAfterSeconds?: number,
+    code?: string,
+    email?: string,
+  ) {
+    super(message, status, errors, retryAfterSeconds, code)
+    this.email = email
+  }
+}
 
 async function requestAuth(path: string, payload: LoginPayload | RegisterPayload) {
   try {
@@ -125,7 +150,7 @@ async function requestAuth(path: string, payload: LoginPayload | RegisterPayload
     )
   } catch (error) {
     if (error instanceof ApiRequestError) {
-      throw new ApiError(error.message, error.status, error.errors)
+      throw new ApiError(error.message, error.status, error.errors, error.retryAfterSeconds, error.code)
     }
 
     throw error
@@ -151,11 +176,15 @@ async function requestAuthJson<T>(
     )
   } catch (error) {
     if (error instanceof ApiRequestError) {
-      throw new ApiError(error.message, error.status, error.errors)
+      throw new ApiError(error.message, error.status, error.errors, error.retryAfterSeconds, error.code)
     }
 
     throw error
   }
+}
+
+export function fetchAuthConfig() {
+  return requestJson<AuthConfig>('/auth/config', { auth: false })
 }
 
 export function login(payload: LoginPayload) {
@@ -220,12 +249,16 @@ export function setup2FA() {
   return requestJson<{success: boolean, secret: string, qrCodeUrl: string}>('/auth/2fa/setup', { auth: true, method: 'POST' })
 }
 
-export function verifySetup2FA(payload: { secret: string, token: string }) {
-  return requestJson<{success: boolean, message: string, backupCodes: string[]}>('/auth/2fa/verify-setup', { auth: true, method: 'POST', body: JSON.stringify(payload) })
+export function verifySetup2FA(payload: { secret?: string, token: string }) {
+  return requestJson<{success: boolean, message: string, backupCodes: string[], backupCodesRemaining?: number}>('/auth/2fa/verify-setup', { auth: true, method: 'POST', body: JSON.stringify(payload) })
 }
 
-export function disable2FA(payload: { token: string, password: string }) {
+export function disable2FA(payload: { token: string, password?: string }) {
   return requestJson<{success: boolean, message: string}>('/auth/2fa/disable', { auth: true, method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function regenerateBackupCodes(payload: { token: string, password?: string }) {
+  return requestJson<{success: boolean, message: string, backupCodes: string[], backupCodesRemaining: number}>('/auth/2fa/backup-codes/regenerate', { auth: true, method: 'POST', body: JSON.stringify(payload) })
 }
 
 export async function verifyAccountSession(token: string): Promise<AuthUser | null> {

@@ -657,6 +657,23 @@ img {
   line-height: 1.45;
 }
 
+.auth-warning-notice {
+  padding: 11px 13px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #fef3c7;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.auth-maintenance-desc {
+  color: rgba(241, 245, 249, 0.85);
+  margin: 0 0 24px;
+  line-height: 1.6;
+}
+
 .auth-reset-code {
   display: flex;
   align-items: center;
@@ -16601,6 +16618,29 @@ html:not(.dark) .recent-account-card:hover {
   transform: scale(1.1);
 }
 
+.recent-account-session-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.recent-account-session-badge.is-active {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.recent-account-session-badge.is-expired {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
 /* ==========================================================================
    Public Profile, Cover, Header, Timeline & Tabs
    ========================================================================== */.sr-only,
@@ -20129,6 +20169,28 @@ html:not(.dark) .auth-card .auth-success {
   background: #ecfdf5 !important;
   border-color: #a7f3d0 !important;
   color: #047857 !important;
+}
+
+html:not(.dark) .auth-card .auth-warning-notice {
+  background: #fffbeb !important;
+  border-color: #fde68a !important;
+  color: #92400e !important;
+}
+
+html:not(.dark) .auth-card .auth-maintenance-desc {
+  color: #475569 !important;
+}
+
+html:not(.dark) .recent-account-session-badge.is-active {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+html:not(.dark) .recent-account-session-badge.is-expired {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
 }
 
 html:not(.dark) .auth-card .auth-reset-code {

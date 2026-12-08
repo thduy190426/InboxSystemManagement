@@ -125,8 +125,8 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [focusedMessageId, setFocusedMessageId] = useState('')
 
   useEffect(() => {
-    keyManager.initializeKeysIfNeeded().catch(console.error)
-  }, [])
+    keyManager.initializeKeysIfNeeded(currentUser?.id).catch(console.error)
+  }, [currentUser?.id])
   const [isSidebarOpen, setIsSidebarOpen] = useState(getInitialSidebarState)
   const [inboxWidth, setInboxWidth] = useState(getInitialInboxWidth)
   const [isResizing, setIsResizing] = useState(false)

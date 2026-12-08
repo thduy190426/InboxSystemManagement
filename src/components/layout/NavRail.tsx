@@ -48,7 +48,7 @@ type NavRailProps = {
   onToggleOpen: () => void
   onLogout: () => void
   onUserChange: (user: AuthUser) => void
-  onSwitchAccount?: (account: SavedAccount) => void
+  onSwitchAccount?: (account: SavedAccount) => Promise<boolean> | void
   onAddAccount?: () => void
 }
 
@@ -197,9 +197,12 @@ export function NavRail({
         currentUser={currentUser}
         anchorEl={avatarButtonRef.current}
         onClose={() => setIsAccountMenuOpen(false)}
-        onSwitchAccount={(account) => {
-          setIsAccountMenuOpen(false)
-          onSwitchAccount?.(account)
+        onSwitchAccount={async (account) => {
+          const result = await onSwitchAccount?.(account)
+          if (result !== false) {
+            setIsAccountMenuOpen(false)
+          }
+          return result !== false
         }}
         onAddAccount={() => {
           setIsAccountMenuOpen(false)

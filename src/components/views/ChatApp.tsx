@@ -25,7 +25,7 @@ type ChatAppProps = {
   onAccountDeleted: () => void
   onLogout: () => void
   onUserChange: (user: AuthUser) => void
-  onSwitchAccount?: (account: SavedAccount) => void
+  onSwitchAccount?: (account: SavedAccount) => Promise<boolean> | void
   onAddAccount?: () => void
   pushToast?: (text: string, tone?: 'info' | 'error') => void
 }

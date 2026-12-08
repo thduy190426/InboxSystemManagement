@@ -37,7 +37,10 @@
     "loginAnotherAccount": "Log into another account",
     "switchedAccountSuccess": "Switched to {{name}} successfully!",
     "switchFailed": "Unable to switch account or session expired. Please log in again!",
-    "noSavedAccounts": "No saved accounts on this device."
+    "noSavedAccounts": "No saved accounts on this device.",
+    "sessionReady": "Session active",
+    "sessionExpiredShort": "Expired • Sign in again",
+    "returnToCurrentSession": "Return to current account"
   },
   "api": {
     "genericError": "Unable to process the request!",
@@ -66,7 +69,8 @@
       "createNewAccount": "Create a new account",
       "forgotPasswordLink": "Forgot password?",
       "twoFactorLabel": "2-Step Verification Code (or backup code)",
-      "twoFactorPlaceholder": "Enter 6-digit code",
+      "twoFactorPlaceholder": "6-digit code or 8-char backup code",
+      "twoFactorHint": "Enter the 6-digit code from your authenticator app or an 8-character backup code.",
       "twoFactorConfirm": "Confirm",
       "twoFactorCancel": "Cancel",
       "maintenanceNotice": "System maintenance is active. Only Administrator accounts can sign in right now.",
@@ -139,11 +143,14 @@
       "otpLabel": "Verification Code (OTP)",
       "otpPlaceholder": "Enter 6-digit code",
       "newPasswordLabel": "New Password",
-      "newPasswordPlaceholder": "New password (min 6 characters)",
+      "newPasswordPlaceholder": "New password (min 8 chars, upper/lower/number/special)",
       "confirmPasswordLabel": "Confirm New Password",
       "confirmPasswordPlaceholder": "Re-enter new password",
       "sending": "Sending...",
       "resendAfter": "Resend in {{seconds}}s",
+      "resendOtpOnly": "Resend OTP code",
+      "changeEmail": "Change email",
+      "stepTwoBadge": "Step 2 / 2 • Confirm OTP",
       "getOtp": "Get OTP",
       "processing": "Processing...",
       "submitBtn": "Reset Password",
@@ -152,6 +159,19 @@
       "errorInvalidEmail": "Invalid email format!",
       "errorMismatch": "Passwords do not match!",
       "errorGeneric": "An error occurred!"
+    },
+    "verifyAccount": {
+      "kicker": "Email Verification",
+      "title": "Activate Account",
+      "subtitle": "Enter your email and 6-digit OTP to verify your account.",
+      "subtitleWithEmail": "Enter the 6-digit OTP sent to {{email}}.",
+      "otpLabel": "Email OTP Code (6 digits)",
+      "devCodeLabel": "OTP Code (Dev):",
+      "resendBtn": "Resend OTP code",
+      "verifying": "Verifying...",
+      "submitBtn": "Verify & Activate",
+      "invalidOtp": "Please enter the full 6-digit OTP!",
+      "errorGeneric": "Email verification failed!"
     }
   },
   "notifications": {
@@ -583,8 +603,24 @@
       "verifySuccess": "2FA successfully enabled!",
       "verifyErr": "Incorrect verification code",
       "disableSuccess": "2FA disabled",
-      "disableErr": "Failed to disable 2FA"
+      "disableErr": "Failed to disable 2FA",
+      "disablePromptOAuth": "Enter your 6-digit 2FA code (or 8-character backup code) to turn off 2-Step Verification.",
+      "disableCodePlaceholder": "6-digit code or 8-char backup code",
+      "backupRemainingText": "Remaining backup codes: {{count}}",
+      "regenerateBtn": "Regenerate backup codes",
+      "regeneratePrompt": "Generate a new set of 8 backup codes (all previous backup codes will be invalidated).",
+      "confirmRegenerateBtn": "Regenerate codes",
+      "regenerateSuccess": "New backup codes generated!",
+      "regenerateErr": "Could not regenerate backup codes!",
+      "manualSecretLabel": "Or enter key manually:",
+      "copySecretBtn": "Copy",
+      "copyAllCodesBtn": "Copy all",
+      "copiedBtn": "Copied",
+      "copiedSuccess": "Copied to clipboard",
+      "copiedErr": "Could not copy automatically"
     },
+    "setInitialPwdTitle": "Set Login Password",
+    "setInitialPwdDesc": "Your OAuth-linked account has no password yet. Set one to enable Email login.",
     "activeSessionsSummary": "{{count}} active",
     "revokedSessionsSummary": "{{count}} revoked",
     "api": {

@@ -459,7 +459,33 @@ async function sendEmailVerificationCode({ email, fullName, code }) {
   }, { kind: 'Xác thực Email', otpCode: code });
 }
 
+async function sendSecurityAlertEmail({ email, fullName, subject, title, description }) {
+  return await sendMailWrapper(
+    {
+      from: getSender(),
+      to: email,
+      subject,
+      text: `${title}: ${description}`,
+      html: `
+        <!DOCTYPE html>
+        <html lang="vi">
+        <body style="margin:0;padding:24px;background:#f3f4f6;font-family:Inter,Arial,sans-serif;color:#111827;">
+          <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;padding:28px;">
+            <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">${escapeHtml(title)}</h2>
+            <p style="margin:0 0 12px;font-size:14px;line-height:22px;color:#374151;">Xin chào <strong>${escapeHtml(fullName || 'bạn')}</strong>,</p>
+            <p style="margin:0 0 16px;font-size:14px;line-height:22px;color:#374151;">${escapeHtml(description)}</p>
+            <p style="margin:0;font-size:12px;line-height:18px;color:#6b7280;">Nếu bạn không thực hiện thao tác này, hãy đổi mật khẩu và kiểm tra các phiên đăng nhập ngay lập tức.</p>
+          </div>
+        </body>
+        </html>
+      `,
+    },
+    { kind: title },
+  );
+}
+
 module.exports = {
   sendEmailVerificationCode,
   sendPasswordResetCode,
+  sendSecurityAlertEmail,
 }

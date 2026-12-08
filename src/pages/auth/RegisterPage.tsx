@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Eye,
   EyeOff,
@@ -11,19 +11,23 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react'
+import ReCAPTCHA from 'react-google-recaptcha'
 import { useTranslation } from 'react-i18next'
 import type { AuthPageProps } from '../../types'
 import registerBg from '../../bg-images/RegisterBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { useTheme } from '../../components/providers/ThemeProvider'
+
+export type RegisterErrors = Partial<
+  Record<'fullName' | 'email' | 'phone' | 'gender' | 'password' | 'confirmPassword', string>
+>
 
 type RegisterPageProps = AuthPageProps & {
   allowRegistration?: boolean
+  recaptchaEnabled?: boolean
+  serverErrors?: RegisterErrors
   pushToast: (text: string, tone?: 'info' | 'error') => void
 }
-
-type RegisterErrors = Partial<
-  Record<'fullName' | 'email' | 'phone' | 'gender' | 'password' | 'confirmPassword', string>
->
 
 const emailPattern = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i
 const fullNamePattern = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u
@@ -117,6 +121,9 @@ function validateRegisterForm(formData: FormData, t: (key: string) => string) {
 
 export function RegisterPage({
   allowRegistration = true,
+  recaptchaEnabled = true,
+  errorMessage,
+  serverErrors,
   isSubmitting = false,
   onSubmit,
   onSwitchMode,
@@ -127,7 +134,25 @@ export function RegisterPage({
   const [fieldErrors, setFieldErrors] = useState<RegisterErrors>({})
   const [isFormFilled, setIsFormFilled] = useState(false)
   const [passwordValue, setPasswordValue] = useState('')
-  const { t } = useTranslation('auth')
+  const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
+  const recaptchaRef = useRef<ReCAPTCHA>(null)
+  const recaptchaSiteKey = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? '').trim()
+  const isRecaptchaEnabled = import.meta.env.VITE_RECAPTCHA_ENABLED === 'true' && recaptchaEnabled && Boolean(recaptchaSiteKey)
+  const { t, i18n } = useTranslation('auth')
+  const { theme } = useTheme()
+
+  useEffect(() => {
+    if (serverErrors && Object.keys(serverErrors).length > 0) {
+      setFieldErrors(serverErrors)
+    }
+  }, [serverErrors])
+
+  useEffect(() => {
+    if (errorMessage && recaptchaRef.current) {
+      recaptchaRef.current.reset()
+      setRecaptchaToken(null)
+    }
+  }, [errorMessage])
 
   const passwordStrengthScore = (() => {
     if (!passwordValue) return 0
@@ -177,6 +202,10 @@ export function RegisterPage({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
+    if (isRecaptchaEnabled && !recaptchaToken) {
+      return
+    }
+
     const validation = validateRegisterForm(new FormData(event.currentTarget), t)
 
     if (Object.keys(validation.errors).length > 0) {
@@ -186,7 +215,10 @@ export function RegisterPage({
     }
 
     setFieldErrors({})
-    onSubmit(validation.data)
+    onSubmit({
+      ...validation.data,
+      ...(recaptchaToken ? { recaptchaToken } : {}),
+    })
   }
 
   return (
@@ -213,9 +245,15 @@ export function RegisterPage({
           <p>{t('register.subtitle')}</p>
         </div>
 
+        {errorMessage ? (
+          <div className="auth-error-notice" role="alert">
+            {errorMessage}
+          </div>
+        ) : null}
+
         {!allowRegistration ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="auth-error-notice" role="status" style={{ background: 'rgba(245, 158, 11, 0.16)', borderColor: 'rgba(251, 191, 36, 0.48)', color: '#fef3c7' }}>
+            <div className="auth-warning-notice" role="status">
               {t('register.disabledByAdmin', { defaultValue: 'Cổng đăng ký tài khoản mới hiện đang tạm đóng bởi Quản trị viên. Vui lòng liên hệ quản trị viên nếu bạn cần cấp tài khoản.' })}
             </div>
             <button className="auth-primary" onClick={onSwitchMode} type="button">
@@ -379,9 +417,22 @@ export function RegisterPage({
             </span>
           </label>
 
+          {isRecaptchaEnabled ? (
+            <div className="auth-recaptcha-wrap">
+              <ReCAPTCHA
+                key={theme}
+                ref={recaptchaRef}
+                sitekey={recaptchaSiteKey}
+                onChange={(token) => setRecaptchaToken(token)}
+                theme={theme}
+                hl={i18n.language}
+              />
+            </div>
+          ) : null}
+
           <button
             className="auth-primary"
-            disabled={isSubmitting || !isFormFilled}
+            disabled={isSubmitting || !isFormFilled || (isRecaptchaEnabled && !recaptchaToken)}
             type="submit"
           >
             <UserPlus size={18} />

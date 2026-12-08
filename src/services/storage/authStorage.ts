@@ -153,6 +153,7 @@ export function switchActiveAccount(userIdOrEmail: string | number): SavedAccoun
     return null
   }
 
+  clearStorage(window.sessionStorage)
   window.localStorage.setItem(AUTH_USER_KEY, JSON.stringify(target.user))
   window.localStorage.setItem(REFRESH_TOKEN_KEY, target.refreshToken)
   window.localStorage.setItem(REFRESH_TOKEN_EXPIRES_AT_KEY, target.expiresAt || '')
@@ -162,6 +163,13 @@ export function switchActiveAccount(userIdOrEmail: string | number): SavedAccoun
   window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts))
 
   return target
+}
+
+export function isCurrentSessionRemembered(): boolean {
+  return Boolean(
+    window.localStorage.getItem(AUTH_USER_KEY) &&
+      window.localStorage.getItem(REFRESH_TOKEN_KEY),
+  )
 }
 
 export function storeAuthSession(response: AuthResponse, rememberLogin: boolean) {
@@ -178,18 +186,20 @@ export function storeAuthSession(response: AuthResponse, rememberLogin: boolean)
     if (rememberLogin) {
       saveAccountSession(response.user, response.session)
     } else {
-      saveAccountSession(response.user, { refreshToken: '', expiresAt: '' })
+      // Do not keep or add non-remembered accounts on shared devices
+      removeSavedAccount(response.user.id)
     }
   }
 }
 
 export function updateStoredAuthUser(user: AuthUser) {
-  const storage = window.localStorage.getItem(AUTH_USER_KEY)
-    ? window.localStorage
-    : window.sessionStorage
+  const isRemembered = isCurrentSessionRemembered()
+  const storage = isRemembered ? window.localStorage : window.sessionStorage
 
   storage.setItem(AUTH_USER_KEY, JSON.stringify(user))
-  saveAccountSession(user)
+  if (isRemembered) {
+    saveAccountSession(user)
+  }
 }
 
 export function clearStoredAuthSession() {
