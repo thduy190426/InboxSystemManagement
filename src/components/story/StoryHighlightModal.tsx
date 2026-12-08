@@ -1,21 +1,32 @@
 import { useState, useEffect } from 'react'
-import { X, Sparkles, Check, Image as ImageIcon, Loader2 } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { X, Sparkles, Check, Image as ImageIcon, Loader2, Play } from 'lucide-react'
 import { storyApi } from '../../services/api/storyApi'
-import type { Story } from '../../types'
+import type { Story, StoryHighlightSummary } from '../../types'
 import { useTranslation } from 'react-i18next'
 
 interface StoryHighlightModalProps {
   isOpen: boolean
   onClose: () => void
   onSuccess: () => void
+  editingHighlight?: StoryHighlightSummary | null
+  initialStoryIds?: string[]
+}
+
+function isVideoCoverUrl(url?: string | null): boolean {
+  if (!url) return false
+  return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)
 }
 
 export function StoryHighlightModal({
   isOpen,
   onClose,
   onSuccess,
+  editingHighlight = null,
+  initialStoryIds,
 }: StoryHighlightModalProps) {
   const { t } = useTranslation('story')
+  const isEditMode = Boolean(editingHighlight)
   const [title, setTitle] = useState('')
   const [selectedStoryIds, setSelectedStoryIds] = useState<string[]>([])
   const [selectedCoverUrl, setSelectedCoverUrl] = useState<string | null>(null)
@@ -35,16 +46,22 @@ export function StoryHighlightModal({
 
   useEffect(() => {
     if (!isOpen) return
-    setTitle('')
-    setSelectedStoryIds([])
-    setSelectedCoverUrl(null)
+    setTitle(editingHighlight?.title || '')
+    setSelectedStoryIds(initialStoryIds || [])
+    setSelectedCoverUrl(editingHighlight?.cover_url || null)
     setErrorMsg(null)
     setIsLoading(true)
 
-    storyApi.getStoryArchive()
+    storyApi.getStoryArchive({ limit: 100 })
       .then(res => {
-        if (res.success && res.data) {
+        if (res.success && Array.isArray(res.data)) {
           setArchiveStories(res.data)
+          if (!editingHighlight && initialStoryIds && initialStoryIds.length > 0) {
+            const firstMatch = res.data.find(s => initialStoryIds.includes(s.id))
+            if (firstMatch?.media_url) {
+              setSelectedCoverUrl(prev => prev || firstMatch.media_url)
+            }
+          }
         }
       })
       .catch(err => {
@@ -54,9 +71,9 @@ export function StoryHighlightModal({
       .finally(() => {
         setIsLoading(false)
       })
-  }, [isOpen])
+  }, [isOpen, editingHighlight, initialStoryIds, t])
 
-  if (!isOpen) return null
+  if (!isOpen || typeof document === 'undefined') return null
 
   const handleToggleStory = (story: Story) => {
     const isSelected = selectedStoryIds.includes(story.id)
@@ -64,13 +81,14 @@ export function StoryHighlightModal({
       const next = selectedStoryIds.filter(id => id !== story.id)
       setSelectedStoryIds(next)
       if (selectedCoverUrl === story.media_url) {
-        const remainingStory = archiveStories.find(s => next.includes(s.id))
-        setSelectedCoverUrl(remainingStory ? remainingStory.media_url : null)
+        const remainingImage = archiveStories.find(s => next.includes(s.id) && s.media_type === 'image')
+        const remainingAny = archiveStories.find(s => next.includes(s.id))
+        setSelectedCoverUrl(remainingImage?.media_url || remainingAny?.media_url || null)
       }
     } else {
       const next = [...selectedStoryIds, story.id]
       setSelectedStoryIds(next)
-      if (!selectedCoverUrl) {
+      if (!selectedCoverUrl || (isVideoCoverUrl(selectedCoverUrl) && story.media_type === 'image')) {
         setSelectedCoverUrl(story.media_url || null)
       }
     }
@@ -85,21 +103,34 @@ export function StoryHighlightModal({
     setErrorMsg(null)
 
     try {
-      const res = await storyApi.createHighlight({
-        title: cleanTitle,
-        coverUrl: selectedCoverUrl || undefined,
-        storyIds: selectedStoryIds,
-      })
-
-      if (res.success) {
-        onSuccess()
-        onClose()
+      if (isEditMode && editingHighlight) {
+        const res = await storyApi.updateHighlight(editingHighlight.id, {
+          title: cleanTitle,
+          coverUrl: selectedCoverUrl,
+          storyIds: selectedStoryIds,
+        })
+        if (res.success) {
+          onSuccess()
+          onClose()
+        } else {
+          setErrorMsg((res as any).message || t('updateHighlightError', { defaultValue: 'Không thể cập nhật Tin nổi bật.' }))
+        }
       } else {
-        setErrorMsg((res as any).message || 'Không thể tạo Tin nổi bật.')
+        const res = await storyApi.createHighlight({
+          title: cleanTitle,
+          coverUrl: selectedCoverUrl || undefined,
+          storyIds: selectedStoryIds,
+        })
+        if (res.success) {
+          onSuccess()
+          onClose()
+        } else {
+          setErrorMsg((res as any).message || t('createHighlightError', { defaultValue: 'Không thể tạo Tin nổi bật.' }))
+        }
       }
     } catch (err: any) {
-      console.warn('[StoryHighlightModal] Create error:', err)
-      setErrorMsg(err.message || 'Lỗi kết nối khi tạo Tin nổi bật.')
+      console.warn('[StoryHighlightModal] Save error:', err)
+      setErrorMsg(err.message || t('saveHighlightNetworkError', { defaultValue: 'Lỗi kết nối khi lưu Tin nổi bật.' }))
     } finally {
       setIsSubmitting(false)
     }
@@ -114,7 +145,9 @@ export function StoryHighlightModal({
     }
   }
 
-  return (
+  const coverIsVideo = isVideoCoverUrl(selectedCoverUrl)
+
+  return createPortal(
     <div className="story-highlight-modal-backdrop" onClick={onClose}>
       <div
         className="story-highlight-modal-dialog"
@@ -127,7 +160,9 @@ export function StoryHighlightModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Sparkles size={18} color="#ec4899" />
             <h3 id="highlight-modal-title">
-              {t('createHighlightTitle', { defaultValue: 'Tạo Tin Nổi Bật Mới' })}
+              {isEditMode
+                ? t('editHighlightTitle', { defaultValue: 'Chỉnh sửa Tin Nổi Bật' })
+                : t('createHighlightTitle', { defaultValue: 'Tạo Tin Nổi Bật Mới' })}
             </h3>
           </div>
           <button
@@ -155,16 +190,26 @@ export function StoryHighlightModal({
                   width: '56px',
                   height: '56px',
                   borderRadius: '50%',
-                  background: selectedCoverUrl ? `url(${selectedCoverUrl}) center / cover no-repeat` : 'var(--surface-soft)',
+                  background: !coverIsVideo && selectedCoverUrl ? `url(${selectedCoverUrl}) center / cover no-repeat` : 'var(--surface-soft)',
                   border: '2px solid var(--line)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexShrink: 0,
                   overflow: 'hidden',
+                  position: 'relative',
                 }}
               >
-                {!selectedCoverUrl && <ImageIcon size={22} color="var(--muted)" />}
+                {coverIsVideo && selectedCoverUrl ? (
+                  <video
+                    src={selectedCoverUrl}
+                    muted
+                    playsInline
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : !selectedCoverUrl ? (
+                  <ImageIcon size={22} color="var(--muted)" />
+                ) : null}
               </div>
 
               <div style={{ flex: 1 }}>
@@ -196,7 +241,7 @@ export function StoryHighlightModal({
 
               {isLoading ? (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '36px', gap: '8px', color: 'var(--muted)' }}>
-                  <Loader2 size={20} className="story-spinner" />
+                  <Loader2 size={20} className="animate-spin" />
                   <span>{t('loadingArchive', { defaultValue: 'Đang tải tin lưu trữ...' })}</span>
                 </div>
               ) : archiveStories.length === 0 ? (
@@ -207,6 +252,7 @@ export function StoryHighlightModal({
                 <div className="story-archive-picker-grid">
                   {archiveStories.map(story => {
                     const isSelected = selectedStoryIds.includes(story.id)
+                    const isCover = selectedCoverUrl === story.media_url
                     const thumb = story.media_url
                     return (
                       <div
@@ -215,12 +261,31 @@ export function StoryHighlightModal({
                         onClick={() => handleToggleStory(story)}
                       >
                         {story.media_type === 'video' ? (
-                          <video
-                            src={story.media_url}
-                            className="story-archive-thumb"
-                            muted
-                            playsInline
-                          />
+                          <>
+                            <video
+                              src={story.media_url}
+                              className="story-archive-thumb"
+                              muted
+                              playsInline
+                            />
+                            <span
+                              style={{
+                                position: 'absolute',
+                                top: '6px',
+                                left: '6px',
+                                background: 'rgba(0,0,0,0.6)',
+                                color: '#fff',
+                                borderRadius: '999px',
+                                width: '20px',
+                                height: '20px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Play size={10} fill="#fff" />
+                            </span>
+                          </>
                         ) : thumb ? (
                           <img
                             src={thumb}
@@ -242,13 +307,28 @@ export function StoryHighlightModal({
                               textAlign: 'center',
                             }}
                           >
-                            {story.text_content ? story.text_content.slice(0, 30) : 'Story'}
+                            Story
                           </div>
                         )}
 
                         <div className="story-archive-check">
                           <Check size={14} />
                         </div>
+
+                        {isSelected && thumb && (
+                          <button
+                            type="button"
+                            className={`story-cover-pill ${isCover ? 'is-cover' : ''}`}
+                            onClick={e => {
+                              e.stopPropagation()
+                              setSelectedCoverUrl(thumb)
+                            }}
+                          >
+                            {isCover
+                              ? t('highlightCoverBadge', { defaultValue: 'Ảnh bìa' })
+                              : t('setAsCover', { defaultValue: 'Đặt bìa' })}
+                          </button>
+                        )}
 
                         <span className="story-archive-date">
                           {formatDate(story.created_at)}
@@ -276,12 +356,17 @@ export function StoryHighlightModal({
               disabled={isSubmitting || !title.trim() || selectedStoryIds.length === 0}
               style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
             >
-              {isSubmitting && <Loader2 size={15} className="story-spinner" />}
-              <span>{t('createHighlightAction', { defaultValue: 'Tạo Tin Nổi Bật' })}</span>
+              {isSubmitting && <Loader2 size={15} className="animate-spin" />}
+              <span>
+                {isEditMode
+                  ? t('saveHighlightAction', { defaultValue: 'Lưu thay đổi' })
+                  : t('createHighlightAction', { defaultValue: 'Tạo Tin Nổi Bật' })}
+              </span>
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -348,7 +348,7 @@ export function ProfileHeader({
       <div className="profile-highlights-wrapper">
         <div className="profile-highlights-label">
           <Bookmark size={13} />
-          <span>{t('highlightsTitle', { defaultValue: 'Tin nổi bật' })}</span>
+          <span>{t('storyHighlights', { defaultValue: 'Tin nổi bật' })}</span>
         </div>
         <StoryHighlightBar
           isOwnProfile={isOwnProfile}

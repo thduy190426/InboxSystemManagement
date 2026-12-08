@@ -27,6 +27,7 @@ export type Message = {
   senderId?: number
   isE2ee?: boolean
   e2eeType?: number
+  metadata?: Record<string, any> | null
 }
 
 export type MessageReply = {
@@ -390,7 +391,7 @@ export type PollStats = {
 }
 
 export type SliderStats = {
-  average: number
+  average: number | null
   myValue: number | null
   total: number
 }

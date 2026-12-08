@@ -10,9 +10,10 @@ export interface StoryOverlayItem {
   color?: string
   bgColor?: string
   font?: string
-  x: number 
-  y: number 
+  x: number
+  y: number
   scale?: number
+  rotation?: number
   
   pollData?: {
     question: string
@@ -46,32 +47,34 @@ const QUICK_LOCATIONS = ['Hà Nội', 'TP. Hồ Chí Minh', 'Đà Nẵng', 'Đà
 const QUICK_HASHTAGS = ['#weekend', '#travel', '#chill', '#foodie', '#vibe', '#daily']
 const SLIDER_EMOJIS = ['😍', '🔥', '❤️', '👏', '🥳', '🥺', '☕', '🌟']
 
+function toLocalDateTimeInputValue(date: Date): string {
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPickerProps) {
   const { t } = useTranslation('story')
   const [activeTab, setActiveTab] = useState<'emoji' | 'poll' | 'slider' | 'countdown' | 'location' | 'hashtag' | 'mention'>('emoji')
 
-  
   const [locationInput, setLocationInput] = useState('')
   const [hashtagInput, setHashtagInput] = useState('')
   const [mentionInput, setMentionInput] = useState('')
 
-  
   const [pollQuestion, setPollQuestion] = useState('')
-  const [pollOptA, setPollOptA] = useState('Có')
-  const [pollOptB, setPollOptB] = useState('Không')
+  const [pollOptA, setPollOptA] = useState(() => t('pollDefaultYes', { defaultValue: 'Có' }))
+  const [pollOptB, setPollOptB] = useState(() => t('pollDefaultNo', { defaultValue: 'Không' }))
 
-  
   const [sliderQuestion, setSliderQuestion] = useState('')
   const [selectedSliderEmoji, setSelectedSliderEmoji] = useState('😍')
 
-  
   const [countdownTitle, setCountdownTitle] = useState('')
   const [countdownTarget, setCountdownTarget] = useState(() => {
     const d = new Date()
     d.setDate(d.getDate() + 1)
     d.setMinutes(0, 0, 0)
-    return d.toISOString().slice(0, 16)
+    return toLocalDateTimeInputValue(d)
   })
+  const minCountdownValue = toLocalDateTimeInputValue(new Date())
 
   const handlePickEmoji = (emoji: string) => {
     onAddOverlay({
@@ -90,8 +93,11 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
       id: `overlay-poll-${Date.now()}`,
       type: 'poll',
       pollData: {
-        question: pollQuestion.trim() || 'Bạn nghĩ thế nào?',
-        options: [pollOptA.trim() || 'Có', pollOptB.trim() || 'Không'],
+        question: pollQuestion.trim() || t('pollDefaultQuestion', { defaultValue: 'Bạn nghĩ thế nào?' }),
+        options: [
+          pollOptA.trim() || t('pollDefaultYes', { defaultValue: 'Có' }),
+          pollOptB.trim() || t('pollDefaultNo', { defaultValue: 'Không' }),
+        ],
       },
       x: 50,
       y: 45,
@@ -105,7 +111,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
       id: `overlay-slider-${Date.now()}`,
       type: 'slider',
       sliderData: {
-        question: sliderQuestion.trim() || 'Mức độ yêu thích?',
+        question: sliderQuestion.trim() || t('sliderDefaultQuestion', { defaultValue: 'Mức độ yêu thích?' }),
         emoji: selectedSliderEmoji,
       },
       x: 50,
@@ -116,12 +122,16 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
   }
 
   const handleAddCountdown = () => {
+    const parsedDate = countdownTarget ? new Date(countdownTarget) : null
+    if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+      return
+    }
     onAddOverlay({
       id: `overlay-countdown-${Date.now()}`,
       type: 'countdown',
       countdownData: {
-        title: countdownTitle.trim() || 'Sự kiện sắp tới 🎉',
-        targetDate: new Date(countdownTarget).toISOString(),
+        title: countdownTitle.trim() || t('countdownDefaultTitle', { defaultValue: 'Sự kiện sắp tới' }),
+        targetDate: parsedDate.toISOString(),
       },
       x: 50,
       y: 45,
@@ -197,49 +207,49 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
           className={`story-sticker-tab-btn ${activeTab === 'emoji' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('emoji')}
         >
-          Emoji
+          {t('stickerTabEmoji', { defaultValue: 'Emoji' })}
         </button>
         <button
           type="button"
           className={`story-sticker-tab-btn ${activeTab === 'poll' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('poll')}
         >
-          Bình chọn
+          {t('stickerTabPoll', { defaultValue: 'Bình chọn' })}
         </button>
         <button
           type="button"
           className={`story-sticker-tab-btn ${activeTab === 'slider' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('slider')}
         >
-          Cảm xúc
+          {t('stickerTabSlider', { defaultValue: 'Cảm xúc' })}
         </button>
         <button
           type="button"
           className={`story-sticker-tab-btn ${activeTab === 'countdown' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('countdown')}
         >
-          Đếm ngược
+          {t('stickerTabCountdown', { defaultValue: 'Đếm ngược' })}
         </button>
         <button
           type="button"
           className={`story-sticker-tab-btn ${activeTab === 'location' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('location')}
         >
-          Vị trí
+          {t('stickerTabLocation', { defaultValue: 'Vị trí' })}
         </button>
         <button
           type="button"
           className={`story-sticker-tab-btn ${activeTab === 'hashtag' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('hashtag')}
         >
-          Hashtag
+          {t('stickerTabHashtag', { defaultValue: 'Hashtag' })}
         </button>
         <button
           type="button"
           className={`story-sticker-tab-btn ${activeTab === 'mention' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('mention')}
         >
-          Nhắc tên
+          {t('stickerTabMention', { defaultValue: 'Nhắc tên' })}
         </button>
       </div>
 
@@ -391,6 +401,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             <input
               type="datetime-local"
               className="cp-input"
+              min={minCountdownValue}
               value={countdownTarget}
               onChange={e => setCountdownTarget(e.target.value)}
               style={{ colorScheme: 'dark' }}
@@ -402,6 +413,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             className="cp-btn cp-btn--primary"
             style={{ marginTop: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
             onClick={handleAddCountdown}
+            disabled={!countdownTarget}
           >
             <Hourglass size={16} />
             <span>Thêm Đồng Hồ Đếm Ngược</span>

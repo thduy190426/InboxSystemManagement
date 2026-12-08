@@ -13,6 +13,10 @@ import {
   Star,
   Lock,
   ChevronDown,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+  RotateCw,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { StoryFilterSelector, STORY_FILTERS } from './StoryFilterSelector'
@@ -74,34 +78,49 @@ export function StoryStudioEditor({
   const [selectedFilter, setSelectedFilter] = useState('normal')
   const [selectedMusic, setSelectedMusic] = useState<StoryMusicTrack | null>(null)
   const [overlays, setOverlays] = useState<StoryOverlayItem[]>([])
+  const [undoStack, setUndoStack] = useState<StoryOverlayItem[][]>([])
   const [activeOverlayId, setActiveOverlayId] = useState<string | null>(null)
   const [privacy, setPrivacy] = useState<'public' | 'friends' | 'close_friends' | 'only_me'>(initialPrivacy)
   const [showPrivacyDropdown, setShowPrivacyDropdown] = useState(false)
 
-  
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'text' | 'stickers' | 'music' | 'filters' | 'preview'>('none')
 
-  
   const [textDraft, setTextDraft] = useState('')
   const [textColor, setTextColor] = useState('#ffffff')
   const [textBgStyle, setTextBgStyle] = useState<'none' | 'box' | 'solid'>('box')
   const [textFont, setTextFont] = useState('modern')
   const [editingOverlayId, setEditingOverlayId] = useState<string | null>(null)
 
-  
   const canvasRef = useRef<HTMLDivElement>(null)
   const [draggingOverlayId, setDraggingOverlayId] = useState<string | null>(null)
   const [isOverTrash, setIsOverTrash] = useState(false)
   const dragStartPosRef = useRef<{ clientX: number; clientY: number; itemX: number; itemY: number } | null>(null)
-
-  
+  const dragMovedRef = useRef(false)
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null)
+  const selectedMusicUrlRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    setPrivacy(initialPrivacy)
+  }, [initialPrivacy])
+
+  useEffect(() => {
+    const prevUrl = selectedMusicUrlRef.current
+    const nextUrl = selectedMusic?.url || null
+    if (prevUrl && prevUrl !== nextUrl && prevUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(prevUrl)
+    }
+    selectedMusicUrlRef.current = nextUrl
+  }, [selectedMusic?.url])
 
   useEffect(() => {
     const url = URL.createObjectURL(mediaFile)
     setMediaUrl(url)
     return () => {
       URL.revokeObjectURL(url)
+      if (selectedMusicUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(selectedMusicUrlRef.current)
+        selectedMusicUrlRef.current = null
+      }
       if (audioPreviewRef.current) {
         audioPreviewRef.current.pause()
         audioPreviewRef.current.src = ''
@@ -109,12 +128,12 @@ export function StoryStudioEditor({
     }
   }, [mediaFile])
 
-  
   useEffect(() => {
     if (activeDrawer === 'preview' && selectedMusic) {
       if (!audioPreviewRef.current) {
         audioPreviewRef.current = new Audio()
       }
+      audioPreviewRef.current.loop = true
       audioPreviewRef.current.src = selectedMusic.url
       audioPreviewRef.current.play().catch(e => console.warn('Preview audio play error:', e))
     } else if (audioPreviewRef.current) {
@@ -122,12 +141,25 @@ export function StoryStudioEditor({
     }
   }, [activeDrawer, selectedMusic])
 
-  
+  const pushUndoSnapshot = (snapshot: StoryOverlayItem[]) => {
+    setUndoStack(prev => [...prev.slice(-14), snapshot])
+  }
+
+  const handleUndo = () => {
+    setUndoStack(prev => {
+      if (prev.length === 0) return prev
+      const previous = prev[prev.length - 1]
+      setOverlays(previous)
+      setActiveOverlayId(null)
+      return prev.slice(0, -1)
+    })
+  }
+
   const currentFilterClass =
     STORY_FILTERS.find(f => f.id === selectedFilter)?.className || 'story-filter-normal'
 
-  
   const handleAddOverlay = (newItem: StoryOverlayItem) => {
+    pushUndoSnapshot(overlays)
     setOverlays(prev => [...prev, newItem])
     setActiveOverlayId(newItem.id)
   }
@@ -155,12 +187,14 @@ export function StoryStudioEditor({
     const trimmed = textDraft.trim()
     if (!trimmed) {
       if (editingOverlayId) {
+        pushUndoSnapshot(overlays)
         setOverlays(prev => prev.filter(item => item.id !== editingOverlayId))
       }
       setActiveDrawer('none')
       return
     }
 
+    pushUndoSnapshot(overlays)
     if (editingOverlayId) {
       setOverlays(prev =>
         prev.map(item =>
@@ -195,27 +229,51 @@ export function StoryStudioEditor({
 
   
   const handleDeleteOverlay = (id: string) => {
+    pushUndoSnapshot(overlays)
     setOverlays(prev => prev.filter(item => item.id !== id))
     if (activeOverlayId === id) setActiveOverlayId(null)
   }
 
-  
+  const handleAdjustOverlay = (id: string, delta: { scaleDelta?: number; rotateDelta?: number }) => {
+    pushUndoSnapshot(overlays)
+    setOverlays(prev =>
+      prev.map(item => {
+        if (item.id !== id) return item
+        const nextScale = Math.max(0.5, Math.min(2.2, Number(((item.scale ?? 1) + (delta.scaleDelta ?? 0)).toFixed(2))))
+        const nextRot = ((item.rotation ?? 0) + (delta.rotateDelta ?? 0)) % 360
+        return { ...item, scale: nextScale, rotation: nextRot }
+      }),
+    )
+  }
+
   const handlePointerDown = (e: React.PointerEvent, item: StoryOverlayItem) => {
     e.stopPropagation()
     setActiveOverlayId(item.id)
     setDraggingOverlayId(item.id)
+    dragMovedRef.current = false
     dragStartPosRef.current = {
       clientX: e.clientX,
       clientY: e.clientY,
       itemX: item.x,
       itemY: item.y,
     }
-    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+    try {
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    } catch {
+      // ignore if synthetic pointer
+    }
   }
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!draggingOverlayId || !dragStartPosRef.current || !canvasRef.current) return
     const rect = canvasRef.current.getBoundingClientRect()
+    const pxDist = Math.hypot(
+      e.clientX - dragStartPosRef.current.clientX,
+      e.clientY - dragStartPosRef.current.clientY,
+    )
+    if (pxDist > 4) {
+      dragMovedRef.current = true
+    }
 
     const deltaX = ((e.clientX - dragStartPosRef.current.clientX) / rect.width) * 100
     const deltaY = ((e.clientY - dragStartPosRef.current.clientY) / rect.height) * 100
@@ -227,7 +285,6 @@ export function StoryStudioEditor({
       prev.map(item => (item.id === draggingOverlayId ? { ...item, x: newX, y: newY } : item))
     )
 
-    
     setIsOverTrash(newY > 82)
   }
 
@@ -329,9 +386,21 @@ export function StoryStudioEditor({
 
             <button
               type="button"
+              className="story-studio-tool-btn"
+              onClick={handleUndo}
+              disabled={undoStack.length === 0}
+              title={t('undo', { defaultValue: 'Hoàn tác' })}
+              aria-label={t('undo', { defaultValue: 'Hoàn tác' })}
+            >
+              <Undo2 size={18} />
+            </button>
+
+            <button
+              type="button"
               className={`story-studio-tool-btn ${activeDrawer === 'preview' ? 'is-active' : ''}`}
               onClick={() => setActiveDrawer(d => (d === 'preview' ? 'none' : 'preview'))}
-              title="Xem trước Story"
+              title={t('previewStory', { defaultValue: 'Xem trước Story' })}
+              aria-label={t('previewStory', { defaultValue: 'Xem trước Story' })}
             >
               <Eye size={18} />
             </button>
@@ -343,6 +412,7 @@ export function StoryStudioEditor({
           className="story-studio-canvas-area"
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           onClick={() => setActiveOverlayId(null)}
         >
           {isVideo ? (
@@ -365,12 +435,17 @@ export function StoryStudioEditor({
           {selectedMusic && (
             <div className="story-viewer-music-badge">
               <div className="story-spinning-disc" />
-              <span>{selectedMusic.title}</span>
+              <span>
+                {selectedMusic.title}
+                {selectedMusic.artist ? ` · ${selectedMusic.artist}` : ''}
+              </span>
             </div>
           )}
 
           {overlays.map(item => {
             const isSelected = activeOverlayId === item.id
+            const scale = item.scale ?? 1
+            const rotation = item.rotation ?? 0
 
             return (
               <div
@@ -379,10 +454,15 @@ export function StoryStudioEditor({
                 style={{
                   left: `${item.x}%`,
                   top: `${item.y}%`,
+                  transform: `translate(-50%, -50%) scale(${scale}) rotate(${rotation}deg)`,
                 }}
                 onPointerDown={e => handlePointerDown(e, item)}
                 onClick={e => {
                   e.stopPropagation()
+                  if (dragMovedRef.current) {
+                    dragMovedRef.current = false
+                    return
+                  }
                   if (item.type === 'text') {
                     handleOpenTextEditor(item)
                   }
@@ -429,11 +509,57 @@ export function StoryStudioEditor({
                 )}
 
                 {item.type === 'countdown' && item.countdownData && (
-                  <InteractiveCountdownWidget countdownData={item.countdownData} />
+                  <InteractiveCountdownWidget countdownData={item.countdownData} isStudioPreview={true} />
                 )}
               </div>
             )
           })}
+
+          {activeOverlayId && !draggingOverlayId && activeDrawer === 'none' && (
+            <div
+              className="story-overlay-transform-bar"
+              onClick={e => e.stopPropagation()}
+              onPointerDown={e => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="story-studio-tool-btn"
+                onClick={() => handleAdjustOverlay(activeOverlayId, { scaleDelta: -0.15 })}
+                title={t('zoomOut', { defaultValue: 'Thu nhỏ' })}
+                aria-label={t('zoomOut', { defaultValue: 'Thu nhỏ' })}
+              >
+                <ZoomOut size={15} />
+              </button>
+              <button
+                type="button"
+                className="story-studio-tool-btn"
+                onClick={() => handleAdjustOverlay(activeOverlayId, { scaleDelta: 0.15 })}
+                title={t('zoomIn', { defaultValue: 'Phóng to' })}
+                aria-label={t('zoomIn', { defaultValue: 'Phóng to' })}
+              >
+                <ZoomIn size={15} />
+              </button>
+              <button
+                type="button"
+                className="story-studio-tool-btn"
+                onClick={() => handleAdjustOverlay(activeOverlayId, { rotateDelta: 15 })}
+                title={t('rotate', { defaultValue: 'Xoay' })}
+                aria-label={t('rotate', { defaultValue: 'Xoay' })}
+              >
+                <RotateCw size={15} />
+              </button>
+              <button
+                type="button"
+                className="story-studio-tool-btn"
+                style={{ color: '#f87171' }}
+                onClick={() => handleDeleteOverlay(activeOverlayId)}
+                title={t('deleteOverlay', { defaultValue: 'Xóa nhãn dán' })}
+                aria-label={t('deleteOverlay', { defaultValue: 'Xóa nhãn dán' })}
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          )}
 
           {draggingOverlayId && (
             <div className={`story-studio-trash-zone ${isOverTrash ? 'is-hovering' : ''}`}>
@@ -448,6 +574,7 @@ export function StoryStudioEditor({
               selectedFilter={selectedFilter}
               onSelectFilter={setSelectedFilter}
               previewUrl={mediaUrl}
+              isVideo={isVideo}
             />
           </div>
         )}
@@ -509,12 +636,19 @@ export function StoryStudioEditor({
             <textarea
               className={`story-text-editor-input story-font-${textFont}`}
               style={{
-                color: textColor,
-                background: textBgStyle === 'solid' ? textColor : textBgStyle === 'box' ? 'rgba(0,0,0,0.6)' : 'transparent',
+                color: textBgStyle === 'solid' ? (textColor === '#000000' ? '#ffffff' : '#000000') : textColor,
+                background:
+                  textBgStyle === 'solid'
+                    ? textColor
+                    : textBgStyle === 'box'
+                      ? textColor === '#000000'
+                        ? 'rgba(255,255,255,0.75)'
+                        : 'rgba(0,0,0,0.65)'
+                      : 'transparent',
                 borderRadius: '16px',
                 padding: '12px 18px',
               }}
-              placeholder="Nhập nội dung văn bản..."
+              placeholder={t('textEditorPlaceholder', { defaultValue: 'Nhập nội dung văn bản...' })}
               value={textDraft}
               onChange={e => setTextDraft(e.target.value)}
               autoFocus
@@ -558,62 +692,49 @@ export function StoryStudioEditor({
               {privacy === 'only_me' && <Lock size={15} color="#94a3b8" />}
               <span>
                 {privacy === 'public'
-                  ? 'Công khai'
+                  ? t('privacyPublic', { defaultValue: 'Công khai' })
                   : privacy === 'friends'
-                  ? 'Bạn bè'
+                  ? t('privacyFriends', { defaultValue: 'Bạn bè' })
                   : privacy === 'close_friends'
-                  ? 'Bạn thân'
-                  : 'Chỉ mình tôi'}
+                  ? t('privacyCloseFriends', { defaultValue: 'Bạn thân' })
+                  : t('privacyOnlyMe', { defaultValue: 'Chỉ mình tôi' })}
               </span>
               <ChevronDown size={14} />
             </button>
 
             {showPrivacyDropdown && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: '48px',
-                  left: 0,
-                  backgroundColor: '#1e293b',
-                  borderRadius: '14px',
-                  boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  zIndex: 50,
-                  width: '180px',
-                  overflow: 'hidden',
-                }}
-              >
+              <div className="story-privacy-dropdown" role="menu">
                 <button
                   type="button"
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', width: '100%', background: 'none', border: 'none', color: '#fff', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left' }}
+                  className={`story-privacy-option ${privacy === 'public' ? 'is-active' : ''}`}
                   onClick={() => { setPrivacy('public'); setShowPrivacyDropdown(false) }}
                 >
                   <Globe size={16} color="#3b82f6" />
-                  <span>Công khai</span>
+                  <span>{t('privacyPublic', { defaultValue: 'Công khai' })}</span>
                 </button>
                 <button
                   type="button"
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', width: '100%', background: 'none', border: 'none', color: '#fff', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left' }}
+                  className={`story-privacy-option ${privacy === 'friends' ? 'is-active' : ''}`}
                   onClick={() => { setPrivacy('friends'); setShowPrivacyDropdown(false) }}
                 >
                   <Users size={16} color="#10b981" />
-                  <span>Bạn bè</span>
+                  <span>{t('privacyFriends', { defaultValue: 'Bạn bè' })}</span>
                 </button>
                 <button
                   type="button"
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', width: '100%', background: 'none', border: 'none', color: '#fff', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left' }}
+                  className={`story-privacy-option ${privacy === 'close_friends' ? 'is-active' : ''}`}
                   onClick={() => { setPrivacy('close_friends'); setShowPrivacyDropdown(false) }}
                 >
                   <Star size={16} color="#10b981" fill="#10b981" />
-                  <span>Bạn thân (viền xanh)</span>
+                  <span>{t('privacyCloseFriends', { defaultValue: 'Bạn thân' })}</span>
                 </button>
                 <button
                   type="button"
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', width: '100%', background: 'none', border: 'none', color: '#fff', fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left' }}
+                  className={`story-privacy-option ${privacy === 'only_me' ? 'is-active' : ''}`}
                   onClick={() => { setPrivacy('only_me'); setShowPrivacyDropdown(false) }}
                 >
                   <Lock size={16} color="#94a3b8" />
-                  <span>Chỉ mình tôi</span>
+                  <span>{t('privacyOnlyMe', { defaultValue: 'Chỉ mình tôi' })}</span>
                 </button>
               </div>
             )}

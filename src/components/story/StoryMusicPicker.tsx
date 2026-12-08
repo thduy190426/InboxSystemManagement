@@ -7,6 +7,7 @@ export interface StoryMusicTrack {
   title: string
   artist: string
   url: string
+  file?: File
 }
 
 export const DEFAULT_MUSIC_TRACKS: StoryMusicTrack[] = [
@@ -56,8 +57,15 @@ export function StoryMusicPicker({
   const { t } = useTranslation('story')
   const [playingTrackId, setPlayingTrackId] = useState<string | null>(null)
   const [customTracks, setCustomTracks] = useState<StoryMusicTrack[]>([])
+  const [audioError, setAudioError] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const createdBlobUrlsRef = useRef<string[]>([])
+  const selectedUrlRef = useRef<string | null>(selectedMusic?.url || null)
+
+  useEffect(() => {
+    selectedUrlRef.current = selectedMusic?.url || null
+  }, [selectedMusic?.url])
 
   useEffect(() => {
     return () => {
@@ -65,11 +73,18 @@ export function StoryMusicPicker({
         audioRef.current.pause()
         audioRef.current.src = ''
       }
+      createdBlobUrlsRef.current.forEach((url) => {
+        if (url !== selectedUrlRef.current) {
+          URL.revokeObjectURL(url)
+        }
+      })
+      createdBlobUrlsRef.current = []
     }
   }, [])
 
   const togglePlayPreview = (e: React.MouseEvent, track: StoryMusicTrack) => {
     e.stopPropagation()
+    setAudioError(null)
 
     if (playingTrackId === track.id) {
       if (audioRef.current) {
@@ -92,6 +107,7 @@ export function StoryMusicPicker({
       .catch(err => {
         console.warn('Audio play preview error:', err)
         setPlayingTrackId(null)
+        setAudioError(t('audioPreviewError', { defaultValue: 'Không thể phát bản nhạc này. Vui lòng thử bản khác hoặc tải lên từ thiết bị.' }))
       })
 
     audioRef.current.onended = () => {
@@ -100,6 +116,7 @@ export function StoryMusicPicker({
   }
 
   const handleSelectTrack = (track: StoryMusicTrack) => {
+    setAudioError(null)
     if (selectedMusic?.id === track.id) {
       onSelectMusic(null)
     } else {
@@ -109,14 +126,23 @@ export function StoryMusicPicker({
 
   const handleUploadAudio = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
 
+    if (file.size > 10 * 1024 * 1024) {
+      setAudioError(t('audioTooLarge', { defaultValue: 'Tệp âm thanh vượt quá giới hạn tối đa 10 MB!' }))
+      return
+    }
+
+    setAudioError(null)
     const trackUrl = URL.createObjectURL(file)
+    createdBlobUrlsRef.current.push(trackUrl)
     const newTrack: StoryMusicTrack = {
       id: `custom-${Date.now()}`,
       title: file.name.replace(/\.[^/.]+$/, ''),
-      artist: 'Tải lên từ thiết bị',
+      artist: t('uploadedFromDevice', { defaultValue: 'Tải lên từ thiết bị' }),
       url: trackUrl,
+      file,
     }
 
     setCustomTracks(prev => [newTrack, ...prev])
@@ -159,13 +185,30 @@ export function StoryMusicPicker({
             className="cp-btn cp-btn--danger"
             onClick={() => onSelectMusic(null)}
             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px', fontSize: '0.85rem' }}
-            title="Gỡ nhạc nền"
+            title={t('removeMusic', { defaultValue: 'Gỡ nhạc' })}
           >
             <Trash2 size={16} />
             <span>{t('removeMusic', { defaultValue: 'Gỡ nhạc' })}</span>
           </button>
         )}
       </div>
+
+      {audioError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: '10px',
+            padding: '8px 12px',
+            borderRadius: '10px',
+            background: 'rgba(239, 68, 68, 0.16)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            color: '#fecaca',
+            fontSize: '0.82rem',
+          }}
+        >
+          {audioError}
+        </div>
+      )}
 
       <input
         type="file"
@@ -196,7 +239,8 @@ export function StoryMusicPicker({
                     backgroundColor: isPlaying ? '#6366f1' : 'rgba(255, 255, 255, 0.1)',
                   }}
                   onClick={e => togglePlayPreview(e, track)}
-                  title={isPlaying ? 'Dừng phát' : 'Nghe thử'}
+                  title={isPlaying ? t('pausePreview', { defaultValue: 'Dừng phát' }) : t('playPreview', { defaultValue: 'Nghe thử' })}
+                  aria-label={isPlaying ? t('pausePreview', { defaultValue: 'Dừng phát' }) : t('playPreview', { defaultValue: 'Nghe thử' })}
                 >
                   {isPlaying ? <Pause size={16} /> : <Play size={16} style={{ marginLeft: '2px' }} />}
                 </button>

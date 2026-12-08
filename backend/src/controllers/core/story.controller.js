@@ -1,10 +1,18 @@
 const crypto = require('crypto');
 const { pool } = require('../../config/db');
-const { uploadBufferToCloudinary } = require('../../config/upload');
+const {
+  uploadBufferToCloudinary,
+  deleteStoredMedia,
+  validateMediaMagicBytes,
+} = require('../../config/upload');
 const { getIO } = require('../../realtime/socket');
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util');
 const { applyTextModeration } = require('../../services/platformSettings.service');
 const logger = require('../../utils/logger');
+
+const VALID_PRIVACIES = new Set(['public', 'friends', 'close_friends', 'only_me']);
+const MAX_TEXT_CONTENT_BYTES = 60 * 1024;
+const ALLOWED_REACTION_MAX_LEN = 16;
 
 let storySchemaReadyPromise = null;
 
@@ -18,6 +26,7 @@ async function ensureStorySchema() {
           id CHAR(36) NOT NULL,
           user_id BIGINT UNSIGNED NOT NULL,
           media_url VARCHAR(500) NOT NULL,
+          media_public_id VARCHAR(255) NULL,
           media_type ENUM('image', 'video') NOT NULL DEFAULT 'image',
           text_content TEXT NULL,
           privacy ENUM('public', 'friends', 'close_friends', 'only_me') NOT NULL DEFAULT 'friends',
@@ -28,6 +37,8 @@ async function ensureStorySchema() {
           PRIMARY KEY (id),
           KEY idx_stories_user_id (user_id),
           KEY idx_stories_expires_at (expires_at),
+          KEY idx_stories_user_expires (user_id, expires_at),
+          KEY idx_stories_user_created (user_id, created_at),
           CONSTRAINT fk_stories_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
@@ -47,7 +58,6 @@ async function ensureStorySchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
-      
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS story_reactions (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -65,7 +75,6 @@ async function ensureStorySchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
-      
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS story_close_friends (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -81,16 +90,16 @@ async function ensureStorySchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
-      
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS story_poll_votes (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
           story_id CHAR(36) NOT NULL,
+          overlay_id VARCHAR(64) NOT NULL DEFAULT 'default',
           user_id BIGINT UNSIGNED NOT NULL,
           option_idx TINYINT UNSIGNED NOT NULL DEFAULT 0,
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (id),
-          UNIQUE KEY uq_story_user_poll (story_id, user_id),
+          UNIQUE KEY uq_story_user_poll (story_id, overlay_id, user_id),
           KEY idx_poll_story (story_id),
           KEY idx_poll_user (user_id),
           CONSTRAINT fk_poll_votes_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
@@ -98,16 +107,16 @@ async function ensureStorySchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
-      
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS story_slider_votes (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
           story_id CHAR(36) NOT NULL,
+          overlay_id VARCHAR(64) NOT NULL DEFAULT 'default',
           user_id BIGINT UNSIGNED NOT NULL,
           value FLOAT NOT NULL DEFAULT 50,
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (id),
-          UNIQUE KEY uq_story_user_slider (story_id, user_id),
+          UNIQUE KEY uq_story_user_slider (story_id, overlay_id, user_id),
           KEY idx_slider_story (story_id),
           KEY idx_slider_user (user_id),
           CONSTRAINT fk_slider_votes_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
@@ -115,13 +124,12 @@ async function ensureStorySchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
-      
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS story_highlights (
           id CHAR(36) NOT NULL,
           user_id BIGINT UNSIGNED NOT NULL,
           title VARCHAR(100) NOT NULL,
-          cover_url VARCHAR(255) NULL,
+          cover_url VARCHAR(500) NULL,
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
           PRIMARY KEY (id),
@@ -130,7 +138,6 @@ async function ensureStorySchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
-      
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS story_highlight_items (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -147,81 +154,472 @@ async function ensureStorySchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `);
 
-      
-      try {
-        await pool.execute('ALTER TABLE stories ADD COLUMN views_count INT UNSIGNED NOT NULL DEFAULT 0');
-      } catch (e) {
-        if (e && e.code !== 'ER_DUP_FIELDNAME') logger.debug('[story.controller] views_count:', e.message);
+      const safeAlters = [
+        'ALTER TABLE stories ADD COLUMN views_count INT UNSIGNED NOT NULL DEFAULT 0',
+        'ALTER TABLE stories ADD COLUMN reactions_count INT UNSIGNED NOT NULL DEFAULT 0',
+        'ALTER TABLE stories ADD COLUMN media_public_id VARCHAR(255) NULL AFTER media_url',
+        "ALTER TABLE stories MODIFY COLUMN privacy ENUM('public', 'friends', 'close_friends', 'only_me') NOT NULL DEFAULT 'friends'",
+        'ALTER TABLE stories ADD KEY idx_stories_user_expires (user_id, expires_at)',
+        'ALTER TABLE stories ADD KEY idx_stories_user_created (user_id, created_at)',
+        'ALTER TABLE story_highlights MODIFY COLUMN cover_url VARCHAR(500) NULL',
+        'ALTER TABLE messages ADD COLUMN metadata TEXT NULL AFTER body',
+        "ALTER TABLE story_poll_votes ADD COLUMN overlay_id VARCHAR(64) NOT NULL DEFAULT 'default' AFTER story_id",
+        "ALTER TABLE story_slider_votes ADD COLUMN overlay_id VARCHAR(64) NOT NULL DEFAULT 'default' AFTER story_id",
+      ];
+
+      for (const sql of safeAlters) {
+        try {
+          await pool.execute(sql);
+        } catch (e) {
+          if (e?.code !== 'ER_DUP_FIELDNAME' && e?.code !== 'ER_DUP_KEYNAME') {
+            logger.debug('[story.controller] alter check:', e?.message || e);
+          }
+        }
       }
-      try {
-        await pool.execute('ALTER TABLE stories ADD COLUMN reactions_count INT UNSIGNED NOT NULL DEFAULT 0');
-      } catch (e) {
-        if (e && e.code !== 'ER_DUP_FIELDNAME') logger.debug('[story.controller] reactions_count:', e.message);
+
+      // Upgrade poll/slider unique keys to include overlay_id if still 2-column
+      for (const [tableName, keyName] of [
+        ['story_poll_votes', 'uq_story_user_poll'],
+        ['story_slider_votes', 'uq_story_user_slider'],
+      ]) {
+        try {
+          const [idxCols] = await pool.query(
+            `SHOW INDEX FROM \`${tableName}\` WHERE Key_name = ?`,
+            [keyName],
+          );
+          const colNames = idxCols.map((c) => c.Column_name);
+          if (colNames.length > 0 && !colNames.includes('overlay_id')) {
+            await pool.execute(
+              `ALTER TABLE \`${tableName}\` DROP INDEX \`${keyName}\`, ADD UNIQUE KEY \`${keyName}\` (story_id, overlay_id, user_id)`,
+            );
+          }
+        } catch (e) {
+          logger.debug(`[story.controller] ${tableName} index check:`, e?.message || e);
+        }
       }
-      try {
-        await pool.execute(`
-          ALTER TABLE stories 
-          MODIFY COLUMN privacy ENUM('public', 'friends', 'close_friends', 'only_me') NOT NULL DEFAULT 'friends'
-        `);
-      } catch (e) {
-        logger.debug('[story.controller] privacy column modify:', e.message);
-      }
+
       logger.debug('[story.controller] Story schema initialization verified.');
     } catch (err) {
-      logger.warn('[story.controller] Schema initialization check:', err.message);
+      storySchemaReadyPromise = null;
+      logger.warn('[story.controller] Schema initialization check:', err?.message || err);
     }
   })();
 
   return storySchemaReadyPromise;
 }
 
-
 ensureStorySchema().catch(() => {});
+
+async function isBlockedBetween(userA, userB) {
+  if (Number(userA) === Number(userB)) return false;
+  const [rows] = await pool.query(
+    `SELECT 1 FROM contacts
+     WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+       AND status = 'blocked'
+     LIMIT 1`,
+    [userA, userB, userB, userA],
+  );
+  return rows.length > 0;
+}
+
+async function areAcceptedFriends(userA, userB) {
+  if (Number(userA) === Number(userB)) return true;
+  const [rows] = await pool.query(
+    `SELECT 1 FROM contacts
+     WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+       AND status = 'accepted'
+     LIMIT 1`,
+    [userA, userB, userB, userA],
+  );
+  return rows.length > 0;
+}
+
+async function isInCloseFriends(authorId, viewerId) {
+  if (Number(authorId) === Number(viewerId)) return true;
+  const [rows] = await pool.query(
+    'SELECT 1 FROM story_close_friends WHERE user_id = ? AND friend_id = ? LIMIT 1',
+    [authorId, viewerId],
+  );
+  return rows.length > 0;
+}
+
+async function canUserAccessStory(viewerId, story, options = {}) {
+  const { allowExpired = false } = options;
+  if (!story) {
+    return { allowed: false, status: 404, message: 'Story không tồn tại hoặc đã bị xóa!' };
+  }
+
+  const isExpired = story.expires_at ? new Date(story.expires_at).getTime() <= Date.now() : false;
+  if (!allowExpired && isExpired) {
+    return { allowed: false, status: 404, message: 'Story không tồn tại hoặc đã hết hạn!' };
+  }
+
+  if (Number(story.user_id) === Number(viewerId)) {
+    return { allowed: true };
+  }
+
+  if (story.author_is_active === 0 || story.author_deleted_at) {
+    return { allowed: false, status: 404, message: 'Story không khả dụng!' };
+  }
+
+  if (await isBlockedBetween(viewerId, story.user_id)) {
+    return { allowed: false, status: 403, message: 'Bạn không có quyền truy cập story này!' };
+  }
+
+  if (story.privacy === 'only_me') {
+    return { allowed: false, status: 403, message: 'Bạn không có quyền xem story này!' };
+  }
+
+  if (story.privacy === 'close_friends') {
+    const allowedCf = await isInCloseFriends(story.user_id, viewerId);
+    if (!allowedCf) {
+      return { allowed: false, status: 403, message: 'Story này chỉ dành cho Bạn thân!' };
+    }
+    return { allowed: true };
+  }
+
+  if (story.privacy === 'friends') {
+    const isFriend = await areAcceptedFriends(viewerId, story.user_id);
+    if (!isFriend) {
+      return { allowed: false, status: 403, message: 'Story này chỉ dành cho bạn bè!' };
+    }
+    return { allowed: true };
+  }
+
+  return { allowed: true };
+}
+
+async function emitToStoryAudience(io, authorId, privacy, eventName, payload) {
+  if (!io) return;
+
+  if (privacy === 'only_me') {
+    io.to(`user:${authorId}`).emit(eventName, payload);
+    return;
+  }
+
+  const [blockedRows] = await pool.query(
+    `SELECT CASE WHEN owner_user_id = ? THEN contact_user_id ELSE owner_user_id END AS blocked_uid
+     FROM contacts
+     WHERE (owner_user_id = ? OR contact_user_id = ?) AND status = 'blocked'`,
+    [authorId, authorId, authorId],
+  );
+  const blockedSet = new Set(blockedRows.map((r) => String(r.blocked_uid)));
+
+  if (privacy === 'close_friends') {
+    const [cfRows] = await pool.query(
+      'SELECT friend_id FROM story_close_friends WHERE user_id = ?',
+      [authorId],
+    );
+    const recipients = new Set([String(authorId)]);
+    for (const r of cfRows) {
+      const uid = String(r.friend_id);
+      if (!blockedSet.has(uid)) recipients.add(uid);
+    }
+    recipients.forEach((uid) => io.to(`user:${uid}`).emit(eventName, payload));
+    return;
+  }
+
+  if (privacy === 'friends') {
+    const [friendRows] = await pool.query(
+      `SELECT CASE WHEN owner_user_id = ? THEN contact_user_id ELSE owner_user_id END AS friend_uid
+       FROM contacts
+       WHERE (owner_user_id = ? OR contact_user_id = ?) AND status = 'accepted'`,
+      [authorId, authorId, authorId],
+    );
+    const recipients = new Set([String(authorId)]);
+    for (const r of friendRows) {
+      const uid = String(r.friend_uid);
+      if (!blockedSet.has(uid)) recipients.add(uid);
+    }
+    recipients.forEach((uid) => io.to(`user:${uid}`).emit(eventName, payload));
+    return;
+  }
+
+  // public: emit to all connected sockets except blocked users
+  for (const [, socket] of io.sockets.sockets) {
+    const socketUserId = socket.user?.id ? String(socket.user.id) : null;
+    if (socketUserId && blockedSet.has(socketUserId)) {
+      continue;
+    }
+    socket.emit(eventName, payload);
+  }
+}
+
+function isSafeAudioUrl(url) {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  if (trimmed.startsWith('blob:') || trimmed.startsWith('data:') || trimmed.startsWith('javascript:')) {
+    return false;
+  }
+  if (trimmed.startsWith('/uploads/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || (process.env.NODE_ENV !== 'production' && parsed.protocol === 'http:');
+  } catch {
+    return false;
+  }
+}
+
+async function moderateField(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return { text: typeof value === 'string' ? value : '', blocked: false };
+  }
+  return applyTextModeration(value);
+}
+
+async function sanitizeAndModerateStoryContent(rawTextContent, uploadedMusicUrl = null, uploadedMusicPublicId = null) {
+  if (!rawTextContent || typeof rawTextContent !== 'string') {
+    return { blocked: false, textContent: '' };
+  }
+
+  if (Buffer.byteLength(rawTextContent, 'utf8') > MAX_TEXT_CONTENT_BYTES) {
+    return {
+      blocked: true,
+      statusCode: 422,
+      errorMessage: 'Dữ liệu chỉnh sửa Story vượt quá kích thước cho phép!',
+    };
+  }
+
+  let parsed = null;
+  if (rawTextContent.trim().startsWith('{')) {
+    try {
+      const candidate = JSON.parse(rawTextContent);
+      if (candidate && typeof candidate === 'object' && candidate.version === 2) {
+        parsed = candidate;
+      }
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!parsed) {
+    const mod = await applyTextModeration(rawTextContent);
+    if (mod.blocked) {
+      return { blocked: true, statusCode: 422, errorMessage: mod.errorMessage };
+    }
+    return { blocked: false, textContent: mod.text };
+  }
+
+  // Moderate caption
+  if (typeof parsed.caption === 'string') {
+    const capMod = await moderateField(parsed.caption);
+    if (capMod.blocked) {
+      return { blocked: true, statusCode: 422, errorMessage: capMod.errorMessage };
+    }
+    parsed.caption = capMod.text;
+  } else {
+    parsed.caption = '';
+  }
+
+  // Sanitize & moderate music
+  if (parsed.music && typeof parsed.music === 'object') {
+    const titleMod = await moderateField(String(parsed.music.title || '').slice(0, 120));
+    if (titleMod.blocked) {
+      return { blocked: true, statusCode: 422, errorMessage: titleMod.errorMessage };
+    }
+    const artistMod = await moderateField(String(parsed.music.artist || '').slice(0, 120));
+    if (artistMod.blocked) {
+      return { blocked: true, statusCode: 422, errorMessage: artistMod.errorMessage };
+    }
+    const resolvedUrl = uploadedMusicUrl || (isSafeAudioUrl(parsed.music.url) ? parsed.music.url : null);
+    if (resolvedUrl) {
+      parsed.music = {
+        id: String(parsed.music.id || 'custom').slice(0, 64),
+        title: titleMod.text,
+        artist: artistMod.text,
+        url: resolvedUrl,
+        ...(uploadedMusicPublicId ? { publicId: uploadedMusicPublicId } : {}),
+        ...(parsed.music.startTime !== undefined ? { startTime: Number(parsed.music.startTime) || 0 } : {}),
+        ...(parsed.music.duration !== undefined ? { duration: Number(parsed.music.duration) || 0 } : {}),
+      };
+    } else {
+      parsed.music = null;
+    }
+  } else {
+    parsed.music = null;
+  }
+
+  // Sanitize & moderate overlays
+  if (Array.isArray(parsed.overlays)) {
+    const safeOverlays = [];
+    for (const rawItem of parsed.overlays.slice(0, 30)) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = { ...rawItem };
+      if (typeof item.text === 'string') {
+        const mod = await moderateField(item.text.slice(0, 500));
+        if (mod.blocked) {
+          return { blocked: true, statusCode: 422, errorMessage: mod.errorMessage };
+        }
+        item.text = mod.text;
+      }
+      if (item.pollData && typeof item.pollData === 'object') {
+        const qMod = await moderateField(String(item.pollData.question || '').slice(0, 140));
+        const rawOpts = Array.isArray(item.pollData.options) ? item.pollData.options : ['Có', 'Không'];
+        const aMod = await moderateField(String(rawOpts[0] || '').slice(0, 60));
+        const bMod = await moderateField(String(rawOpts[1] || '').slice(0, 60));
+        if (qMod.blocked || aMod.blocked || bMod.blocked) {
+          return {
+            blocked: true,
+            statusCode: 422,
+            errorMessage: qMod.errorMessage || aMod.errorMessage || bMod.errorMessage,
+          };
+        }
+        item.pollData = { question: qMod.text, options: [aMod.text, bMod.text] };
+      }
+      if (item.sliderData && typeof item.sliderData === 'object') {
+        const qMod = await moderateField(String(item.sliderData.question || '').slice(0, 140));
+        if (qMod.blocked) {
+          return { blocked: true, statusCode: 422, errorMessage: qMod.errorMessage };
+        }
+        item.sliderData = {
+          question: qMod.text,
+          emoji: String(item.sliderData.emoji || '😍').slice(0, 12),
+        };
+      }
+      if (item.countdownData && typeof item.countdownData === 'object') {
+        const tMod = await moderateField(String(item.countdownData.title || '').slice(0, 120));
+        if (tMod.blocked) {
+          return { blocked: true, statusCode: 422, errorMessage: tMod.errorMessage };
+        }
+        item.countdownData = {
+          title: tMod.text,
+          targetDate: String(item.countdownData.targetDate || ''),
+        };
+      }
+      safeOverlays.push(item);
+    }
+    parsed.overlays = safeOverlays;
+  } else {
+    parsed.overlays = [];
+  }
+
+  return { blocked: false, textContent: JSON.stringify(parsed) };
+}
+
+function extractPlainSnippetFromStoryText(rawTextContent) {
+  if (!rawTextContent || typeof rawTextContent !== 'string') return '';
+  const trimmed = rawTextContent.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && parsed.version === 2) {
+        if (parsed.caption && String(parsed.caption).trim()) {
+          return String(parsed.caption).trim().slice(0, 140);
+        }
+        if (Array.isArray(parsed.overlays)) {
+          const textOverlay = parsed.overlays.find((o) => o?.type === 'text' && o?.text);
+          if (textOverlay) return String(textOverlay.text).trim().slice(0, 140);
+          const pollOverlay = parsed.overlays.find((o) => o?.type === 'poll' && o?.pollData?.question);
+          if (pollOverlay) return String(pollOverlay.pollData.question).trim().slice(0, 140);
+        }
+        return '';
+      }
+    } catch {
+      return '';
+    }
+  }
+  return trimmed.slice(0, 140);
+}
+
+function normalizeOverlayId(rawOverlayId) {
+  const cleaned = String(rawOverlayId || 'default').trim().slice(0, 64);
+  return cleaned || 'default';
+}
 
 exports.createStory = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
-    const { privacy = 'friends', text_content = '' } = req.body;
-    const file = req.file;
+    const rawPrivacy = typeof req.body?.privacy === 'string' ? req.body.privacy.trim() : 'friends';
+    const text_content = typeof req.body?.text_content === 'string' ? req.body.text_content : '';
+
+    if (!VALID_PRIVACIES.has(rawPrivacy)) {
+      return res.status(422).json({
+        success: false,
+        message: 'Quyền riêng tư Story không hợp lệ!',
+      });
+    }
+    const privacy = rawPrivacy;
+
+    const file = req.files?.media?.[0] || req.file;
+    const musicFile = req.files?.music?.[0] || null;
 
     if (!file) {
-      return res.status(400).json({ success: false, message: 'Media file is required for a story' });
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn ảnh hoặc video cho Story!' });
     }
 
-    const captionMod = text_content ? await applyTextModeration(String(text_content)) : { text: '', blocked: false };
-    if (captionMod.blocked) {
-      return res.status(422).json({ success: false, code: 'MODERATION_BLOCKED', message: captionMod.errorMessage });
-    }
-    const moderatedTextContent = captionMod.text;
-
-    let media_type = 'image';
-    let resourceType = 'image';
-
-    if (file.mimetype.startsWith('video/')) {
-      media_type = 'video';
-      resourceType = 'video';
+    if (!validateMediaMagicBytes(file.buffer, file.mimetype)) {
+      return res.status(422).json({
+        success: false,
+        message: 'Nội dung tệp ảnh/video không hợp lệ hoặc không khớp định dạng!',
+      });
     }
 
-    const uploadOptions = {
+    if (musicFile && !validateMediaMagicBytes(musicFile.buffer, musicFile.mimetype)) {
+      return res.status(422).json({
+        success: false,
+        message: 'Nội dung tệp âm thanh không hợp lệ hoặc không khớp định dạng!',
+      });
+    }
+
+    let uploadedMusicUrl = null;
+    let uploadedMusicPublicId = null;
+    if (musicFile) {
+      const musicUploadResult = await uploadBufferToCloudinary(musicFile, {
+        folder: 'story-music',
+        resourceType: 'video',
+        request: req,
+      });
+      uploadedMusicUrl = musicUploadResult.secure_url;
+      uploadedMusicPublicId = musicUploadResult.public_id || null;
+    }
+
+    const sanitized = await sanitizeAndModerateStoryContent(text_content, uploadedMusicUrl, uploadedMusicPublicId);
+    if (sanitized.blocked) {
+      if (uploadedMusicUrl) {
+        await deleteStoredMedia(uploadedMusicUrl, uploadedMusicPublicId, 'video');
+      }
+      return res.status(sanitized.statusCode || 422).json({
+        success: false,
+        code: 'MODERATION_BLOCKED',
+        message: sanitized.errorMessage,
+      });
+    }
+    const moderatedTextContent = sanitized.textContent;
+
+    const isVideo = String(file.mimetype || '').startsWith('video/');
+    const media_type = isVideo ? 'video' : 'image';
+    const resourceType = isVideo ? 'video' : 'image';
+
+    const uploadResult = await uploadBufferToCloudinary(file, {
       folder: 'stories',
-      resourceType: resourceType,
+      resourceType,
       request: req,
-    };
-    
-    const uploadResult = await uploadBufferToCloudinary(file, uploadOptions);
+    });
+
     const storyId = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); 
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
     await pool.query(
-      `INSERT INTO stories (id, user_id, media_url, media_type, text_content, privacy, views_count, reactions_count, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)`,
-      [storyId, userId, uploadResult.secure_url, media_type, moderatedTextContent, privacy, expiresAt]
+      `INSERT INTO stories (id, user_id, media_url, media_public_id, media_type, text_content, privacy, views_count, reactions_count, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+      [
+        storyId,
+        userId,
+        uploadResult.secure_url,
+        uploadResult.public_id || null,
+        media_type,
+        moderatedTextContent,
+        privacy,
+        expiresAt,
+      ],
     );
 
     const [userRows] = await pool.query(
-      'SELECT id, full_name, display_name, avatar_url FROM users WHERE id = ?',
-      [userId]
+      'SELECT id, public_id, full_name, display_name, avatar_url FROM users WHERE id = ?',
+      [userId],
     );
     const user = userRows[0];
 
@@ -230,6 +628,7 @@ exports.createStory = async (req, res, next) => {
       user_id: userId,
       user: {
         id: user.id,
+        public_id: user.public_id,
         full_name: user.full_name,
         display_name: user.display_name,
         avatar_url: user.avatar_url,
@@ -245,27 +644,7 @@ exports.createStory = async (req, res, next) => {
     };
 
     const io = getIO();
-    if (io) {
-      if (privacy === 'only_me') {
-        io.to(`user:${userId}`).emit('story:created', newStory);
-      } else if (privacy === 'close_friends') {
-        const [cfRows] = await pool.query(
-          'SELECT friend_id FROM story_close_friends WHERE user_id = ?',
-          [userId]
-        );
-        const recipients = [userId, ...cfRows.map((r) => r.friend_id)];
-        recipients.forEach((uid) => io.to(`user:${uid}`).emit('story:created', newStory));
-      } else if (privacy === 'friends') {
-        const [friendRows] = await pool.query(
-          "SELECT contact_user_id FROM contacts WHERE owner_user_id = ? AND status = 'accepted'",
-          [userId]
-        );
-        const recipients = [userId, ...friendRows.map((r) => r.contact_user_id)];
-        recipients.forEach((uid) => io.to(`user:${uid}`).emit('story:created', newStory));
-      } else {
-        io.emit('story:created', newStory);
-      }
-    }
+    await emitToStoryAudience(io, userId, privacy, 'story:created', newStory);
 
     res.status(201).json({
       success: true,
@@ -283,22 +662,18 @@ exports.getActiveStories = async (req, res, next) => {
     const userId = req.user.id;
 
     const [stories] = await pool.query(
-      `SELECT s.id, s.user_id, s.media_url, s.media_type, s.text_content, s.privacy, 
+      `SELECT s.id, s.user_id, s.media_url, s.media_type, s.text_content, s.privacy,
               s.views_count, s.reactions_count, s.expires_at, s.created_at,
               u.full_name, u.display_name, u.avatar_url, u.public_id,
               EXISTS (
-                SELECT 1 FROM story_views sv 
+                SELECT 1 FROM story_views sv
                 WHERE sv.story_id = s.id AND sv.viewer_id = ?
               ) AS has_viewed,
               (
-                SELECT sr.reaction FROM story_reactions sr 
-                WHERE sr.story_id = s.id AND sr.user_id = ? 
+                SELECT sr.reaction FROM story_reactions sr
+                WHERE sr.story_id = s.id AND sr.user_id = ?
                 LIMIT 1
-              ) AS my_reaction,
-              EXISTS (
-                SELECT 1 FROM story_close_friends scf
-                WHERE scf.user_id = s.user_id AND scf.friend_id = ?
-              ) AS is_in_author_close_friends
+              ) AS my_reaction
        FROM stories s
        JOIN users u ON s.user_id = u.id
        WHERE s.expires_at > NOW()
@@ -314,32 +689,30 @@ exports.getActiveStories = async (req, res, next) => {
            s.user_id = ?
            OR s.privacy = 'public'
            OR (
-             s.privacy = 'close_friends' 
+             s.privacy = 'close_friends'
              AND EXISTS (
-               SELECT 1 FROM story_close_friends scf 
+               SELECT 1 FROM story_close_friends scf
                WHERE scf.user_id = s.user_id AND scf.friend_id = ?
              )
            )
            OR (
              s.privacy = 'friends'
-             AND (
-               EXISTS (
-                 SELECT 1 FROM contacts c 
-                 WHERE ((c.owner_user_id = ? AND c.contact_user_id = s.user_id) 
-                     OR (c.owner_user_id = s.user_id AND c.contact_user_id = ?))
-                   AND c.status = 'accepted'
-               )
+             AND EXISTS (
+               SELECT 1 FROM contacts c
+               WHERE ((c.owner_user_id = ? AND c.contact_user_id = s.user_id)
+                   OR (c.owner_user_id = s.user_id AND c.contact_user_id = ?))
+                 AND c.status = 'accepted'
              )
            )
          )
        ORDER BY s.created_at ASC`,
-      [userId, userId, userId, userId, userId, userId, userId, userId, userId]
+      [userId, userId, userId, userId, userId, userId, userId, userId],
     );
 
-    const groupedStories = {};
+    const groupedMap = new Map();
     for (const story of stories) {
-      if (!groupedStories[story.user_id]) {
-        groupedStories[story.user_id] = {
+      if (!groupedMap.has(story.user_id)) {
+        groupedMap.set(story.user_id, {
           user_id: story.user_id,
           public_id: story.public_id,
           full_name: story.full_name,
@@ -347,14 +720,18 @@ exports.getActiveStories = async (req, res, next) => {
           avatar_url: story.avatar_url,
           is_close_friend: Boolean(story.privacy === 'close_friends'),
           items: [],
-        };
+          _latestAt: 0,
+        });
       }
 
+      const group = groupedMap.get(story.user_id);
       if (story.privacy === 'close_friends') {
-        groupedStories[story.user_id].is_close_friend = true;
+        group.is_close_friend = true;
       }
+      const createdMs = new Date(story.created_at).getTime();
+      if (createdMs > group._latestAt) group._latestAt = createdMs;
 
-      groupedStories[story.user_id].items.push({
+      group.items.push({
         id: story.id,
         media_url: story.media_url,
         media_type: story.media_type,
@@ -370,9 +747,23 @@ exports.getActiveStories = async (req, res, next) => {
       });
     }
 
+    const sortedGroups = Array.from(groupedMap.values())
+      .sort((a, b) => {
+        const aIsMe = Number(a.user_id) === Number(userId) ? 0 : 1;
+        const bIsMe = Number(b.user_id) === Number(userId) ? 0 : 1;
+        if (aIsMe !== bIsMe) return aIsMe - bIsMe;
+
+        const aHasUnread = a.items.some((i) => !i.has_viewed) ? 0 : 1;
+        const bHasUnread = b.items.some((i) => !i.has_viewed) ? 0 : 1;
+        if (aHasUnread !== bHasUnread) return aHasUnread - bHasUnread;
+
+        return b._latestAt - a._latestAt;
+      })
+      .map(({ _latestAt, ...group }) => group);
+
     res.json({
       success: true,
-      data: Object.values(groupedStories),
+      data: sortedGroups,
     });
   } catch (error) {
     logger.debug('[story.controller] Error in getActiveStories:', error);
@@ -387,55 +778,52 @@ exports.recordView = async (req, res, next) => {
     const storyId = req.params.id;
 
     const [storyRows] = await pool.query(
-      'SELECT id, user_id, privacy, expires_at FROM stories WHERE id = ? AND expires_at > NOW()',
-      [storyId]
+      `SELECT s.id, s.user_id, s.privacy, s.expires_at,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ? LIMIT 1`,
+      [storyId],
     );
-    if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Story not found or expired' });
-    }
     const story = storyRows[0];
+    const access = await canUserAccessStory(viewerId, story, { allowExpired: false });
+    if (!access.allowed) {
+      return res.status(access.status).json({ success: false, message: access.message });
+    }
 
     if (Number(story.user_id) === Number(viewerId)) {
       const [countRows] = await pool.query('SELECT views_count FROM stories WHERE id = ?', [storyId]);
       return res.json({
         success: true,
         storyId,
-        views_count: countRows[0]?.views_count || 0,
+        views_count: Number(countRows[0]?.views_count || 0),
         isNewView: false,
       });
     }
 
-    if (story.privacy === 'only_me') {
-      return res.status(403).json({ success: false, message: 'Bạn không có quyền xem story này' });
-    }
-
-    const [blockRows] = await pool.query(
-      `SELECT 1 FROM contacts
-       WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
-         AND status = 'blocked'
-       LIMIT 1`,
-      [viewerId, story.user_id, story.user_id, viewerId]
-    );
-    if (blockRows.length > 0) {
-      return res.status(403).json({ success: false, message: 'Bạn không có quyền xem story này' });
-    }
-
     const [insertResult] = await pool.query(
       'INSERT IGNORE INTO story_views (story_id, viewer_id) VALUES (?, ?)',
-      [storyId, viewerId]
+      [storyId, viewerId],
     );
 
     if (insertResult.affectedRows > 0) {
       await pool.query(
         'UPDATE stories SET views_count = views_count + 1 WHERE id = ?',
-        [storyId]
+        [storyId],
       );
+
+      const [countRowsAfter] = await pool.query(
+        'SELECT views_count FROM stories WHERE id = ?',
+        [storyId],
+      );
+      const updatedViewsCount = Number(countRowsAfter[0]?.views_count || 0);
 
       const io = getIO();
       if (io) {
         io.to(`user:${story.user_id}`).emit('story:viewed', {
           storyId,
           viewerId,
+          views_count: updatedViewsCount,
           viewer: {
             id: req.user.id,
             full_name: req.user.full_name,
@@ -445,18 +833,21 @@ exports.recordView = async (req, res, next) => {
           viewedAt: new Date(),
         });
       }
+
+      return res.json({
+        success: true,
+        storyId,
+        views_count: updatedViewsCount,
+        isNewView: true,
+      });
     }
 
-    const [countRows] = await pool.query(
-      'SELECT views_count FROM stories WHERE id = ?',
-      [storyId]
-    );
-
+    const [countRows] = await pool.query('SELECT views_count FROM stories WHERE id = ?', [storyId]);
     res.json({
       success: true,
       storyId,
-      views_count: countRows[0]?.views_count || 0,
-      isNewView: insertResult.affectedRows > 0,
+      views_count: Number(countRows[0]?.views_count || 0),
+      isNewView: false,
     });
   } catch (error) {
     logger.debug('[story.controller] Error in recordView:', error);
@@ -469,55 +860,59 @@ exports.reactToStory = async (req, res, next) => {
     await ensureStorySchema();
     const userId = req.user.id;
     const storyId = req.params.id;
-    const { reaction } = req.body;
+    const rawReaction = typeof req.body?.reaction === 'string' ? req.body.reaction.trim() : '';
 
-    if (!reaction) {
-      return res.status(400).json({ success: false, message: 'Reaction emoji is required' });
+    if (!rawReaction || rawReaction.length > ALLOWED_REACTION_MAX_LEN) {
+      return res.status(400).json({ success: false, message: 'Biểu tượng cảm xúc không hợp lệ!' });
     }
+    const reaction = rawReaction;
 
     const [storyRows] = await pool.query(
-      'SELECT id, user_id, media_url, media_type, text_content FROM stories WHERE id = ?',
-      [storyId]
+      `SELECT s.id, s.user_id, s.privacy, s.expires_at,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ? LIMIT 1`,
+      [storyId],
     );
-    if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Story not found or expired' });
-    }
     const story = storyRows[0];
+    const access = await canUserAccessStory(userId, story, { allowExpired: false });
+    if (!access.allowed) {
+      return res.status(access.status).json({ success: false, message: access.message });
+    }
 
     const [existing] = await pool.query(
       'SELECT reaction FROM story_reactions WHERE story_id = ? AND user_id = ?',
-      [storyId, userId]
+      [storyId, userId],
     );
 
     let action = 'added';
     let currentReaction = reaction;
 
     if (existing.length > 0 && existing[0].reaction === reaction) {
-      
       await pool.query(
         'DELETE FROM story_reactions WHERE story_id = ? AND user_id = ?',
-        [storyId, userId]
+        [storyId, userId],
       );
       await pool.query(
         'UPDATE stories SET reactions_count = GREATEST(0, CAST(reactions_count AS SIGNED) - 1) WHERE id = ?',
-        [storyId]
+        [storyId],
       );
       action = 'removed';
       currentReaction = null;
     } else {
-      
       const isNew = existing.length === 0;
       await pool.query(
         `INSERT INTO story_reactions (story_id, user_id, reaction)
          VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE reaction = VALUES(reaction)`,
-        [storyId, userId, reaction]
+        [storyId, userId, reaction],
       );
 
       if (isNew) {
         await pool.query(
           'UPDATE stories SET reactions_count = reactions_count + 1 WHERE id = ?',
-          [storyId]
+          [storyId],
         );
         action = 'added';
       } else {
@@ -527,8 +922,9 @@ exports.reactToStory = async (req, res, next) => {
 
     const [countRows] = await pool.query(
       'SELECT reactions_count FROM stories WHERE id = ?',
-      [storyId]
+      [storyId],
     );
+    const reactionsCount = Number(countRows[0]?.reactions_count || 0);
 
     const io = getIO();
     if (io) {
@@ -543,13 +939,13 @@ exports.reactToStory = async (req, res, next) => {
         },
         reaction: currentReaction,
         action,
-        reactions_count: countRows[0]?.reactions_count || 0,
+        reactions_count: reactionsCount,
       };
 
       io.to(`user:${story.user_id}`).emit('story:reacted', payload);
-      io.emit('story:reaction_updated', {
+      await emitToStoryAudience(io, story.user_id, story.privacy, 'story:reaction_updated', {
         storyId,
-        reactions_count: countRows[0]?.reactions_count || 0,
+        reactions_count: reactionsCount,
       });
     }
 
@@ -558,7 +954,7 @@ exports.reactToStory = async (req, res, next) => {
       storyId,
       action,
       reaction: currentReaction,
-      reactions_count: countRows[0]?.reactions_count || 0,
+      reactions_count: reactionsCount,
     });
   } catch (error) {
     logger.debug('[story.controller] Error in reactToStory:', error);
@@ -571,38 +967,36 @@ exports.replyToStory = async (req, res, next) => {
     await ensureStorySchema();
     const viewerId = req.user.id;
     const storyId = req.params.id;
-    const { message = '', reaction = null } = req.body;
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const reaction = typeof req.body?.reaction === 'string' ? req.body.reaction.trim().slice(0, ALLOWED_REACTION_MAX_LEN) : null;
 
     if (!message && !reaction) {
-      return res.status(400).json({ success: false, message: 'Message or reaction is required' });
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập nội dung trả lời hoặc cảm xúc!' });
     }
 
-    
     const [storyRows] = await pool.query(
-      'SELECT id, user_id, media_url, media_type, text_content, privacy FROM stories WHERE id = ? AND expires_at > NOW()',
-      [storyId]
+      `SELECT s.id, s.user_id, s.media_url, s.media_type, s.text_content, s.privacy, s.expires_at,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ? LIMIT 1`,
+      [storyId],
     );
-    if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Story not found or expired' });
-    }
     const story = storyRows[0];
-    const authorId = story.user_id;
+    // Allow replying to expired stories (e.g. inside Highlights) as long as privacy & block checks pass
+    const access = await canUserAccessStory(viewerId, story, { allowExpired: true });
+    if (!access.allowed) {
+      return res.status(access.status).json({ success: false, message: access.message });
+    }
 
+    const authorId = story.user_id;
     if (String(viewerId) === String(authorId)) {
-      return res.status(400).json({ success: false, message: 'Cannot reply to your own story' });
+      return res.status(400).json({ success: false, message: 'Không thể tự trả lời story của chính mình!' });
     }
-    if (story.privacy === 'only_me') {
-      return res.status(403).json({ success: false, message: 'Không có quyền trả lời story này' });
-    }
-    const [blockRows] = await pool.query(
-      `SELECT 1 FROM contacts
-       WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
-         AND status = 'blocked'
-       LIMIT 1`,
-      [viewerId, authorId, authorId, viewerId]
-    );
-    if (blockRows.length > 0) {
-      return res.status(403).json({ success: false, message: 'Không thể trả lời story của người dùng bị chặn' });
+
+    const replyMod = message ? await applyTextModeration(message) : { text: '', blocked: false };
+    if (replyMod.blocked) {
+      return res.status(422).json({ success: false, code: 'MODERATION_BLOCKED', message: replyMod.errorMessage });
     }
 
     let conversationId = null;
@@ -611,7 +1005,7 @@ exports.replyToStory = async (req, res, next) => {
        JOIN conversation_participants cp1 ON c.id = cp1.conversation_id AND cp1.user_id = ?
        JOIN conversation_participants cp2 ON c.id = cp2.conversation_id AND cp2.user_id = ?
        WHERE c.type = 'direct' AND c.deleted_at IS NULL LIMIT 1`,
-      [viewerId, authorId]
+      [viewerId, authorId],
     );
 
     if (existingConv.length > 0) {
@@ -620,39 +1014,45 @@ exports.replyToStory = async (req, res, next) => {
       const convPublicId = crypto.randomUUID();
       const [newConvResult] = await pool.query(
         "INSERT INTO conversations (public_id, type, title, created_by) VALUES (?, 'direct', NULL, ?)",
-        [convPublicId, viewerId]
+        [convPublicId, viewerId],
       );
       conversationId = newConvResult.insertId;
       await pool.query(
-        `INSERT INTO conversation_participants (conversation_id, user_id, role) 
+        `INSERT INTO conversation_participants (conversation_id, user_id, role)
          VALUES (?, ?, 'member'), (?, ?, 'member')`,
-        [conversationId, viewerId, conversationId, authorId]
+        [conversationId, viewerId, conversationId, authorId],
       );
     }
 
-    const replyMod = message ? await applyTextModeration(String(message)) : { text: '', blocked: false };
-    if (replyMod.blocked) {
-      return res.status(422).json({ success: false, code: 'MODERATION_BLOCKED', message: replyMod.errorMessage });
-    }
-    const content = replyMod.text || (reaction ? `Đã thả cảm xúc ${reaction} vào story của bạn` : '');
+    const content = replyMod.text || (reaction ? `${reaction}` : '');
+    const storyMetadataObj = {
+      type: 'story_reply',
+      storyId: story.id,
+      authorId: story.user_id,
+      storyMediaUrl: story.media_url,
+      storyMediaType: story.media_type,
+      storyTextContent: extractPlainSnippetFromStoryText(story.text_content),
+      storyExpiresAt: story.expires_at,
+      ...(reaction ? { reaction } : {}),
+    };
     const msgPublicId = crypto.randomUUID();
 
     const [msgResult] = await pool.query(
-      `INSERT INTO messages (public_id, conversation_id, sender_id, type, body, status, created_at)
-       VALUES (?, ?, ?, 'text', ?, 'sent', NOW())`,
-      [msgPublicId, conversationId, viewerId, content]
+      `INSERT INTO messages (public_id, conversation_id, sender_id, type, body, metadata, status, created_at)
+       VALUES (?, ?, ?, 'text', ?, ?, 'sent', NOW())`,
+      [msgPublicId, conversationId, viewerId, content, JSON.stringify(storyMetadataObj)],
     );
 
     const messageId = msgResult.insertId;
 
     await pool.query(
       'UPDATE conversations SET last_message_id = ?, last_message_at = NOW(), updated_at = NOW() WHERE id = ?',
-      [messageId, conversationId]
+      [messageId, conversationId],
     );
 
     await pool.query(
       'UPDATE conversation_participants SET hidden_at = NULL WHERE conversation_id = ? AND left_at IS NULL AND hidden_at IS NOT NULL',
-      [conversationId]
+      [conversationId],
     );
 
     const [msgRows] = await pool.query(
@@ -660,9 +1060,12 @@ exports.replyToStory = async (req, res, next) => {
        FROM messages m
        JOIN users u ON m.sender_id = u.id
        WHERE m.id = ?`,
-      [messageId]
+      [messageId],
     );
-    const createdMessage = msgRows[0];
+    const createdMessage = {
+      ...msgRows[0],
+      metadata: storyMetadataObj,
+    };
 
     const io = getIO();
     if (io) {
@@ -701,14 +1104,14 @@ exports.getStoryViewers = async (req, res, next) => {
 
     const [storyRows] = await pool.query(
       'SELECT id, user_id FROM stories WHERE id = ?',
-      [storyId]
+      [storyId],
     );
     if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Story not found or expired' });
+      return res.status(404).json({ success: false, message: 'Story không tồn tại hoặc đã bị xóa!' });
     }
 
     if (String(storyRows[0].user_id) !== String(userId)) {
-      return res.status(403).json({ success: false, message: 'Only the story author can view story analytics' });
+      return res.status(403).json({ success: false, message: 'Chỉ chủ sở hữu mới có thể xem danh sách người xem!' });
     }
 
     const [viewers] = await pool.query(
@@ -719,8 +1122,10 @@ exports.getStoryViewers = async (req, res, next) => {
        JOIN users u ON sv.viewer_id = u.id
        LEFT JOIN story_reactions sr ON sr.story_id = sv.story_id AND sr.user_id = sv.viewer_id
        WHERE sv.story_id = ?
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
        ORDER BY sv.viewed_at DESC`,
-      [storyId]
+      [storyId],
     );
 
     const enrichedViewers = await attachMutualFriendsSummary(userId, viewers);
@@ -742,23 +1147,41 @@ exports.deleteStory = async (req, res, next) => {
     const storyId = req.params.id;
 
     const [storyRows] = await pool.query(
-      'SELECT id, user_id FROM stories WHERE id = ?',
-      [storyId]
+      'SELECT id, user_id, media_url, media_public_id, media_type, text_content, privacy FROM stories WHERE id = ?',
+      [storyId],
     );
     if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Story not found or already deleted' });
+      return res.status(404).json({ success: false, message: 'Story không tồn tại hoặc đã bị xóa!' });
     }
 
-    if (String(storyRows[0].user_id) !== String(userId)) {
-      return res.status(403).json({ success: false, message: 'Unauthorized to delete this story' });
+    const story = storyRows[0];
+    if (String(story.user_id) !== String(userId)) {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền xóa story này!' });
     }
 
     await pool.query('DELETE FROM stories WHERE id = ?', [storyId]);
 
-    const io = getIO();
-    if (io) {
-      io.emit('story:deleted', { storyId, userId });
+    // Clean up stored media asynchronously (non-blocking)
+    void deleteStoredMedia(
+      story.media_url,
+      story.media_public_id,
+      story.media_type === 'video' ? 'video' : 'image',
+    );
+
+    // Also clean up custom uploaded story-music (Cloudinary or local disk)
+    if (story.text_content && String(story.text_content).startsWith('{')) {
+      try {
+        const meta = JSON.parse(story.text_content);
+        if (meta?.music?.publicId || (meta?.music?.url && String(meta.music.url).includes('/uploads/story-music/'))) {
+          void deleteStoredMedia(meta.music.url, meta.music.publicId || null, 'video');
+        }
+      } catch {
+        // ignore parse errors
+      }
     }
+
+    const io = getIO();
+    await emitToStoryAudience(io, userId, story.privacy, 'story:deleted', { storyId, userId });
 
     res.json({
       success: true,
@@ -781,8 +1204,10 @@ exports.getCloseFriends = async (req, res, next) => {
        FROM story_close_friends scf
        JOIN users u ON scf.friend_id = u.id
        WHERE scf.user_id = ?
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
        ORDER BY scf.created_at DESC`,
-      [userId]
+      [userId],
     );
 
     res.json({
@@ -799,35 +1224,47 @@ exports.toggleCloseFriend = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
-    const { friend_id } = req.body;
+    const friendId = Number(req.body?.friend_id);
 
-    if (!friend_id || Number(friend_id) === Number(userId)) {
-      return res.status(400).json({ success: false, message: 'friend_id không hợp lệ' });
+    if (!Number.isInteger(friendId) || friendId <= 0 || friendId === Number(userId)) {
+      return res.status(400).json({ success: false, message: 'friend_id không hợp lệ!' });
+    }
+
+    const [targetUsers] = await pool.query(
+      'SELECT id FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1',
+      [friendId],
+    );
+    if (targetUsers.length === 0) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng!' });
+    }
+
+    if (await isBlockedBetween(userId, friendId)) {
+      return res.status(403).json({ success: false, message: 'Không thể thêm người dùng đã bị chặn vào Bạn thân!' });
     }
 
     const [existing] = await pool.query(
       'SELECT id FROM story_close_friends WHERE user_id = ? AND friend_id = ?',
-      [userId, friend_id]
+      [userId, friendId],
     );
 
     let isCloseFriend = false;
     if (existing.length > 0) {
       await pool.query(
         'DELETE FROM story_close_friends WHERE user_id = ? AND friend_id = ?',
-        [userId, friend_id]
+        [userId, friendId],
       );
       isCloseFriend = false;
     } else {
       await pool.query(
         'INSERT INTO story_close_friends (user_id, friend_id) VALUES (?, ?)',
-        [userId, friend_id]
+        [userId, friendId],
       );
       isCloseFriend = true;
     }
 
     res.json({
       success: true,
-      friend_id,
+      friend_id: friendId,
       isCloseFriend,
     });
   } catch (error) {
@@ -841,32 +1278,49 @@ exports.votePoll = async (req, res, next) => {
     await ensureStorySchema();
     const userId = req.user.id;
     const storyId = req.params.id;
-    const { optionIdx } = req.body;
-    const chosenOption = Number(optionIdx) === 1 ? 1 : 0;
+    const overlayId = normalizeOverlayId(req.body?.overlayId);
+    const chosenOption = Number(req.body?.optionIdx) === 1 ? 1 : 0;
+
+    const [storyRows] = await pool.query(
+      `SELECT s.id, s.user_id, s.privacy, s.expires_at,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ? LIMIT 1`,
+      [storyId],
+    );
+    const access = await canUserAccessStory(userId, storyRows[0], { allowExpired: false });
+    if (!access.allowed) {
+      return res.status(access.status).json({ success: false, message: access.message });
+    }
 
     await pool.query(
-      `INSERT INTO story_poll_votes (story_id, user_id, option_idx) 
-       VALUES (?, ?, ?) 
+      `INSERT INTO story_poll_votes (story_id, overlay_id, user_id, option_idx)
+       VALUES (?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE option_idx = VALUES(option_idx)`,
-      [storyId, userId, chosenOption]
+      [storyId, overlayId, userId, chosenOption],
     );
 
     const [statsRows] = await pool.query(
-      `SELECT option_idx, COUNT(*) as count FROM story_poll_votes WHERE story_id = ? GROUP BY option_idx`,
-      [storyId]
+      `SELECT option_idx, COUNT(*) as count
+       FROM story_poll_votes
+       WHERE story_id = ? AND overlay_id = ?
+       GROUP BY option_idx`,
+      [storyId, overlayId],
     );
-    let countA = 0, countB = 0;
-    statsRows.forEach(r => {
-      if (r.option_idx === 0) countA = Number(r.count);
-      else if (r.option_idx === 1) countB = Number(r.count);
+    let countA = 0;
+    let countB = 0;
+    statsRows.forEach((r) => {
+      if (Number(r.option_idx) === 0) countA = Number(r.count);
+      else if (Number(r.option_idx) === 1) countB = Number(r.count);
     });
     const total = countA + countB;
     const percentA = total > 0 ? Math.round((countA / total) * 100) : 0;
-    const percentB = total > 0 ? (100 - percentA) : 0;
+    const percentB = total > 0 ? 100 - percentA : 0;
 
     res.json({
       success: true,
-      pollStats: { countA, countB, percentA, percentB, total, myVote: chosenOption }
+      pollStats: { countA, countB, percentA, percentB, total, myVote: chosenOption },
     });
   } catch (error) {
     logger.debug('[story.controller] Error in votePoll:', error);
@@ -874,35 +1328,52 @@ exports.votePoll = async (req, res, next) => {
   }
 };
 
-
 exports.getPollStats = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
     const storyId = req.params.id;
+    const overlayId = normalizeOverlayId(req.query?.overlayId);
+
+    const [storyRows] = await pool.query(
+      `SELECT s.id, s.user_id, s.privacy, s.expires_at,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ? LIMIT 1`,
+      [storyId],
+    );
+    const access = await canUserAccessStory(userId, storyRows[0], { allowExpired: true });
+    if (!access.allowed) {
+      return res.status(access.status).json({ success: false, message: access.message });
+    }
 
     const [statsRows] = await pool.query(
-      `SELECT option_idx, COUNT(*) as count FROM story_poll_votes WHERE story_id = ? GROUP BY option_idx`,
-      [storyId]
+      `SELECT option_idx, COUNT(*) as count
+       FROM story_poll_votes
+       WHERE story_id = ? AND overlay_id = ?
+       GROUP BY option_idx`,
+      [storyId, overlayId],
     );
-    let countA = 0, countB = 0;
-    statsRows.forEach(r => {
-      if (r.option_idx === 0) countA = Number(r.count);
-      else if (r.option_idx === 1) countB = Number(r.count);
+    let countA = 0;
+    let countB = 0;
+    statsRows.forEach((r) => {
+      if (Number(r.option_idx) === 0) countA = Number(r.count);
+      else if (Number(r.option_idx) === 1) countB = Number(r.count);
     });
     const total = countA + countB;
     const percentA = total > 0 ? Math.round((countA / total) * 100) : 0;
-    const percentB = total > 0 ? (100 - percentA) : 0;
+    const percentB = total > 0 ? 100 - percentA : 0;
 
     const [myVoteRows] = await pool.query(
-      `SELECT option_idx FROM story_poll_votes WHERE story_id = ? AND user_id = ?`,
-      [storyId, userId]
+      `SELECT option_idx FROM story_poll_votes WHERE story_id = ? AND overlay_id = ? AND user_id = ?`,
+      [storyId, overlayId, userId],
     );
-    const myVote = myVoteRows.length > 0 ? myVoteRows[0].option_idx : null;
+    const myVote = myVoteRows.length > 0 ? Number(myVoteRows[0].option_idx) : null;
 
     res.json({
       success: true,
-      pollStats: { countA, countB, percentA, percentB, total, myVote }
+      pollStats: { countA, countB, percentA, percentB, total, myVote },
     });
   } catch (error) {
     logger.debug('[story.controller] Error in getPollStats:', error);
@@ -910,31 +1381,48 @@ exports.getPollStats = async (req, res, next) => {
   }
 };
 
-
 exports.voteSlider = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
     const storyId = req.params.id;
-    const value = Math.max(0, Math.min(100, Number(req.body.value) || 50));
+    const overlayId = normalizeOverlayId(req.body?.overlayId);
+
+    const [storyRows] = await pool.query(
+      `SELECT s.id, s.user_id, s.privacy, s.expires_at,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ? LIMIT 1`,
+      [storyId],
+    );
+    const access = await canUserAccessStory(userId, storyRows[0], { allowExpired: false });
+    if (!access.allowed) {
+      return res.status(access.status).json({ success: false, message: access.message });
+    }
+
+    const parsedValue = Number(req.body?.value);
+    const value = Number.isFinite(parsedValue) ? Math.max(0, Math.min(100, parsedValue)) : 50;
 
     await pool.query(
-      `INSERT INTO story_slider_votes (story_id, user_id, value) 
-       VALUES (?, ?, ?) 
+      `INSERT INTO story_slider_votes (story_id, overlay_id, user_id, value)
+       VALUES (?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE value = VALUES(value)`,
-      [storyId, userId, value]
+      [storyId, overlayId, userId, value],
     );
 
     const [rows] = await pool.query(
-      `SELECT AVG(value) as avg_val, COUNT(*) as count FROM story_slider_votes WHERE story_id = ?`,
-      [storyId]
+      `SELECT AVG(value) as avg_val, COUNT(*) as count
+       FROM story_slider_votes
+       WHERE story_id = ? AND overlay_id = ?`,
+      [storyId, overlayId],
     );
-    const average = rows[0]?.avg_val ? Math.round(Number(rows[0].avg_val)) : Math.round(value);
-    const total = rows[0]?.count ? Number(rows[0].count) : 1;
+    const total = Number(rows[0]?.count || 0);
+    const average = total > 0 ? Math.round(Number(rows[0].avg_val)) : Math.round(value);
 
     res.json({
       success: true,
-      sliderStats: { average, myValue: Math.round(value), total }
+      sliderStats: { average, myValue: Math.round(value), total },
     });
   } catch (error) {
     logger.debug('[story.controller] Error in voteSlider:', error);
@@ -942,29 +1430,44 @@ exports.voteSlider = async (req, res, next) => {
   }
 };
 
-
 exports.getSliderStats = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
     const storyId = req.params.id;
+    const overlayId = normalizeOverlayId(req.query?.overlayId);
+
+    const [storyRows] = await pool.query(
+      `SELECT s.id, s.user_id, s.privacy, s.expires_at,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at
+       FROM stories s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = ? LIMIT 1`,
+      [storyId],
+    );
+    const access = await canUserAccessStory(userId, storyRows[0], { allowExpired: true });
+    if (!access.allowed) {
+      return res.status(access.status).json({ success: false, message: access.message });
+    }
 
     const [rows] = await pool.query(
-      `SELECT AVG(value) as avg_val, COUNT(*) as count FROM story_slider_votes WHERE story_id = ?`,
-      [storyId]
+      `SELECT AVG(value) as avg_val, COUNT(*) as count
+       FROM story_slider_votes
+       WHERE story_id = ? AND overlay_id = ?`,
+      [storyId, overlayId],
     );
-    const average = rows[0]?.avg_val ? Math.round(Number(rows[0].avg_val)) : 50;
-    const total = rows[0]?.count ? Number(rows[0].count) : 0;
+    const total = Number(rows[0]?.count || 0);
+    const average = total > 0 ? Math.round(Number(rows[0].avg_val)) : null;
 
     const [myRows] = await pool.query(
-      `SELECT value FROM story_slider_votes WHERE story_id = ? AND user_id = ?`,
-      [storyId, userId]
+      `SELECT value FROM story_slider_votes WHERE story_id = ? AND overlay_id = ? AND user_id = ?`,
+      [storyId, overlayId, userId],
     );
     const myValue = myRows.length > 0 ? Math.round(Number(myRows[0].value)) : null;
 
     res.json({
       success: true,
-      sliderStats: { average, myValue, total }
+      sliderStats: { average, myValue, total },
     });
   } catch (error) {
     logger.debug('[story.controller] Error in getSliderStats:', error);
@@ -973,26 +1476,42 @@ exports.getSliderStats = async (req, res, next) => {
 };
 
 /* ==========================================================================
-   STORY ARCHIVE & HIGHLIGHTS (PHASE 3)
+   STORY ARCHIVE & HIGHLIGHTS
    ========================================================================== */
-
 
 exports.getStoryArchive = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
+    const rawLimit = Number(req.query?.limit);
+    const rawOffset = Number(req.query?.offset);
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 100;
+    const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+    const privacyFilter =
+      typeof req.query?.privacy === 'string' && VALID_PRIVACIES.has(req.query.privacy)
+        ? req.query.privacy
+        : null;
 
+    const whereClause = privacyFilter ? 'WHERE user_id = ? AND privacy = ?' : 'WHERE user_id = ?';
+    const baseParams = privacyFilter ? [userId, privacyFilter] : [userId];
+
+    const [[countRow]] = await pool.query(
+      `SELECT COUNT(*) AS total FROM stories ${whereClause}`,
+      baseParams,
+    );
     const [stories] = await pool.query(
-      `SELECT id, user_id, media_url, media_type, text_content, privacy, views_count, reactions_count, created_at
+      `SELECT id, user_id, media_url, media_type, text_content, privacy, views_count, reactions_count, expires_at, created_at
        FROM stories
-       WHERE user_id = ?
-       ORDER BY created_at DESC`,
-      [userId]
+       ${whereClause}
+       ORDER BY created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...baseParams, limit, offset],
     );
 
     res.json({
       success: true,
       data: stories,
+      total: Number(countRow?.total || 0),
     });
   } catch (error) {
     logger.debug('[story.controller] Error in getStoryArchive:', error);
@@ -1000,26 +1519,75 @@ exports.getStoryArchive = async (req, res, next) => {
   }
 };
 
-
 exports.getHighlights = async (req, res, next) => {
   try {
     await ensureStorySchema();
-    const targetUserId = req.query.userId ? Number(req.query.userId) : req.user.id;
+    const currentUserId = req.user.id;
+    const targetUserId = req.query.userId !== undefined ? Number(req.query.userId) : currentUserId;
 
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+      return res.status(400).json({ success: false, message: 'userId không hợp lệ!' });
+    }
+
+    const isOwner = Number(targetUserId) === Number(currentUserId);
+    if (!isOwner && (await isBlockedBetween(currentUserId, targetUserId))) {
+      return res.json({ success: true, data: [] });
+    }
+
+    if (isOwner) {
+      const [highlights] = await pool.query(
+        `SELECT sh.id, sh.user_id, sh.title, sh.cover_url, sh.created_at, sh.updated_at,
+                COUNT(shi.id) AS story_count
+         FROM story_highlights sh
+         LEFT JOIN story_highlight_items shi ON sh.id = shi.highlight_id
+         WHERE sh.user_id = ?
+         GROUP BY sh.id
+         ORDER BY sh.updated_at DESC`,
+        [targetUserId],
+      );
+      return res.json({ success: true, data: highlights });
+    }
+
+    // Non-owner: only count items visible to requester and hide highlights with 0 visible stories
     const [highlights] = await pool.query(
       `SELECT sh.id, sh.user_id, sh.title, sh.cover_url, sh.created_at, sh.updated_at,
-              COUNT(shi.id) as story_count
+              COUNT(s.id) AS story_count,
+              MIN(s.media_url) AS fallback_visible_cover
        FROM story_highlights sh
-       LEFT JOIN story_highlight_items shi ON sh.id = shi.highlight_id
+       JOIN story_highlight_items shi ON sh.id = shi.highlight_id
+       JOIN stories s ON shi.story_id = s.id
        WHERE sh.user_id = ?
+         AND (
+           s.privacy = 'public'
+           OR (s.privacy = 'close_friends' AND EXISTS (
+             SELECT 1 FROM story_close_friends scf WHERE scf.user_id = s.user_id AND scf.friend_id = ?
+           ))
+           OR (s.privacy = 'friends' AND EXISTS (
+             SELECT 1 FROM contacts c
+             WHERE ((c.owner_user_id = ? AND c.contact_user_id = s.user_id)
+                 OR (c.owner_user_id = s.user_id AND c.contact_user_id = ?))
+               AND c.status = 'accepted'
+           ))
+         )
        GROUP BY sh.id
+       HAVING COUNT(s.id) > 0
        ORDER BY sh.updated_at DESC`,
-      [targetUserId]
+      [targetUserId, currentUserId, currentUserId, currentUserId],
     );
+
+    const sanitizedHighlights = highlights.map((hl) => ({
+      id: hl.id,
+      user_id: hl.user_id,
+      title: hl.title,
+      cover_url: hl.cover_url || hl.fallback_visible_cover || null,
+      story_count: Number(hl.story_count || 0),
+      created_at: hl.created_at,
+      updated_at: hl.updated_at,
+    }));
 
     res.json({
       success: true,
-      data: highlights,
+      data: sanitizedHighlights,
     });
   } catch (error) {
     logger.debug('[story.controller] Error in getHighlights:', error);
@@ -1027,25 +1595,25 @@ exports.getHighlights = async (req, res, next) => {
   }
 };
 
-
 exports.createHighlight = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
-    const { title, coverUrl, storyIds = [] } = req.body;
+    const { title, coverUrl, storyIds = [] } = req.body || {};
 
-    if (!title || !title.trim()) {
-      return res.status(400).json({ success: false, message: 'Tiêu đề không được để trống' });
+    const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 100) : '';
+    if (!cleanTitle) {
+      return res.status(400).json({ success: false, message: 'Tiêu đề không được để trống!' });
     }
     if (!Array.isArray(storyIds) || storyIds.length === 0) {
-      return res.status(400).json({ success: false, message: 'Vui lòng chọn ít nhất 1 story' });
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn ít nhất 1 story!' });
     }
 
     const uniqueStoryIds = [...new Set(storyIds.map(String))];
     const storyPlaceholders = uniqueStoryIds.map(() => '?').join(', ');
     const [ownedStories] = await pool.query(
-      `SELECT id, media_url FROM stories WHERE user_id = ? AND id IN (${storyPlaceholders})`,
-      [userId, ...uniqueStoryIds]
+      `SELECT id, media_url, media_type FROM stories WHERE user_id = ? AND id IN (${storyPlaceholders})`,
+      [userId, ...uniqueStoryIds],
     );
     if (ownedStories.length !== uniqueStoryIds.length) {
       return res.status(403).json({
@@ -1055,33 +1623,32 @@ exports.createHighlight = async (req, res, next) => {
     }
 
     const highlightId = crypto.randomUUID();
-    let finalCover = coverUrl;
+    const preferredImageStory = ownedStories.find((s) => s.media_type === 'image') || ownedStories[0];
+    let finalCover = typeof coverUrl === 'string' && coverUrl.trim() ? coverUrl.trim().slice(0, 500) : null;
     if (!finalCover) {
-      finalCover = ownedStories[0]?.media_url || null;
+      finalCover = preferredImageStory?.media_url || null;
     }
 
     await pool.query(
       'INSERT INTO story_highlights (id, user_id, title, cover_url) VALUES (?, ?, ?, ?)',
-      [highlightId, userId, title.trim(), finalCover]
+      [highlightId, userId, cleanTitle, finalCover],
     );
 
-    if (uniqueStoryIds.length > 0) {
-      const placeholders = uniqueStoryIds.map(() => '(?, ?, ?)').join(', ');
-      const values = uniqueStoryIds.flatMap((storyId, i) => [highlightId, storyId, i]);
-      await pool.query(
-        `INSERT INTO story_highlight_items (highlight_id, story_id, order_index) VALUES ${placeholders}`,
-        values
-      );
-    }
+    const placeholders = uniqueStoryIds.map(() => '(?, ?, ?)').join(', ');
+    const values = uniqueStoryIds.flatMap((storyId, i) => [highlightId, storyId, i]);
+    await pool.query(
+      `INSERT INTO story_highlight_items (highlight_id, story_id, order_index) VALUES ${placeholders}`,
+      values,
+    );
 
-    res.json({
+    res.status(201).json({
       success: true,
       data: {
         id: highlightId,
         user_id: userId,
-        title: title.trim(),
+        title: cleanTitle,
         cover_url: finalCover,
-        story_count: storyIds.length,
+        story_count: uniqueStoryIds.length,
       },
     });
   } catch (error) {
@@ -1090,6 +1657,149 @@ exports.createHighlight = async (req, res, next) => {
   }
 };
 
+exports.updateHighlight = async (req, res, next) => {
+  try {
+    await ensureStorySchema();
+    const highlightId = req.params.id;
+    const userId = req.user.id;
+    const { title, coverUrl, storyIds } = req.body || {};
+
+    const [existingRows] = await pool.query(
+      'SELECT * FROM story_highlights WHERE id = ? AND user_id = ? LIMIT 1',
+      [highlightId, userId],
+    );
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Tin nổi bật không tồn tại hoặc không có quyền chỉnh sửa!' });
+    }
+
+    const current = existingRows[0];
+    const nextTitle =
+      typeof title === 'string' && title.trim() ? title.trim().slice(0, 100) : current.title;
+    let nextCover =
+      coverUrl !== undefined
+        ? typeof coverUrl === 'string' && coverUrl.trim()
+          ? coverUrl.trim().slice(0, 500)
+          : null
+        : current.cover_url;
+
+    let updatedCount = null;
+    if (Array.isArray(storyIds)) {
+      if (storyIds.length === 0) {
+        return res.status(400).json({ success: false, message: 'Tin nổi bật cần có ít nhất 1 story!' });
+      }
+      const uniqueStoryIds = [...new Set(storyIds.map(String))];
+      const storyPlaceholders = uniqueStoryIds.map(() => '?').join(', ');
+      const [ownedStories] = await pool.query(
+        `SELECT id, media_url, media_type FROM stories WHERE user_id = ? AND id IN (${storyPlaceholders})`,
+        [userId, ...uniqueStoryIds],
+      );
+      if (ownedStories.length !== uniqueStoryIds.length) {
+        return res.status(403).json({
+          success: false,
+          message: 'Bạn chỉ có thể thêm các story thuộc sở hữu của mình!',
+        });
+      }
+
+      await pool.query('DELETE FROM story_highlight_items WHERE highlight_id = ?', [highlightId]);
+      const placeholders = uniqueStoryIds.map(() => '(?, ?, ?)').join(', ');
+      const values = uniqueStoryIds.flatMap((storyId, i) => [highlightId, storyId, i]);
+      await pool.query(
+        `INSERT INTO story_highlight_items (highlight_id, story_id, order_index) VALUES ${placeholders}`,
+        values,
+      );
+      updatedCount = uniqueStoryIds.length;
+
+      if (!nextCover) {
+        const preferred = ownedStories.find((s) => s.media_type === 'image') || ownedStories[0];
+        nextCover = preferred?.media_url || null;
+      }
+    }
+
+    await pool.query(
+      'UPDATE story_highlights SET title = ?, cover_url = ?, updated_at = NOW() WHERE id = ?',
+      [nextTitle, nextCover, highlightId],
+    );
+
+    if (updatedCount === null) {
+      const [[countRow]] = await pool.query(
+        'SELECT COUNT(*) AS cnt FROM story_highlight_items WHERE highlight_id = ?',
+        [highlightId],
+      );
+      updatedCount = Number(countRow?.cnt || 0);
+    }
+
+    res.json({
+      success: true,
+      data: {
+        id: highlightId,
+        user_id: userId,
+        title: nextTitle,
+        cover_url: nextCover,
+        story_count: updatedCount,
+      },
+    });
+  } catch (error) {
+    logger.debug('[story.controller] Error in updateHighlight:', error);
+    next(error);
+  }
+};
+
+exports.addStoryToHighlight = async (req, res, next) => {
+  try {
+    await ensureStorySchema();
+    const highlightId = req.params.id;
+    const userId = req.user.id;
+    const storyId = typeof req.body?.storyId === 'string' ? req.body.storyId.trim() : '';
+
+    if (!storyId) {
+      return res.status(400).json({ success: false, message: 'Thiếu storyId!' });
+    }
+
+    const [hlRows] = await pool.query(
+      'SELECT id, cover_url FROM story_highlights WHERE id = ? AND user_id = ? LIMIT 1',
+      [highlightId, userId],
+    );
+    if (hlRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tin nổi bật!' });
+    }
+
+    const [storyRows] = await pool.query(
+      'SELECT id, media_url FROM stories WHERE id = ? AND user_id = ? LIMIT 1',
+      [storyId, userId],
+    );
+    if (storyRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy story thuộc sở hữu của bạn!' });
+    }
+
+    const [[maxRow]] = await pool.query(
+      'SELECT COALESCE(MAX(order_index), -1) AS max_idx FROM story_highlight_items WHERE highlight_id = ?',
+      [highlightId],
+    );
+    const nextOrder = Number(maxRow?.max_idx ?? -1) + 1;
+
+    const [insertRes] = await pool.query(
+      'INSERT IGNORE INTO story_highlight_items (highlight_id, story_id, order_index) VALUES (?, ?, ?)',
+      [highlightId, storyId, nextOrder],
+    );
+
+    if (!hlRows[0].cover_url && storyRows[0].media_url) {
+      await pool.query(
+        'UPDATE story_highlights SET cover_url = ?, updated_at = NOW() WHERE id = ?',
+        [storyRows[0].media_url, highlightId],
+      );
+    } else {
+      await pool.query('UPDATE story_highlights SET updated_at = NOW() WHERE id = ?', [highlightId]);
+    }
+
+    res.json({
+      success: true,
+      added: insertRes.affectedRows > 0,
+    });
+  } catch (error) {
+    logger.debug('[story.controller] Error in addStoryToHighlight:', error);
+    next(error);
+  }
+};
 
 exports.getHighlightById = async (req, res, next) => {
   try {
@@ -1098,28 +1808,23 @@ exports.getHighlightById = async (req, res, next) => {
     const currentUserId = req.user.id;
 
     const [hlRows] = await pool.query(
-      `SELECT sh.*, u.full_name, u.display_name, u.avatar_url
+      `SELECT sh.*, u.full_name, u.display_name, u.avatar_url, u.public_id
        FROM story_highlights sh
        JOIN users u ON sh.user_id = u.id
-       WHERE sh.id = ?`,
-      [highlightId]
+       WHERE sh.id = ?
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL`,
+      [highlightId],
     );
 
     if (hlRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy tin nổi bật' });
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tin nổi bật!' });
     }
     const hl = hlRows[0];
 
     if (Number(hl.user_id) !== Number(currentUserId)) {
-      const [blockRows] = await pool.query(
-        `SELECT 1 FROM contacts
-         WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
-           AND status = 'blocked'
-         LIMIT 1`,
-        [currentUserId, hl.user_id, hl.user_id, currentUserId]
-      );
-      if (blockRows.length > 0) {
-        return res.status(403).json({ success: false, message: 'Không có quyền xem tin nổi bật này' });
+      if (await isBlockedBetween(currentUserId, hl.user_id)) {
+        return res.status(403).json({ success: false, message: 'Không có quyền xem tin nổi bật này!' });
       }
     }
 
@@ -1144,18 +1849,24 @@ exports.getHighlightById = async (req, res, next) => {
            ))
          )
        ORDER BY shi.order_index ASC`,
-      [currentUserId, highlightId, currentUserId, currentUserId, currentUserId, currentUserId]
+      [currentUserId, highlightId, currentUserId, currentUserId, currentUserId, currentUserId],
     );
+
+    if (Number(hl.user_id) !== Number(currentUserId) && items.length === 0) {
+      return res.status(403).json({ success: false, message: 'Tin nổi bật này không có nội dung khả dụng!' });
+    }
 
     const userStoryGroup = {
       user_id: hl.user_id,
+      public_id: hl.public_id || '',
       full_name: hl.full_name,
       display_name: hl.title,
       avatar_url: hl.cover_url || hl.avatar_url,
-      has_unread: false,
-      has_close_friends_story: false,
-      items: items.map(s => ({
+      is_close_friend: false,
+      items: items.map((s) => ({
         ...s,
+        views_count: Number(s.views_count || 0),
+        reactions_count: Number(s.reactions_count || 0),
         is_close_friend: s.privacy === 'close_friends',
       })),
     };
@@ -1173,7 +1884,6 @@ exports.getHighlightById = async (req, res, next) => {
   }
 };
 
-
 exports.deleteHighlight = async (req, res, next) => {
   try {
     await ensureStorySchema();
@@ -1182,10 +1892,10 @@ exports.deleteHighlight = async (req, res, next) => {
 
     const [existing] = await pool.query(
       'SELECT id FROM story_highlights WHERE id = ? AND user_id = ?',
-      [highlightId, userId]
+      [highlightId, userId],
     );
     if (existing.length === 0) {
-      return res.status(404).json({ success: false, message: 'Tin nổi bật không tồn tại hoặc không có quyền xóa' });
+      return res.status(404).json({ success: false, message: 'Tin nổi bật không tồn tại hoặc không có quyền xóa!' });
     }
 
     await pool.query('DELETE FROM story_highlights WHERE id = ?', [highlightId]);
@@ -1199,4 +1909,3 @@ exports.deleteHighlight = async (req, res, next) => {
     next(error);
   }
 };
-

@@ -216,6 +216,7 @@ CREATE TABLE messages (
   parent_message_id BIGINT UNSIGNED NULL,
   type ENUM('text', 'image', 'file', 'audio', 'video', 'system', 'poll') NOT NULL DEFAULT 'text',
   body TEXT NULL,
+  metadata TEXT NULL,
   status ENUM('sending', 'sent', 'delivered', 'seen', 'failed', 'deleted') NOT NULL DEFAULT 'sent',
   is_e2ee TINYINT(1) NOT NULL DEFAULT 0,
   e2ee_type TINYINT NULL,
@@ -776,5 +777,123 @@ CREATE TABLE IF NOT EXISTS user_reports (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_user_reports_reported (reported_user_id, created_at),
   INDEX idx_user_reports_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Stories & Highlights
+CREATE TABLE IF NOT EXISTS stories (
+  id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  media_url VARCHAR(500) NOT NULL,
+  media_public_id VARCHAR(255) NULL,
+  media_type ENUM('image', 'video') NOT NULL DEFAULT 'image',
+  text_content TEXT NULL,
+  privacy ENUM('public', 'friends', 'close_friends', 'only_me') NOT NULL DEFAULT 'friends',
+  views_count INT UNSIGNED NOT NULL DEFAULT 0,
+  reactions_count INT UNSIGNED NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_stories_user_id (user_id),
+  KEY idx_stories_expires_at (expires_at),
+  KEY idx_stories_user_expires (user_id, expires_at),
+  KEY idx_stories_user_created (user_id, created_at),
+  CONSTRAINT fk_stories_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_views (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  story_id CHAR(36) NOT NULL,
+  viewer_id BIGINT UNSIGNED NOT NULL,
+  viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_story_viewer (story_id, viewer_id),
+  KEY idx_story_views_story (story_id),
+  KEY idx_story_views_viewer (viewer_id),
+  CONSTRAINT fk_story_views_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_views_user FOREIGN KEY (viewer_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_reactions (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  story_id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  reaction VARCHAR(16) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_story_user_reaction (story_id, user_id),
+  KEY idx_story_reactions_story (story_id),
+  KEY idx_story_reactions_user (user_id),
+  CONSTRAINT fk_story_reactions_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_reactions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_close_friends (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  friend_id BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_close_friend (user_id, friend_id),
+  KEY idx_close_friends_user (user_id),
+  KEY idx_close_friends_friend (friend_id),
+  CONSTRAINT fk_close_friends_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+  CONSTRAINT fk_close_friends_friend FOREIGN KEY (friend_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_poll_votes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  story_id CHAR(36) NOT NULL,
+  overlay_id VARCHAR(64) NOT NULL DEFAULT 'default',
+  user_id BIGINT UNSIGNED NOT NULL,
+  option_idx TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_story_user_poll (story_id, overlay_id, user_id),
+  KEY idx_poll_story (story_id),
+  KEY idx_poll_user (user_id),
+  CONSTRAINT fk_poll_votes_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
+  CONSTRAINT fk_poll_votes_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_slider_votes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  story_id CHAR(36) NOT NULL,
+  overlay_id VARCHAR(64) NOT NULL DEFAULT 'default',
+  user_id BIGINT UNSIGNED NOT NULL,
+  value FLOAT NOT NULL DEFAULT 50,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_story_user_slider (story_id, overlay_id, user_id),
+  KEY idx_slider_story (story_id),
+  KEY idx_slider_user (user_id),
+  CONSTRAINT fk_slider_votes_story FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE,
+  CONSTRAINT fk_slider_votes_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_highlights (
+  id CHAR(36) NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  title VARCHAR(100) NOT NULL,
+  cover_url VARCHAR(500) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_highlights_user (user_id),
+  CONSTRAINT fk_highlights_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_highlight_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  highlight_id CHAR(36) NOT NULL,
+  story_id CHAR(36) NOT NULL,
+  order_index INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_highlight_story (highlight_id, story_id),
+  KEY idx_highlight_items_hl (highlight_id),
+  KEY idx_highlight_items_st (story_id),
+  CONSTRAINT fk_highlight_items_hl FOREIGN KEY (highlight_id) REFERENCES story_highlights (id) ON DELETE CASCADE,
+  CONSTRAINT fk_highlight_items_st FOREIGN KEY (story_id) REFERENCES stories (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

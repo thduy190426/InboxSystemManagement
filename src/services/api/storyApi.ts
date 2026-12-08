@@ -10,11 +10,14 @@ import type {
 } from '../../types'
 
 export const storyApi = {
-  createStory: async (file: File, privacy: string, textContent: string = '') => {
+  createStory: async (file: File, privacy: string, textContent: string = '', musicFile?: File | null) => {
     const formData = new FormData()
     formData.append('media', file)
     formData.append('privacy', privacy)
     formData.append('text_content', textContent)
+    if (musicFile) {
+      formData.append('music', musicFile)
+    }
     
     try {
       const response = await apiFetch('/stories', {
@@ -95,32 +98,39 @@ export const storyApi = {
     })
   },
 
-  votePoll: async (storyId: string, optionIdx: 0 | 1): Promise<{ success: boolean; pollStats: PollStats }> => {
+  votePoll: async (storyId: string, optionIdx: 0 | 1, overlayId?: string): Promise<{ success: boolean; pollStats: PollStats }> => {
     return requestJson<{ success: boolean; pollStats: PollStats }>(`/stories/${storyId}/poll-vote`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ optionIdx }),
+      body: JSON.stringify({ optionIdx, ...(overlayId ? { overlayId } : {}) }),
     })
   },
 
-  getPollStats: async (storyId: string): Promise<{ success: boolean; pollStats: PollStats }> => {
-    return requestJson<{ success: boolean; pollStats: PollStats }>(`/stories/${storyId}/poll-stats`)
+  getPollStats: async (storyId: string, overlayId?: string): Promise<{ success: boolean; pollStats: PollStats }> => {
+    const q = overlayId ? `?overlayId=${encodeURIComponent(overlayId)}` : ''
+    return requestJson<{ success: boolean; pollStats: PollStats }>(`/stories/${storyId}/poll-stats${q}`)
   },
 
-  voteSlider: async (storyId: string, value: number): Promise<{ success: boolean; sliderStats: SliderStats }> => {
+  voteSlider: async (storyId: string, value: number, overlayId?: string): Promise<{ success: boolean; sliderStats: SliderStats }> => {
     return requestJson<{ success: boolean; sliderStats: SliderStats }>(`/stories/${storyId}/slider-vote`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ value }),
+      body: JSON.stringify({ value, ...(overlayId ? { overlayId } : {}) }),
     })
   },
 
-  getSliderStats: async (storyId: string): Promise<{ success: boolean; sliderStats: SliderStats }> => {
-    return requestJson<{ success: boolean; sliderStats: SliderStats }>(`/stories/${storyId}/slider-stats`)
+  getSliderStats: async (storyId: string, overlayId?: string): Promise<{ success: boolean; sliderStats: SliderStats }> => {
+    const q = overlayId ? `?overlayId=${encodeURIComponent(overlayId)}` : ''
+    return requestJson<{ success: boolean; sliderStats: SliderStats }>(`/stories/${storyId}/slider-stats${q}`)
   },
 
-  getStoryArchive: async (): Promise<{ success: boolean; data: Story[] }> => {
-    return requestJson<{ success: boolean; data: Story[] }>('/stories/archive')
+  getStoryArchive: async (params?: { limit?: number; offset?: number; privacy?: string }): Promise<{ success: boolean; data: Story[]; total?: number }> => {
+    const search = new URLSearchParams()
+    if (params?.limit) search.set('limit', String(params.limit))
+    if (params?.offset) search.set('offset', String(params.offset))
+    if (params?.privacy && params.privacy !== 'all') search.set('privacy', params.privacy)
+    const qs = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<{ success: boolean; data: Story[]; total?: number }>(`/stories/archive${qs}`)
   },
 
   getHighlights: async (userId?: number): Promise<{ success: boolean; data: StoryHighlightSummary[] }> => {
@@ -133,6 +143,25 @@ export const storyApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+    })
+  },
+
+  updateHighlight: async (
+    id: string,
+    payload: { title?: string; coverUrl?: string | null; storyIds?: string[] },
+  ): Promise<{ success: boolean; data: StoryHighlightSummary }> => {
+    return requestJson<{ success: boolean; data: StoryHighlightSummary }>(`/stories/highlights/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  },
+
+  addStoryToHighlight: async (highlightId: string, storyId: string): Promise<{ success: boolean; added: boolean }> => {
+    return requestJson<{ success: boolean; added: boolean }>(`/stories/highlights/${highlightId}/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storyId }),
     })
   },
 

@@ -635,10 +635,20 @@ function mapMessage(
         : row.status
     : undefined
 
+  let parsedMetadata = null
+  if (row.metadata) {
+    try {
+      parsedMetadata = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata
+    } catch {
+      parsedMetadata = null
+    }
+  }
+
   return {
     id: String(row.id),
     author: isOwnMessage ? 'me' : 'them',
     text: row.body || '',
+    ...(parsedMetadata ? { metadata: parsedMetadata } : {}),
     isE2ee: Boolean(row.is_e2ee),
     e2eeType: row.e2ee_type,
     senderId: row.sender_id,
@@ -1368,6 +1378,7 @@ async function loadConversationMessages(
       messages.sender_id,
       messages.type,
       messages.body,
+      messages.metadata,
       messages.is_e2ee,
       messages.e2ee_type,
       messages.status,
@@ -1409,6 +1420,7 @@ async function loadConversationMessages(
       messages.sender_id,
       messages.type,
       messages.body,
+      messages.metadata,
       messages.is_e2ee,
       messages.e2ee_type,
       messages.status,
@@ -3765,6 +3777,7 @@ async function searchConversationMessages(request, response, next) {
         messages.sender_id,
         messages.type,
         messages.body,
+        messages.metadata,
         messages.is_e2ee,
         messages.e2ee_type,
         messages.status,
@@ -3804,6 +3817,7 @@ async function searchConversationMessages(request, response, next) {
         messages.sender_id,
         messages.type,
         messages.body,
+        messages.metadata,
         messages.is_e2ee,
         messages.e2ee_type,
         messages.status,

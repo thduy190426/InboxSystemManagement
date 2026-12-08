@@ -22,6 +22,11 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
 
   useEffect(() => {
     loadStories()
+    const handleRefresh = () => {
+      loadStories()
+    }
+    window.addEventListener('story:refresh', handleRefresh)
+    return () => window.removeEventListener('story:refresh', handleRefresh)
   }, [])
 
   useEffect(() => {
@@ -73,41 +78,57 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
   return (
     <div className="story-feed" data-tour="story-feed">
       <div className="story-feed-scroll">
-        <button 
-          className={`story-circle create-story ${myStoryGroup ? 'has-story' : ''}`}
-          data-tour="create-story-btn"
-          onClick={() => {
-            if (myStoryGroup) {
-              onStoryClick(myStoryGroup, storyGroups)
-            } else {
-              onCreateClick()
-            }
-          }}
-          type="button"
-          title={myStoryGroup ? t('yourStory') : t('createStory')}
-        >
-          <div className="story-avatar-wrap">
-            <AvatarFallback name={user?.fullName || t('yourStory')} src={user?.avatarUrl || ''} />
-            {!myStoryGroup && (
-              <span className="create-story-badge">
-                <Plus size={12} />
-              </span>
-            )}
-          </div>
-          <span className="story-name" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {t('yourStory')}
-          </span>
-        </button>
+        <div className="story-circle-slot" style={{ position: 'relative', display: 'inline-flex' }}>
+          <button
+            className={`story-circle create-story ${myStoryGroup ? 'has-story' : ''}`}
+            data-tour="create-story-btn"
+            onClick={() => {
+              if (myStoryGroup) {
+                onStoryClick(myStoryGroup, storyGroups)
+              } else {
+                onCreateClick()
+              }
+            }}
+            type="button"
+            title={myStoryGroup ? t('yourStory') : t('createStory')}
+          >
+            <div className="story-avatar-wrap">
+              <AvatarFallback name={user?.fullName || t('yourStory')} src={user?.avatarUrl || ''} />
+              {!myStoryGroup && (
+                <span className="create-story-badge">
+                  <Plus size={12} />
+                </span>
+              )}
+            </div>
+            <span className="story-name" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {t('yourStory')}
+            </span>
+          </button>
+          {myStoryGroup && (
+            <button
+              type="button"
+              className="create-story-badge create-story-add-more-btn"
+              onClick={(e) => {
+                e.stopPropagation()
+                onCreateClick()
+              }}
+              title={t('createStory')}
+              aria-label={t('createStory')}
+            >
+              <Plus size={12} />
+            </button>
+          )}
+        </div>
 
         {otherStoryGroups.map((group) => {
           const isCloseFriend = group.is_close_friend || group.items.some(it => it.is_close_friend || it.privacy === 'close_friends')
           const isAllViewed = group.items.length > 0 && group.items.every(it => it.has_viewed)
 
           let circleClass = 'story-circle has-story'
-          if (isCloseFriend) {
-            circleClass += ' is-close-friend'
-          } else if (isAllViewed) {
+          if (isAllViewed) {
             circleClass += ' is-viewed'
+          } else if (isCloseFriend) {
+            circleClass += ' is-close-friend'
           }
 
           return (

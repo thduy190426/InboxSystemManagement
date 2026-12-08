@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Star, Search, Check, Plus, Loader2 } from 'lucide-react'
+import { X, Star, Search, Check, Plus, Loader2, RefreshCw } from 'lucide-react'
 import { fetchFriends } from '../../services/api/contactApi'
 import { storyApi } from '../../services/api/storyApi'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -18,17 +18,13 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
   const [closeFriendIds, setCloseFriendIds] = useState<Set<number>>(new Set())
   const [searchTerm, setSearchTerm] = useState('')
   const [loading, setLoading] = useState(true)
-  const [togglingId, setTogglingId] = useState<number | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [pendingIds, setPendingIds] = useState<Set<number>>(new Set())
   const [mounted, setMounted] = useState(false)
 
-  useEffect(() => {
-    setMounted(true)
-    loadData()
-    return () => setMounted(false)
-  }, [])
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const [friendsList, closeFriendsRes] = await Promise.all([
         fetchFriends(),
@@ -38,16 +34,37 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
       if (closeFriendsRes?.success && Array.isArray(closeFriendsRes.data)) {
         setCloseFriendIds(new Set(closeFriendsRes.data.map(f => Number(f.id))))
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load close friends data:', err)
-      if (pushToast) pushToast(t('postError'), 'error')
+      const msg = err?.message || t('loadCloseFriendsError', { defaultValue: 'Không thể tải danh sách Bạn thân.' })
+      setLoadError(msg)
+      if (pushToast) pushToast(msg, 'error')
     } finally {
       setLoading(false)
     }
-  }
+  }, [pushToast, t])
+
+  useEffect(() => {
+    setMounted(true)
+    loadData()
+    return () => setMounted(false)
+  }, [loadData])
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
 
   const handleToggle = async (friendId: number) => {
-    setTogglingId(friendId)
+    if (pendingIds.has(friendId)) return
+    setPendingIds(prev => {
+      const next = new Set(prev)
+      next.add(friendId)
+      return next
+    })
     const wasCloseFriend = closeFriendIds.has(friendId)
     setCloseFriendIds(prev => {
       const next = new Set(prev)
@@ -76,26 +93,51 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
       })
       if (pushToast) pushToast(t('toggleCloseFriendErr'), 'error')
     } finally {
-      setTogglingId(null)
+      setPendingIds(prev => {
+        const next = new Set(prev)
+        next.delete(friendId)
+        return next
+      })
     }
   }
 
+  const normalizedQuery = searchTerm.toLowerCase().trim()
   const filteredFriends = friends.filter(friend => {
-    const name = (friend.nickname || friend.fullName || '').toLowerCase()
-    return name.includes(searchTerm.toLowerCase().trim())
+    if (!normalizedQuery) return true
+    const haystack = [
+      friend.nickname,
+      friend.fullName,
+      friend.handle,
+      friend.email,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(normalizedQuery)
   })
 
   if (!mounted || typeof document === 'undefined') return null
 
   return createPortal(
-    <div className="close-friends-overlay" onClick={onClose}>
+    <div
+      className="close-friends-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('manageCloseFriends')}
+    >
       <div className="close-friends-modal" onClick={e => e.stopPropagation()}>
         <header className="close-friends-header">
           <h3>
             <Star size={20} fill="#10b981" color="#10b981" />
             {t('manageCloseFriends')}
           </h3>
-          <button className="story-action-icon-btn" onClick={onClose} type="button">
+          <button
+            className="story-action-icon-btn"
+            onClick={onClose}
+            type="button"
+            aria-label={t('close', { defaultValue: 'Đóng' })}
+          >
             <X size={20} />
           </button>
         </header>
@@ -105,7 +147,17 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
         </p>
 
         <div className="close-friends-search-wrap" style={{ position: 'relative' }}>
-          <Search size={18} style={{ position: 'absolute', left: '32px', top: '22px', color: '#94a3b8' }} />
+          <Search
+            size={18}
+            style={{
+              position: 'absolute',
+              left: '30px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: '#94a3b8',
+              pointerEvents: 'none',
+            }}
+          />
           <input
             type="text"
             className="close-friends-search-input"
@@ -118,8 +170,21 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
         <div className="close-friends-list">
           {loading ? (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              <Loader2 size={24} className="spin-animation" style={{ margin: '0 auto 8px' }} />
-              <span>Đang tải danh sách...</span>
+              <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 8px' }} />
+              <span>{t('loadingList', { defaultValue: 'Đang tải danh sách...' })}</span>
+            </div>
+          ) : loadError ? (
+            <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+              <span>{loadError}</span>
+              <button
+                type="button"
+                className="cp-btn cp-btn--secondary"
+                onClick={loadData}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <RefreshCw size={14} />
+                <span>{t('retry', { defaultValue: 'Thử lại' })}</span>
+              </button>
             </div>
           ) : filteredFriends.length === 0 ? (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
@@ -129,10 +194,14 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
             filteredFriends.map(friend => {
               const numId = Number(friend.userId || friend.id)
               const isCloseFriend = closeFriendIds.has(numId)
-              const isToggling = togglingId === numId
+              const isToggling = pendingIds.has(numId)
 
               return (
-                <div key={friend.id} className="close-friends-row" onClick={() => handleToggle(numId)}>
+                <div
+                  key={friend.id}
+                  className="close-friends-row"
+                  onClick={() => !isToggling && handleToggle(numId)}
+                >
                   <div className="close-friend-user-info">
                     <AvatarFallback name={friend.fullName} src={friend.avatarUrl || ''} />
                     <div className="close-friend-name">
@@ -151,14 +220,14 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
                     }}
                   >
                     {isToggling ? (
-                      <Loader2 size={14} className="spin-animation" />
+                      <Loader2 size={14} className="animate-spin" />
                     ) : isCloseFriend ? (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         <Check size={14} /> {t('closeFriends')}
                       </span>
                     ) : (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                        <Plus size={14} /> Thêm
+                        <Plus size={14} /> {t('addAction', { defaultValue: 'Thêm' })}
                       </span>
                     )}
                   </button>

@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Eye, Trash2, Loader2, AlertTriangle } from 'lucide-react'
 import { storyApi } from '../../services/api/storyApi'
+import { getRealtimeSocket } from '../../services/realtime/realtime'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { MutualFriendsBadge } from '../ui/MutualFriendsBadge'
 import { useTranslation } from 'react-i18next'
@@ -22,7 +23,7 @@ export function StoryViewerDrawer({
   onDelete,
   isDeleting = false,
 }: StoryViewerDrawerProps) {
-  const { t } = useTranslation('story')
+  const { t, i18n } = useTranslation('story')
   const [viewers, setViewers] = useState<StoryViewerItem[]>([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('all')
@@ -34,13 +35,7 @@ export function StoryViewerDrawer({
     return () => setMounted(false)
   }, [])
 
-  useEffect(() => {
-    if (isOpen && storyId) {
-      loadViewers()
-    }
-  }, [isOpen, storyId])
-
-  const loadViewers = async () => {
+  const loadViewers = useCallback(async () => {
     setLoading(true)
     try {
       const res = await storyApi.getStoryViewers(storyId)
@@ -52,7 +47,44 @@ export function StoryViewerDrawer({
     } finally {
       setLoading(false)
     }
-  }
+  }, [storyId])
+
+  useEffect(() => {
+    if (isOpen && storyId) {
+      setShowConfirmDelete(false)
+      loadViewers()
+    }
+  }, [isOpen, storyId, loadViewers])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
+
+  useEffect(() => {
+    if (!isOpen || !storyId) return
+    const socket = getRealtimeSocket()
+    if (!socket) return
+
+    const handleLiveUpdate = (payload: { storyId?: string }) => {
+      if (payload?.storyId === storyId) {
+        loadViewers()
+      }
+    }
+    socket.on('story:viewed', handleLiveUpdate)
+    socket.on('story:reacted', handleLiveUpdate)
+    return () => {
+      socket.off('story:viewed', handleLiveUpdate)
+      socket.off('story:reacted', handleLiveUpdate)
+    }
+  }, [isOpen, storyId, loadViewers])
 
   const reactionBreakdown = useMemo(() => {
     const counts: Record<string, number> = {}
@@ -82,7 +114,13 @@ export function StoryViewerDrawer({
   if (!isOpen || !mounted || typeof document === 'undefined') return null
 
   return createPortal(
-    <div className="story-analytics-drawer-overlay" onClick={onClose}>
+    <div
+      className="story-analytics-drawer-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('viewsCount', { count: viewers.length })}
+    >
       <div className="story-analytics-drawer" onClick={e => e.stopPropagation()}>
         <div className="drawer-drag-handle" />
 
@@ -91,7 +129,12 @@ export function StoryViewerDrawer({
             <Eye size={20} color="var(--primary)" />
             <span>{t('viewsCount', { count: viewers.length })}</span>
           </h3>
-          <button className="story-action-icon-btn" onClick={onClose} type="button">
+          <button
+            className="story-action-icon-btn"
+            onClick={onClose}
+            type="button"
+            aria-label={t('close', { defaultValue: 'Đóng' })}
+          >
             <X size={20} />
           </button>
         </header>
@@ -115,8 +158,8 @@ export function StoryViewerDrawer({
         <div className="drawer-viewers-list">
           {loading ? (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              <Loader2 size={24} className="spin-animation" style={{ margin: '0 auto 8px' }} />
-              <span>Đang tải danh sách người xem...</span>
+              <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 8px' }} />
+              <span>{t('loadingViewers', { defaultValue: 'Đang tải danh sách người xem...' })}</span>
             </div>
           ) : filteredViewers.length === 0 ? (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
@@ -139,7 +182,7 @@ export function StoryViewerDrawer({
                       />
                     )}
                     <small>
-                      {new Date(viewer.viewed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(viewer.viewed_at).toLocaleDateString()}
+                      {new Date(viewer.viewed_at).toLocaleTimeString(i18n.language || undefined, { hour: '2-digit', minute: '2-digit' })} • {new Date(viewer.viewed_at).toLocaleDateString(i18n.language || undefined)}
                     </small>
                   </div>
                 </div>
@@ -159,7 +202,7 @@ export function StoryViewerDrawer({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', color: '#ef4444' }}>
                 <AlertTriangle size={16} />
-                <span>Xác nhận xóa tin?</span>
+                <span>{t('confirmDeleteStory', { defaultValue: 'Xác nhận xóa tin?' })}</span>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
@@ -168,7 +211,7 @@ export function StoryViewerDrawer({
                   onClick={() => setShowConfirmDelete(false)}
                   disabled={isDeleting}
                 >
-                  Hủy
+                  {t('cancel', { defaultValue: 'Hủy' })}
                 </button>
                 <button
                   type="button"
@@ -176,8 +219,8 @@ export function StoryViewerDrawer({
                   onClick={onDelete}
                   disabled={isDeleting}
                 >
-                  {isDeleting ? <Loader2 size={16} className="spin-animation" /> : <Trash2 size={16} />}
-                  <span>Xóa</span>
+                  {isDeleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                  <span>{t('deleteAction', { defaultValue: 'Xóa' })}</span>
                 </button>
               </div>
             </div>
