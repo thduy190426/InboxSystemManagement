@@ -70,6 +70,9 @@ async function gracefulShutdown(signal) {
     if (io) {
       await new Promise((resolve) => io.close(() => resolve()))
     }
+    if (typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections()
+    }
     await new Promise((resolve) => server.close(() => resolve()))
     await pool.end()
     clearTimeout(forceTimer)

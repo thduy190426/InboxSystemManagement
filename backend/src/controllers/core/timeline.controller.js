@@ -11,6 +11,11 @@ const {
 } = require('../../services/platformSettings.service')
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const {
+  PRIVILEGED_ACCOUNT_ROLES_SQL,
+  assertTargetUserAccess,
+  isPrivilegedAccountRole,
+} = require('../../utils/adminAccessPolicy')
 const { emitToUsers } = require('../../realtime/socket')
 const { sendWebPushToUsers } = require('../../services/push.service')
 const logger = require('../../utils/logger')
@@ -280,6 +285,10 @@ exports.listUserPosts = async (req, res, next) => {
     }
 
     const targetId = Number(target.id)
+    const access = await assertTargetUserAccess(pool, req.user, target)
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
+    }
     const isOwner = targetId === viewerId
     if (!isOwner && (await isBlockedBetween(viewerId, targetId))) {
       return res.status(403).json({ message: 'Bạn không có quyền xem bài viết của người dùng này!' })
@@ -770,6 +779,10 @@ exports.getFollowStats = async (req, res, next) => {
     if (!target) {
       return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
+    const access = await assertTargetUserAccess(pool, req.user, target)
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
+    }
     const targetId = Number(target.id)
 
     const [[flrRow]] = await pool.query('SELECT COUNT(*) AS cnt FROM user_follows WHERE following_id = ?', [targetId])
@@ -800,6 +813,10 @@ exports.toggleFollow = async (req, res, next) => {
     const target = await resolveTargetUser(req.params.userId)
     if (!target) {
       return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+    const access = await assertTargetUserAccess(pool, req.user, target)
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
     }
     const targetId = Number(target.id)
     if (targetId === viewerId) {
@@ -878,11 +895,16 @@ exports.listFollowers = async (req, res, next) => {
     if (!target) {
       return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
+    const access = await assertTargetUserAccess(pool, req.user, target)
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
+    }
     const targetId = Number(target.id)
     if (viewerId !== targetId && (await isBlockedBetween(viewerId, targetId))) {
       return res.status(403).json({ message: 'Không thể xem danh sách người theo dõi này!' })
     }
 
+    const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role)
     const [rows] = await pool.query(
       `SELECT u.id, u.public_id, u.full_name, u.display_name, u.handle, u.avatar_url,
               u.bio, u.presence, u.last_seen_at, u.show_activity_status, u.show_bio,
@@ -896,6 +918,7 @@ exports.listFollowers = async (req, res, next) => {
        WHERE uf.following_id = ?
          AND u.is_active = 1
          AND u.deleted_at IS NULL
+         AND (? = 1 OR u.id = ? OR u.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL}) OR c.status = 'accepted')
          AND NOT EXISTS (
            SELECT 1 FROM contacts blk
            WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = u.id)
@@ -904,7 +927,7 @@ exports.listFollowers = async (req, res, next) => {
          )
        ORDER BY uf.created_at DESC
        LIMIT 100`,
-      [viewerId, viewerId, targetId, viewerId, viewerId],
+      [viewerId, viewerId, targetId, viewerIsPrivileged ? 1 : 0, viewerId, viewerId, viewerId],
     )
 
     res.json({ users: await mapSocialUserList(viewerId, rows) })
@@ -922,11 +945,16 @@ exports.listFollowing = async (req, res, next) => {
     if (!target) {
       return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
+    const access = await assertTargetUserAccess(pool, req.user, target)
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
+    }
     const targetId = Number(target.id)
     if (viewerId !== targetId && (await isBlockedBetween(viewerId, targetId))) {
       return res.status(403).json({ message: 'Không thể xem danh sách đang theo dõi này!' })
     }
 
+    const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role)
     const [rows] = await pool.query(
       `SELECT u.id, u.public_id, u.full_name, u.display_name, u.handle, u.avatar_url,
               u.bio, u.presence, u.last_seen_at, u.show_activity_status, u.show_bio,
@@ -940,6 +968,7 @@ exports.listFollowing = async (req, res, next) => {
        WHERE uf.follower_id = ?
          AND u.is_active = 1
          AND u.deleted_at IS NULL
+         AND (? = 1 OR u.id = ? OR u.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL}) OR c.status = 'accepted')
          AND NOT EXISTS (
            SELECT 1 FROM contacts blk
            WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = u.id)
@@ -948,7 +977,7 @@ exports.listFollowing = async (req, res, next) => {
          )
        ORDER BY uf.created_at DESC
        LIMIT 100`,
-      [viewerId, viewerId, targetId, viewerId, viewerId],
+      [viewerId, viewerId, targetId, viewerIsPrivileged ? 1 : 0, viewerId, viewerId, viewerId],
     )
 
     res.json({ users: await mapSocialUserList(viewerId, rows) })
@@ -966,11 +995,16 @@ exports.listUserFriends = async (req, res, next) => {
     if (!target) {
       return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
+    const access = await assertTargetUserAccess(pool, req.user, target)
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
+    }
     const targetId = Number(target.id)
     if (viewerId !== targetId && (await isBlockedBetween(viewerId, targetId))) {
       return res.status(403).json({ message: 'Không thể xem danh sách bạn bè này!' })
     }
 
+    const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role)
     const [rows] = await pool.query(
       `SELECT u.id, u.public_id, u.full_name, u.display_name, u.handle, u.avatar_url,
               u.bio, u.presence, u.last_seen_at, u.show_activity_status, u.show_bio,
@@ -985,6 +1019,7 @@ exports.listUserFriends = async (req, res, next) => {
          AND tc.status = 'accepted'
          AND u.is_active = 1
          AND u.deleted_at IS NULL
+         AND (? = 1 OR u.id = ? OR u.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL}) OR vc.status = 'accepted')
          AND NOT EXISTS (
            SELECT 1 FROM contacts blk
            WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = u.id)
@@ -993,7 +1028,7 @@ exports.listUserFriends = async (req, res, next) => {
          )
        ORDER BY u.full_name ASC
        LIMIT 100`,
-      [viewerId, viewerId, targetId, viewerId, viewerId],
+      [viewerId, viewerId, targetId, viewerIsPrivileged ? 1 : 0, viewerId, viewerId, viewerId],
     )
 
     res.json({ friends: await mapSocialUserList(viewerId, rows) })

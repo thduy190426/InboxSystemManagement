@@ -9,6 +9,18 @@ const {
 } = require('../../realtime/socket')
 const { sendWebPushToUsers } = require('../../services/push.service')
 const { applyTextModeration } = require('../../services/platformSettings.service')
+const {
+  ASSIGNABLE_GROUP_ROLES,
+  buildRoleChangeSystemMessage,
+  canManageGroup,
+  canManageMemberRole,
+  canRemoveGroupMember,
+} = require('../../utils/groupRoles')
+const {
+  areUsersAcceptedFriends,
+  assertTargetUserAccess,
+  isPrivilegedAccountRole,
+} = require('../../utils/adminAccessPolicy')
 const logger = require('../../utils/logger')
 
 const accentColors = ['#14b8a6', '#f97316', '#4f46e5', '#db2777', '#2563eb']
@@ -724,18 +736,6 @@ async function findActiveGroupParticipant(connection, conversationId, userId) {
   )
 
   return participantRows[0]
-}
-
-function canManageGroup(role) {
-  return role === 'owner' || role === 'admin'
-}
-
-function canManageMemberRole(actorRole, targetRole) {
-  if (actorRole === 'owner') {
-    return targetRole !== 'owner'
-  }
-
-  return false
 }
 
 function isCurrentlyMuted(isMuted, mutedUntil) {
@@ -1804,6 +1804,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       other_users.id AS direct_user_id,
       other_users.full_name AS direct_name,
       other_users.avatar_url AS direct_avatar_url,
+      other_users.role AS direct_user_role,
       other_users.bio AS direct_role,
       other_users.show_bio AS direct_show_bio,
       other_users.status_message AS direct_status,
@@ -1922,6 +1923,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     type: row.type,
     name: name || 'Hội thoại',
     role: isDirect ? (directBioVisible ? row.direct_role : null) || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
+    userRole: isDirect ? (row.direct_user_role || 'user') : null,
     status: isDirect
       ? (directStatusVisible ? row.direct_status : null) || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
       : row.type === 'support'
@@ -1999,6 +2001,7 @@ async function listConversations(request, response, next) {
         other_users.id AS direct_user_id,
         other_users.full_name AS direct_name,
         other_users.avatar_url AS direct_avatar_url,
+        other_users.role AS direct_user_role,
         other_users.bio AS direct_role,
         other_users.status_message AS direct_status,
         other_users.show_activity_status AS direct_show_activity_status,
@@ -2234,6 +2237,7 @@ async function listConversations(request, response, next) {
         type: row.type,
         name: name || 'Hội thoại',
         role: isDirect ? (directBioVisible ? row.direct_role : null) || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
+        userRole: isDirect ? (row.direct_user_role || 'user') : null,
         status: isDirect
           ? (directStatusVisible ? row.direct_status : null) || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
           : row.type === 'support'
@@ -2297,7 +2301,7 @@ async function createOneToOneConversation(request, response, next, conversationT
     }
 
     const [userRows] = await connection.execute(
-      `SELECT id
+      `SELECT id, role
       FROM users
       WHERE public_id = ?
         AND is_active = 1
@@ -2318,6 +2322,16 @@ async function createOneToOneConversation(request, response, next, conversationT
       return response.status(422).json({
         message: 'Bạn không thể tự nhắn tin cho chính mình!',
       })
+    }
+
+    if (isPrivilegedAccountRole(targetUser.role) && !isPrivilegedAccountRole(request.user.role)) {
+      const existingDirectId = await findDirectConversation(connection, currentUserId, targetUser.id, conversationType)
+      const isAcceptedFriend = existingDirectId ? true : await areUsersAcceptedFriends(connection, currentUserId, targetUser.id)
+      if (!isAcceptedFriend) {
+        return response.status(403).json({
+          message: 'Bạn không có quyền nhắn tin trực tiếp cho tài khoản quản trị viên này!',
+        })
+      }
     }
 
     await connection.beginTransaction()
@@ -2401,7 +2415,7 @@ async function createGroupConversation(request, response, next) {
 
     const placeholders = uniquePublicIds.map(() => '?').join(',')
     const [memberRows] = await connection.execute(
-      `SELECT id, full_name
+      `SELECT id, full_name, role
       FROM users
       WHERE public_id IN (${placeholders})
         AND id <> ?
@@ -2414,6 +2428,19 @@ async function createGroupConversation(request, response, next) {
       return response.status(422).json({
         message: 'Không tìm thấy thành viên phù hợp!',
       })
+    }
+
+    if (!isPrivilegedAccountRole(request.user.role)) {
+      for (const candidate of memberRows) {
+        if (isPrivilegedAccountRole(candidate.role)) {
+          const isFriend = await areUsersAcceptedFriends(connection, currentUserId, candidate.id)
+          if (!isFriend) {
+            return response.status(403).json({
+              message: 'Bạn không có quyền thêm tài khoản quản trị viên này vào nhóm!',
+            })
+          }
+        }
+      }
     }
 
     const avatarUrl = request.file
@@ -2630,6 +2657,99 @@ async function resetGroupInvite(request, response, next) {
     })
   } catch (error) {
     await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function previewGroupInvite(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    await ensureGroupInviteTables()
+    const currentUserId = request.user?.id ? Number(request.user.id) : null
+    const token = typeof request.params.token === 'string' ? request.params.token.trim() : ''
+
+    if (!token) {
+      return response.status(400).json({
+        status: 'invalid',
+        message: 'Link mời không hợp lệ!',
+      })
+    }
+
+    const [inviteRows] = await connection.execute(
+      `SELECT
+        group_invite_tokens.id,
+        group_invite_tokens.conversation_id,
+        conversations.public_id,
+        conversations.title,
+        conversations.avatar_url,
+        conversations.require_join_approval
+      FROM group_invite_tokens
+      INNER JOIN conversations ON conversations.id = group_invite_tokens.conversation_id
+      WHERE group_invite_tokens.token = ?
+        AND group_invite_tokens.revoked_at IS NULL
+        AND conversations.type = 'group'
+        AND conversations.deleted_at IS NULL
+      LIMIT 1`,
+      [token],
+    )
+    const invite = inviteRows[0]
+
+    if (!invite) {
+      return response.status(404).json({
+        status: 'invalid',
+        message: 'Link mời đã hết hạn hoặc không tồn tại!',
+      })
+    }
+
+    const [countRows] = await connection.execute(
+      `SELECT COUNT(*) AS member_count
+      FROM conversation_participants
+      WHERE conversation_id = ? AND left_at IS NULL`,
+      [invite.conversation_id],
+    )
+    const memberCount = Number(countRows[0]?.member_count ?? 0)
+    const requireJoinApproval =
+      invite.require_join_approval === undefined || invite.require_join_approval === null
+        ? true
+        : Boolean(invite.require_join_approval)
+
+    let status = 'unauthenticated'
+    if (currentUserId) {
+      const [memberRows] = await connection.execute(
+        `SELECT role
+        FROM conversation_participants
+        WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+        LIMIT 1`,
+        [invite.conversation_id, currentUserId],
+      )
+      if (memberRows[0]) {
+        status = 'joined'
+      } else {
+        const [pendingRows] = await connection.execute(
+          `SELECT id
+          FROM group_join_requests
+          WHERE conversation_id = ? AND user_id = ? AND status = 'pending'
+          LIMIT 1`,
+          [invite.conversation_id, currentUserId],
+        )
+        status = pendingRows[0] ? 'pending' : 'eligible'
+      }
+    }
+
+    return response.json({
+      status,
+      invite: {
+        title: invite.title || 'Nhóm trò chuyện',
+        avatarUrl: invite.avatar_url || null,
+        memberCount,
+        requireJoinApproval,
+        conversationId: status === 'joined' ? String(invite.conversation_id) : null,
+      },
+    })
+  } catch (error) {
     next(error)
   } finally {
     connection.release()
@@ -3071,9 +3191,9 @@ async function updateGroupMemberRole(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     const targetPublicId = request.params.userId
-    const nextRole = request.body.role === 'admin' ? 'admin' : 'member'
+    const nextRole = typeof request.body?.role === 'string' ? request.body.role.trim() : ''
 
-    if (!Number.isInteger(conversationId) || !targetPublicId) {
+    if (!Number.isInteger(conversationId) || !targetPublicId || !ASSIGNABLE_GROUP_ROLES.has(nextRole)) {
       return response.status(400).json({
         message: 'Yêu cầu cập nhật quyền không hợp lệ!',
       })
@@ -3090,10 +3210,10 @@ async function updateGroupMemberRole(request, response, next) {
       })
     }
 
-    if (actor.role !== 'owner') {
+    if (actor.role !== 'owner' && actor.role !== 'admin') {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner mới có thể cập nhật quyền Admin!',
+        message: 'Chỉ Owner hoặc Admin mới có thể cập nhật quyền thành viên!',
       })
     }
 
@@ -3117,32 +3237,45 @@ async function updateGroupMemberRole(request, response, next) {
       })
     }
 
-    if (!canManageMemberRole(actor.role, target.role)) {
+    if (target.id === currentUserId) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Không thể thay đổi quyền của Owner!',
+        message: 'Không thể tự thay đổi quyền của chính bạn!',
       })
     }
 
-    await connection.execute(
-      `UPDATE conversation_participants
-      SET role = ?,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL`,
-      [nextRole, conversationId, target.id],
-    )
+    if (!canManageMemberRole(actor.role, target.role, nextRole)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: actor.role === 'admin'
+          ? 'Admin chỉ có thể bổ nhiệm hoặc thu hồi quyền Phó nhóm!'
+          : 'Không thể thay đổi quyền của Owner!',
+      })
+    }
 
-    await createSystemMessage(
-      connection,
-      conversationId,
-      currentUserId,
-      `${target.full_name} đã được ${nextRole === 'admin' ? 'nâng lên Admin' : 'hạ xuống thành viên'}`,
-    )
+    if (target.role !== nextRole) {
+      await connection.execute(
+        `UPDATE conversation_participants
+        SET role = ?,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL`,
+        [nextRole, conversationId, target.id],
+      )
+
+      await createSystemMessage(
+        connection,
+        conversationId,
+        currentUserId,
+        buildRoleChangeSystemMessage(target.full_name, target.role, nextRole),
+      )
+    }
 
     const members = await loadConversationMembers(connection, conversationId, currentUserId)
 
     await connection.commit()
-    await emitConversationChanged(connection, conversationId, currentUserId, 'group:member:role')
+    if (target.role !== nextRole) {
+      await emitConversationChanged(connection, conversationId, currentUserId, 'group:member:role')
+    }
 
     response.json({
       members,
@@ -3382,7 +3515,7 @@ async function addGroupMember(request, response, next) {
     }
 
     const [targetRows] = await connection.execute(
-      `SELECT id, full_name
+      `SELECT id, full_name, role
       FROM users
       WHERE public_id = ?
         AND id <> ?
@@ -3397,6 +3530,19 @@ async function addGroupMember(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy thành viên!',
+      })
+    }
+
+    const access = await assertTargetUserAccess(
+      connection,
+      request.user,
+      targetUser,
+      'Bạn không có quyền thêm tài khoản quản trị viên này vào nhóm!',
+    )
+    if (!access.allowed) {
+      await connection.rollback()
+      return response.status(access.statusCode).json({
+        message: access.message,
       })
     }
 
@@ -3527,10 +3673,12 @@ async function removeGroupMember(request, response, next) {
       })
     }
 
-    if (participant.role === 'admin' && targetUser.role !== 'member') {
+    if (!canRemoveGroupMember(participant.role, targetUser.role, currentUserId, targetUser.id)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Admin chỉ có thể xóa thành viên thường!',
+        message: participant.role === 'admin'
+          ? 'Admin chỉ có thể xóa Phó nhóm hoặc thành viên thường!'
+          : 'Phó nhóm chỉ có thể xóa thành viên thường!',
       })
     }
 
@@ -6569,7 +6717,7 @@ async function updateConversationBackground(request, response, next) {
     }
 
     const [convTypeRows] = await connection.execute('SELECT type FROM conversations WHERE id = ? LIMIT 1', [conversationId])
-    if (convTypeRows[0]?.type === 'group' && participant.role !== 'owner' && participant.role !== 'admin') {
+    if (convTypeRows[0]?.type === 'group' && !canManageGroup(participant.role)) {
       await connection.rollback()
       return response.status(403).json({
         message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi ảnh nền!',
@@ -6635,7 +6783,7 @@ async function updateConversationQuickEmoji(request, response, next) {
     }
 
     const [convTypeRows] = await connection.execute('SELECT type FROM conversations WHERE id = ? LIMIT 1', [conversationId])
-    if (convTypeRows[0]?.type === 'group' && participant.role !== 'owner' && participant.role !== 'admin') {
+    if (convTypeRows[0]?.type === 'group' && !canManageGroup(participant.role)) {
       await connection.rollback()
       return response.status(403).json({
         message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi emoji nhanh!',
@@ -7236,6 +7384,7 @@ module.exports = {
   markConversationDelivered,
   markConversationRead,
   markConversationUnread,
+  previewGroupInvite,
   requestGroupJoin,
   reportMessage,
   resetGroupInvite,

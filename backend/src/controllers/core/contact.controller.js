@@ -8,6 +8,11 @@ const {
 const { sendWebPushToUsers } = require('../../services/push.service')
 const { attachMutualFriendsSummary, getMutualFriendsList } = require('../../utils/mutualFriends.util')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const {
+  PRIVILEGED_ACCOUNT_ROLES_SQL,
+  assertTargetUserAccess,
+  isPrivilegedAccountRole,
+} = require('../../utils/adminAccessPolicy')
 const logger = require('../../utils/logger')
 
 let messageRequestColReady = null
@@ -261,6 +266,7 @@ async function searchUsers(request, response, next) {
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
         AND users.is_active = 1
+        AND (users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL}) OR contacts.status = 'accepted')
         AND NOT EXISTS (
           SELECT 1 FROM contacts blk
           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
@@ -309,6 +315,7 @@ async function listIncomingRequests(request, response, next) {
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
         AND users.is_active = 1
+        AND users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
         AND NOT EXISTS (
           SELECT 1 FROM contacts blk
           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
@@ -352,6 +359,7 @@ async function listOutgoingRequests(request, response, next) {
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
         AND users.is_active = 1
+        AND users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
         AND NOT EXISTS (
           SELECT 1 FROM contacts blk
           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
@@ -396,6 +404,7 @@ async function listBlockedUsers(request, response, next) {
       WHERE contacts.owner_user_id = ?
         AND contacts.status = 'blocked'
         AND users.deleted_at IS NULL
+        AND users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
       ORDER BY contacts.updated_at DESC
       LIMIT ${limit} OFFSET ${offset}`,
       [currentUserId],
@@ -477,6 +486,7 @@ async function listSuggestions(request, response, next) {
         AND users.deactivated_at IS NULL
         AND users.is_active = 1
         AND users.is_email_verified = 1
+        AND users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
         AND NOT EXISTS (
           SELECT 1 FROM contacts blk
           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
@@ -515,7 +525,7 @@ async function sendFriendRequest(request, response, next) {
     }
 
     const [targetRows] = await pool.execute(
-      `SELECT id, public_id, full_name FROM users
+      `SELECT id, public_id, full_name, role FROM users
       WHERE public_id = ? AND deleted_at IS NULL AND deactivated_at IS NULL AND is_active = 1
       LIMIT 1`,
       [targetPublicId],
@@ -525,6 +535,12 @@ async function sendFriendRequest(request, response, next) {
     if (!targetUser || targetUser.id === currentUserId) {
       return response.status(404).json({
         message: 'Không tìm thấy người dùng phù hợp!',
+      })
+    }
+
+    if (isPrivilegedAccountRole(targetUser.role) && !isPrivilegedAccountRole(request.user.role)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền gửi lời mời kết bạn tới tài khoản quản trị viên!',
       })
     }
 
@@ -710,12 +726,14 @@ async function acceptFriendRequest(request, response, next) {
       await connection.beginTransaction()
 
       const [requestRows] = await connection.execute(
-        `SELECT id, owner_user_id, contact_user_id, requested_by, status
+        `SELECT contacts.id, contacts.owner_user_id, contacts.contact_user_id, contacts.requested_by, contacts.status,
+                requester.role AS requester_role
         FROM contacts
-        WHERE id = ?
-          AND contact_user_id = ?
-          AND requested_by <> ?
-          AND status = 'pending'
+        INNER JOIN users AS requester ON requester.id = contacts.owner_user_id
+        WHERE contacts.id = ?
+          AND contacts.contact_user_id = ?
+          AND contacts.requested_by <> ?
+          AND contacts.status = 'pending'
         LIMIT 1
         FOR UPDATE`,
         [contactId, currentUserId, currentUserId],
@@ -726,6 +744,13 @@ async function acceptFriendRequest(request, response, next) {
         await connection.rollback()
         return response.status(404).json({
           message: 'Không tìm thấy lời mời kết bạn!',
+        })
+      }
+
+      if (isPrivilegedAccountRole(friendRequest.requester_role) && !isPrivilegedAccountRole(request.user.role)) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Bạn không có quyền kết bạn với tài khoản quản trị viên này!',
         })
       }
 
@@ -1231,7 +1256,7 @@ async function listMutualFriends(request, response, next) {
     const isNumeric = /^\d+$/.test(targetIdParam)
 
     const [uRows] = await pool.execute(
-      `SELECT id FROM users
+      `SELECT id, role FROM users
        WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'}
          AND is_active = 1
          AND deleted_at IS NULL
@@ -1243,6 +1268,10 @@ async function listMutualFriends(request, response, next) {
       return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
     const targetUserId = uRows[0].id
+    const access = await assertTargetUserAccess(pool, request.user, uRows[0])
+    if (!access.allowed) {
+      return response.status(access.statusCode).json({ message: access.message })
+    }
 
     const [blockRows] = await pool.execute(
       `SELECT 1 FROM contacts

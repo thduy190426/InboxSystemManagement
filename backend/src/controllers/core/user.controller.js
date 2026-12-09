@@ -16,6 +16,7 @@ const { sendSecurityAlertEmail } = require('../../services/mail.service')
 const { deletePushSubscriptionsByUser } = require('../../services/push.service')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util')
+const { assertTargetUserAccess, isPrivilegedAccountRole } = require('../../utils/adminAccessPolicy')
 
 const RESERVED_HANDLES = new Set([
   'admin',
@@ -528,6 +529,20 @@ async function getPublicProfile(request, response, next) {
 
     const isNumeric = /^\d+$/.test(rawTarget)
     const cleanHandle = rawTarget.replace(/^@/, '').toLowerCase()
+    const shortUuidMatch = !isNumeric ? rawTarget.match(/(?:^|-)([0-9a-f]{8})$/i) : null
+    const shortUuidPrefix = shortUuidMatch ? `${shortUuidMatch[1].toLowerCase()}-%` : null
+
+    const whereClause = isNumeric
+      ? 'id = ?'
+      : shortUuidPrefix
+        ? '(public_id = ? OR handle = ? OR public_id LIKE ?)'
+        : '(public_id = ? OR handle = ?)'
+    const queryParams = isNumeric
+      ? [Number(rawTarget)]
+      : shortUuidPrefix
+        ? [rawTarget, cleanHandle, shortUuidPrefix]
+        : [rawTarget, cleanHandle]
+
     const [rows] = await pool.execute(
       `SELECT
         id, public_id, full_name, display_name, handle, email, phone, gender,
@@ -536,12 +551,12 @@ async function getPublicProfile(request, response, next) {
         show_activity_status, show_phone, show_address, show_gender,
         show_birth_date, show_bio, show_status_message, created_at, updated_at
        FROM users
-       WHERE ${isNumeric ? 'id = ?' : '(public_id = ? OR handle = ?)'}
+       WHERE ${whereClause}
          AND is_active = 1
          AND deleted_at IS NULL
          AND deactivated_at IS NULL
        LIMIT 1`,
-      isNumeric ? [Number(rawTarget)] : [rawTarget, cleanHandle],
+      queryParams,
     )
     const target = rows[0]
     if (!target) {
@@ -586,6 +601,17 @@ async function getPublicProfile(request, response, next) {
     }
 
     const isFriend = friendshipStatus === 'accepted'
+    if (
+      !isOwnProfile &&
+      isPrivilegedAccountRole(target.role) &&
+      !isPrivilegedAccountRole(request.user.role) &&
+      !isFriend
+    ) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền truy cập vào tài khoản quản trị viên này!',
+      })
+    }
+
     const canShowActivity = isOwnProfile || Boolean(target.show_activity_status)
     const showPhone = isOwnProfile || (isFriend && Boolean(target.show_phone))
     const showAddress = isOwnProfile || (isFriend && Boolean(target.show_address))
@@ -1197,6 +1223,12 @@ async function deleteAccount(request, response, next) {
   const connection = await pool.getConnection()
 
   try {
+    if (request.user?.role === 'admin' || request.user?.role === 'owner') {
+      return response.status(403).json({
+        message: 'Tài khoản Quản trị viên không thể tự xóa!',
+      })
+    }
+
     const user = await getUserPasswordRecord(request.user.id)
 
     if (!user) {
@@ -1319,6 +1351,12 @@ async function deactivateAccount(request, response, next) {
   let inTransaction = false
 
   try {
+    if (request.user?.role === 'admin' || request.user?.role === 'owner') {
+      return response.status(403).json({
+        message: 'Tài khoản Quản trị viên không thể tự vô hiệu hóa!',
+      })
+    }
+
     await ensureUserProfileColumns()
     const user = await getUserPasswordRecord(request.user.id)
 
@@ -1412,12 +1450,16 @@ async function blockUser(request, response, next) {
     const rawTarget = String(request.params.userId || '').trim()
     const isNumeric = /^\d+$/.test(rawTarget)
     const [targetRows] = await pool.execute(
-      `SELECT id FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND is_active = 1 AND deleted_at IS NULL LIMIT 1`,
+      `SELECT id, role FROM users WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'} AND is_active = 1 AND deleted_at IS NULL LIMIT 1`,
       [isNumeric ? Number(rawTarget) : rawTarget],
     )
     const target = targetRows[0]
     if (!target || Number(target.id) === currentUserId) {
       return response.status(404).json({ message: 'Không tìm thấy người dùng hợp lệ để chặn!' })
+    }
+    const access = await assertTargetUserAccess(pool, request.user, target)
+    if (!access.allowed) {
+      return response.status(access.statusCode).json({ message: access.message })
     }
     const targetId = Number(target.id)
 
@@ -1594,7 +1636,7 @@ async function reportUser(request, response, next) {
 
     const isNumeric = /^\d+$/.test(rawTarget)
     const [targetRows] = await pool.execute(
-      `SELECT id, full_name FROM users
+      `SELECT id, full_name, role FROM users
        WHERE ${isNumeric ? 'id = ?' : 'public_id = ?'}
          AND is_active = 1
          AND deleted_at IS NULL
@@ -1607,6 +1649,10 @@ async function reportUser(request, response, next) {
       return response.status(404).json({
         message: 'Không tìm thấy người dùng hợp lệ để báo cáo!',
       })
+    }
+    const access = await assertTargetUserAccess(pool, request.user, target)
+    if (!access.allowed) {
+      return response.status(access.statusCode).json({ message: access.message })
     }
 
     const [existingPending] = await pool.execute(

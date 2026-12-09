@@ -1,6 +1,7 @@
 const { pool } = require('../../config/db')
 const { ensureConversationSchemaOnce } = require('./conversation.controller')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const { PRIVILEGED_ACCOUNT_ROLES_SQL } = require('../../utils/adminAccessPolicy')
 
 function formatRelativeTime(value) {
   if (!value) {
@@ -268,6 +269,7 @@ async function globalSearch(request, response, next) {
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
         AND users.is_active = 1
+        AND (users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL}) OR contacts.status = 'accepted')
         AND NOT EXISTS (
           SELECT 1 FROM contacts AS blk
           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)

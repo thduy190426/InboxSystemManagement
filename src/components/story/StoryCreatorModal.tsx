@@ -11,10 +11,69 @@ import { STORY_FILTER_CSS_MAP } from './StoryFilterSelector'
 
 const MAX_IMAGE_SIZE_BYTES = 15 * 1024 * 1024
 const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024
+const STANDARD_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+])
+const STORY_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/pjpeg': '.jpg',
+  'image/jfif': '.jpg',
+  'image/png': '.png',
+  'image/x-png': '.png',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/avif': '.avif',
+  'video/mp4': '.mp4',
+  'video/x-m4v': '.mp4',
+  'video/m4v': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+}
 
-async function applyFilterToImageFile(file: File, filterId: string): Promise<File> {
-  const cssFilter = STORY_FILTER_CSS_MAP[filterId]
-  if (!cssFilter || cssFilter === 'none' || file.type === 'image/gif') {
+function resolveStoryMediaExt(mime: string, originalName: string): string {
+  const normalizedMime = mime.split(';')[0].trim().toLowerCase()
+  if (STORY_MIME_TO_EXT[normalizedMime]) {
+    return STORY_MIME_TO_EXT[normalizedMime]
+  }
+  const match = originalName.toLowerCase().match(/\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4v)$/)
+  if (match) {
+    return match[0] === '.m4v' ? '.mp4' : match[0]
+  }
+  return '.jpg'
+}
+
+function ensureNamedStoryMediaFile(rawFile: Blob, originalName: string, fallbackMime = 'image/jpeg'): File {
+  const rawName = rawFile instanceof File && rawFile.name && rawFile.name !== 'blob' ? rawFile.name : originalName
+  const baseMime = (rawFile.type || fallbackMime).split(';')[0].trim().toLowerCase()
+  const canonicalMime =
+    baseMime === 'image/pjpeg' || baseMime === 'image/jfif'
+      ? 'image/jpeg'
+      : baseMime === 'image/x-png'
+        ? 'image/png'
+        : baseMime === 'video/x-m4v' || baseMime === 'video/m4v'
+          ? 'video/mp4'
+          : baseMime || fallbackMime
+  const ext = resolveStoryMediaExt(canonicalMime, rawName)
+  const strippedBase = rawName.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_') || `story_${Date.now()}`
+  const targetName = `${strippedBase}${ext}`
+
+  if (rawFile instanceof File && rawFile.name === targetName && rawFile.type === canonicalMime) {
+    return rawFile
+  }
+  return new File([rawFile], targetName, { type: canonicalMime, lastModified: Date.now() })
+}
+
+async function renderImageToJpegFile(file: File, cssFilter = 'none'): Promise<File> {
+  if ((cssFilter === 'none' || !cssFilter) && STANDARD_IMAGE_MIMES.has(file.type.toLowerCase())) {
+    return file
+  }
+  if (file.type === 'image/gif') {
     return file
   }
   return new Promise((resolve) => {
@@ -31,7 +90,7 @@ async function applyFilterToImageFile(file: File, filterId: string): Promise<Fil
           resolve(file)
           return
         }
-        ctx.filter = cssFilter
+        ctx.filter = cssFilter || 'none'
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
         canvas.toBlob(
           (blob) => {
@@ -94,8 +153,12 @@ export function StoryCreatorModal({
   }, [isUploading, showCamera, file, onClose])
 
   const handleSelectFile = (selectedFile: File) => {
-    const isVideoFile = selectedFile.type.startsWith('video/')
-    const isImageFile = selectedFile.type.startsWith('image/')
+    const mimeLower = selectedFile.type.toLowerCase()
+    const isVideoExt = /\.(mp4|webm|mov|m4v)$/i.test(selectedFile.name)
+    const isImageExt = /\.(jpe?g|jfif|png|gif|webp|avif)$/i.test(selectedFile.name)
+    const isVideoFile = mimeLower.startsWith('video/') || (!mimeLower && isVideoExt)
+    const isImageFile =
+      (mimeLower.startsWith('image/') && mimeLower !== 'image/svg+xml') || (!mimeLower && isImageExt)
     if (!isVideoFile && !isImageFile) {
       pushToast(t('invalidMediaType', { defaultValue: 'Chỉ hỗ trợ tệp ảnh hoặc video hợp lệ!' }), 'error')
       return
@@ -120,29 +183,37 @@ export function StoryCreatorModal({
 
     setIsUploading(true)
     try {
-      let fileToUpload = file
+      let fileToUpload: Blob = file
       let burnedInFilter = false
+      const isImageMedia =
+        file.type.startsWith('image/') || /\.(jpe?g|jfif|png|gif|webp|avif)$/i.test(file.name)
 
-      if (file.type.startsWith('image/') && file.type !== 'image/gif') {
-        if (metadata.filter && metadata.filter !== 'normal') {
-          const filteredFile = await applyFilterToImageFile(fileToUpload, metadata.filter)
-          if (filteredFile !== fileToUpload) {
-            fileToUpload = filteredFile
-            burnedInFilter = true
-          }
+      if (isImageMedia && file.type !== 'image/gif') {
+        const cssFilter = metadata.filter ? STORY_FILTER_CSS_MAP[metadata.filter] || 'none' : 'none'
+        const normalizedImage = await renderImageToJpegFile(file, cssFilter)
+        if (normalizedImage !== file && cssFilter !== 'none') {
+          burnedInFilter = true
         }
+        fileToUpload = normalizedImage
+
         if (fileToUpload.size > 1024 * 1024) {
           try {
-            fileToUpload = await imageCompression(fileToUpload, {
+            fileToUpload = await imageCompression(fileToUpload as File, {
               maxSizeMB: 1,
               maxWidthOrHeight: 1920,
-              useWebWorker: true,
+              useWebWorker: false,
             })
           } catch (compErr) {
             console.warn('Image compression fallback to original:', compErr)
           }
         }
       }
+
+      const finalUploadFile = ensureNamedStoryMediaFile(
+        fileToUpload,
+        file.name,
+        isImageMedia ? 'image/jpeg' : file.type || 'video/mp4',
+      )
 
       const customMusicFile = metadata.music?.file || null
       const serializableMetadata: StoryStudioMetadata = {
@@ -159,7 +230,7 @@ export function StoryCreatorModal({
       }
 
       const textPayload = JSON.stringify(serializableMetadata)
-      await storyApi.createStory(fileToUpload, privacy, textPayload, customMusicFile)
+      await storyApi.createStory(finalUploadFile, privacy, textPayload, customMusicFile)
 
       window.dispatchEvent(new CustomEvent('story:refresh'))
       pushToast(t('postSuccess'), 'info')

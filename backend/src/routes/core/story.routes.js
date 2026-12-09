@@ -1,53 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-
-const ALLOWED_STORY_MEDIA_MIMES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/gif',
-  'image/webp',
-  'image/avif',
-  'video/mp4',
-  'video/webm',
-  'video/quicktime',
-]);
-
-const ALLOWED_STORY_AUDIO_MIMES = new Set([
-  'audio/mpeg',
-  'audio/mp3',
-  'audio/mp4',
-  'audio/x-m4a',
-  'audio/ogg',
-  'audio/wav',
-  'audio/wave',
-  'audio/x-wav',
-  'audio/webm',
-]);
+const { validateMediaMagicBytes } = require('../../config/upload');
+const { storyFileFilter } = require('../../utils/storyUploadFilter');
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  fileFilter: (_req, file, cb) => {
-    const name = String(file.originalname || '').toLowerCase();
-    if (file.fieldname === 'music') {
-      const isAudioExt = /\.(mp3|m4a|ogg|wav|webm)$/i.test(name);
-      if (!ALLOWED_STORY_AUDIO_MIMES.has(file.mimetype) || !isAudioExt) {
-        const err = new Error('Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)!');
-        err.statusCode = 422;
-        return cb(err);
-      }
-      return cb(null, true);
-    }
-
-    const isMediaExt = /\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4v)$/i.test(name);
-    if (!ALLOWED_STORY_MEDIA_MIMES.has(file.mimetype) || !isMediaExt) {
-      const err = new Error('Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story!');
-      err.statusCode = 422;
-      return cb(err);
-    }
-    cb(null, true);
-  },
+  fileFilter: storyFileFilter,
   limits: {
     fileSize: 50 * 1024 * 1024,
   },
@@ -63,6 +22,12 @@ async function storyModerationUploadMiddleware(req, res, next) {
     const musicFile = req.files?.music?.[0];
 
     if (mediaFile) {
+      if (!validateMediaMagicBytes(mediaFile.buffer, mediaFile.mimetype)) {
+        return res.status(422).json({
+          success: false,
+          message: 'Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story!',
+        });
+      }
       const isVideo = String(mediaFile.mimetype || '').startsWith('video/');
       const check = await validateUploadFileAgainstModeration(mediaFile, {
         enforceSizeLimit: true,
@@ -74,6 +39,12 @@ async function storyModerationUploadMiddleware(req, res, next) {
     }
 
     if (musicFile) {
+      if (!validateMediaMagicBytes(musicFile.buffer, musicFile.mimetype)) {
+        return res.status(422).json({
+          success: false,
+          message: 'Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)!',
+        });
+      }
       const check = await validateUploadFileAgainstModeration(musicFile, {
         enforceSizeLimit: true,
         maxSizeMBOverride: 10,

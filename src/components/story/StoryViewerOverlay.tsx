@@ -72,7 +72,8 @@ export function StoryViewerOverlay({
   const [currentItemIndex, setCurrentItemIndex] = useState(0)
   const [progress, setProgress] = useState(0)
   const [isPaused, setIsPaused] = useState(false)
-  const [isMediaBuffering, setIsMediaBuffering] = useState(false)
+  const [isPointerHolding, setIsPointerHolding] = useState(false)
+  const [isMediaBuffering, setIsMediaBuffering] = useState(true)
   const [mediaError, setMediaError] = useState(false)
   const [mediaDurationMs, setMediaDurationMs] = useState(5000)
   const [replyText, setReplyText] = useState('')
@@ -90,14 +91,20 @@ export function StoryViewerOverlay({
   const [loadingHighlights, setLoadingHighlights] = useState(false)
   const [addingHighlightId, setAddingHighlightId] = useState<string | null>(null)
 
+  const imgRef = useRef<HTMLImageElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const activeProgressFillRef = useRef<HTMLDivElement>(null)
   const audioMusicRef = useRef<HTMLAudioElement | null>(null)
-  const progressStartTimeRef = useRef<number>(Date.now())
+  const progressStartTimeRef = useRef<number>(performance.now())
   const elapsedBeforePauseRef = useRef<number>(0)
   const animationFrameRef = useRef<number | null>(null)
+  const completionTimeoutRef = useRef<number | null>(null)
   const viewRecordedRef = useRef<Record<string, boolean>>({})
   const pointerDownRef = useRef<{ time: number; x: number; y: number } | null>(null)
   const suppressClickRef = useRef(false)
+  const handleNextRef = useRef<() => void>(() => {})
+  const onCloseRef = useRef<() => void>(onClose)
+  onCloseRef.current = onClose
 
   const safeGroupIndex = Math.min(currentGroupIndex, Math.max(0, allGroups.length - 1))
   const currentGroup = allGroups[safeGroupIndex]
@@ -124,8 +131,9 @@ export function StoryViewerOverlay({
 
   // Clamp indexes cleanly if parent updates allGroups (e.g. after delete)
   useEffect(() => {
+    if (isClosing) return
     if (allGroups.length === 0) {
-      onClose()
+      onCloseRef.current()
       return
     }
     if (currentGroupIndex >= allGroups.length) {
@@ -135,13 +143,13 @@ export function StoryViewerOverlay({
     }
     const grp = allGroups[currentGroupIndex]
     if (!grp || grp.items.length === 0) {
-      onClose()
+      onCloseRef.current()
       return
     }
     if (currentItemIndex >= grp.items.length) {
       setCurrentItemIndex(grp.items.length - 1)
     }
-  }, [allGroups, currentGroupIndex, currentItemIndex, onClose])
+  }, [allGroups, currentGroupIndex, currentItemIndex, isClosing])
 
   useEffect(() => {
     setMounted(true)
@@ -154,16 +162,33 @@ export function StoryViewerOverlay({
     }
   }, [])
 
-  // Reset media playback state on story item change
+  // Reset media playback state on story item change (handles cached images and StrictMode cleanly)
   useEffect(() => {
     if (!currentItem) return
     setProgress(0)
     elapsedBeforePauseRef.current = 0
+    progressStartTimeRef.current = performance.now()
+    if (activeProgressFillRef.current) {
+      activeProgressFillRef.current.style.transform = 'scaleX(0)'
+    }
     setMediaError(false)
     setShowReactions(false)
     setShowHighlightPicker(false)
-    setIsMediaBuffering(true)
-    setMediaDurationMs(currentItem.media_type === 'video' ? 15000 : 5000)
+
+    if (currentItem.media_type === 'video') {
+      const videoEl = videoRef.current
+      const alreadyReady = Boolean(videoEl && videoEl.readyState >= 3)
+      setIsMediaBuffering(!alreadyReady)
+      const dur = videoEl && Number.isFinite(videoEl.duration) && videoEl.duration > 0
+        ? videoEl.duration * 1000
+        : 15000
+      setMediaDurationMs(dur)
+    } else {
+      const imgEl = imgRef.current
+      const alreadyLoaded = Boolean(imgEl && imgEl.complete && imgEl.naturalWidth > 0)
+      setIsMediaBuffering(!alreadyLoaded)
+      setMediaDurationMs(5000)
+    }
   }, [currentItem?.id, currentItem?.media_type])
 
   // Realtime viewer & reaction counter updates
@@ -208,10 +233,6 @@ export function StoryViewerOverlay({
     audioMusicRef.current.loop = true
     audioMusicRef.current.muted = isMuted
 
-    if (!isPaused && !isDrawerOpen && !showHighlightPicker) {
-      audioMusicRef.current.play().catch(e => console.warn('Story music playback error:', e))
-    }
-
     return () => {
       if (audioMusicRef.current) {
         audioMusicRef.current.pause()
@@ -230,12 +251,17 @@ export function StoryViewerOverlay({
   // Sync pause/resume for background music
   useEffect(() => {
     if (!audioMusicRef.current || !storyMetadata?.music?.url) return
-    if (isPaused || isDrawerOpen || showHighlightPicker || isMediaBuffering) {
+    if (isClosing || isPaused || isDrawerOpen || showHighlightPicker || isMediaBuffering || mediaError) {
       audioMusicRef.current.pause()
     } else {
-      audioMusicRef.current.play().catch(() => {})
+      audioMusicRef.current.play().catch((err: unknown) => {
+        const name = (err as { name?: string })?.name
+        if (name !== 'AbortError') {
+          console.warn('Story music playback error:', err)
+        }
+      })
     }
-  }, [isPaused, isDrawerOpen, showHighlightPicker, isMediaBuffering, storyMetadata?.music?.url])
+  }, [isClosing, isPaused, isDrawerOpen, showHighlightPicker, isMediaBuffering, mediaError, storyMetadata?.music?.url])
 
   // Preload next image story
   useEffect(() => {
@@ -265,7 +291,7 @@ export function StoryViewerOverlay({
   }, [currentItem?.id, isAuthor, isExpired])
 
   const handleNext = useCallback(() => {
-    if (!currentGroup) return
+    if (!currentGroup || isClosing) return
     if (safeItemIndex < currentGroup.items.length - 1) {
       setCurrentItemIndex(safeItemIndex + 1)
       setProgress(0)
@@ -276,9 +302,11 @@ export function StoryViewerOverlay({
       setProgress(0)
       elapsedBeforePauseRef.current = 0
     } else {
-      onClose()
+      onCloseRef.current()
     }
-  }, [safeItemIndex, currentGroup, safeGroupIndex, allGroups.length, onClose])
+  }, [safeItemIndex, currentGroup, safeGroupIndex, allGroups.length, isClosing])
+
+  handleNextRef.current = handleNext
 
   const handlePrev = useCallback(() => {
     if (safeItemIndex > 0) {
@@ -301,9 +329,9 @@ export function StoryViewerOverlay({
       setProgress(0)
       elapsedBeforePauseRef.current = 0
     } else {
-      onClose()
+      onCloseRef.current()
     }
-  }, [safeGroupIndex, allGroups.length, onClose])
+  }, [safeGroupIndex, allGroups.length])
 
   const handlePrevGroup = useCallback(() => {
     if (safeGroupIndex > 0) {
@@ -314,12 +342,29 @@ export function StoryViewerOverlay({
     }
   }, [safeGroupIndex])
 
-  // Main progress ticker (pauses cleanly when buffering, error, drawer, highlight picker, or hold-pause)
-  const effectivePaused = isPaused || isDrawerOpen || showHighlightPicker || isMediaBuffering || mediaError
+  // Main progress ticker: drives GPU transform directly at 60fps without per-frame React re-renders
+  const effectivePaused = Boolean(
+    isClosing || isPaused || isDrawerOpen || showHighlightPicker || isMediaBuffering || mediaError,
+  )
+  const currentItemId = currentItem?.id
+  const currentMediaType = currentItem?.media_type
 
   useEffect(() => {
-    if (!currentItem || effectivePaused) {
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current)
+    if (!currentItemId || effectivePaused) {
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current)
+        animationFrameRef.current = null
+      }
+      if (completionTimeoutRef.current) {
+        window.clearTimeout(completionTimeoutRef.current)
+        completionTimeoutRef.current = null
+      }
+      const duration = Math.max(1000, mediaDurationMs)
+      const pausedRatio = Math.min(1, Math.max(0, elapsedBeforePauseRef.current / duration))
+      setProgress(pausedRatio * 100)
+      if (activeProgressFillRef.current) {
+        activeProgressFillRef.current.style.transform = `scaleX(${pausedRatio})`
+      }
       if (videoRef.current && !videoRef.current.paused) {
         videoRef.current.pause()
       }
@@ -331,27 +376,65 @@ export function StoryViewerOverlay({
     }
 
     const duration = Math.max(1000, mediaDurationMs)
-    progressStartTimeRef.current = Date.now() - elapsedBeforePauseRef.current
+    const remainingMs = Math.max(50, duration - elapsedBeforePauseRef.current)
+    progressStartTimeRef.current = performance.now() - elapsedBeforePauseRef.current
+    let completed = false
+
+    const finishItem = () => {
+      if (completed) return
+      completed = true
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current)
+        animationFrameRef.current = null
+      }
+      if (completionTimeoutRef.current) {
+        window.clearTimeout(completionTimeoutRef.current)
+        completionTimeoutRef.current = null
+      }
+      elapsedBeforePauseRef.current = duration
+      if (activeProgressFillRef.current) {
+        activeProgressFillRef.current.style.transform = 'scaleX(1)'
+      }
+      setProgress(100)
+      handleNextRef.current()
+    }
+
+    if (currentMediaType !== 'video') {
+      completionTimeoutRef.current = window.setTimeout(finishItem, remainingMs)
+    }
 
     const tick = () => {
-      if (currentItem.media_type === 'video' && videoRef.current && Number.isFinite(videoRef.current.duration) && videoRef.current.duration > 0) {
-        const pct = Math.min(100, (videoRef.current.currentTime / videoRef.current.duration) * 100)
+      if (completed) return
+
+      if (
+        currentMediaType === 'video' &&
+        videoRef.current &&
+        Number.isFinite(videoRef.current.duration) &&
+        videoRef.current.duration > 0
+      ) {
+        const videoRatio = Math.min(1, Math.max(0, videoRef.current.currentTime / videoRef.current.duration))
         elapsedBeforePauseRef.current = videoRef.current.currentTime * 1000
-        setProgress(pct)
-        if (pct < 100) {
+        if (activeProgressFillRef.current) {
+          activeProgressFillRef.current.style.transform = `scaleX(${videoRatio})`
+        }
+        if (videoRatio >= 1 || videoRef.current.ended) {
+          finishItem()
+        } else {
           animationFrameRef.current = requestAnimationFrame(tick)
         }
         return
       }
 
-      const elapsed = Date.now() - progressStartTimeRef.current
+      const elapsed = performance.now() - progressStartTimeRef.current
       elapsedBeforePauseRef.current = elapsed
 
       if (elapsed >= duration) {
-        setProgress(100)
-        handleNext()
+        finishItem()
       } else {
-        setProgress((elapsed / duration) * 100)
+        const ratio = Math.min(1, Math.max(0, elapsed / duration))
+        if (activeProgressFillRef.current) {
+          activeProgressFillRef.current.style.transform = `scaleX(${ratio})`
+        }
         animationFrameRef.current = requestAnimationFrame(tick)
       }
     }
@@ -359,9 +442,33 @@ export function StoryViewerOverlay({
     animationFrameRef.current = requestAnimationFrame(tick)
 
     return () => {
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current)
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current)
+        animationFrameRef.current = null
+      }
+      if (completionTimeoutRef.current) {
+        window.clearTimeout(completionTimeoutRef.current)
+        completionTimeoutRef.current = null
+      }
     }
-  }, [currentItem, effectivePaused, mediaDurationMs, handleNext])
+  }, [currentItemId, currentMediaType, effectivePaused, mediaDurationMs])
+
+  // Ensure pointer release outside .story-media-container never leaves the story stuck paused
+  useEffect(() => {
+    if (!isPointerHolding) return
+    const releaseHold = () => {
+      setIsPointerHolding(false)
+      setIsPaused(false)
+    }
+    window.addEventListener('pointerup', releaseHold)
+    window.addEventListener('pointercancel', releaseHold)
+    window.addEventListener('blur', releaseHold)
+    return () => {
+      window.removeEventListener('pointerup', releaseHold)
+      window.removeEventListener('pointercancel', releaseHold)
+      window.removeEventListener('blur', releaseHold)
+    }
+  }, [isPointerHolding])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -389,12 +496,17 @@ export function StoryViewerOverlay({
   }, [handleNext, handlePrev, isDrawerOpen, showHighlightPicker, onClose])
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button, input, a, .story-poll-widget, .story-slider-widget')) {
+      return
+    }
     pointerDownRef.current = { time: Date.now(), x: e.clientX, y: e.clientY }
     suppressClickRef.current = false
+    setIsPointerHolding(true)
     setIsPaused(true)
   }
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    setIsPointerHolding(false)
     setIsPaused(false)
     const down = pointerDownRef.current
     pointerDownRef.current = null
@@ -426,12 +538,16 @@ export function StoryViewerOverlay({
   }
 
   const handlePointerCancel = () => {
+    setIsPointerHolding(false)
     setIsPaused(false)
     pointerDownRef.current = null
     suppressClickRef.current = true
   }
 
   const handleMediaAreaClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button, input, a, .story-poll-widget, .story-slider-widget')) {
+      return
+    }
     if (suppressClickRef.current) {
       suppressClickRef.current = false
       return
@@ -587,9 +703,10 @@ export function StoryViewerOverlay({
           {currentGroup.items.map((item, idx) => (
             <div key={item.id} className="story-progress-bar">
               <div
+                ref={idx === safeItemIndex ? activeProgressFillRef : undefined}
                 className="story-progress-fill"
                 style={{
-                  width: idx < safeItemIndex ? '100%' : idx === safeItemIndex ? `${progress}%` : '0%',
+                  transform: `scaleX(${idx < safeItemIndex ? 1 : idx === safeItemIndex ? Math.min(1, Math.max(0, progress / 100)) : 0})`,
                   background: isCloseFriendStory ? '#10b981' : '#ffffff',
                 }}
               />
@@ -734,6 +851,7 @@ export function StoryViewerOverlay({
             />
           ) : (
             <img
+              ref={imgRef}
               key={currentItem.id}
               src={currentItem.media_url}
               alt="Story"

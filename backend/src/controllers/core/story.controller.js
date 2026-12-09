@@ -9,6 +9,11 @@ const { emitToUsers, getIO } = require('../../realtime/socket');
 const { sendWebPushToUsers } = require('../../services/push.service');
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util');
 const { applyTextModeration } = require('../../services/platformSettings.service');
+const {
+  PRIVILEGED_ACCOUNT_ROLES_SQL,
+  assertTargetUserAccess,
+  isPrivilegedAccountRole,
+} = require('../../utils/adminAccessPolicy');
 const logger = require('../../utils/logger');
 
 const VALID_PRIVACIES = new Set(['public', 'friends', 'close_friends', 'only_me']);
@@ -661,6 +666,7 @@ exports.getActiveStories = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
+    const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role);
 
     const [stories] = await pool.query(
       `SELECT s.id, s.user_id, s.media_url, s.media_type, s.text_content, s.privacy,
@@ -680,6 +686,15 @@ exports.getActiveStories = async (req, res, next) => {
        WHERE s.expires_at > NOW()
          AND u.is_active = 1
          AND u.deleted_at IS NULL
+         AND (
+           ? = 1
+           OR u.id = ?
+           OR u.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
+           OR EXISTS (
+             SELECT 1 FROM contacts ac
+             WHERE ac.owner_user_id = ? AND ac.contact_user_id = u.id AND ac.status = 'accepted'
+           )
+         )
          AND NOT EXISTS (
            SELECT 1 FROM contacts blk
            WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = s.user_id)
@@ -707,7 +722,7 @@ exports.getActiveStories = async (req, res, next) => {
            )
          )
        ORDER BY s.created_at ASC`,
-      [userId, userId, userId, userId, userId, userId, userId, userId],
+      [userId, userId, viewerIsPrivileged ? 1 : 0, userId, userId, userId, userId, userId, userId, userId, userId],
     );
 
     const groupedMap = new Map();
@@ -1603,8 +1618,18 @@ exports.getHighlights = async (req, res, next) => {
     }
 
     const isOwner = Number(targetUserId) === Number(currentUserId);
-    if (!isOwner && (await isBlockedBetween(currentUserId, targetUserId))) {
-      return res.json({ success: true, data: [] });
+    if (!isOwner) {
+      const [targetRows] = await pool.execute('SELECT id, role FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1', [targetUserId]);
+      if (!targetRows[0]) {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng!' });
+      }
+      const access = await assertTargetUserAccess(pool, req.user, targetRows[0]);
+      if (!access.allowed) {
+        return res.status(access.statusCode).json({ success: false, message: access.message });
+      }
+      if (await isBlockedBetween(currentUserId, targetUserId)) {
+        return res.json({ success: true, data: [] });
+      }
     }
 
     if (isOwner) {
@@ -1881,7 +1906,7 @@ exports.getHighlightById = async (req, res, next) => {
     const currentUserId = req.user.id;
 
     const [hlRows] = await pool.query(
-      `SELECT sh.*, u.full_name, u.display_name, u.avatar_url, u.public_id
+      `SELECT sh.*, u.full_name, u.display_name, u.avatar_url, u.public_id, u.role AS owner_role
        FROM story_highlights sh
        JOIN users u ON sh.user_id = u.id
        WHERE sh.id = ?
@@ -1896,6 +1921,10 @@ exports.getHighlightById = async (req, res, next) => {
     const hl = hlRows[0];
 
     if (Number(hl.user_id) !== Number(currentUserId)) {
+      const access = await assertTargetUserAccess(pool, req.user, { id: hl.user_id, role: hl.owner_role });
+      if (!access.allowed) {
+        return res.status(access.statusCode).json({ success: false, message: access.message });
+      }
       if (await isBlockedBetween(currentUserId, hl.user_id)) {
         return res.status(403).json({ success: false, message: 'Không có quyền xem tin nổi bật này!' });
       }

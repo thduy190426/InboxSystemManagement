@@ -466,6 +466,7 @@ async function deleteStoredMedia(mediaUrl, publicId = null, resourceType = 'imag
 
 module.exports = {
   LOCAL_UPLOADS_DIR,
+  BLOCKED_EXECUTABLE_EXT_PATTERN,
   isCloudinaryConfigured,
   shouldUseLocalUploadFallback,
   avatarUpload,
