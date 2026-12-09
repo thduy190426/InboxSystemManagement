@@ -50,9 +50,10 @@ The application follows a realtime-first model. REST APIs provide authenticated 
 - **Security-focused account layer:** email/password authentication, Google OAuth, Facebook login, TOTP-based two-factor authentication, session management, password reset, reCAPTCHA, and role-based access control.
 - **End-to-end encryption support:** frontend E2EE modules based on Signal-style key management and Curve25519 cryptographic primitives.
 - **Administrative governance:** user management, role management, ban/unban workflows, moderation settings, report handling, blocked words, blocked file extensions, and dashboard analytics.
-- **Progressive Web App capabilities:** app manifest, service worker integration, offline-aware behavior, and web push notification support.
+- **Progressive Web App & Offline Sync:** app manifest, VitePWA InjectManifest service worker, offline SPA navigation fallback, per-user IndexedDB message queue synchronized via Web Locks and idempotent `client_message_id` deduplication, and hardened VAPID web push notifications.
+- **Automated Testing & CI/CD:** built-in `node --test` suites covering localization parity, frontend routing/URL extraction, auth/rate-limit middleware, validation, E2EE payloads, upload signatures, link-preview SSRF, push endpoints, and mutual friends, orchestrated via GitHub Actions.
 - **Internationalization:** English and Vietnamese language resources powered by `i18next` and `react-i18next`.
-- **Modern interface:** responsive chat workspace, resizable panels, dark/light themes, glass-style visual language, smooth transitions, and domain-specific UI components.
+- **Modern interface:** responsive chat workspace, resizable panels, dark/light themes, redesigned 404 & bilingual legal pages, smooth transitions, and domain-specific UI components.
 
 ---
 
@@ -113,7 +114,7 @@ Primary application flow:
 - Multi-image Gallery Lightbox with Prev/Next carousel, zoom controls, and keyboard shortcuts.
 - Seekable voice message player with live elapsed time, `1x / 1.5x / 2x` speed toggle, single active audio stream, and live camera preview when recording video messages.
 - Virtualized message thread (`react-virtuoso`) with stable older-message pagination, unread separator line, floating scroll-to-latest badge, and Socket.IO reconnect status banner with automatic resync.
-- Message lifecycle states (`sending`, `sent`, `delivered`, `seen`, `failed` with retry/discard), capped `+N` group read receipts, and per-member group typing indicators.
+- Message lifecycle states (`sending`, `sent`, `delivered`, `seen`, `failed` with retry/discard), per-user offline message queue (`${userId}:${messageId}` IndexedDB records), cross-tab/Service Worker Web Locks mutex (`inbox_offline_queue_sync`), idempotent server deduplication (`client_message_id`), instant UI reconciliation via `MESSAGES_SYNCED`, and per-user draft persistence (`chat_drafts_by_conversation_${userId}`).
 - Reply, `@all` and clickable `@mention`, multi-select bulk forward/delete, pin, edit, revoke/delete, and report actions.
 - Quick Reaction Bar (`❤️ 😆 😮 😢 😠 👍 +`), full emoji reaction picker, "Who reacted" breakdown modal, and animated reaction effects.
 - Interactive polls with single/multiple-choice, anonymous voting, end-time auto-expiry, and creator/admin Close Poll control.
@@ -189,11 +190,16 @@ Primary application flow:
 - Live System Settings (`maintenanceMode`, `allowRegistration`, `autoModeration`) enforced in auth, API middleware, and auth screens, alongside server-paginated and filterable Admin Audit Logs.
 - Endpoint protection through Express rate-limiting middleware.
 
-### Product Tour
+### Product Tour & Onboarding
 
-- Guided onboarding flows for core product areas.
-- Tours for Chat, Stories, Profile, and Settings.
-- Persisted tour completion state with manual replay support.
+- Guided onboarding flows powered by `driver.js` across **Chat**, **Stories**, **Profile**, and **Settings** views (`src/features/tutorial/tourSteps.ts`, `src/services/tutorial/tourService.ts`).
+- Smart target waiting, compact-viewport drawer synchronization (`app:tour-inbox-drawer`), visible-dialog suppression so hidden modals or sheets never block auto-tours, cancellation tokens against async races, and WCAG AA contrast styling in both Light and Dark modes.
+- Persisted per-user completion state (`tutorialStore`) with Settings replay/reset and automatic cleanup across logout, account switching, and account deletion.
+
+### Legal, 404, and Production Delivery
+
+- SPA-aware `/terms`, `/privacy`, and `/404` pages with Dark Mode contrast fixes, clipboard copy fallback on restricted origins, and bilingual coverage describing E2EE keys, 2FA, Web Push, IndexedDB offline storage, moderation, and third-party providers.
+- Containerized deployment with non-root `nginxinc/nginx-unprivileged` serving gzip-compressed SPA bundles on port `8080`, `/api/` and `/socket.io/` reverse proxying, immutable asset caching, `no-cache` rules on `index.html` and `push-service-worker.js`, and hardened `public/_headers` CSP (Google OAuth/reCAPTCHA, Facebook SDK, MediaPipe WASM, and `geolocation=(self)`).
 
 ---
 
@@ -228,8 +234,8 @@ Primary application flow:
 | Uploads | multer, Cloudinary integration |
 | Email | Resend, Nodemailer, SMTP fallback |
 | Push notifications | web-push, VAPID |
-| Two-factor auth | otplib, qrcode |
-| Development runtime | nodemon |
+| Verification & CI | Node.js built-in test runner (`node --test`), GitHub Actions |
+| Containers & Proxy | Docker, Docker Compose, Nginx 1.27 (unprivileged) |
 
 ---
 
@@ -237,7 +243,11 @@ Primary application flow:
 
 ```text
 InboxSystemManagement/
+├── .github/workflows/
+│   └── ci.yml                      # Frontend typecheck/build/tests and backend syntax/unit CI
 ├── backend/
+│   ├── scripts/
+│   │   └── check-syntax.js         # Recursive JS/MJS syntax verifier (backend + service worker)
 │   ├── src/
 │   │   ├── config/                 # Database, upload, and Cloudinary configuration
 │   │   ├── controllers/
@@ -254,10 +264,11 @@ InboxSystemManagement/
 │   │   ├── utils/                  # Validation, logging, mutual friends, and shared helpers
 │   │   ├── app.js                  # Express application composition
 │   │   └── server.js               # HTTP server, database bootstrap, realtime init
-│   ├── tests/                      # Backend and database verification scripts
+│   ├── tests/                      # Unit tests (node --test) and DB utility checks
 │   ├── uploads/                    # Local upload directory (dev fallback when Cloudinary is unset)
+│   ├── .dockerignore
 │   ├── .env.example                # Backend environment variable template
-│   └── Dockerfile                  # Backend container image definition
+│   └── Dockerfile                  # Backend container image definition (with Node healthcheck)
 ├── database/
 │   └── schema.sql                  # Full MySQL schema (including Messenger enhancements)
 ├── public/
@@ -296,11 +307,13 @@ InboxSystemManagement/
 │   ├── push-service-worker.js      # VitePWA InjectManifest service worker (Web Push & offline sync)
 │   ├── style.css                   # Global styles (Light & Dark themes)
 │   └── types.ts                    # Shared frontend types
+├── tests/                          # Frontend i18n parity, routing, and URL extraction tests
+├── .dockerignore
 ├── .env.example                    # Frontend environment variable template
-├── Dockerfile                      # Frontend container image definition
+├── Dockerfile                      # Multi-stage Vite builder + non-root Nginx runtime
 ├── docker-compose.yml              # Full-stack MySQL + Backend + Frontend orchestration
 ├── index.html
-├── package.json                    # Frontend package metadata and scripts
+├── package.json                    # Frontend package metadata, build, and test scripts
 ├── tsconfig.json
 ├── vite.config.ts
 └── README.md
@@ -312,7 +325,7 @@ InboxSystemManagement/
 
 ### Prerequisites
 
-- **Node.js** 20+ and **npm**
+- **Node.js** 24+ (recommended for built-in TypeScript execution in `node --test`) and **npm**
 - **MySQL** 8.0+ (or **Docker** + **Docker Compose**)
 
 ### Local Development
@@ -349,15 +362,18 @@ InboxSystemManagement/
    - Backend API & Socket.IO: `http://127.0.0.1:4000`
    - When `NODE_ENV=development` and Cloudinary/email keys are left blank, uploaded files automatically fall back to `backend/uploads/` (served at `/uploads`) and OTP verification codes are logged to the backend console.
 
-5. Verify TypeScript and production bundle:
+5. Verify TypeScript, syntax, automated tests, and production bundle:
 
    ```bash
+   npm run typecheck
+   npm test
+   npm --prefix backend run lint:syntax
    npm run build
    ```
 
 ### Docker Compose
 
-Ensure `backend/.env` is configured, then launch MySQL, backend (`:4000`), and frontend (`:8080`):
+Optionally customize `backend/.env`, then launch MySQL, healthy backend (`:4000`), and non-root Nginx frontend (`:8080`, proxying `/api/` and `/socket.io/`):
 
 ```bash
 docker compose up --build
@@ -410,7 +426,7 @@ The MySQL schema in `database/schema.sql` defines the foundational persistence m
 
 - **Identity and access:** `users` (including cover/avatar public IDs, status emoji/expiry, `deactivation_reason`, and 8 `show_*` privacy flags including `show_typing_indicator` and `show_read_receipts`), sessions, password reset tokens, verification tokens, roles, and account state.
 - **Social graph & timeline:** contacts, friend requests, blocked relationships, private nicknames, mutual friends, `user_follows`, `profile_posts`, `profile_post_media`, `profile_post_likes`, and `profile_post_comments`.
-- **Messaging & E2EE:** conversations (`direct`, `group`, `support`, `secret` with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages (`is_e2ee`, `e2ee_type`), attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), Signal key tables (`e2ee_identity_keys`, `e2ee_signed_prekeys`, `e2ee_one_time_prekeys`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
+- **Messaging & E2EE:** conversations (`direct`, `group`, `support`, `secret` with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages (`is_e2ee`, `e2ee_type`, `client_message_id` with `uq_messages_conv_sender_client_id` deduplication index), attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), Signal key tables (`e2ee_identity_keys`, `e2ee_signed_prekeys`, `e2ee_one_time_prekeys`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
 - **Stories:** Story entries, viewers, reactions, audience settings, close friends, archives, and highlights.
 - **Notifications:** `notifications` (including `story_reply` and `story_reaction` types plus paginated user/timestamp indexing) and `push_subscriptions` (with `session_id` foreign key, `last_used_at`, and `failure_count` tracking).
 - **Moderation and administration:** `message_reports` and `user_reports` (with `reviewed_by`, `reviewed_at`, `resolution_note`, `action_taken`), `admin_audit_logs`, `admin_platform_settings` (moderation rules & system switches), banned words, blocked extensions, user lock/role state, and administrative controls.
