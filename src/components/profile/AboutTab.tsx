@@ -54,30 +54,9 @@ export function AboutTab({
 }: AboutTabProps) {
   const { t } = useTranslation('profile')
 
-  const initialPayload: ProfilePayload = {
-    displayName: ('displayName' in user && user.displayName) || user.fullName || '',
-    handle: user.handle || '',
-    phone: user.phone || '',
-    gender: user.gender || '',
-    address: user.address || '',
-    birthDate: user.birthDate ? user.birthDate.slice(0, 10) : '',
-    bio: user.bio || '',
-    statusMessage: user.statusMessage || '',
-    statusEmoji: ('statusEmoji' in user && user.statusEmoji) || '💬',
-    statusDuration: ('statusDuration' in user && user.statusDuration) || 'none',
-  }
-
-  const [form, setForm] = useState<ProfilePayload>(initialPayload)
-  const [errors, setErrors] = useState<ProfileErrors>({})
-  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
-
-  const displayNameVal = ('displayName' in user && user.displayName) || ''
-  const statusEmojiVal = ('statusEmoji' in user && user.statusEmoji) || '💬'
-  const statusDurationVal = ('statusDuration' in user && user.statusDuration) || 'none'
-
-  useEffect(() => {
-    setForm({
-      displayName: displayNameVal || user.fullName || '',
+  const baselinePayload = useMemo<ProfilePayload>(
+    () => ({
+      displayName: ('displayName' in user && user.displayName) || user.fullName || '',
       handle: user.handle || '',
       phone: user.phone || '',
       gender: user.gender || '',
@@ -85,37 +64,86 @@ export function AboutTab({
       birthDate: user.birthDate ? user.birthDate.slice(0, 10) : '',
       bio: user.bio || '',
       statusMessage: user.statusMessage || '',
-      statusEmoji: statusEmojiVal,
-      statusDuration: statusDurationVal,
-    })
+      statusEmoji: ('statusEmoji' in user && user.statusEmoji) || '💬',
+      statusDuration: ('statusDuration' in user && user.statusDuration) || 'none',
+    }),
+    [
+      user.id,
+      user.fullName,
+      'displayName' in user ? user.displayName : '',
+      user.handle,
+      user.phone,
+      user.gender,
+      user.address,
+      user.birthDate,
+      user.bio,
+      user.statusMessage,
+      'statusEmoji' in user ? user.statusEmoji : '',
+      'statusDuration' in user ? user.statusDuration : '',
+    ],
+  )
+
+  const [form, setForm] = useState<ProfilePayload>(baselinePayload)
+  const [errors, setErrors] = useState<ProfileErrors>({})
+  const [touched, setTouched] = useState<Partial<Record<keyof ProfilePayload, boolean>>>({})
+  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
+
+  useEffect(() => {
+    setForm(baselinePayload)
     setErrors({})
-  }, [
-    user.id,
-    user.fullName,
-    displayNameVal,
-    user.handle,
-    user.phone,
-    user.gender,
-    user.address,
-    user.birthDate,
-    user.bio,
-    user.statusMessage,
-    statusEmojiVal,
-    statusDurationVal,
-  ])
+    setTouched({})
+  }, [baselinePayload])
 
   const formValidation = useMemo(() => validateProfileForm(form, t), [form, t])
   const isFormValid = formValidation.isValid
+
+  const hasChanges = useMemo(() => {
+    const norm = (val?: string | null) => String(val ?? '').trim()
+    return (
+      norm(form.displayName) !== norm(baselinePayload.displayName) ||
+      norm(form.handle).toLowerCase() !== norm(baselinePayload.handle).toLowerCase() ||
+      norm(form.phone) !== norm(baselinePayload.phone) ||
+      String(form.gender || '') !== String(baselinePayload.gender || '') ||
+      String(form.birthDate || '') !== String(baselinePayload.birthDate || '') ||
+      norm(form.address) !== norm(baselinePayload.address) ||
+      norm(form.bio) !== norm(baselinePayload.bio) ||
+      norm(form.statusMessage) !== norm(baselinePayload.statusMessage) ||
+      String(form.statusEmoji || '💬') !== String(baselinePayload.statusEmoji || '💬') ||
+      String(form.statusDuration || 'none') !== String(baselinePayload.statusDuration || 'none')
+    )
+  }, [form, baselinePayload])
+
+  const canSave = hasChanges && isFormValid && !isSaving
+
+  const visibleErrors: ProfileErrors = {
+    displayName: errors.displayName || (touched.displayName ? formValidation.errors.displayName : undefined),
+    handle: errors.handle || (touched.handle ? formValidation.errors.handle : undefined),
+    phone: errors.phone || (touched.phone ? formValidation.errors.phone : undefined),
+    birthDate: errors.birthDate || (touched.birthDate ? formValidation.errors.birthDate : undefined),
+    address: errors.address || (touched.address ? formValidation.errors.address : undefined),
+    statusMessage: errors.statusMessage || (touched.statusMessage ? formValidation.errors.statusMessage : undefined),
+    bio: errors.bio || (touched.bio ? formValidation.errors.bio : undefined),
+  }
 
   function handleChange(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
   ) {
     const { name, value } = event.target
+    const fieldName = name as keyof ProfilePayload
     setForm((prev) => ({
       ...prev,
-      [name]: name === 'handle' ? value.toLowerCase() : value,
+      [fieldName]: fieldName === 'handle' ? value.toLowerCase() : value,
     }))
-    setErrors((prev) => ({ ...prev, [name]: '' }))
+    setTouched((prev) => ({ ...prev, [fieldName]: true }))
+    setErrors((prev) => ({ ...prev, [fieldName]: '' }))
+  }
+
+  function handleCancelEdit() {
+    setForm(baselinePayload)
+    setErrors({})
+    setTouched({})
+    setIsEmojiPickerOpen(false)
+    onToggleEdit(false)
   }
 
   function handleEmojiClick(data: EmojiClickData) {
@@ -125,7 +153,7 @@ export function AboutTab({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!onSaveProfile) return
+    if (!onSaveProfile || !hasChanges) return
 
     if (!formValidation.isValid) {
       setErrors(formValidation.errors)
@@ -134,6 +162,7 @@ export function AboutTab({
 
     try {
       await onSaveProfile(form)
+      setTouched({})
       onToggleEdit(false)
     } catch {
       // Keep edit form open so user can fix server validation errors
@@ -160,7 +189,7 @@ export function AboutTab({
             </h2>
             <button
               className="profile-btn profile-btn--ghost"
-              onClick={() => onToggleEdit(false)}
+              onClick={handleCancelEdit}
               type="button"
             >
               <X size={15} />
@@ -169,7 +198,7 @@ export function AboutTab({
           </div>
 
           <div className="pp-fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '16px' }}>
-            <label className={`pp-field${errors.displayName ? ' pp-field--error' : ''}`}>
+            <label className={`pp-field${visibleErrors.displayName ? ' pp-field--error' : ''}`}>
               <span className="pp-field-label">
                 <IdCard size={14} /> {t('displayNameLabel', { defaultValue: 'Tên hiển thị' })} <span style={{ color: '#ef4444' }}>*</span>
               </span>
@@ -182,10 +211,10 @@ export function AboutTab({
                 required
                 value={form.displayName}
               />
-              {errors.displayName && <span className="pp-field-error">{errors.displayName}</span>}
+              {visibleErrors.displayName && <span className="pp-field-error">{visibleErrors.displayName}</span>}
             </label>
 
-            <label className={`pp-field${errors.handle ? ' pp-field--error' : ''}`}>
+            <label className={`pp-field${visibleErrors.handle ? ' pp-field--error' : ''}`}>
               <span className="pp-field-label"><AtSign size={14} /> {t('handleLabel', { defaultValue: 'Tên định danh' })}</span>
               <input
                 className="pp-input"
@@ -195,10 +224,10 @@ export function AboutTab({
                 placeholder="username"
                 value={form.handle}
               />
-              {errors.handle && <span className="pp-field-error">{errors.handle}</span>}
+              {visibleErrors.handle && <span className="pp-field-error">{visibleErrors.handle}</span>}
             </label>
 
-            <label className={`pp-field${errors.phone ? ' pp-field--error' : ''}`}>
+            <label className={`pp-field${visibleErrors.phone ? ' pp-field--error' : ''}`}>
               <span className="pp-field-label"><Phone size={14} /> {t('phoneLabel', { defaultValue: 'Số điện thoại' })}</span>
               <input
                 className="pp-input"
@@ -208,7 +237,7 @@ export function AboutTab({
                 type="tel"
                 value={form.phone}
               />
-              {errors.phone && <span className="pp-field-error">{errors.phone}</span>}
+              {visibleErrors.phone && <span className="pp-field-error">{visibleErrors.phone}</span>}
             </label>
 
             <label className="pp-field">
@@ -227,7 +256,7 @@ export function AboutTab({
               </select>
             </label>
 
-            <label className={`pp-field${errors.birthDate ? ' pp-field--error' : ''}`}>
+            <label className={`pp-field${visibleErrors.birthDate ? ' pp-field--error' : ''}`}>
               <span className="pp-field-label"><CalendarDays size={14} /> {t('birthDateLabel', { defaultValue: 'Ngày sinh' })}</span>
               <input
                 className="pp-input"
@@ -238,10 +267,10 @@ export function AboutTab({
                 type="date"
                 value={form.birthDate}
               />
-              {errors.birthDate && <span className="pp-field-error">{errors.birthDate}</span>}
+              {visibleErrors.birthDate && <span className="pp-field-error">{visibleErrors.birthDate}</span>}
             </label>
 
-            <label className={`pp-field${errors.address ? ' pp-field--error' : ''}`}>
+            <label className={`pp-field${visibleErrors.address ? ' pp-field--error' : ''}`}>
               <span className="pp-field-label"><MapPin size={14} /> {t('addressLabel', { defaultValue: 'Địa chỉ' })}</span>
               <input
                 className="pp-input"
@@ -251,12 +280,12 @@ export function AboutTab({
                 placeholder={t('addressPlaceholder', { defaultValue: 'Ví dụ: Hà Nội, Việt Nam' })}
                 value={form.address}
               />
-              {errors.address && <span className="pp-field-error">{errors.address}</span>}
+              {visibleErrors.address && <span className="pp-field-error">{visibleErrors.address}</span>}
             </label>
           </div>
 
           <div style={{ marginTop: '16px' }}>
-            <label className={`pp-field${errors.statusMessage ? ' pp-field--error' : ''}`}>
+            <label className={`pp-field${visibleErrors.statusMessage ? ' pp-field--error' : ''}`}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="pp-field-label"><MessageSquare size={14} /> {t('statusLabel', { defaultValue: 'Trạng thái cá nhân' })}</span>
                 <span style={{ fontSize: '11px', color: '#94a3b8' }}>
@@ -308,12 +337,12 @@ export function AboutTab({
                   <option value="1w">{t('statusDuration1w', { defaultValue: '1 tuần' })}</option>
                 </select>
               </div>
-              {errors.statusMessage && <span className="pp-field-error">{errors.statusMessage}</span>}
+              {visibleErrors.statusMessage && <span className="pp-field-error">{visibleErrors.statusMessage}</span>}
             </label>
           </div>
 
           <div style={{ marginTop: '16px' }}>
-            <label className={`pp-field${errors.bio ? ' pp-field--error' : ''}`}>
+            <label className={`pp-field${visibleErrors.bio ? ' pp-field--error' : ''}`}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className="pp-field-label"><AlignLeft size={14} /> {t('bioLabel', { defaultValue: 'Giới thiệu' })}</span>
                 <span style={{ fontSize: '11px', color: '#94a3b8' }}>
@@ -329,22 +358,28 @@ export function AboutTab({
                 rows={3}
                 value={form.bio}
               />
-              {errors.bio && <span className="pp-field-error">{errors.bio}</span>}
+              {visibleErrors.bio && <span className="pp-field-error">{visibleErrors.bio}</span>}
             </label>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
             <button
               className="profile-btn profile-btn--ghost"
-              onClick={() => onToggleEdit(false)}
+              onClick={handleCancelEdit}
               type="button"
             >
               <span>{t('cancel', { defaultValue: 'Hủy' })}</span>
             </button>
             <button
               className="profile-btn profile-btn--primary"
-              disabled={!isFormValid || isSaving}
-              title={!isFormValid ? t('errors.formHasErrors', { defaultValue: 'Vui lòng nhập đúng và đủ các thông tin hợp lệ!' }) : undefined}
+              disabled={!canSave}
+              title={
+                !isFormValid
+                  ? t('errors.formHasErrors', { defaultValue: 'Vui lòng nhập đúng và đủ các thông tin hợp lệ!' })
+                  : !hasChanges
+                    ? t('noChangesYet', { defaultValue: 'Chưa có thay đổi nào để lưu.' })
+                    : undefined
+              }
               type="submit"
             >
               <Save size={15} />

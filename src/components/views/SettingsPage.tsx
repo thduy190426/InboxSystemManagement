@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   AlignLeft,
+  ArrowLeftRight,
   Bell,
   BellOff,
   Calendar,
@@ -298,6 +299,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const {
     currentUser, onUserChange, pushToast
   } = props
+  const isAdminAccount = currentUser?.role === 'admin' || currentUser?.role === 'owner'
 
   return (
     <section ref={pageRef} className="sp-page" aria-labelledby="settings-title">
@@ -401,25 +403,29 @@ export function SettingsPage(props: SettingsPageProps) {
           >
             <Compass size={16} /> <span>{t('navTutorial')}</span>
           </button>
-          <div className="sp-nav-divider" />
-          <button
-            data-section-id="deactivate-account"
-            aria-current={activeSection === 'deactivate-account' ? 'location' : undefined}
-            className={`sp-nav-item sp-nav-item--warning${activeSection === 'deactivate-account' ? ' sp-nav-item--active' : ''}`}
-            type="button"
-            onClick={() => scrollToSection('deactivate-account')}
-          >
-            <PauseCircle size={16} /> <span>{t('navDeactivate')}</span>
-          </button>
-          <button
-            data-section-id="delete-account"
-            aria-current={activeSection === 'delete-account' ? 'location' : undefined}
-            className={`sp-nav-item sp-nav-item--danger${activeSection === 'delete-account' ? ' sp-nav-item--active' : ''}`}
-            type="button"
-            onClick={() => scrollToSection('delete-account')}
-          >
-            <Trash2 size={16} /> <span>{t('navDelete')}</span>
-          </button>
+          {!isAdminAccount && (
+            <>
+              <div className="sp-nav-divider" />
+              <button
+                data-section-id="deactivate-account"
+                aria-current={activeSection === 'deactivate-account' ? 'location' : undefined}
+                className={`sp-nav-item sp-nav-item--warning${activeSection === 'deactivate-account' ? ' sp-nav-item--active' : ''}`}
+                type="button"
+                onClick={() => scrollToSection('deactivate-account')}
+              >
+                <PauseCircle size={16} /> <span>{t('navDeactivate')}</span>
+              </button>
+              <button
+                data-section-id="delete-account"
+                aria-current={activeSection === 'delete-account' ? 'location' : undefined}
+                className={`sp-nav-item sp-nav-item--danger${activeSection === 'delete-account' ? ' sp-nav-item--active' : ''}`}
+                type="button"
+                onClick={() => scrollToSection('delete-account')}
+              >
+                <Trash2 size={16} /> <span>{t('navDelete')}</span>
+              </button>
+            </>
+          )}
         </nav>
 
         <div className="sp-main">
@@ -905,9 +911,15 @@ export function SettingsPage(props: SettingsPageProps) {
                             }}
                           >
                             {switchingId === account.user.id ? (
-                              <RefreshCw size={13} className="animate-spin" />
+                              <>
+                                <RefreshCw size={14} className="animate-spin" />
+                                <span>{t('accountSwitcher.switchAccount', { defaultValue: 'Chuyển' })}</span>
+                              </>
                             ) : (
-                              t('accountSwitcher.switchAccount', { defaultValue: 'Chuyển' })
+                              <>
+                                <ArrowLeftRight size={14} />
+                                <span>{t('accountSwitcher.switchAccount', { defaultValue: 'Chuyển' })}</span>
+                              </>
                             )}
                           </button>
                         )}
@@ -933,9 +945,17 @@ export function SettingsPage(props: SettingsPageProps) {
                             }}
                             aria-label={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                             title={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
-                            style={{ padding: '6px 8px' }}
+                            style={{
+                              fontSize: '12.5px',
+                              padding: '6px 12px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                            }}
                           >
                             <Trash2 size={14} />
+                            <span>{t('accountSwitcher.removeBtn', { defaultValue: 'Xóa' })}</span>
                           </button>
                         )}
                       </div>
@@ -1043,128 +1063,132 @@ export function SettingsPage(props: SettingsPageProps) {
             </div>
           </Card>
 
-          <Card
-            id="deactivate-account"
-            isHighlighted={highlightedSection === 'deactivate-account'}
-            icon={<PauseCircle size={16} />}
-            iconVariant="warning"
-            title={t('deactivateAccount')}
-            description={t('deactivateDesc')}
-            warningBorder
-            footer={
-              <button
-                className="sp-btn sp-btn--warning"
-                disabled={isDeactivatingAccount || (currentUser?.hasPassword !== false && !deactivateForm.password)}
-                form="deactivate-form"
-                type="submit"
-              >
-                <PauseCircle size={14} />
-                {isDeactivatingAccount ? t('deactivatingBtn') : t('deactivateBtn')}
-              </button>
-            }
-          >
-            <form id="deactivate-form" className="sp-field-group" onSubmit={handleDeactivateAccountSubmit}>
-              <div className="sp-field">
-                <label htmlFor="deactivate-reason" className="sp-field-label--warning">
-                  <HelpCircle size={13} />
-                  <span>{t('deactivateReason')}</span>
-                </label>
-                <select
-                  id="deactivate-reason"
-                  name="reason"
-                  value={deactivateForm.reason || ''}
-                  onChange={handleDeactivateFieldChange}
-                  className="sp-select"
-                >
-                  <option value="">{t('deactivateReasonPlaceholder')}</option>
-                  <option value="break">{t('deactivateReasonBreak')}</option>
-                  <option value="not_needed">{t('deactivateReasonNotNeeded')}</option>
-                  <option value="privacy">{t('deactivateReasonPrivacy')}</option>
-                  <option value="other">{t('deactivateReasonOther')}</option>
-                </select>
-              </div>
-              {currentUser?.hasPassword !== false ? (
-                <div className="sp-field">
-                  <label htmlFor="deactivate-password" className="sp-field-label--warning">
-                    <Lock size={13} />
-                    <span>{t('currentPwd')}</span>
-                  </label>
-                  <input
-                    autoComplete="current-password"
-                    id="deactivate-password"
-                    name="password"
-                    onChange={handleDeactivateFieldChange}
-                    placeholder={t('pwdPlaceholder')}
-                    type="password"
-                    value={deactivateForm.password}
-                  />
-                  {deactivateErrors.password && <span className="sp-field-error">{deactivateErrors.password}</span>}
-                </div>
-              ) : null}
-            </form>
-          </Card>
-
-          <Card
-            id="delete-account"
-            isHighlighted={highlightedSection === 'delete-account'}
-            icon={<AlertTriangle size={16} />}
-            iconVariant="danger"
-            title={t('deleteAccount')}
-            description={t('deleteDesc')}
-            dangerBorder
-            footer={
-              <button
-                className="sp-btn sp-btn--danger"
-                disabled={
-                  isDeletingAccount ||
-                  (currentUser?.hasPassword !== false
-                    ? (!deleteForm.password && !deleteForm.confirmationText)
-                    : !deleteForm.confirmationText)
+          {!isAdminAccount && (
+            <>
+              <Card
+                id="deactivate-account"
+                isHighlighted={highlightedSection === 'deactivate-account'}
+                icon={<PauseCircle size={16} />}
+                iconVariant="warning"
+                title={t('deactivateAccount')}
+                description={t('deactivateDesc')}
+                warningBorder
+                footer={
+                  <button
+                    className="sp-btn sp-btn--warning"
+                    disabled={isDeactivatingAccount || (currentUser?.hasPassword !== false && !deactivateForm.password)}
+                    form="deactivate-form"
+                    type="submit"
+                  >
+                    <PauseCircle size={14} />
+                    {isDeactivatingAccount ? t('deactivatingBtn') : t('deactivateBtn')}
+                  </button>
                 }
-                form="delete-form"
-                type="submit"
               >
-                <Trash2 size={14} />
-                {isDeletingAccount ? t('deletingBtn') : t('deleteBtn')}
-              </button>
-            }
-          >
-            <form id="delete-form" className="sp-field-group" onSubmit={handleDeleteAccountSubmit}>
-              {currentUser?.hasPassword !== false ? (
-                <div className="sp-field">
-                  <label htmlFor="delete-password" className="sp-field-label--danger">
-                    <Lock size={13} />
-                    <span>{t('currentPwd')}</span>
-                  </label>
-                  <input
-                    autoComplete="current-password"
-                    id="delete-password"
-                    name="password"
-                    onChange={handleDeleteFieldChange}
-                    placeholder={t('pwdPlaceholder')}
-                    type="password"
-                    value={deleteForm.password}
-                  />
-                  {deleteErrors.password && <span className="sp-field-error">{deleteErrors.password}</span>}
-                </div>
-              ) : null}
-              <div className="sp-field">
-                <label htmlFor="delete-confirm" className="sp-field-label--danger">
-                  <AlertTriangle size={13} />
-                  <span>{t('deleteConfirmLabel')}</span>
-                </label>
-                <input
-                  autoComplete="off"
-                  id="delete-confirm"
-                  name="confirmationText"
-                  onChange={handleDeleteFieldChange}
-                  placeholder={t('deleteConfirmPlaceholder')}
-                  value={deleteForm.confirmationText}
-                />
-                {deleteErrors.confirmationText && <span className="sp-field-error">{deleteErrors.confirmationText}</span>}
-              </div>
-            </form>
-          </Card>
+                <form id="deactivate-form" className="sp-field-group" onSubmit={handleDeactivateAccountSubmit}>
+                  <div className="sp-field">
+                    <label htmlFor="deactivate-reason" className="sp-field-label--warning">
+                      <HelpCircle size={13} />
+                      <span>{t('deactivateReason')}</span>
+                    </label>
+                    <select
+                      id="deactivate-reason"
+                      name="reason"
+                      value={deactivateForm.reason || ''}
+                      onChange={handleDeactivateFieldChange}
+                      className="sp-select"
+                    >
+                      <option value="">{t('deactivateReasonPlaceholder')}</option>
+                      <option value="break">{t('deactivateReasonBreak')}</option>
+                      <option value="not_needed">{t('deactivateReasonNotNeeded')}</option>
+                      <option value="privacy">{t('deactivateReasonPrivacy')}</option>
+                      <option value="other">{t('deactivateReasonOther')}</option>
+                    </select>
+                  </div>
+                  {currentUser?.hasPassword !== false ? (
+                    <div className="sp-field">
+                      <label htmlFor="deactivate-password" className="sp-field-label--warning">
+                        <Lock size={13} />
+                        <span>{t('currentPwd')}</span>
+                      </label>
+                      <input
+                        autoComplete="current-password"
+                        id="deactivate-password"
+                        name="password"
+                        onChange={handleDeactivateFieldChange}
+                        placeholder={t('pwdPlaceholder')}
+                        type="password"
+                        value={deactivateForm.password}
+                      />
+                      {deactivateErrors.password && <span className="sp-field-error">{deactivateErrors.password}</span>}
+                    </div>
+                  ) : null}
+                </form>
+              </Card>
+
+              <Card
+                id="delete-account"
+                isHighlighted={highlightedSection === 'delete-account'}
+                icon={<AlertTriangle size={16} />}
+                iconVariant="danger"
+                title={t('deleteAccount')}
+                description={t('deleteDesc')}
+                dangerBorder
+                footer={
+                  <button
+                    className="sp-btn sp-btn--danger"
+                    disabled={
+                      isDeletingAccount ||
+                      (currentUser?.hasPassword !== false
+                        ? (!deleteForm.password && !deleteForm.confirmationText)
+                        : !deleteForm.confirmationText)
+                    }
+                    form="delete-form"
+                    type="submit"
+                  >
+                    <Trash2 size={14} />
+                    {isDeletingAccount ? t('deletingBtn') : t('deleteBtn')}
+                  </button>
+                }
+              >
+                <form id="delete-form" className="sp-field-group" onSubmit={handleDeleteAccountSubmit}>
+                  {currentUser?.hasPassword !== false ? (
+                    <div className="sp-field">
+                      <label htmlFor="delete-password" className="sp-field-label--danger">
+                        <Lock size={13} />
+                        <span>{t('currentPwd')}</span>
+                      </label>
+                      <input
+                        autoComplete="current-password"
+                        id="delete-password"
+                        name="password"
+                        onChange={handleDeleteFieldChange}
+                        placeholder={t('pwdPlaceholder')}
+                        type="password"
+                        value={deleteForm.password}
+                      />
+                      {deleteErrors.password && <span className="sp-field-error">{deleteErrors.password}</span>}
+                    </div>
+                  ) : null}
+                  <div className="sp-field">
+                    <label htmlFor="delete-confirm" className="sp-field-label--danger">
+                      <AlertTriangle size={13} />
+                      <span>{t('deleteConfirmLabel')}</span>
+                    </label>
+                    <input
+                      autoComplete="off"
+                      id="delete-confirm"
+                      name="confirmationText"
+                      onChange={handleDeleteFieldChange}
+                      placeholder={t('deleteConfirmPlaceholder')}
+                      value={deleteForm.confirmationText}
+                    />
+                    {deleteErrors.confirmationText && <span className="sp-field-error">{deleteErrors.confirmationText}</span>}
+                  </div>
+                </form>
+              </Card>
+            </>
+          )}
         </div>
       </div>
 

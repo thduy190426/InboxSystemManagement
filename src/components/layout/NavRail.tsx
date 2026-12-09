@@ -34,8 +34,8 @@ const navItemsConfig: NavItemDef[] = [
   { value: 'contacts', icon: Users },
   { value: 'profile', icon: UserRound },
   { value: 'admin', icon: Shield, desktopOnly: true },
-  { value: 'settings', icon: Settings, desktopOnly: true },
   { value: 'notifications', icon: Bell },
+  { value: 'settings', icon: Settings, desktopOnly: true },
   { value: 'more', icon: MoreHorizontal, mobileOnly: true },
 ]
 

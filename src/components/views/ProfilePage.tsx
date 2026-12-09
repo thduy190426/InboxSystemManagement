@@ -5,6 +5,9 @@ import {
   Users,
   Heart,
   ArrowLeft,
+  Link2,
+  MessageSquare,
+  UserX,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAutoTour } from '../../hooks/tutorial/useAutoTour'
@@ -30,6 +33,7 @@ import {
 } from '../../services/api/contactApi'
 import { ReportUserModal } from '../profile/ReportUserModal'
 import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
+import { UserQrModal } from '../modals/UserQrModal'
 import { timelineApi } from '../../services/api/timelineApi'
 import type {
   TimelinePost,
@@ -48,15 +52,23 @@ import {
   validateImageFile,
   PROFILE_LIMITS,
 } from '../../utils/profileValidation'
+import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
+import { toAppPath } from '../../services/core/appRoutes'
 
 export type ProfilePageProps = {
   currentUser: AuthUser | null
+  routeProfileId?: string | null
   targetUser?: ContactUser | AuthUser | null
   onUserChange: (user: AuthUser) => void
   pushToast: (text: string, tone?: 'info' | 'error') => void
   onBackToMyProfile?: () => void
+  onBackToChat?: () => void
   onSendMessage?: (user: ContactUser | AuthUser) => void
   onViewUserProfile?: (user: ContactUser) => void
+}
+
+function matchesProfileIdentifier(user: AuthUser | null | undefined, identifier?: string | null): boolean {
+  return matchesProfileSlug(user, identifier)
 }
 
 type TabType = 'timeline' | 'about' | 'friends' | 'followers'
@@ -65,22 +77,30 @@ const POSTS_PAGE_SIZE = 20
 
 export function ProfilePage({
   currentUser,
+  routeProfileId,
   targetUser,
   onUserChange,
   pushToast,
   onBackToMyProfile,
+  onBackToChat,
   onSendMessage,
   onViewUserProfile,
 }: ProfilePageProps) {
   const { t } = useTranslation('profile')
 
   const isOwnProfile =
-    !targetUser || String(targetUser.id) === String(currentUser?.id)
+    (!targetUser && !routeProfileId) ||
+    (targetUser ? String(targetUser.id) === String(currentUser?.id) : matchesProfileIdentifier(currentUser, routeProfileId))
 
   const [loadedPublicProfile, setLoadedPublicProfile] = useState<(AuthUser & Record<string, any>) | null>(null)
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null)
+  const [isProfileLoading, setIsProfileLoading] = useState<boolean>(false)
 
-  const displayUser = isOwnProfile ? currentUser : (loadedPublicProfile || targetUser)
+  const displayUser = isOwnProfile
+    ? currentUser
+    : profileLoadError
+      ? null
+      : (loadedPublicProfile || targetUser)
   useAutoTour('profile', isOwnProfile && Boolean(displayUser), currentUser?.id)
 
   const [activeTab, setActiveTab] = useState<TabType>('timeline')
@@ -126,15 +146,23 @@ export function ProfilePage({
   const [isFriendLoading, setIsFriendLoading] = useState(false)
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirmWorking, setIsConfirmWorking] = useState(false)
 
-  const targetUserId = isOwnProfile ? currentUser?.id : targetUser?.id
+  const publicLookupKey = isOwnProfile
+    ? null
+    : (targetUser?.id ? String(targetUser.id) : (routeProfileId ? String(routeProfileId) : null))
+
+  const targetUserId = isOwnProfile
+    ? currentUser?.id
+    : (loadedPublicProfile?.id || targetUser?.id || null)
 
   const refreshPublicProfile = useCallback(async () => {
     if (isOwnProfile) {
       setLoadedPublicProfile(null)
       setProfileLoadError(null)
+      setIsProfileLoading(false)
       setCoverUrl(currentUser?.coverUrl ?? null)
       setFriendshipStatus('none')
       setRequestDirection(null)
@@ -150,12 +178,20 @@ export function ProfilePage({
       return
     }
 
-    if (!targetUser?.id) return
+    if (!publicLookupKey) return
+    setIsProfileLoading(true)
     setProfileLoadError(null)
     try {
-      const { user } = await fetchPublicProfile(targetUser.id)
+      const { user } = await fetchPublicProfile(publicLookupKey)
       setLoadedPublicProfile(user)
       setCoverUrl(user.coverUrl ?? null)
+      const canonicalSlug = buildProfileSlug(user)
+      if (canonicalSlug && window.location.pathname.startsWith('/profile/')) {
+        const canonicalPath = toAppPath({ view: 'profile', profileUserId: canonicalSlug })
+        if (window.location.pathname !== canonicalPath) {
+          window.history.replaceState(null, '', canonicalPath)
+        }
+      }
       setFriendshipStatus(user.friendshipStatus || 'none')
       setRequestDirection(user.requestDirection ?? null)
       setContactId(user.contactId ?? null)
@@ -173,22 +209,28 @@ export function ProfilePage({
       setProfileLoadError(
         err instanceof Error
           ? err.message
-          : t('loading', { defaultValue: 'Không thể tải trang cá nhân này.' }),
+          : t('profileNotFoundDesc', { defaultValue: 'Hồ sơ này không tồn tại, đã bị xóa hoặc bạn không có quyền xem.' }),
       )
+    } finally {
+      setIsProfileLoading(false)
     }
-  }, [isOwnProfile, currentUser?.id, currentUser?.coverUrl, targetUser?.id, t])
+  }, [isOwnProfile, currentUser?.id, currentUser?.coverUrl, publicLookupKey, t])
 
   useEffect(() => {
     setActiveTab('timeline')
     setIsEditingAbout(false)
     setLoadedPublicProfile(null)
+    setPosts([])
+    setFriends([])
+    setFollowers([])
+    setFollowing([])
     setFriendshipStatus(
       targetUser && 'friendshipStatus' in targetUser ? targetUser.friendshipStatus : 'none',
     )
     setContactId(targetUser && 'contactId' in targetUser ? (targetUser.contactId ?? null) : null)
     setRequestDirection(null)
     refreshPublicProfile()
-  }, [targetUserId, refreshPublicProfile, targetUser])
+  }, [publicLookupKey, isOwnProfile, refreshPublicProfile, targetUser])
 
   useEffect(() => {
     if (!isOwnProfile || !currentUser?.id) return
@@ -641,7 +683,8 @@ export function ProfilePage({
 
   function handleCopyProfileLink() {
     if (!displayUser) return
-    const link = `${window.location.origin}?profile=${displayUser.id}`
+    const slug = buildProfileSlug(displayUser)
+    const link = `${window.location.origin}/profile/${encodeURIComponent(slug)}`
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(link)
@@ -754,47 +797,123 @@ export function ProfilePage({
   if (profileLoadError && !displayUser) {
     return (
       <div className="public-profile-viewport">
-        <div className="public-profile-shell" style={{ padding: '60px 20px', textAlign: 'center' }}>
-          <p>{profileLoadError}</p>
-          {onBackToMyProfile && (
-            <button
-              className="profile-btn profile-btn--secondary"
-              onClick={onBackToMyProfile}
-              style={{ marginTop: '14px' }}
-              type="button"
-            >
-              <ArrowLeft size={15} />
-              <span>{t('backToMyProfile', { defaultValue: 'Quay lại trang cá nhân của tôi' })}</span>
-            </button>
-          )}
+        <div className="public-profile-shell">
+          <div className="profile-state-card" role="alert">
+            <div className="profile-state-icon" aria-hidden="true">
+              <UserX size={28} />
+            </div>
+            <h2 className="profile-state-title">
+              {t('profileNotFoundTitle', { defaultValue: 'Không thể mở trang cá nhân' })}
+            </h2>
+            <p className="profile-state-desc">{profileLoadError}</p>
+            {routeProfileId && (
+              <span className="profile-state-slug">
+                /profile/{routeProfileId}
+              </span>
+            )}
+            <div className="profile-state-actions">
+              {onBackToMyProfile && (
+                <button
+                  className="profile-btn profile-btn--primary"
+                  onClick={onBackToMyProfile}
+                  type="button"
+                >
+                  <ArrowLeft size={16} />
+                  <span>{t('backToMyProfile', { defaultValue: 'Trang cá nhân của tôi' })}</span>
+                </button>
+              )}
+              {onBackToChat && (
+                <button
+                  className="profile-btn profile-btn--secondary"
+                  onClick={onBackToChat}
+                  type="button"
+                >
+                  <MessageSquare size={16} />
+                  <span>{t('backToChat', { defaultValue: 'Quay lại trò chuyện' })}</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     )
   }
 
-  if (!displayUser) {
+  if ((isProfileLoading && !displayUser) || !displayUser) {
     return (
-      <div className="public-profile-viewport">
-        <div className="public-profile-shell" style={{ padding: '60px 20px', textAlign: 'center' }}>
-          <p>{t('loading', { defaultValue: 'Đang tải thông tin hồ sơ...' })}</p>
+      <div className="public-profile-viewport" aria-busy="true" aria-label={t('loading', { defaultValue: 'Đang tải thông tin hồ sơ...' })}>
+        <div className="public-profile-shell">
+          <div className="profile-skeleton-wrap">
+            <div className="profile-skeleton-cover skeleton-loader" />
+            <div className="profile-skeleton-header">
+              <div className="profile-skeleton-avatar skeleton-loader" />
+              <div className="profile-skeleton-identity">
+                <div className="profile-skeleton-line profile-skeleton-line--title skeleton-loader" />
+                <div className="profile-skeleton-line profile-skeleton-line--sub skeleton-loader" />
+              </div>
+              <div className="profile-skeleton-stats">
+                <div className="profile-skeleton-stat skeleton-loader" />
+                <div className="profile-skeleton-stat skeleton-loader" />
+                <div className="profile-skeleton-stat skeleton-loader" />
+                <div className="profile-skeleton-stat skeleton-loader" />
+              </div>
+            </div>
+            <div className="profile-skeleton-tabs">
+              <div className="profile-skeleton-tab skeleton-loader" />
+              <div className="profile-skeleton-tab skeleton-loader" />
+              <div className="profile-skeleton-tab skeleton-loader" />
+              <div className="profile-skeleton-tab skeleton-loader" />
+            </div>
+            <div className="profile-skeleton-post skeleton-loader" />
+          </div>
         </div>
       </div>
     )
   }
+
+  const resolvedHandle =
+    'handle' in displayUser && displayUser.handle
+      ? `@${String(displayUser.handle).replace(/^@/, '')}`
+      : null
+  const topbarLabel =
+    resolvedHandle ||
+    ('displayName' in displayUser && displayUser.displayName) ||
+    displayUser.fullName ||
+    null
 
   return (
     <div className="public-profile-viewport">
       <section className="public-profile-shell" aria-labelledby="profile-heading">
-        {!isOwnProfile && onBackToMyProfile && (
-          <div style={{ marginBottom: '14px' }}>
-            <button
-              className="profile-btn profile-btn--secondary"
-              onClick={onBackToMyProfile}
-              type="button"
-            >
-              <ArrowLeft size={15} />
-              <span>{t('backToMyProfile', { defaultValue: 'Quay lại trang cá nhân của tôi' })}</span>
-            </button>
+        {!isOwnProfile && (
+          <div className="profile-route-topbar">
+            {onBackToMyProfile ? (
+              <button
+                className="profile-btn profile-btn--secondary profile-route-back-btn"
+                onClick={onBackToMyProfile}
+                type="button"
+              >
+                <ArrowLeft size={15} />
+                <span>{t('backToMyProfile', { defaultValue: 'Trang cá nhân của tôi' })}</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="profile-route-meta">
+              {topbarLabel && (
+                <span className="profile-route-slug" title={topbarLabel}>
+                  {topbarLabel}
+                </span>
+              )}
+              <button
+                className="profile-btn profile-btn--secondary profile-route-copy-btn"
+                onClick={handleCopyProfileLink}
+                title={t('copyProfileUrl', { defaultValue: 'Sao chép liên kết hồ sơ' })}
+                type="button"
+              >
+                <Link2 size={14} />
+                <span>{t('copyProfileUrl', { defaultValue: 'Sao chép liên kết' })}</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -816,6 +935,7 @@ export function ProfilePage({
             onAvatarChange={handleAvatarSelect}
             onBlockUser={handleBlockUser}
             onCopyProfileLink={handleCopyProfileLink}
+            onShowQrCode={() => setIsQrModalOpen(true)}
             onEditProfile={() => {
               setActiveTab('about')
               setIsEditingAbout(true)
@@ -980,6 +1100,18 @@ export function ProfilePage({
           isWorking={isConfirmWorking}
           onCancel={() => setConfirmDialog(null)}
           onConfirm={executeConfirmDialog}
+        />
+
+        <UserQrModal
+          currentUser={currentUser}
+          initialMode="my-qr"
+          isOpen={isQrModalOpen}
+          onClose={() => setIsQrModalOpen(false)}
+          onFriendUpdated={() => void loadFriends()}
+          onOpenProfile={(user) => onViewUserProfile?.(user as ContactUser)}
+          onSendMessage={onSendMessage}
+          pushToast={pushToast}
+          targetUser={displayUser}
         />
       </section>
     </div>

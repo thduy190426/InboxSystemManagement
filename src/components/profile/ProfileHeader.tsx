@@ -16,6 +16,7 @@ import {
   MoreVertical,
   Copy,
   Flag,
+  QrCode,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -45,6 +46,7 @@ type ProfileHeaderProps = {
   isAvatarUploading?: boolean
   onStatClick?: (targetTab: string) => void
   onCopyProfileLink?: () => void
+  onShowQrCode?: () => void
   onReportUser?: () => void
   onBlockUser?: () => void
   onUnblockUser?: () => void
@@ -68,6 +70,7 @@ export function ProfileHeader({
   isAvatarUploading = false,
   onStatClick,
   onCopyProfileLink,
+  onShowQrCode,
   onReportUser,
   onBlockUser,
   onUnblockUser,
@@ -229,14 +232,27 @@ export function ProfileHeader({
 
         <div className="profile-actions-toolbar">
           {isOwnProfile ? (
-            <button
-              className="profile-btn profile-btn--primary"
-              onClick={onEditProfile}
-              type="button"
-            >
-              <Edit3 size={15} />
-              <span>{t('editProfile', { defaultValue: 'Chỉnh sửa hồ sơ' })}</span>
-            </button>
+            <>
+              <button
+                className="profile-btn profile-btn--primary"
+                onClick={onEditProfile}
+                type="button"
+              >
+                <Edit3 size={15} />
+                <span>{t('editProfile', { defaultValue: 'Chỉnh sửa hồ sơ' })}</span>
+              </button>
+              {onShowQrCode && (
+                <button
+                  className="profile-btn profile-btn--secondary"
+                  onClick={onShowQrCode}
+                  title={t('showQrBtn', { defaultValue: 'Mã QR cá nhân' })}
+                  type="button"
+                >
+                  <QrCode size={15} />
+                  <span>{t('showQrBtn', { defaultValue: 'Mã QR' })}</span>
+                </button>
+              )}
+            </>
           ) : (
             <>
               {onSendMessage && !isBlocked && (
@@ -301,6 +317,21 @@ export function ProfileHeader({
                       <Copy size={14} />
                       <span>{t('copyProfileLink', { defaultValue: 'Sao chép liên kết trang cá nhân' })}</span>
                     </button>
+
+                    {onShowQrCode && (
+                      <button
+                        className="profile-dropdown-item"
+                        onClick={() => {
+                          setIsMenuOpen(false)
+                          onShowQrCode()
+                        }}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <QrCode size={14} />
+                        <span>{t('viewProfileQr', { defaultValue: 'Xem mã QR hồ sơ' })}</span>
+                      </button>
+                    )}
 
                     <button
                       className="profile-dropdown-item"
