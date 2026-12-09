@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { CSSProperties, ChangeEvent } from 'react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Lock, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, MoreHorizontal, Pin, Plus, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Lock, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, MoreHorizontal, Pin, Plus, ScanLine, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
 import { globalSearch, type GlobalSearchResponse } from '../../services/api/searchApi'
 import type { ContactUser, Conversation, Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -13,6 +13,7 @@ import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
 import { CreateGroupModal } from './modals/CreateGroupModal'
 import { Virtuoso } from 'react-virtuoso'
 import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
+import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
 
 export type ConversationFilter = 'all' | 'unread' | 'requests' | 'group' | 'secret' | 'archived'
 type DirectMessageUser = Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>
@@ -46,6 +47,7 @@ type InboxPanelProps = {
   onSelectConversation: (conversationId: string) => void
   onSelectMessageFromSearch?: (conversationId: string, messageId: string) => Promise<void> | void
   onTogglePinConversation: (conversationId: string, pinned: boolean) => void
+  onOpenQrScanner?: () => void
   onResizeStart?: (e: React.MouseEvent) => void
   pushToast?: (text: string, tone?: 'info' | 'error') => void
 }
@@ -144,6 +146,7 @@ export function InboxPanel({
   onSelectConversation,
   onSelectMessageFromSearch,
   onTogglePinConversation,
+  onOpenQrScanner,
   pushToast,
 }: InboxPanelProps) {
   const { t, i18n } = useTranslation('panels')
@@ -502,7 +505,12 @@ export function InboxPanel({
       '[Tin nhắn được mã hóa đầu cuối]': t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' }),
     }
 
-    return knownPreviews[normalized] ?? message
+    if (knownPreviews[normalized]) {
+      return knownPreviews[normalized]
+    }
+
+    const translatedSystem = translateSystemMessageText(normalized, t)
+    return translatedSystem ?? message
   }
 
   function getConversationPreview(conversation: Conversation) {
@@ -562,6 +570,16 @@ export function InboxPanel({
           </h1>
         </div>
         <div className="panel-header-actions">
+          {onOpenQrScanner ? (
+            <button
+              className="icon-button"
+              onClick={onOpenQrScanner}
+              title={t('scanQrTitle', { defaultValue: 'Quét mã QR tìm người dùng' })}
+              type="button"
+            >
+              <ScanLine size={19} />
+            </button>
+          ) : null}
           <button
             className="icon-button"
             onClick={() => {
@@ -689,7 +707,7 @@ export function InboxPanel({
                     </strong>
                     <small>
                       {conversation.lastMessage ? (
-                        <HighlightText query={query} text={conversation.lastMessage} />
+                        <HighlightText query={query} text={translateConversationPreviewText(conversation.lastMessage)} />
                       ) : (
                         conversation.time
                       )}

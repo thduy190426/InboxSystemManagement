@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ImagePlus, Save, Search, Shield, ShieldCheck, Tag, Trash2, UserCog, UserPlus, Users, X, MoreHorizontal } from 'lucide-react'
+import { Check, ImagePlus, Save, Search, Shield, ShieldCheck, Tag, Trash2, Upload, UserCog, UserPlus, Users, X, MoreHorizontal } from 'lucide-react'
 import { AvatarFallback } from '../../ui/AvatarFallback'
+import { ALLOWED_IMAGE_MIME_TYPES, PROFILE_LIMITS } from '../../../utils/profileValidation'
 import type { ContactUser, Conversation, ConversationMember } from '../../../types'
 
 export type MembersModalProps = {
@@ -26,199 +27,367 @@ export type MembersModalProps = {
   isGroupOwner: boolean
   canManageGroup?: boolean
   currentUserId?: string
-  onUpdateMemberRole: (userId: string, role: 'admin' | 'member') => void
+  currentUserRole?: ConversationMember['role']
+  onUpdateMemberRole: (userId: string, role: 'admin' | 'moderator' | 'member') => void
   onTransferOwner: (userId: string) => void
   onRemoveMember: (userId: string) => void
 }
 
 export function MembersModal({
-  isMembersModalOpen, isMembersModalClosing, members, totalMembersCount, memberSearchQuery = '', setMemberSearchQuery, closeMembersModal, t, editingNicknameId, handleMemberNicknameSubmit, setEditingNicknameId, memberNicknames, setMemberNicknames, busyAction, handleClearMemberNickname, getRoleLabel, actionMenuMemberId, setActionMenuMemberId, isGroupOwner, canManageGroup, currentUserId, onUpdateMemberRole, onTransferOwner, onRemoveMember
+  isMembersModalOpen, isMembersModalClosing, members, totalMembersCount, memberSearchQuery = '', setMemberSearchQuery, closeMembersModal, t, editingNicknameId, handleMemberNicknameSubmit, setEditingNicknameId, memberNicknames, setMemberNicknames, busyAction, handleClearMemberNickname, getRoleLabel, actionMenuMemberId, setActionMenuMemberId, isGroupOwner, canManageGroup, currentUserId, currentUserRole, onUpdateMemberRole, onTransferOwner, onRemoveMember
 }: MembersModalProps) {
+  const activeMenuWrapRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!isMembersModalOpen) {
+      setActionMenuMemberId(null)
+    }
+  }, [isMembersModalOpen, setActionMenuMemberId])
+
+  useEffect(() => {
+    if (!isMembersModalOpen || !actionMenuMemberId) {
+      return
+    }
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (activeMenuWrapRef.current && !activeMenuWrapRef.current.contains(event.target as Node)) {
+        setActionMenuMemberId(null)
+      }
+    }
+
+    const handleFocusIn = (event: FocusEvent) => {
+      if (activeMenuWrapRef.current && !activeMenuWrapRef.current.contains(event.target as Node)) {
+        setActionMenuMemberId(null)
+      }
+    }
+
+    const handleWindowBlur = () => {
+      setActionMenuMemberId(null)
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setActionMenuMemberId(null)
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    document.addEventListener('focusin', handleFocusIn, true)
+    window.addEventListener('blur', handleWindowBlur)
+    document.addEventListener('keydown', handleKeyDown, true)
+
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true)
+      document.removeEventListener('focusin', handleFocusIn, true)
+      window.removeEventListener('blur', handleWindowBlur)
+      document.removeEventListener('keydown', handleKeyDown, true)
+    }
+  }, [isMembersModalOpen, actionMenuMemberId, setActionMenuMemberId])
+
   if (!isMembersModalOpen) return null
+
+  const isGroupAdmin = currentUserRole === 'admin'
+  const isGroupDeputy = currentUserRole === 'moderator' || (!isGroupOwner && !isGroupAdmin && Boolean(canManageGroup))
 
   return createPortal(
     <div className={isMembersModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }} onClick={closeMembersModal}>
-      <div className="group-modal" style={{ maxWidth: '440px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
-        <div className="group-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '24px 24px 16px', borderBottom: '1px solid var(--line)' }}>
+      <div className="group-modal members-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="group-modal-header members-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px', borderRadius: '50%', background: 'var(--primary)', color: '#fff' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '46px', height: '46px', borderRadius: '50%', background: 'var(--primary)', color: '#fff', flexShrink: 0 }}>
               <Users size={22} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: '18px' }}>{t('groupMembersTitle')}</h2>
+              <h2 style={{ margin: 0, fontSize: '19px' }}>{t('groupMembersTitle')}</h2>
               <p style={{ margin: 0, marginTop: '4px', color: 'var(--muted)', fontSize: '14px' }}>{t('membersCount', { count: totalMembersCount ?? members.length })}</p>
             </div>
           </div>
-          <button className="icon-button" onClick={closeMembersModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
+          <button className="icon-button" onClick={closeMembersModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '34px', height: '34px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
             <X size={18} />
           </button>
         </div>
 
         {setMemberSearchQuery ? (
-          <div style={{ padding: '12px 24px 0' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderRadius: '10px', border: '1px solid var(--line)', background: 'var(--surface-soft)' }}>
-              <Search size={15} color="var(--muted)" />
+          <div className="members-modal-search-wrap">
+            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--line)', background: 'var(--surface-soft)' }}>
+              <Search size={16} color="var(--muted)" />
               <input
                 type="search"
                 value={memberSearchQuery}
                 onChange={(e) => setMemberSearchQuery(e.target.value)}
                 placeholder={t('searchMemberPlaceholder', { defaultValue: 'Tìm thành viên theo tên, biệt danh...' })}
-                style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: '13px' }}
+                style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: '14px' }}
               />
             </label>
           </div>
         ) : null}
-        
-        <div className="group-member-stack" style={{ padding: '16px 24px 24px', maxHeight: '65vh', overflowY: 'auto' }}>
-          {members.map((member) => (
-            <div className="group-detail-member" key={member.id} style={{ position: 'relative' }}>
-              <AvatarFallback name={member.fullName} src={member.avatarUrl} />
-              <div className="group-member-body">
-                {editingNicknameId === member.id ? (
-                  <form
-                    className="member-nickname-form"
-                    onSubmit={(event) => {
-                      handleMemberNicknameSubmit(event, member.id);
-                      setEditingNicknameId(null);
-                    }}
-                    style={{ display: 'flex', gap: '4px', width: '100%', alignItems: 'center' }}
-                  >
-                    <input
-                      aria-label={t('memberAliasAria', { name: member.fullName })}
-                      maxLength={80}
-                      onChange={(event) =>
-                        setMemberNicknames((current) => ({
-                          ...current,
-                          [member.id]: event.target.value,
-                        }))
-                      }
-                      placeholder={t('aliasInputPlaceholder')}
-                      value={memberNicknames[member.id] || ''}
-                      style={{ flex: 1, minWidth: 0, padding: '4px 8px', borderRadius: '4px', border: '1px solid var(--line-strong)', outline: 'none' }}
-                      autoFocus
-                    />
-                    <button
-                      disabled={Boolean(busyAction) || !memberNicknames[member.id]?.trim() || memberNicknames[member.id]?.trim() === (member.nickname || '')}
-                      title={t('saveAliasTitle')}
-                      type="submit"
-                      style={{ display: 'grid', placeItems: 'center', width: '28px', height: '28px', background: 'var(--primary)', color: '#fff', borderRadius: '4px', cursor: 'pointer', border: 'none' }}
-                    >
-                      <Save size={14} />
-                    </button>
-                    <button
-                      disabled={Boolean(busyAction) || !memberNicknames[member.id]?.trim()}
-                      onClick={() => {
-                        handleClearMemberNickname(member.id);
+
+        <div
+          className="group-member-stack members-modal-list"
+          onScroll={() => {
+            if (actionMenuMemberId) {
+              setActionMenuMemberId(null)
+            }
+          }}
+        >
+          {members.map((member) => {
+            const isSelf = member.id === currentUserId
+            const canEditNickname = isSelf || Boolean(canManageGroup)
+            const canManageRolesForMember = !isSelf && member.role !== 'owner' && (isGroupOwner || isGroupAdmin)
+            const canRemoveThisMember =
+              !isSelf &&
+              member.role !== 'owner' &&
+              (isGroupOwner ||
+                (isGroupAdmin && (member.role === 'member' || member.role === 'moderator')) ||
+                (isGroupDeputy && member.role === 'member'))
+            const hasAnyMenuAction = canEditNickname || canManageRolesForMember || canRemoveThisMember
+            const isMenuOpen = actionMenuMemberId === member.id && hasAnyMenuAction
+
+            return (
+              <div className="group-detail-member members-modal-row" key={member.id}>
+                <AvatarFallback name={member.fullName} src={member.avatarUrl} />
+                <div className="group-member-body">
+                  {editingNicknameId === member.id ? (
+                    <form
+                      className="member-nickname-form"
+                      onSubmit={(event) => {
+                        handleMemberNicknameSubmit(event, member.id);
                         setEditingNicknameId(null);
                       }}
-                      title={t('removeAliasBtn')}
-                      type="button"
-                      style={{ display: 'grid', placeItems: 'center', width: '28px', height: '28px', background: 'var(--surface-soft)', color: '#ef4444', borderRadius: '4px', cursor: 'pointer', border: '1px solid var(--line)' }}
+                      style={{ display: 'flex', gap: '4px', width: '100%', alignItems: 'center' }}
                     >
-                      <X size={14} />
-                    </button>
-                    <button
-                      onClick={() => setEditingNicknameId(null)}
-                      title={t('cancelBtn')}
-                      type="button"
-                      style={{ display: 'grid', placeItems: 'center', width: '28px', height: '28px', background: 'var(--surface-soft)', color: 'var(--muted)', borderRadius: '4px', cursor: 'pointer', border: '1px solid var(--line)' }}
-                    >
-                      <X size={14} />
-                    </button>
-                  </form>
-                ) : (
-                  <span>
-                    <strong>{member.nickname || member.fullName}</strong>
-                    <small>
-                      {member.nickname
-                        ? `${member.fullName} · ${getRoleLabel(member.role)}`
-                        : getRoleLabel(member.role)}
-                    </small>
-                  </span>
-                )}
-              </div>
-              
-              {!editingNicknameId || editingNicknameId !== member.id ? (
-                <button
-                  onClick={() => setActionMenuMemberId((prev) => prev === member.id ? null : member.id)}
-                  title={t('actionsTitle')}
-                  type="button"
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: actionMenuMemberId === member.id ? 'var(--surface-soft)' : 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}
-                >
-                  <MoreHorizontal size={18} />
-                </button>
-              ) : null}
-
-              {actionMenuMemberId === member.id ? (
-                <div style={{ position: 'absolute', right: '36px', top: '10px', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '10px', padding: '4px', zIndex: 10, boxShadow: 'var(--shadow)', display: 'flex', flexDirection: 'column', minWidth: '170px' }}>
-                  {(member.id === currentUserId || canManageGroup) ? (
-                    <button
-                      className="detail-member-menu-item"
-                      type="button"
-                      onClick={() => {
-                        setEditingNicknameId(member.id);
-                        setActionMenuMemberId(null);
-                      }}
-                      style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
-                    >
-                      <Tag size={14} /> {t('changeAliasMenu')}
-                    </button>
-                  ) : null}
-
-                  {isGroupOwner && member.id !== currentUserId ? (
-                    <>
-                      {member.role === 'admin' ? (
-                        <button
-                          className="detail-member-menu-item"
-                          type="button"
-                          disabled={Boolean(busyAction)}
-                          onClick={() => { onUpdateMemberRole(member.id, 'member'); setActionMenuMemberId(null); }}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
-                        >
-                          <Shield size={14} /> {t('demoteAdminMenu')}
-                        </button>
-                      ) : member.role !== 'owner' ? (
-                        <button
-                          className="detail-member-menu-item"
-                          type="button"
-                          disabled={Boolean(busyAction)}
-                          onClick={() => { onUpdateMemberRole(member.id, 'admin'); setActionMenuMemberId(null); }}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
-                        >
-                          <ShieldCheck size={14} /> {t('promoteAdminMenu')}
-                        </button>
-                      ) : null}
-
-                      {member.role !== 'owner' ? (
-                        <button
-                          className="detail-member-menu-item"
-                          type="button"
-                          disabled={Boolean(busyAction)}
-                          onClick={() => { onTransferOwner(member.id); setActionMenuMemberId(null); }}
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--text)' }}
-                        >
-                          <UserCog size={14} /> {t('transferOwnerMenu')}
-                        </button>
-                      ) : null}
-                      <div style={{ height: '1px', background: 'var(--line)', margin: '4px 0' }} />
-                    </>
-                  ) : null}
-                  
-                  {((isGroupOwner && member.role !== 'owner') || (canManageGroup && member.role === 'member')) && member.id !== currentUserId ? (
-                    <button
-                      className="detail-member-menu-item"
-                      type="button"
-                      disabled={Boolean(busyAction)}
-                      onClick={() => { onRemoveMember(member.id); setActionMenuMemberId(null); }}
-                      style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', background: 'transparent', border: 'none', width: '100%', textAlign: 'left', cursor: 'pointer', borderRadius: '6px', fontSize: '13px', fontWeight: 600, color: '#ef4444' }}
-                    >
-                      <Trash2 size={14} /> {t('removeMemberMenu')}
-                    </button>
-                  ) : null}
+                      <input
+                        aria-label={t('memberAliasAria', { name: member.fullName })}
+                        maxLength={80}
+                        onChange={(event) =>
+                          setMemberNicknames((current) => ({
+                            ...current,
+                            [member.id]: event.target.value,
+                          }))
+                        }
+                        placeholder={t('aliasInputPlaceholder')}
+                        value={memberNicknames[member.id] || ''}
+                        style={{ flex: 1, minWidth: 0, padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--line-strong)', outline: 'none' }}
+                        autoFocus
+                      />
+                      <button
+                        disabled={Boolean(busyAction) || !memberNicknames[member.id]?.trim() || memberNicknames[member.id]?.trim() === (member.nickname || '')}
+                        title={t('saveAliasTitle')}
+                        type="submit"
+                        style={{ display: 'grid', placeItems: 'center', width: '30px', height: '30px', background: 'var(--primary)', color: '#fff', borderRadius: '6px', cursor: 'pointer', border: 'none' }}
+                      >
+                        <Save size={14} />
+                      </button>
+                      <button
+                        disabled={Boolean(busyAction) || !memberNicknames[member.id]?.trim()}
+                        onClick={() => {
+                          handleClearMemberNickname(member.id);
+                          setEditingNicknameId(null);
+                        }}
+                        title={t('removeAliasBtn')}
+                        type="button"
+                        style={{ display: 'grid', placeItems: 'center', width: '30px', height: '30px', background: 'var(--surface-soft)', color: '#ef4444', borderRadius: '6px', cursor: 'pointer', border: '1px solid var(--line)' }}
+                      >
+                        <X size={14} />
+                      </button>
+                      <button
+                        onClick={() => setEditingNicknameId(null)}
+                        title={t('cancelBtn')}
+                        type="button"
+                        style={{ display: 'grid', placeItems: 'center', width: '30px', height: '30px', background: 'var(--surface-soft)', color: 'var(--muted)', borderRadius: '6px', cursor: 'pointer', border: '1px solid var(--line)' }}
+                      >
+                        <X size={14} />
+                      </button>
+                    </form>
+                  ) : (
+                    <span>
+                      <strong>{member.nickname || member.fullName}</strong>
+                      <small className="members-modal-meta">
+                        {member.nickname ? <span>{member.fullName} · </span> : null}
+                        <span className={`members-modal-role is-${member.role}`}>{getRoleLabel(member.role)}</span>
+                      </small>
+                    </span>
+                  )}
                 </div>
-              ) : null}
-            </div>
-          ))}
+
+                {editingNicknameId !== member.id && hasAnyMenuAction ? (
+                  <div
+                    ref={isMenuOpen ? activeMenuWrapRef : null}
+                    className="member-action-menu-wrap"
+                    onBlur={(event) => {
+                      const nextFocused = event.relatedTarget as Node | null
+                      if (isMenuOpen && nextFocused && !event.currentTarget.contains(nextFocused)) {
+                        setActionMenuMemberId(null)
+                      }
+                    }}
+                  >
+                    <button
+                      aria-expanded={isMenuOpen}
+                      aria-haspopup="menu"
+                      className={`member-action-trigger ${isMenuOpen ? 'is-active' : ''}`}
+                      onClick={() => setActionMenuMemberId((prev) => (prev === member.id ? null : member.id))}
+                      title={t('actionsTitle')}
+                      type="button"
+                    >
+                      <MoreHorizontal size={18} />
+                    </button>
+
+                    {isMenuOpen ? (
+                      <div className="member-action-menu" role="menu">
+                        {canEditNickname ? (
+                          <button
+                            className="detail-member-menu-item"
+                            role="menuitem"
+                            type="button"
+                            onClick={() => {
+                              setEditingNicknameId(member.id)
+                              setActionMenuMemberId(null)
+                            }}
+                          >
+                            <Tag size={14} />
+                            <span>{t('changeAliasMenu')}</span>
+                          </button>
+                        ) : null}
+
+                        {canManageRolesForMember ? (
+                          <>
+                            {isGroupOwner ? (
+                              <>
+                                {member.role === 'admin' ? (
+                                  <button
+                                    className="detail-member-menu-item"
+                                    role="menuitem"
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() => {
+                                      onUpdateMemberRole(member.id, 'member')
+                                      setActionMenuMemberId(null)
+                                    }}
+                                  >
+                                    <Shield size={14} />
+                                    <span>{t('demoteAdminMenu')}</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="detail-member-menu-item"
+                                    role="menuitem"
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() => {
+                                      onUpdateMemberRole(member.id, 'admin')
+                                      setActionMenuMemberId(null)
+                                    }}
+                                  >
+                                    <ShieldCheck size={14} />
+                                    <span>{t('promoteAdminMenu')}</span>
+                                  </button>
+                                )}
+
+                                {member.role === 'moderator' ? (
+                                  <button
+                                    className="detail-member-menu-item"
+                                    role="menuitem"
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() => {
+                                      onUpdateMemberRole(member.id, 'member')
+                                      setActionMenuMemberId(null)
+                                    }}
+                                  >
+                                    <Shield size={14} />
+                                    <span>{t('demoteModeratorMenu')}</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="detail-member-menu-item"
+                                    role="menuitem"
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() => {
+                                      onUpdateMemberRole(member.id, 'moderator')
+                                      setActionMenuMemberId(null)
+                                    }}
+                                  >
+                                    <ShieldCheck size={14} />
+                                    <span>{t('promoteModeratorMenu')}</span>
+                                  </button>
+                                )}
+
+                                <button
+                                  className="detail-member-menu-item"
+                                  role="menuitem"
+                                  type="button"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => {
+                                    onTransferOwner(member.id)
+                                    setActionMenuMemberId(null)
+                                  }}
+                                >
+                                  <UserCog size={14} />
+                                  <span>{t('transferOwnerMenu')}</span>
+                                </button>
+                              </>
+                            ) : isGroupAdmin ? (
+                              member.role === 'moderator' ? (
+                                <button
+                                  className="detail-member-menu-item"
+                                  role="menuitem"
+                                  type="button"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => {
+                                    onUpdateMemberRole(member.id, 'member')
+                                    setActionMenuMemberId(null)
+                                  }}
+                                >
+                                  <Shield size={14} />
+                                  <span>{t('demoteModeratorMenu')}</span>
+                                </button>
+                              ) : (
+                                <button
+                                  className="detail-member-menu-item"
+                                  role="menuitem"
+                                  type="button"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => {
+                                    onUpdateMemberRole(member.id, 'moderator')
+                                    setActionMenuMemberId(null)
+                                  }}
+                                >
+                                  <ShieldCheck size={14} />
+                                  <span>{t('promoteModeratorMenu')}</span>
+                                </button>
+                              )
+                            ) : null}
+                          </>
+                        ) : null}
+
+                        {(canEditNickname || canManageRolesForMember) && canRemoveThisMember ? (
+                          <div className="member-action-menu-divider" />
+                        ) : null}
+
+                        {canRemoveThisMember ? (
+                          <button
+                            className="detail-member-menu-item is-danger"
+                            role="menuitem"
+                            type="button"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => {
+                              onRemoveMember(member.id)
+                              setActionMenuMemberId(null)
+                            }}
+                          >
+                            <Trash2 size={14} />
+                            <span>{t('removeMemberMenu')}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
         </div>
       </div>
     </div>,
@@ -234,70 +403,222 @@ export type EditGroupModalProps = {
   closeEditGroupModal: () => void
   groupTitle: string
   setGroupTitle: (title: string) => void
-  groupAvatar: string | null
+  groupAvatar: File | null
   handleAvatarChange: (event: React.ChangeEvent<HTMLInputElement>) => void
+  onClearAvatar?: () => void
   busyAction?: string
   activeConversationName: string
+  activeConversationAvatar?: string | null
 }
 
+const GROUP_NAME_MIN = 2
+const GROUP_NAME_MAX = 60
+
 export function EditGroupModal({
-  isEditGroupModalOpen, isEditGroupModalClosing, handleGroupSubmit, t, closeEditGroupModal, groupTitle, setGroupTitle, groupAvatar, handleAvatarChange, busyAction, activeConversationName
+  isEditGroupModalOpen,
+  isEditGroupModalClosing,
+  handleGroupSubmit,
+  t,
+  closeEditGroupModal,
+  groupTitle,
+  setGroupTitle,
+  groupAvatar,
+  handleAvatarChange,
+  onClearAvatar,
+  busyAction,
+  activeConversationName,
+  activeConversationAvatar,
 }: EditGroupModalProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [titleTouched, setTitleTouched] = useState(false)
+
+  useEffect(() => {
+    if (isEditGroupModalOpen) {
+      setTitleTouched(false)
+    }
+  }, [isEditGroupModalOpen])
+
+  const previewUrl = useMemo(() => {
+    if (!groupAvatar) return null
+    return URL.createObjectURL(groupAvatar)
+  }, [groupAvatar])
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl)
+      }
+    }
+  }, [previewUrl])
+
   if (!isEditGroupModalOpen) return null
 
+  const trimmedTitle = groupTitle.trim()
+  const titleError = !trimmedTitle
+    ? t('groupNameRequired', { defaultValue: 'Vui lòng nhập tên nhóm!' })
+    : trimmedTitle.length < GROUP_NAME_MIN
+      ? t('groupNameMinLen', { defaultValue: 'Tên nhóm phải có ít nhất 2 ký tự!' })
+      : trimmedTitle.length > GROUP_NAME_MAX
+        ? t('groupNameMaxLen', { defaultValue: 'Tên nhóm tối đa 60 ký tự!' })
+        : ''
+
+  let avatarError = ''
+  if (groupAvatar) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(groupAvatar.type)) {
+      avatarError = t('groupAvatarInvalidType', {
+        defaultValue: 'Chỉ hỗ trợ ảnh JPG, PNG, WEBP hoặc GIF!',
+      })
+    } else if (groupAvatar.size > PROFILE_LIMITS.MAX_AVATAR_SIZE) {
+      avatarError = t('groupAvatarTooLarge', {
+        defaultValue: 'Dung lượng ảnh đại diện không được vượt quá 5MB!',
+      })
+    }
+  }
+
+  const hasValidTitleChange = trimmedTitle !== activeConversationName.trim() && !titleError
+  const hasValidAvatarChange = Boolean(groupAvatar) && !avatarError
+  const hasChanges = Boolean(groupAvatar) || trimmedTitle !== activeConversationName.trim()
+  const canSave = !busyAction && hasChanges && !titleError && !avatarError && (hasValidTitleChange || hasValidAvatarChange)
+  const displayAvatarSrc = previewUrl || activeConversationAvatar || null
+
   return createPortal(
-    <div className={isEditGroupModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }}>
-      <form className="group-modal" style={{ maxWidth: '400px', width: '100%' }} onSubmit={handleGroupSubmit}>
-        <div className="group-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '24px 24px 16px', borderBottom: '1px solid var(--line)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px', borderRadius: '50%', background: 'var(--primary)', color: '#fff' }}>
-              <UserCog size={22} />
+    <div
+      className={isEditGroupModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'}
+      onClick={closeEditGroupModal}
+      role="presentation"
+      style={{ zIndex: 100 }}
+    >
+      <form
+        className="group-modal edit-group-modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          setTitleTouched(true)
+          if (!canSave) {
+            e.preventDefault()
+            return
+          }
+          handleGroupSubmit(e)
+        }}
+      >
+        <div className="edit-group-modal-header">
+          <div className="edit-group-modal-heading">
+            <div className="edit-group-modal-badge" aria-hidden="true">
+              <UserCog size={20} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: '18px' }}>{t('updateGroupTitle')}</h2>
-              <p style={{ margin: 0, marginTop: '4px', color: 'var(--muted)', fontSize: '14px' }}>{t('updateGroupDesc')}</p>
+              <h2>{t('updateGroupTitle')}</h2>
+              <p>{t('updateGroupDesc')}</p>
             </div>
           </div>
-          <button className="icon-button" onClick={closeEditGroupModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
+          <button
+            aria-label={t('closeModal')}
+            className="edit-group-close-btn"
+            onClick={closeEditGroupModal}
+            title={t('closeModal')}
+            type="button"
+          >
             <X size={18} />
           </button>
         </div>
-        
-        <div style={{ padding: '24px' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
-            <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>{t('groupNameInputD')}</span>
+
+        <div className="edit-group-modal-body">
+          <label className="edit-group-field">
+            <div className="edit-group-field-head">
+              <span>{t('groupNameInputD')}</span>
+              <small>{trimmedTitle.length}/{GROUP_NAME_MAX}</small>
+            </div>
             <input
               aria-label={t('groupNameAria')}
-              onChange={(event) => setGroupTitle(event.target.value)}
+              className={`edit-group-input${titleTouched && titleError ? ' is-error' : ''}`}
+              maxLength={GROUP_NAME_MAX}
+              onChange={(event) => {
+                setTitleTouched(true)
+                setGroupTitle(event.target.value)
+              }}
               value={groupTitle}
-              style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--line-strong)', outline: 'none' }}
             />
+            {titleTouched && titleError ? (
+              <span className="edit-group-error" role="alert">{titleError}</span>
+            ) : null}
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>{t('groupAvatarInputD')}</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '48px', height: '48px', flexShrink: 0, borderRadius: '50%', background: 'var(--surface-soft)', border: '1px dashed var(--line-strong)', display: 'grid', placeItems: 'center', color: 'var(--subtle)' }}>
-                {groupAvatar ? <Check size={20} color="var(--primary)" /> : <ImagePlus size={20} />}
+
+          <div className="edit-group-field">
+            <span className="edit-group-field-label">{t('groupAvatarInputD')}</span>
+            <div className="edit-group-file-picker">
+              <div className="edit-group-avatar-preview">
+                {displayAvatarSrc ? (
+                  <img alt={trimmedTitle || 'Group avatar'} src={displayAvatarSrc} />
+                ) : groupAvatar ? (
+                  <Check size={20} color="var(--primary)" />
+                ) : (
+                  <ImagePlus size={20} />
+                )}
               </div>
-              <input accept="image/*" onChange={handleAvatarChange} type="file" style={{ fontSize: '14px' }} />
+
+              <div className="edit-group-file-controls">
+                <input
+                  ref={fileInputRef}
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  hidden
+                  onChange={handleAvatarChange}
+                  type="file"
+                />
+                <div className="edit-group-file-actions">
+                  <button
+                    className="edit-group-choose-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                    type="button"
+                  >
+                    <Upload size={14} />
+                    <span>{t('chooseAvatarFileBtn', { defaultValue: 'Chọn ảnh' })}</span>
+                  </button>
+                  <span className="edit-group-file-name" title={groupAvatar?.name || undefined}>
+                    {groupAvatar
+                      ? groupAvatar.name
+                      : t('noAvatarFileSelected', { defaultValue: 'Chưa chọn tệp nào' })}
+                  </span>
+                  {groupAvatar && onClearAvatar ? (
+                    <button
+                      aria-label={t('clearAvatarFileBtn', { defaultValue: 'Bỏ chọn ảnh' })}
+                      className="edit-group-clear-file-btn"
+                      onClick={() => {
+                        if (fileInputRef.current) fileInputRef.current.value = ''
+                        onClearAvatar()
+                      }}
+                      title={t('clearAvatarFileBtn', { defaultValue: 'Bỏ chọn ảnh' })}
+                      type="button"
+                    >
+                      <X size={14} />
+                    </button>
+                  ) : null}
+                </div>
+                <small className="edit-group-file-hint">
+                  {t('groupAvatarHint', { defaultValue: 'JPG, PNG, WEBP hoặc GIF (tối đa 5MB)' })}
+                </small>
+              </div>
             </div>
-          </label>
+            {avatarError ? (
+              <span className="edit-group-error" role="alert">{avatarError}</span>
+            ) : null}
+          </div>
         </div>
 
-        <div style={{ padding: '16px 24px', borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'flex-end', gap: '12px', background: 'var(--surface-soft)', borderBottomLeftRadius: '12px', borderBottomRightRadius: '12px' }}>
+        <div className="edit-group-modal-footer">
           <button
+            className="edit-group-cancel-btn"
             onClick={closeEditGroupModal}
             type="button"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontWeight: 600, color: 'var(--text)' }}
           >
-            <X size={16} /> {t('cancelBtn')}
+            <X size={15} />
+            <span>{t('cancelBtn')}</span>
           </button>
           <button
-            disabled={Boolean(busyAction) || (!groupAvatar && groupTitle.trim() === activeConversationName)}
+            className="edit-group-submit-btn"
+            disabled={!canSave}
             type="submit"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '6px', border: 'none', background: 'var(--primary)', color: '#fff', cursor: 'pointer', fontWeight: 600 }}
           >
-            <Save size={16} /> {t('saveChangesBtn')}
+            <Save size={15} />
+            <span>{t('saveChangesBtn')}</span>
           </button>
         </div>
       </form>

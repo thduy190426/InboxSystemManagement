@@ -243,7 +243,9 @@ export function CreateGroupModal({
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--muted)' }}>
                   <ImagePlus size={22} />
-                  <span style={{ fontSize: '10px', marginTop: '2px', fontWeight: 600 }}>Ảnh</span>
+                  <span style={{ fontSize: '10px', marginTop: '2px', fontWeight: 600 }}>
+                    {t('groupAvatarShort', { defaultValue: 'Ảnh' })}
+                  </span>
                 </div>
               )}
               <div

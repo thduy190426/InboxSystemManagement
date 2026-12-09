@@ -725,6 +725,41 @@ export async function resetGroupInvite(conversationId: string) {
   return response.token
 }
 
+export type GroupInvitePreviewStatus =
+  | 'unauthenticated'
+  | 'eligible'
+  | 'pending'
+  | 'joined'
+  | 'invalid'
+
+export type GroupInvitePreview = {
+  status: GroupInvitePreviewStatus
+  message?: string
+  invite?: {
+    title: string
+    avatarUrl: string | null
+    memberCount: number
+    requireJoinApproval: boolean
+    conversationId: string | null
+  }
+}
+
+export async function fetchGroupInvitePreview(token: string): Promise<GroupInvitePreview> {
+  const hasToken = Boolean(getStoredRefreshToken())
+  const response = await apiFetch(`/conversations/join/${encodeURIComponent(token)}/preview`, {
+    method: 'GET',
+    auth: hasToken,
+  })
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    return {
+      status: 'invalid',
+      message: payload?.message || i18n.t('chat.groupJoinReqErr'),
+    }
+  }
+  return payload as GroupInvitePreview
+}
+
 export async function requestGroupJoin(token: string) {
   return request<GroupJoinResponse>(`/conversations/join/${encodeURIComponent(token)}`, {
     method: 'POST',
@@ -868,7 +903,7 @@ export async function updateGroupMemberNickname(
 export async function updateGroupMemberRole(
   conversationId: string,
   userId: string,
-  role: 'admin' | 'member',
+  role: 'admin' | 'moderator' | 'member',
 ) {
   const response = await request<ConversationMembersResponse>(
     `/conversations/${conversationId}/members/${userId}/role`,

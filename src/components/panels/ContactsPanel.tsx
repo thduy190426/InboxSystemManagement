@@ -17,6 +17,8 @@ import {
   MessageCircle,
   MoreHorizontal,
   Phone,
+  QrCode,
+  ScanLine,
   Search,
   SearchX,
   Send,
@@ -47,6 +49,8 @@ import {
 import { getRealtimeSocket } from '../../services/realtime/realtime'
 import type { CallType, ContactUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import type { AuthUser } from '../../services/api/authApi'
+import { UserQrModal, type UserQrModalMode } from '../modals/UserQrModal'
 import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import { MutualFriendsBadge } from '../ui/MutualFriendsBadge'
 import { MutualFriendsModal, clearMutualFriendsCache } from '../ui/MutualFriendsModal'
@@ -54,6 +58,7 @@ import { MutualFriendsModal, clearMutualFriendsCache } from '../ui/MutualFriends
 type ContactsTab = 'friends' | 'requests' | 'sent' | 'suggestions' | 'blocked'
 
 type ContactsPanelProps = {
+  currentUser?: AuthUser | null
   contactToOpen?: ContactUser | null
   restrictedUsers?: ContactUser[]
   onAccepted: (conversationId: string) => void
@@ -627,6 +632,7 @@ function ContactSection({
 }
 
 export function ContactsPanel({
+  currentUser = null,
   contactToOpen = null,
   restrictedUsers = [],
   onAccepted,
@@ -640,6 +646,7 @@ export function ContactsPanel({
 }: ContactsPanelProps) {
   const { t, i18n } = useTranslation('panels')
   const [activeTab, setActiveTab] = useState<ContactsTab>('friends')
+  const [qrModalMode, setQrModalMode] = useState<UserQrModalMode | null>(null)
   const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'recent'>('all')
   const [sortOrder, setSortOrder] = useState<'default' | 'az' | 'za'>('default')
   const [query, setQuery] = useState(readContactsQuery)
@@ -1143,12 +1150,32 @@ export function ContactsPanel({
 
   return (
     <section className="cp-page" aria-labelledby="contacts-title">
-      <header className="cp-page-header">
-        <div className="cp-page-kicker">
-          <BookUser size={12} />
-          {t('contactsTitle')}
+      <header className="cp-page-header cp-page-header-row">
+        <div>
+          <div className="cp-page-kicker">
+            <BookUser size={12} />
+            {t('contactsTitle')}
+          </div>
+          <h1 id="contacts-title">{t('contactsHeader')}</h1>
         </div>
-        <h1 id="contacts-title">{t('contactsHeader')}</h1>
+        <div className="cp-qr-actions">
+          <button
+            className="cp-btn cp-btn--secondary cp-btn--sm"
+            onClick={() => setQrModalMode('scan')}
+            type="button"
+          >
+            <ScanLine size={15} />
+            <span>{t('qrScanBtn', { defaultValue: 'Quét mã QR' })}</span>
+          </button>
+          <button
+            className="cp-btn cp-btn--ghost cp-btn--sm"
+            onClick={() => setQrModalMode('my-qr')}
+            type="button"
+          >
+            <QrCode size={15} />
+            <span>{t('qrMyBtn', { defaultValue: 'QR của tôi' })}</span>
+          </button>
+        </div>
       </header>
 
       <div className="cp-tabs-bar" role="tablist">
@@ -1698,6 +1725,18 @@ export function ContactsPanel({
         isWorking={isConfirming}
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => void handleConfirmDialog()}
+      />
+
+      <UserQrModal
+        currentUser={currentUser}
+        initialMode={qrModalMode || 'scan'}
+        isOpen={Boolean(qrModalMode)}
+        onClose={() => setQrModalMode(null)}
+        onFriendUpdated={() => void loadDirectory()}
+        onOpenProfile={(user) => handleViewFullProfile(user as ContactUser)}
+        onSendMessage={(user) => void handleMessageUser(user as ContactUser)}
+        pushToast={pushToast}
+        targetUser={currentUser}
       />
     </section>
   )

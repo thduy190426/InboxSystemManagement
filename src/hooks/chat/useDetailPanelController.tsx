@@ -165,8 +165,10 @@ export function useDetailPanelController(props: DetailPanelProps) {
 
   const isGroup = activeConversation.type === 'group'
   const currentMember = members.find((member) => member.id === currentUserId)
-  const isGroupOwner = currentMember?.role === 'owner'
-  const canManageGroup = currentMember?.role === 'owner' || currentMember?.role === 'admin'
+  const currentMemberRole = currentMember?.role
+  const isGroupOwner = currentMemberRole === 'owner'
+  const canManageGroup =
+    currentMemberRole === 'owner' || currentMemberRole === 'admin' || currentMemberRole === 'moderator'
   const memberIds = useMemo(() => new Set(members.map((member) => member.id)), [members])
   const addableFriends = friends.filter((friend) => !memberIds.has(friend.id))
 
@@ -265,13 +267,15 @@ export function useDetailPanelController(props: DetailPanelProps) {
     event.preventDefault()
 
     const title = groupTitle.trim()
+    const isTitleChanged = title !== activeConversation.name.trim()
+    const isTitleValid = title.length >= 2 && title.length <= 60
 
-    if (!title && !groupAvatar) {
+    if (!isTitleValid || (!isTitleChanged && !groupAvatar)) {
       return
     }
 
     await onUpdateGroup({
-      title: title && title !== activeConversation.name ? title : undefined,
+      title: isTitleChanged ? title : undefined,
       avatar: groupAvatar,
     })
     closeEditGroupModal()
@@ -421,7 +425,7 @@ export function useDetailPanelController(props: DetailPanelProps) {
       return t('roleAdmin')
     }
 
-    if (['moderator', 'người kiểm duyệt', 'kiểm duyệt viên'].includes(normalizedRole)) {
+    if (['moderator', 'phó nhóm', 'deputy', 'người kiểm duyệt', 'kiểm duyệt viên'].includes(normalizedRole)) {
       return t('roleModerator')
     }
 
@@ -454,6 +458,7 @@ export function useDetailPanelController(props: DetailPanelProps) {
     closeMembersModal,
     closeRestrictedModal,
     currentMember,
+    currentMemberRole,
     currentTabAttachments,
     directNickname,
     editingNicknameId,

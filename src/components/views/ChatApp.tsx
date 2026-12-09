@@ -1,14 +1,16 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { FilterX, Lock, MessageSquare, RotateCcw, ShieldAlert, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
-import { fetchPublicProfile } from '../../services/api/userApi'
 import type { ContactUser } from '../../types'
 import { useChatAppController } from '../../hooks/chat/useChatAppController'
+import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
 import { MutualFriendsModal } from '../ui/MutualFriendsModal'
 const AdminPage = lazy(() => import('./AdminPage').then(m => ({ default: m.AdminPage })))
 const CallOverlay = lazy(() => import('../media/CallOverlay').then(m => ({ default: m.CallOverlay })))
 import { ChatPanel } from '../panels/ChatPanel'
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
+const UserQrModal = lazy(() => import('../modals/UserQrModal').then(m => ({ default: m.UserQrModal })))
+const ForbiddenPage = lazy(() => import('../../pages/errors/ForbiddenPage').then(m => ({ default: m.ForbiddenPage })))
 import { ContactsPanel, ContactProfile } from '../panels/ContactsPanel'
 import { DetailPanel } from '../panels/DetailPanel'
 import { InboxPanel } from '../panels/InboxPanel'
@@ -38,11 +40,23 @@ export function ChatApp(props: ChatAppProps) {
   const ctrl = useChatAppController(props)
   const [fullProfileUser, setFullProfileUser] = useState<ContactUser | AuthUser | null>(null)
   const [chatMutualModalUser, setChatMutualModalUser] = useState<{ id: string; name: string } | null>(null)
+  const [isInboxQrOpen, setIsInboxQrOpen] = useState(false)
   useAutoTour(
     'chat',
     ctrl.activeView === 'chat' && !ctrl.isLoading && Boolean(ctrl.activeConversation),
     props.currentUser?.id,
   )
+
+  function openFullUserProfile(user: ContactUser | AuthUser) {
+    ctrl.setProfileContactToOpen(null)
+    if (props.currentUser && String(user.id) === String(props.currentUser.id)) {
+      setFullProfileUser(null)
+      ctrl.handleOpenProfile(null)
+      return
+    }
+    setFullProfileUser(user)
+    ctrl.handleOpenProfile(buildProfileSlug(user))
+  }
 
   useEffect(() => {
     if (!props.currentUser) return
@@ -57,23 +71,14 @@ export function ChatApp(props: ChatAppProps) {
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
       window.history.replaceState({}, '', nextUrl)
 
-      if (String(profileParam) === String(props.currentUser?.id)) {
+      if (matchesProfileSlug(props.currentUser, profileParam)) {
         setFullProfileUser(null)
-        ctrl.handleChangeView('profile')
+        ctrl.handleOpenProfile(null)
         return
       }
 
-      fetchPublicProfile(profileParam)
-        .then(({ user }) => {
-          setFullProfileUser(user)
-          ctrl.handleChangeView('profile')
-        })
-        .catch((err) => {
-          ctrl.pushToast(
-            err instanceof Error ? err.message : ctrl.t('profileLoadErr', { defaultValue: 'Cannot load profile!' }),
-            'error',
-          )
-        })
+      setFullProfileUser(null)
+      ctrl.handleOpenProfile(profileParam)
     }
 
     checkProfileQueryParam()
@@ -130,6 +135,7 @@ export function ChatApp(props: ChatAppProps) {
           onSelectMessageFromSearch={ctrl.handleSelectConversationMessage}
           onStartDirectMessage={ctrl.handleStartDirectMessage}
           onTogglePinConversation={ctrl.handleTogglePinConversation}
+          onOpenQrScanner={() => setIsInboxQrOpen(true)}
           query={ctrl.query}
           pushToast={ctrl.pushToast}
         />
@@ -185,15 +191,14 @@ export function ChatApp(props: ChatAppProps) {
         <main className={`${shellClassName} contacts-shell`} style={shellStyle}>
           {renderNavRail()}
           <ContactsPanel
+            currentUser={props.currentUser}
             onAccepted={ctrl.handleAcceptedFriend}
             onCallContact={ctrl.handleStartDirectCall}
             onMessage={ctrl.handleStartDirectMessage}
             onStartSecretChat={ctrl.handleStartSecretChat}
             onToggleRestricted={(targetId) => ctrl.handleToggleRestricted(targetId)}
             onViewFullProfile={(user) => {
-              ctrl.setProfileContactToOpen(null)
-              setFullProfileUser(user)
-              ctrl.handleChangeView('profile')
+              openFullUserProfile(user)
             }}
             pushToast={ctrl.pushToast}
             restrictedUsers={ctrl.restrictedContacts}
@@ -203,13 +208,24 @@ export function ChatApp(props: ChatAppProps) {
     }
 
     if (ctrl.activeView === 'profile') {
+      const resolvedTargetUser =
+        ctrl.routeProfileId && fullProfileUser && matchesProfileSlug(fullProfileUser, ctrl.routeProfileId)
+          ? fullProfileUser
+          : !ctrl.routeProfileId
+            ? fullProfileUser
+            : null
+
       return (
         <main className={`${shellClassName} profile-shell`} style={shellStyle}>
           {renderNavRail()}
           <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
             <ProfilePage
               currentUser={props.currentUser}
-              onBackToMyProfile={() => setFullProfileUser(null)}
+              onBackToChat={() => ctrl.handleChangeView('chat')}
+              onBackToMyProfile={() => {
+                setFullProfileUser(null)
+                ctrl.handleOpenProfile(null)
+              }}
               onSendMessage={(user) => {
                 void ctrl.handleStartDirectMessage({
                   id: user.id,
@@ -220,10 +236,11 @@ export function ChatApp(props: ChatAppProps) {
               }}
               onUserChange={props.onUserChange}
               onViewUserProfile={(user) => {
-                setFullProfileUser(user as ContactUser)
+                openFullUserProfile(user)
               }}
               pushToast={ctrl.pushToast}
-              targetUser={fullProfileUser}
+              routeProfileId={ctrl.routeProfileId}
+              targetUser={resolvedTargetUser}
             />
           </Suspense>
         </main>
@@ -258,19 +275,16 @@ export function ChatApp(props: ChatAppProps) {
         return (
           <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
             {renderNavRail()}
-            <section className="loading-panel">
-              <div className="empty-chat-card">
-                <div className="empty-chat-icon" aria-hidden="true">
-                  <ShieldAlert size={24} />
-                </div>
-                <p className="empty-chat-desc">{ctrl.t('adminAccessDenied')}</p>
-                <div className="empty-chat-actions">
-                  <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('chat')}>
-                    {ctrl.t('backToConversations')}
-                  </button>
-                </div>
-              </div>
-            </section>
+            <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+              <ForbiddenPage
+                message={ctrl.t('adminAccessDenied')}
+                onBackToChat={() => ctrl.handleChangeView('chat')}
+                onNavigateHelp={() => {
+                  window.history.pushState(null, '', '/help')
+                  window.dispatchEvent(new PopStateEvent('popstate'))
+                }}
+              />
+            </Suspense>
           </main>
         )
       }
@@ -575,9 +589,7 @@ export function ChatApp(props: ChatAppProps) {
               setChatMutualModalUser({ id: targetId, name: targetName })
             }}
             onViewFullProfile={(user) => {
-              ctrl.setProfileContactToOpen(null)
-              setFullProfileUser(user)
-              ctrl.handleChangeView('profile')
+              openFullUserProfile(user)
             }}
             user={ctrl.profileContactToOpen}
           />
@@ -607,6 +619,27 @@ export function ChatApp(props: ChatAppProps) {
       {renderMainShell()}
       {renderCallOverlay()}
       {renderConfirmDialog()}
+      {isInboxQrOpen && (
+        <Suspense fallback={null}>
+          <UserQrModal
+            currentUser={props.currentUser}
+            initialMode="scan"
+            isOpen={isInboxQrOpen}
+            onClose={() => setIsInboxQrOpen(false)}
+            onOpenProfile={(user) => openFullUserProfile(user)}
+            onSendMessage={(user) => {
+              void ctrl.handleStartDirectMessage({
+                id: String(user.id),
+                fullName: user.fullName,
+                friendshipStatus: 'friendshipStatus' in user ? user.friendshipStatus : 'none',
+                contactId: 'contactId' in user ? user.contactId : null,
+              })
+            }}
+            pushToast={ctrl.pushToast}
+            targetUser={props.currentUser}
+          />
+        </Suspense>
+      )}
     </>
   )
 }

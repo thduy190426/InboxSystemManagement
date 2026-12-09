@@ -595,15 +595,17 @@ export function ChatPanel(props: ChatPanelProps) {
           >
             <Video size={20} />
           </button>
-          <button
-            className="icon-button"
-            disabled={!canInitiateCall}
-            onClick={() => onStartCall('audio')}
-            title={t('callAudioBtn')}
-            type="button"
-          >
-            <Phone size={20} />
-          </button>
+          {activeConversation.type !== 'group' && (
+            <button
+              className="icon-button"
+              disabled={!canInitiateCall}
+              onClick={() => onStartCall('audio')}
+              title={t('callAudioBtn')}
+              type="button"
+            >
+              <Phone size={20} />
+            </button>
+          )}
 
           <button
             className={isDetailOpen ? 'icon-button is-active' : 'icon-button'}

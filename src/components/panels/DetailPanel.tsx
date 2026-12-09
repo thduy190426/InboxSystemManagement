@@ -84,7 +84,7 @@ export type DetailPanelProps = {
   onUpdateThemeColor?: (themeColor: string | null) => Promise<void> | void
   onUpdateGroupSettings?: (settings: { requireJoinApproval?: boolean; onlyAdminsCanSend?: boolean }) => Promise<void> | void
   onUpdateMemberNickname: (userId: string, nickname: string) => Promise<void> | void
-  onUpdateMemberRole: (userId: string, role: 'admin' | 'member') => Promise<void> | void
+  onUpdateMemberRole: (userId: string, role: 'admin' | 'moderator' | 'member') => Promise<void> | void
   onUpdateQuickEmoji?: (emoji: string) => Promise<void> | void
   onStartSecretChat?: (user: Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>) => Promise<boolean | void> | void
   onResetE2eeSession?: (peerNumericId?: string | number) => Promise<void> | void
@@ -128,6 +128,7 @@ export function DetailPanel(props: DetailPanelProps) {
     closeEditGroupModal,
     closeMembersModal,
     closeRestrictedModal,
+    currentMemberRole,
     currentTabAttachments,
     directNickname,
     editingNicknameId,
@@ -170,6 +171,7 @@ export function DetailPanel(props: DetailPanelProps) {
     setAttachmentTab,
     setDirectNickname,
     setEditingNicknameId,
+    setGroupAvatar,
     setGroupTitle,
     setIsEmojiPickerOpen,
     setMemberNicknames,
@@ -261,24 +263,36 @@ export function DetailPanel(props: DetailPanelProps) {
           />
         </span>
         <h2>{activeConversation.name}</h2>
-        <p>{getConversationRoleLabel(activeConversation.role)}</p>
+        {activeConversation.type !== 'group' && activeConversation.type !== 'support' ? (
+          <span
+            className={`profile-header-role-badge pp-role-badge--${(activeConversation.userRole || 'user').toLowerCase()}`}
+            style={{ marginTop: '6px' }}
+          >
+            <Shield size={11} />
+            <span>{(activeConversation.userRole || 'user').toUpperCase()}</span>
+          </span>
+        ) : (
+          <p>{getConversationRoleLabel(activeConversation.role)}</p>
+        )}
       </div>
 
       <div className="detail-actions" ref={actionsRef}>
         {onStartCall ? (
           <>
-            <button
-              className="detail-action-btn"
-              disabled={Boolean(busyAction) || !canCallInDetail}
-              onClick={() => onStartCall('audio')}
-              type="button"
-              title={t('callAudioBtn')}
-            >
-              <span className="detail-action-icon">
-                <Phone size={18} />
-              </span>
-              <span className="detail-action-label">{t('callAudioBtn')}</span>
-            </button>
+            {!isGroup && (
+              <button
+                className="detail-action-btn"
+                disabled={Boolean(busyAction) || !canCallInDetail}
+                onClick={() => onStartCall('audio')}
+                type="button"
+                title={t('callAudioBtn')}
+              >
+                <span className="detail-action-icon">
+                  <Phone size={18} />
+                </span>
+                <span className="detail-action-label">{t('callAudioBtn')}</span>
+              </button>
+            )}
             <button
               className="detail-action-btn"
               disabled={Boolean(busyAction) || !canCallInDetail}
@@ -638,21 +652,31 @@ export function DetailPanel(props: DetailPanelProps) {
                 <div className="detail-group-toggles">
                   <label className="detail-group-toggle-row">
                     <span>{t('requireJoinApprovalLabel', { defaultValue: 'Phê duyệt thành viên mới' })}</span>
-                    <input
-                      type="checkbox"
-                      disabled={Boolean(busyAction)}
-                      checked={activeConversation.requireJoinApproval !== false}
-                      onChange={(e) => onUpdateGroupSettings({ requireJoinApproval: e.target.checked })}
-                    />
+                    <div className="sp-toggle-switch">
+                      <input
+                        type="checkbox"
+                        disabled={Boolean(busyAction)}
+                        checked={activeConversation.requireJoinApproval !== false}
+                        onChange={(e) => onUpdateGroupSettings({ requireJoinApproval: e.target.checked })}
+                      />
+                      <div className="sp-toggle-track">
+                        <div className="sp-toggle-thumb" />
+                      </div>
+                    </div>
                   </label>
                   <label className="detail-group-toggle-row">
                     <span>{t('onlyAdminsCanSendLabel', { defaultValue: 'Chỉ Quản trị viên được nhắn tin' })}</span>
-                    <input
-                      type="checkbox"
-                      disabled={Boolean(busyAction)}
-                      checked={Boolean(activeConversation.onlyAdminsCanSend)}
-                      onChange={(e) => onUpdateGroupSettings({ onlyAdminsCanSend: e.target.checked })}
-                    />
+                    <div className="sp-toggle-switch">
+                      <input
+                        type="checkbox"
+                        disabled={Boolean(busyAction)}
+                        checked={Boolean(activeConversation.onlyAdminsCanSend)}
+                        onChange={(e) => onUpdateGroupSettings({ onlyAdminsCanSend: e.target.checked })}
+                      />
+                      <div className="sp-toggle-track">
+                        <div className="sp-toggle-thumb" />
+                      </div>
+                    </div>
                   </label>
                 </div>
               ) : null}
@@ -718,27 +742,6 @@ export function DetailPanel(props: DetailPanelProps) {
               <span>{t('viewAllMembers', { count: members.length })}</span>
             </button>
           </div>
-
-          <button
-            className="group-leave-button"
-            disabled={Boolean(busyAction)}
-            onClick={onLeaveGroup}
-            type="button"
-          >
-            <LogOut size={17} />
-            <span>{t('leaveGroupBtn')}</span>
-          </button>
-          {isGroupOwner ? (
-            <button
-              className="group-disband-button"
-              disabled={Boolean(busyAction)}
-              onClick={onDisbandGroup}
-              type="button"
-            >
-              <Trash2 size={17} />
-              <span>{t('disbandGroupBtn')}</span>
-            </button>
-          ) : null}
         </section>
       ) : null}
 
@@ -1028,6 +1031,31 @@ export function DetailPanel(props: DetailPanelProps) {
           )}
         </div>
       </section>
+
+      {isGroup ? (
+        <section className="detail-section detail-danger-section">
+          <button
+            className="group-leave-button"
+            disabled={Boolean(busyAction)}
+            onClick={onLeaveGroup}
+            type="button"
+          >
+            <LogOut size={17} />
+            <span>{t('leaveGroupBtn')}</span>
+          </button>
+          {isGroupOwner ? (
+            <button
+              className="group-disband-button"
+              disabled={Boolean(busyAction)}
+              onClick={onDisbandGroup}
+              type="button"
+            >
+              <Trash2 size={17} />
+              <span>{t('disbandGroupBtn')}</span>
+            </button>
+          ) : null}
+        </section>
+      ) : null}
       </div>
 
       <MembersModal
@@ -1052,6 +1080,7 @@ export function DetailPanel(props: DetailPanelProps) {
         isGroupOwner={isGroupOwner}
         canManageGroup={canManageGroup}
         currentUserId={currentUserId}
+        currentUserRole={currentMemberRole}
         onUpdateMemberRole={onUpdateMemberRole}
         onTransferOwner={onTransferOwner}
         onRemoveMember={onRemoveMember}
@@ -1065,10 +1094,12 @@ export function DetailPanel(props: DetailPanelProps) {
         closeEditGroupModal={closeEditGroupModal}
         groupTitle={groupTitle}
         setGroupTitle={setGroupTitle}
-        groupAvatar={groupAvatar as any}
+        groupAvatar={groupAvatar}
         handleAvatarChange={handleAvatarChange}
+        onClearAvatar={() => setGroupAvatar(null)}
         busyAction={busyAction}
         activeConversationName={activeConversation.name}
+        activeConversationAvatar={activeConversation.avatar}
       />
 
       <AddMemberModal

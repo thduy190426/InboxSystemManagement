@@ -205,7 +205,7 @@ export function useGroupManagement({
     }
   }
 
-  async function handleUpdateMemberRole(userId: string, role: 'admin' | 'member') {
+  async function handleUpdateMemberRole(userId: string, role: 'admin' | 'moderator' | 'member') {
     if (!activeConversation || activeConversation.type !== 'group' || busyConversationAction) {
       return
     }

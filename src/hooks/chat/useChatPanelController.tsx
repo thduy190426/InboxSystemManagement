@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
 import { splitTextWithUrls } from '../../utils/urlExtract'
+import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
 import type { Message, MessageAttachment } from '../../types'
 import { useModerationSettings } from '../useModerationSettings'
 import type { MessageSearchType } from '../../services/api/chatApi'
@@ -1086,6 +1087,11 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
     if (/^Đã từ chối!?$/i.test(normalized) || /^Declined!?$/i.test(normalized)) {
       return t('inboxDeclined')
+    }
+
+    const translatedSystem = translateSystemMessageText(normalized, t)
+    if (translatedSystem) {
+      return translatedSystem
     }
 
     return text.replace(/^\s*📍\s*/, '')

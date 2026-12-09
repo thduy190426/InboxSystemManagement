@@ -189,6 +189,7 @@ export type Conversation = {
   type?: 'direct' | 'group' | 'support' | 'secret'
   name: string
   role: string
+  userRole?: string | null
   status: string
   avatar: string | null
   backgroundImage?: string | null
