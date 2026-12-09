@@ -197,6 +197,8 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const lastAutoScrolledConversationIdRef = useRef('')
   const activeIdRef = useRef(activeId)
   const currentUserIdRef = useRef(currentUser?.id ?? '')
+  const currentUserNumericIdRef = useRef<number | string | undefined>(currentUser?.userId)
+  const lastDeliveredIncomingIdByConvRef = useRef(new Map<string, string>())
   const conversationsRef = useRef<Conversation[]>([])
   const membersByConversationRef = useRef<Record<string, ConversationMember[]>>({})
   const isChatAtBottomRef = useRef(true)
@@ -276,7 +278,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   useEffect(() => {
     currentUserIdRef.current = currentUser?.id ?? ''
-  }, [currentUser?.id])
+    currentUserNumericIdRef.current = currentUser?.userId
+    lastDeliveredIncomingIdByConvRef.current.clear()
+  }, [currentUser?.id, currentUser?.userId])
 
   useEffect(() => {
     conversationsRef.current = conversations
@@ -322,11 +326,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   }, [])
 
   const pushToast = useCallback(
-    (text: string, tone: 'info' | 'error' = 'error') => {
+    (text: string, tone: 'info' | 'error' = 'error', id?: string) => {
       if (tone === 'error') {
-        toast.error(text)
+        toast.error(text, id ? { id } : undefined)
       } else {
-        toast.success(text)
+        toast.success(text, id ? { id } : undefined)
       }
     },
     [],
@@ -442,11 +446,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     return error instanceof Error ? error.message : fallbackMessage
   }
 
-  function canNotifyConversation(conversationId: string) {
+  const canNotifyConversation = useCallback((conversationId: string) => {
     return document.visibilityState === 'hidden' || activeIdRef.current !== conversationId
-  }
+  }, [])
 
-  function isConversationNotificationSuppressed(conversation?: Conversation | null) {
+  const isConversationNotificationSuppressed = useCallback((conversation?: Conversation | null) => {
     if (!conversation) return false
     if (
       conversation.blocked ||
@@ -463,133 +467,152 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       }
     }
     return false
-  }
+  }, [])
 
-  function showDedupedBrowserNotification(
-    key: string,
-    title: string,
-    payload: { body?: string; url?: string; requireInteraction?: boolean; silent?: boolean } = {},
-  ) {
-    const prefs = getNotificationPrefs()
-    if (prefs.doNotDisturb) {
-      return
-    }
-
-    if (recentBrowserNotificationKeysRef.current.has(key)) {
-      return
-    }
-
-    recentBrowserNotificationKeysRef.current.add(key)
-    window.setTimeout(() => {
-      recentBrowserNotificationKeysRef.current.delete(key)
-    }, 4500)
-
-    if (prefs.soundEnabled) {
-      if (key.startsWith('call:')) {
-        playCallRing()
-      } else {
-        playAlertSound()
-      }
-    }
-
-    flashDocumentTitle(`(1) ${title}`)
-
-    // Avoid duplicate desktop popups: when tab is backgrounded and Service Worker Web Push
-    // is registered for this device, SW handles OS notification delivery.
-    const swHandlesBackground =
-      typeof document !== 'undefined' &&
-      document.visibilityState === 'hidden' &&
-      prefs.webPushEnabled &&
-      hasSyncedWebPushRef.current &&
-      !key.startsWith('call:')
-
-    if (swHandlesBackground) {
-      return
-    }
-
-    const safeBody = prefs.hidePreviewOnLockScreen
-      ? t('notifications:hiddenPreviewBody', { defaultValue: 'Bạn có thông báo mới' })
-      : payload.body
-
-    showBrowserNotification(title, {
-      ...payload,
-      body: safeBody,
-      silent: !prefs.soundEnabled || payload.silent,
-      tag: key,
-    })
-  }
-
-  function notifyConversationUpdate(conversationId: string, nextConversations: Conversation[]) {
-    if (!conversationId || !canNotifyConversation(conversationId)) {
-      return
-    }
-
-    const conversation = nextConversations.find((item) => item.id === conversationId)
-
-    if (!conversation || conversation.unread === 0 || isConversationNotificationSuppressed(conversation)) {
-      return
-    }
-
-    showDedupedBrowserNotification(`conversation:${conversationId}`, conversation.name, {
-      body:
-        conversation.lastMessage === '[Tin nhắn được mã hóa đầu cuối]'
-          ? t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' })
-          : conversation.lastMessage,
-      url: toAppPath({ view: 'chat', conversationId }),
-      requireInteraction: true,
-    })
-  }
-
-  function notifyAppNotifications(nextNotifications: AppNotification[]) {
-    if (!hasSeededNotificationsRef.current) {
-      hasSeededNotificationsRef.current = true
-      nextNotifications.forEach((n) => notifiedNotificationIdsRef.current.add(n.id))
-      return
-    }
-
-    nextNotifications.forEach((notification) => {
-      if (notification.readAt || notifiedNotificationIdsRef.current.has(notification.id)) {
+  const showDedupedBrowserNotification = useCallback(
+    (
+      key: string,
+      title: string,
+      payload: { body?: string; url?: string; requireInteraction?: boolean; silent?: boolean } = {},
+    ) => {
+      const prefs = getNotificationPrefs()
+      if (prefs.doNotDisturb) {
         return
       }
 
-      notifiedNotificationIdsRef.current.add(notification.id)
+      if (recentBrowserNotificationKeysRef.current.has(key)) {
+        return
+      }
 
-      if (notification.conversationId) {
-        if (!canNotifyConversation(notification.conversationId)) {
-          return
-        }
-        const conv = conversationsRef.current.find((c) => c.id === notification.conversationId)
-        if (isConversationNotificationSuppressed(conv)) {
-          return
+      recentBrowserNotificationKeysRef.current.add(key)
+      window.setTimeout(() => {
+        recentBrowserNotificationKeysRef.current.delete(key)
+      }, 4500)
+
+      if (prefs.soundEnabled) {
+        if (key.startsWith('call:')) {
+          playCallRing()
+        } else {
+          playAlertSound()
         }
       }
 
-      showDedupedBrowserNotification(`notification:${notification.id}`, notification.title, {
-        body: notification.body,
-        url: notification.conversationId
-          ? toAppPath({ view: 'chat', conversationId: notification.conversationId })
-          : toAppPath({ view: 'notifications' }),
+      flashDocumentTitle(`(1) ${title}`)
+
+      // Avoid duplicate desktop popups: when tab is backgrounded and Service Worker Web Push
+      // is registered for this device, SW handles OS notification delivery.
+      const swHandlesBackground =
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden' &&
+        prefs.webPushEnabled &&
+        hasSyncedWebPushRef.current &&
+        !key.startsWith('call:')
+
+      if (swHandlesBackground) {
+        return
+      }
+
+      const safeBody = prefs.hidePreviewOnLockScreen
+        ? t('notifications:hiddenPreviewBody', { defaultValue: 'Bạn có thông báo mới' })
+        : payload.body
+
+      showBrowserNotification(title, {
+        ...payload,
+        body: safeBody,
+        silent: !prefs.soundEnabled || payload.silent,
+        tag: key,
       })
-    })
-  }
+    },
+    [t],
+  )
 
-  function markConversationNotificationsReadLocally(conversationId: string) {
-    const readAt = new Date().toISOString()
+  const notifyConversationUpdate = useCallback(
+    (conversationId: string, nextConversations: Conversation[]) => {
+      if (!conversationId || !canNotifyConversation(conversationId)) {
+        return
+      }
 
-    setNotifications((current: AppNotification[] = []) =>
-      current.map((notification) =>
-        notification.conversationId === conversationId && !notification.readAt
-          ? {
-            ...notification,
-            readAt,
+      const conversation = nextConversations.find((item) => item.id === conversationId)
+
+      if (!conversation || conversation.unread === 0 || isConversationNotificationSuppressed(conversation)) {
+        return
+      }
+
+      showDedupedBrowserNotification(`conversation:${conversationId}`, conversation.name, {
+        body:
+          conversation.lastMessage === '[Tin nhắn được mã hóa đầu cuối]'
+            ? t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' })
+            : conversation.lastMessage,
+        url: toAppPath({ view: 'chat', conversationId }),
+        requireInteraction: true,
+      })
+    },
+    [canNotifyConversation, isConversationNotificationSuppressed, showDedupedBrowserNotification, t],
+  )
+
+  const notifyAppNotifications = useCallback(
+    (nextNotifications: AppNotification[]) => {
+      if (!hasSeededNotificationsRef.current) {
+        hasSeededNotificationsRef.current = true
+        nextNotifications.forEach((n) => notifiedNotificationIdsRef.current.add(n.id))
+        return
+      }
+
+      nextNotifications.forEach((notification) => {
+        if (notification.readAt || notifiedNotificationIdsRef.current.has(notification.id)) {
+          return
+        }
+
+        notifiedNotificationIdsRef.current.add(notification.id)
+
+        if (notification.conversationId) {
+          if (!canNotifyConversation(notification.conversationId)) {
+            return
           }
-          : notification,
-      ),
-    )
-  }
+          const conv = conversationsRef.current.find((c) => c.id === notification.conversationId)
+          if (isConversationNotificationSuppressed(conv)) {
+            return
+          }
+        }
 
-  const syncDeliveredReceipts = useCallback(async (conversationId: string) => {
+        showDedupedBrowserNotification(`notification:${notification.id}`, notification.title, {
+          body: notification.body,
+          url: notification.conversationId
+            ? toAppPath({ view: 'chat', conversationId: notification.conversationId })
+            : toAppPath({ view: 'notifications' }),
+        })
+      })
+    },
+    [canNotifyConversation, isConversationNotificationSuppressed, showDedupedBrowserNotification],
+  )
+
+  const markConversationNotificationsReadLocally = useCallback(
+    (conversationId: string) => {
+      const readAt = new Date().toISOString()
+
+      setNotifications((current: AppNotification[] = []) =>
+        current.map((notification) =>
+          notification.conversationId === conversationId && !notification.readAt
+            ? {
+              ...notification,
+              readAt,
+            }
+            : notification,
+        ),
+      )
+    },
+    [setNotifications],
+  )
+
+  const syncDeliveredReceipts = useCallback(async (conversationId: string, incomingMessageId?: string) => {
     if (!conversationId) {
+      return
+    }
+
+    if (
+      incomingMessageId &&
+      lastDeliveredIncomingIdByConvRef.current.get(conversationId) === incomingMessageId
+    ) {
       return
     }
 
@@ -601,6 +624,13 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
     try {
       const response = await markConversationDelivered(conversationId)
+      const latestIncoming = [...response.messages]
+        .reverse()
+        .find((msg) => msg.author === 'them')
+      const resolvedMarker = latestIncoming?.id ?? incomingMessageId
+      if (resolvedMarker) {
+        lastDeliveredIncomingIdByConvRef.current.set(conversationId, resolvedMarker)
+      }
 
       setMessagesByConversation((current) =>
         current[conversationId]
@@ -617,9 +647,14 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   }, [])
 
   useEffect(() => {
-    touchPresence().catch(() => undefined)
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      touchPresence().catch(() => undefined)
+    }
 
     const presenceTimer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        return
+      }
       touchPresence().catch(() => undefined)
     }, 60_000)
 
@@ -645,6 +680,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     activeIdRef,
     activeCallRef,
     currentUserIdRef,
+    currentUserNumericIdRef,
     conversationsRef,
     locallyDisbandedConversationIdsRef,
     setConversations,
@@ -894,8 +930,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
             },
           }))
 
-          if (messagePage.messages.some((message: any) => message.author === 'them')) {
-            syncDeliveredReceipts(activeId).catch(() => undefined)
+          const latestIncomingMessage = [...messagePage.messages]
+            .reverse()
+            .find((message: any) => message.author === 'them')
+          if (latestIncomingMessage?.id) {
+            syncDeliveredReceipts(activeId, latestIncomingMessage.id).catch(() => undefined)
           }
         }
       } catch (error) {

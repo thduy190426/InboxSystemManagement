@@ -2,6 +2,7 @@ const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const {
   emitToConversation,
+  emitToConversationExceptUser,
   emitToUsers,
   evictUsersFromConversation,
   joinUsersToConversation,
@@ -812,16 +813,27 @@ async function emitConversationChanged(connection, conversationId, actorUserId, 
   try {
     await ensureMessageHiddenEntriesTable()
     const [rows] = await connection.execute(
-      `SELECT user_id
-      FROM conversation_participants
-      WHERE conversation_id = ? AND left_at IS NULL`,
+      `SELECT cp.user_id, users.public_id
+      FROM conversation_participants AS cp
+      INNER JOIN users ON users.id = cp.user_id
+      WHERE cp.conversation_id = ? AND cp.left_at IS NULL`,
       [conversationId],
     )
+
+    let actorPublicId = rows.find((row) => Number(row.user_id) === Number(actorUserId))?.public_id || null
+    if (!actorPublicId && actorUserId) {
+      const [actorRows] = await connection.execute(
+        `SELECT public_id FROM users WHERE id = ? LIMIT 1`,
+        [actorUserId],
+      )
+      actorPublicId = actorRows[0]?.public_id || null
+    }
 
     const userIds = [...new Set([...rows.map((row) => Number(row.user_id)), ...extraUserIds.map(Number).filter(Boolean)])]
     const payload = {
       conversationId: String(conversationId),
       actorUserId: String(actorUserId),
+      ...(actorPublicId ? { actorPublicId: String(actorPublicId) } : {}),
       eventType,
       userIds,
     }
@@ -1742,7 +1754,7 @@ async function loadConversationMessages(
 }
 
 async function touchDeliveredReceipts(connection, conversationId, currentUserId) {
-  await connection.execute(
+  const [result] = await connection.execute(
     `INSERT INTO message_receipts (message_id, user_id, delivered_at)
     SELECT messages.id, ?, CURRENT_TIMESTAMP
     FROM messages
@@ -1757,6 +1769,7 @@ async function touchDeliveredReceipts(connection, conversationId, currentUserId)
       delivered_at = COALESCE(message_receipts.delivered_at, VALUES(delivered_at))`,
     [currentUserId, currentUserId, conversationId, currentUserId],
   )
+  return Number(result?.affectedRows || 0)
 }
 
 async function loadConversationSummary(connection, conversationId, currentUserId) {
@@ -1939,6 +1952,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     userId: isDirect ? row.direct_user_id : undefined,
     nickname: isDirect ? row.direct_nickname || null : null,
     onlineSince: isDirect && directActivityVisible ? row.direct_online_since || null : null,
+    lastSeenAt: isDirect && directActivityVisible ? row.direct_last_seen_at || null : null,
     friendshipStatus: row.direct_friendship_status || null,
     blocked: row.direct_friendship_status === 'blocked',
     presence: isDirect ? row.direct_presence || 'offline' : 'online',
@@ -2250,6 +2264,7 @@ async function listConversations(request, response, next) {
         userId: isDirect ? row.direct_user_id : undefined,
         nickname: isDirect ? row.direct_nickname || null : null,
         onlineSince: isDirect && directActivityVisible ? row.direct_online_since || null : null,
+        lastSeenAt: isDirect && directActivityVisible ? row.direct_last_seen_at || null : null,
         friendshipStatus: row.direct_friendship_status || null,
         blocked: row.direct_friendship_status === 'blocked',
         presence: isDirect ? row.direct_presence || 'offline' : 'online',
@@ -4366,9 +4381,10 @@ async function updateTypingStatus(request, response, next) {
       typingIndicators.delete(key)
     }
 
-    emitToConversation(conversationId, 'conversation:typing', {
+    emitToConversationExceptUser(conversationId, currentUserId, 'conversation:typing', {
       conversationId: String(conversationId),
-      userId: currentUserId,
+      userId: request.user.public_id || String(currentUserId),
+      userNumericId: currentUserId,
       userName: request.user.display_name || request.user.full_name || 'Thành viên',
       isTyping,
     })
@@ -6041,14 +6057,25 @@ async function markConversationRead(request, response, next) {
     )
     const lastMessageId = lastMessageRows[0]?.id ?? null
 
+    const [participantStateRows] = await connection.execute(
+      `SELECT last_read_message_id, is_marked_unread
+      FROM conversation_participants
+      WHERE conversation_id = ? AND user_id = ?
+      LIMIT 1`,
+      [conversationId, currentUserId],
+    )
+    const previousLastReadMessageId = participantStateRows[0]?.last_read_message_id ?? null
+    const wasMarkedUnread = Boolean(participantStateRows[0]?.is_marked_unread)
+
     const [readPrefRows] = await connection.execute(
       `SELECT show_read_receipts FROM users WHERE id = ? LIMIT 1`,
       [currentUserId],
     )
     const canSendReadReceipts = readPrefRows[0]?.show_read_receipts !== 0
 
+    let receiptAffectedRows = 0
     if (canSendReadReceipts) {
-      await connection.execute(
+      const [receiptResult] = await connection.execute(
         `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
         SELECT messages.id, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
         FROM messages
@@ -6064,6 +6091,7 @@ async function markConversationRead(request, response, next) {
           read_at = COALESCE(message_receipts.read_at, VALUES(read_at))`,
         [currentUserId, currentUserId, conversationId, currentUserId],
       )
+      receiptAffectedRows = Number(receiptResult?.affectedRows || 0)
     }
 
     await connection.execute(
@@ -6086,15 +6114,22 @@ async function markConversationRead(request, response, next) {
 
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId)
 
+    const didReadStateChange =
+      receiptAffectedRows > 0 ||
+      wasMarkedUnread ||
+      String(previousLastReadMessageId ?? '') !== String(lastMessageId ?? '')
+
     await connection.commit()
-    if (canSendReadReceipts) {
-      await emitConversationChanged(connection, conversationId, currentUserId, 'message:read')
-    } else {
-      emitToUsers([currentUserId], 'conversation:changed', {
-        conversationId: String(conversationId),
-        actorUserId: String(currentUserId),
-        eventType: 'message:read_self',
-      })
+    if (didReadStateChange) {
+      if (canSendReadReceipts) {
+        await emitConversationChanged(connection, conversationId, currentUserId, 'message:read')
+      } else {
+        emitToUsers([currentUserId], 'conversation:changed', {
+          conversationId: String(conversationId),
+          actorUserId: String(currentUserId),
+          eventType: 'message:read_self',
+        })
+      }
     }
     if (notifReadResult.affectedRows > 0) {
       emitToUsers([currentUserId], 'notifications:changed', {
@@ -6139,12 +6174,14 @@ async function markConversationDelivered(request, response, next) {
       })
     }
 
-    await touchDeliveredReceipts(connection, conversationId, currentUserId)
+    const deliveredCount = await touchDeliveredReceipts(connection, conversationId, currentUserId)
 
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId)
 
     await connection.commit()
-    await emitConversationChanged(connection, conversationId, currentUserId, 'message:delivered')
+    if (deliveredCount > 0) {
+      await emitConversationChanged(connection, conversationId, currentUserId, 'message:delivered')
+    }
 
     response.json({
       messages,

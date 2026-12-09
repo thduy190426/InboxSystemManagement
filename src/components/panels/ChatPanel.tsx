@@ -35,6 +35,7 @@ import { MessageItem } from './MessageItem'
 import { AvatarFallback } from '../ui/AvatarFallback'
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
+import { formatConversationActivityStatus } from '../../utils/presenceFormatters'
 
 
 
@@ -307,18 +308,26 @@ export function ChatPanel(props: ChatPanelProps) {
   const groupMembers = (members as any[]) || []
   const onlineMembersCount = groupMembers.filter((m) => m.presence === 'online').length
 
+  const otherTypingUsers = useMemo(
+    () =>
+      typingUsers.filter(
+        (u) => !currentUserId || String(u.userId) !== String(currentUserId),
+      ),
+    [typingUsers, currentUserId],
+  )
+
   const typingLabel = useMemo(() => {
-    if (typingUsers.length === 0) {
+    if (otherTypingUsers.length === 0) {
       return t('typingIndicator', { name: activeConversation.name })
     }
-    if (typingUsers.length === 1) {
-      return t('typingIndicator', { name: typingUsers[0].userName })
+    if (otherTypingUsers.length === 1) {
+      return t('typingIndicator', { name: otherTypingUsers[0].userName })
     }
-    if (typingUsers.length === 2) {
-      return `${typingUsers[0].userName}, ${typingUsers[1].userName} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
+    if (otherTypingUsers.length === 2) {
+      return `${otherTypingUsers[0].userName}, ${otherTypingUsers[1].userName} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
     }
-    return `${typingUsers[0].userName}, ${typingUsers[1].userName} +${typingUsers.length - 2} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
-  }, [typingUsers, activeConversation.name, t])
+    return `${otherTypingUsers[0].userName}, ${otherTypingUsers[1].userName} +${otherTypingUsers.length - 2} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
+  }, [otherTypingUsers, activeConversation.name, t])
 
   const handleToggleSelectMessage = (messageId: string) => {
     setSelectedMessageIds((prev) => {
@@ -441,7 +450,7 @@ export function ChatPanel(props: ChatPanelProps) {
       <MessageActionContext.Provider value={messageActionValue}>
         <ChatUIContext.Provider value={chatUIValue}>
     <section
-      className={`chat-panel ${activeConversation.backgroundImage ? 'has-custom-bg' : ''} ${activeConversation.themeColor ? 'has-custom-theme' : ''}`}
+      className={`chat-panel ui-view-enter ${activeConversation.backgroundImage ? 'has-custom-bg' : ''} ${activeConversation.themeColor ? 'has-custom-theme' : ''}`}
       aria-label={t('chatAriaLabel', { name: activeConversation.name })}
       style={chatSectionStyle}
       onDragEnter={(e) => {
@@ -487,7 +496,7 @@ export function ChatPanel(props: ChatPanelProps) {
         </div>
       ) : null}
       <header className="chat-header">
-        <div className="chat-identity">
+        <div key={activeConversation.id} className="chat-identity ui-chat-switch-enter">
           <button
             className="mobile-menu icon-button"
             onClick={onOpenConversationList}
@@ -509,6 +518,7 @@ export function ChatPanel(props: ChatPanelProps) {
                   <span className={`presence-dot ${activeConversation.presence}`} />
                   <OnlineDurationBadge
                     compact
+                    lastSeenAt={activeConversation.lastSeenAt}
                     onlineSince={activeConversation.onlineSince}
                     status={activeConversation.status}
                     presence={activeConversation.presence}
@@ -537,9 +547,10 @@ export function ChatPanel(props: ChatPanelProps) {
                 <p className="chat-secret-subtitle">
                   {t('secretChatSubtitle', { defaultValue: 'Mã hóa đầu cuối (E2EE)' })}
                 </p>
-              ) : activeConversation.restricted || (activeConversation.status && activeConversation.status !== 'Ngoại tuyến' && activeConversation.status !== 'Offline') ? (
-                <p>{activeConversation.restricted ? t('statusOffline') : activeConversation.status}</p>
-              ) : null}
+              ) : (() => {
+                const activityStatus = formatConversationActivityStatus(activeConversation, t)
+                return activityStatus ? <p>{activityStatus}</p> : null
+              })()}
             </span>
           </button>
         </div>
@@ -783,7 +794,7 @@ export function ChatPanel(props: ChatPanelProps) {
             ),
             Footer: () => (
               <div style={{ paddingBottom: '32px' }}>
-                {isTyping || typingUsers.length > 0 ? (
+                {otherTypingUsers.length > 0 || (isTyping && typingUsers.length === 0) ? (
                   <div className="typing-indicator" aria-live="polite">
                     <span className="typing-dot" />
                     <span className="typing-dot" />

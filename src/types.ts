@@ -212,6 +212,7 @@ export type Conversation = {
   userId?: number
   nickname?: string | null
   onlineSince?: string | null
+  lastSeenAt?: string | null
   friendshipStatus: ContactUser['friendshipStatus'] | null
   blocked: boolean
   restricted?: boolean

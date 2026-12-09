@@ -13,11 +13,18 @@ import { declineRealtimeCall } from '../../services/realtime/callRealtime'
 import { MESSAGE_PAGE_LIMIT } from '../../services/core/offlineQueue'
 
 const FINISHED_CALL_STATUSES: CallSession['status'][] = ['declined', 'missed', 'cancelled', 'completed', 'failed']
+const ROOM_MEMBERSHIP_SYNC_EVENTS = new Set([
+  'group:created',
+  'group:members',
+  'group:join:reviewed',
+  'message_request:accepted',
+])
 
 export type UseChatRealtimeProps = {
   activeIdRef: React.MutableRefObject<string>
   activeCallRef?: React.MutableRefObject<CallSession | null>
   currentUserIdRef: React.MutableRefObject<string | undefined>
+  currentUserNumericIdRef?: React.MutableRefObject<number | string | undefined>
   conversationsRef: React.MutableRefObject<Conversation[]>
   locallyDisbandedConversationIdsRef: React.MutableRefObject<Set<string>>
   setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>
@@ -49,6 +56,7 @@ export function useChatRealtime({
   activeIdRef,
   activeCallRef,
   currentUserIdRef,
+  currentUserNumericIdRef,
   conversationsRef,
   locallyDisbandedConversationIdsRef,
   setConversations,
@@ -106,13 +114,6 @@ export function useChatRealtime({
         },
       }))
 
-      if (nextMessagePage.messages.some((message) => message.author === 'them')) {
-        syncDeliveredReceipts(conversationId).catch(() => undefined)
-        if (conversationId === activeIdRef.current && document.visibilityState === 'visible') {
-          markConversationRead(conversationId).catch(() => undefined)
-        }
-      }
-
       const members = await fetchConversationMembers(conversationId)
 
       setMembersByConversation((current) => ({
@@ -161,13 +162,46 @@ export function useChatRealtime({
 
     function handleConversationChanged(payload: {
       actorUserId?: string
+      actorPublicId?: string
       conversationId?: string
       eventType?: string
     }) {
-      realtimeSocket.emit('realtime:refresh-conversations')
+      if (payload.eventType && ROOM_MEMBERSHIP_SYNC_EVENTS.has(payload.eventType)) {
+        realtimeSocket.emit('realtime:refresh-conversations')
+      }
       const conversationId = payload.conversationId || ''
-      const isFromCurrentUser =
-        payload.actorUserId && payload.actorUserId === currentUserIdRef.current
+      const numericUserId = currentUserNumericIdRef?.current
+      const isFromCurrentUser = Boolean(
+        (payload.actorPublicId && payload.actorPublicId === currentUserIdRef.current) ||
+          (payload.actorUserId &&
+            (payload.actorUserId === currentUserIdRef.current ||
+              (numericUserId != null && String(payload.actorUserId) === String(numericUserId)))),
+      )
+
+      if (isFromCurrentUser && payload.eventType === 'message:delivered') {
+        return
+      }
+
+      if (
+        isFromCurrentUser &&
+        (payload.eventType === 'message:read' || payload.eventType === 'message:read_self')
+      ) {
+        if (conversationId) {
+          setConversations((current: Conversation[] = []) =>
+            current.map((conversation) =>
+              conversation.id === conversationId
+                ? {
+                    ...conversation,
+                    unread: 0,
+                    markedUnread: false,
+                    unreadSenders: [],
+                  }
+                : conversation,
+            ),
+          )
+        }
+        return
+      }
 
       if (
         conversationId &&
@@ -256,7 +290,16 @@ export function useChatRealtime({
       setConversations((current) =>
         current?.map((c) => {
           if ((c.type === 'direct' || c.type === 'secret') && String(c.userId) === String(payload.userId)) {
-            return { ...c, presence: payload.presence as any }
+            const nextLastSeenAt =
+              payload.presence === 'offline' ? new Date().toISOString() : c.lastSeenAt
+            const nextOnlineSince =
+              payload.presence === 'online' ? c.onlineSince || new Date().toISOString() : c.onlineSince
+            return {
+              ...c,
+              presence: payload.presence as any,
+              lastSeenAt: nextLastSeenAt,
+              onlineSince: nextOnlineSince,
+            }
           }
           if (c.type === 'group' && c.members) {
             return {
@@ -447,9 +490,20 @@ export function useChatRealtime({
 
     const typingTimeouts = new Map<string, number>()
 
-    function handleTyping(payload: { conversationId: string; userId: number | string; userName?: string; isTyping: boolean }) {
+    function handleTyping(payload: {
+      conversationId: string
+      userId: number | string
+      userPublicId?: string
+      userNumericId?: number | string
+      userName?: string
+      isTyping: boolean
+    }) {
       if (!payload?.conversationId) return
-      if (currentUserIdRef.current && String(payload.userId) === String(currentUserIdRef.current)) return
+      const myUserId = currentUserIdRef.current ? String(currentUserIdRef.current) : ''
+      const candidateIds = [payload.userId, payload.userPublicId, payload.userNumericId]
+        .filter((v) => v !== undefined && v !== null && v !== '')
+        .map(String)
+      if (myUserId && candidateIds.includes(myUserId)) return
 
       const convId = String(payload.conversationId)
       const userId = String(payload.userId)
@@ -574,6 +628,7 @@ export function useChatRealtime({
   }, [
     activeIdRef,
     currentUserIdRef,
+    currentUserNumericIdRef,
     conversationsRef,
     locallyDisbandedConversationIdsRef,
     setConversations,

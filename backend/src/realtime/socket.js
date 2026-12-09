@@ -599,13 +599,17 @@ function initRealtime(server, corsOrigin) {
 
     socket.on('disconnect', async (reason) => {
       if (socket.data.typingConversations && socket.data.typingConversations.size > 0 && socket.user) {
+        const publicUserId = socket.user.public_id || String(socket.user.id)
         for (const convId of socket.data.typingConversations) {
-          socket.to(getConversationRoom(convId)).emit('conversation:typing', {
-            conversationId: convId,
-            userId: socket.user.id,
-            userName: socket.user.display_name || socket.user.full_name,
-            isTyping: false,
-          })
+          io.to(getConversationRoom(convId))
+            .except(getUserRoom(socket.user.id))
+            .emit('conversation:typing', {
+              conversationId: convId,
+              userId: publicUserId,
+              userNumericId: socket.user.id,
+              userName: socket.user.display_name || socket.user.full_name,
+              isTyping: false,
+            })
         }
         socket.data.typingConversations.clear()
       }
@@ -1293,12 +1297,15 @@ function initRealtime(server, corsOrigin) {
       }
 
       socket.data.typingConversations?.add(conversationId)
-      socket.to(getConversationRoom(conversationId)).emit('conversation:typing', {
-        conversationId,
-        userId: socket.user.id,
-        userName: socket.user.display_name || socket.user.full_name,
-        isTyping: true,
-      })
+      io.to(getConversationRoom(conversationId))
+        .except(getUserRoom(socket.user.id))
+        .emit('conversation:typing', {
+          conversationId,
+          userId: socket.user.public_id || String(socket.user.id),
+          userNumericId: socket.user.id,
+          userName: socket.user.display_name || socket.user.full_name,
+          isTyping: true,
+        })
     })
 
     socket.on('typing:stop', (payload = {}) => {
@@ -1307,12 +1314,15 @@ function initRealtime(server, corsOrigin) {
       socket.data.typingConversations?.delete(conversationId)
       if (!socket.rooms.has(getConversationRoom(conversationId))) return
 
-      socket.to(getConversationRoom(conversationId)).emit('conversation:typing', {
-        conversationId,
-        userId: socket.user.id,
-        userName: socket.user.display_name || socket.user.full_name,
-        isTyping: false,
-      })
+      io.to(getConversationRoom(conversationId))
+        .except(getUserRoom(socket.user.id))
+        .emit('conversation:typing', {
+          conversationId,
+          userId: socket.user.public_id || String(socket.user.id),
+          userNumericId: socket.user.id,
+          userName: socket.user.display_name || socket.user.full_name,
+          isTyping: false,
+        })
     })
   })
 
@@ -1336,6 +1346,19 @@ function emitToConversation(conversationId, eventName, payload = {}) {
   }
 
   io.to(getConversationRoom(conversationId)).emit(eventName, payload)
+}
+
+function emitToConversationExceptUser(conversationId, excludeUserId, eventName, payload = {}) {
+  if (!io) {
+    return
+  }
+
+  const room = getConversationRoom(conversationId)
+  if (excludeUserId) {
+    io.to(room).except(getUserRoom(excludeUserId)).emit(eventName, payload)
+    return
+  }
+  io.to(room).emit(eventName, payload)
 }
 
 function emitBroadcast(eventName, payload = {}) {
@@ -1426,6 +1449,7 @@ module.exports = {
   disconnectUserSockets,
   emitBroadcast,
   emitToConversation,
+  emitToConversationExceptUser,
   emitToUsers,
   evictUsersFromConversation,
   joinUsersToConversation,
