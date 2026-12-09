@@ -102,7 +102,7 @@ Primary application flow:
 
 ### Realtime Chat
 
-- Conversation inbox with All, Unread, Requests, Groups, Secret, and Archived filters, numeric unread badges on rows and filter tabs, and per-user archive/restore/clear history.
+- Conversation inbox with compact single-row quick filters (All, Unread, Group + More popover for Waiting Requests, Secret, and Archived), numeric unread badges on rows and filter tabs, and per-user archive/restore/clear history.
 - Full Inbox context menu: Pin/Unpin, Mute/Unmute, Mark as Unread/Read, Archive/Restore, and Delete.
 - Message Requests banner with Accept/Decline actions and Restrict/Unrestrict account controls.
 - Search across users, contacts, conversations, and message content (filtering out hidden, cleared, archived, and E2EE messages) with Enter-key in-chat search.
@@ -114,11 +114,11 @@ Primary application flow:
 - Multi-image Gallery Lightbox with Prev/Next carousel, zoom controls, and keyboard shortcuts.
 - Seekable voice message player with live elapsed time, `1x / 1.5x / 2x` speed toggle, single active audio stream, and live camera preview when recording video messages.
 - Virtualized message thread (`react-virtuoso`) with stable older-message pagination, unread separator line, floating scroll-to-latest badge, and Socket.IO reconnect status banner with automatic resync.
-- Message lifecycle states (`sending`, `sent`, `delivered`, `seen`, `failed` with retry/discard), per-user offline message queue (`${userId}:${messageId}` IndexedDB records), cross-tab/Service Worker Web Locks mutex (`inbox_offline_queue_sync`), idempotent server deduplication (`client_message_id`), instant UI reconciliation via `MESSAGES_SYNCED`, and per-user draft persistence (`chat_drafts_by_conversation_${userId}`).
+- Message lifecycle states (`sending`, `sent`, `delivered`, `seen`, `failed` with retry/discard), idempotent `delivered`/`read` receipt broadcasts (`actorPublicId` self-echo guard), localized activity/presence status (`lastSeenAt` + `presenceFormatters`), Messenger-style duration badges, peer-only typing indicators, per-user offline message queue (`${userId}:${messageId}` IndexedDB records), cross-tab/Service Worker Web Locks mutex (`inbox_offline_queue_sync`), idempotent server deduplication (`client_message_id`), instant UI reconciliation via `MESSAGES_SYNCED`, and per-user draft persistence (`chat_drafts_by_conversation_${userId}`).
 - Reply, `@all` and clickable `@mention`, multi-select bulk forward/delete, pin, edit, revoke/delete, and report actions.
 - Quick Reaction Bar (`❤️ 😆 😮 😢 😠 👍 +`), full emoji reaction picker, "Who reacted" breakdown modal, and animated reaction effects.
 - Interactive polls with single/multiple-choice, anonymous voting, end-time auto-expiry, and creator/admin Close Poll control.
-- Detail panel Shared Media, Shared Files, and real extracted Shared Links tabs, plus timed Mute duration picker (`15m`, `1h`, `8h`, `24h`, or until turned back on).
+- Detail panel with fixed non-overlapping header, compact 1-row quick actions (Calls, Mute + More menu for Pin, Archive, Restrict, Restricted list, and Block), Shared Media/Files/Links tabs, and timed Mute duration picker (`15m`, `1h`, `8h`, `24h`, or until turned back on).
 
 ### Voice and Video Calls
 
@@ -143,7 +143,7 @@ Primary application flow:
 
 ### Contacts and Social Graph
 
-- Directory tabs for **Friends**, **Requests**, **Sent**, **Suggestions**, and **Blocked & Restricted** accounts, with live query filtering and locale-aware alphabetical sorting (`A–Z` / `Z–A`).
+- Directory tabs for **Friends**, **Requests**, **Sent**, **Suggestions**, and **Blocked & Restricted** accounts, consistent `displayName || fullName` presentation aligned with profile views, compact action rows (max 2 primary buttons + square `⋯` More Actions menu, red danger Cancel Request), live query filtering, and locale-aware alphabetical sorting (`A–Z` / `Z–A`).
 - Global search across users (by name, email, or handle), contacts/nicknames, groups/direct conversations, and non-E2EE message history (respecting `cleared_at`, hidden messages, archives, and bidirectional blocks).
 - People You May Know suggestions (`/api/contacts/suggestions`) plus mutual friend counts and a searchable Mutual Friends modal (`/api/contacts/:userId/mutual-friends`).
 - Friend request creation, cancellation, acceptance, and rejection, with direct messaging and calling shortcuts for active contacts.
@@ -152,7 +152,7 @@ Primary application flow:
 
 ### User Profiles and Social Timeline
 
-- Public and personal profile views with shareable `?profile=<id>` deep-linking and cover photo + avatar management (magic-byte validation, automatic old-media cleanup, and animated GIF avatar support).
+- Public and personal profile views with shareable `?profile=<id>` deep-linking, cover photo + avatar management persisted across auth sessions and `/users/me` hydration (magic-byte validation, automatic old-media cleanup, animated GIF avatar support, and Light/Dark-themed `PostPrivacySelect` dropdowns).
 - In-browser avatar cropper with zoom slider, 90-degree rotation, 512x512 downscaling, and PNG/WebP transparency preservation.
 - Display name, handle (with reserved-handle protection), phone, gender, address, birthday, bio, and custom personal status with emoji and expiration duration.
 - Granular profile privacy controls (`show_phone`, `show_address`, `show_gender`, `show_birth_date`, `show_bio`, `show_status_message`) and bidirectional block enforcement across profiles, search, and timeline feeds.
@@ -175,7 +175,7 @@ Primary application flow:
 ### Notifications and Web Push
 
 - Real-time paginated Notification Center (`All`, `Unread`, `Messages & Mentions`, `Friend Requests`) covering messages, `@mentions`, message reactions, friend requests/acceptances, group invite & join requests, polls, 24-hour Story replies/reactions, timeline post likes/comments, and missed calls.
-- Deduplicated friend-request rows with inline Accept/Decline actions, single-item and bulk read/delete synchronization (`notifications:changed`), unread badges, mute/restrict/block filtering, and `Load more` pagination.
+- Deduplicated friend-request rows with inline `38x38` Accept/Decline/Mark-read/Delete controls, smooth right-to-left swipe-to-delete rows, single-item and bulk read/delete synchronization (`notifications:changed`), unread badges, mute/restrict/block filtering, and `Load more` pagination.
 - Multi-tab browser notification deduplication when background Service Worker push is active, plus DND and lock-screen preview privacy guards.
 - Hardened VAPID Web Push delivery via `src/push-service-worker.js`: SSRF-safe HTTPS endpoint validation, RFC 8291 payload byte capping (`<= 3600` bytes), E2EE ciphertext protection, session-bound push subscription cleanup on logout/password reset/deactivation/socket disconnect, `pushsubscriptionchange` & `applicationServerKey` rotation handling, and same-origin `notificationclick` deep-linking.
 
@@ -199,7 +199,7 @@ Primary application flow:
 ### Legal, 404, and Production Delivery
 
 - SPA-aware `/terms`, `/privacy`, and `/404` pages with Dark Mode contrast fixes, clipboard copy fallback on restricted origins, and bilingual coverage describing E2EE keys, 2FA, Web Push, IndexedDB offline storage, moderation, and third-party providers.
-- Containerized deployment with non-root `nginxinc/nginx-unprivileged` serving gzip-compressed SPA bundles on port `8080`, `/api/` and `/socket.io/` reverse proxying, immutable asset caching, `no-cache` rules on `index.html` and `push-service-worker.js`, and hardened `public/_headers` CSP (Google OAuth/reCAPTCHA, Facebook SDK, MediaPipe WASM, and `geolocation=(self)`).
+- Containerized deployment with non-root `nginxinc/nginx-unprivileged` serving gzip-compressed SPA bundles on port `8080`, `/api/`, `/socket.io/`, and `/uploads/` reverse proxying, immutable asset caching, `no-cache` rules on `index.html` and `push-service-worker.js`, and hardened `public/_headers` CSP (Google OAuth/reCAPTCHA, Facebook SDK, MediaPipe WASM, and `geolocation=(self)`).
 
 ---
 
@@ -264,7 +264,7 @@ InboxSystemManagement/
 │   │   ├── utils/                  # Validation, logging, mutual friends, and shared helpers
 │   │   ├── app.js                  # Express application composition
 │   │   └── server.js               # HTTP server, database bootstrap, realtime init
-│   ├── tests/                      # Unit tests (node --test) and DB utility checks
+│   ├── tests/                      # Unit tests (node --test) for auth/cover, receipts, rate limits & DB utils
 │   ├── uploads/                    # Local upload directory (dev fallback when Cloudinary is unset)
 │   ├── .dockerignore
 │   ├── .env.example                # Backend environment variable template
@@ -301,7 +301,7 @@ InboxSystemManagement/
 │   │   └── tutorial/               # Product tour service
 │   ├── stores/                     # Zustand stores
 │   ├── styles/                     # Story and tour styles
-│   ├── utils/                      # URL extraction and call summary formatters
+│   ├── utils/                      # URL extraction, call summary, and i18n activity presence formatters
 │   ├── App.tsx                     # Application shell and routing
 │   ├── main.tsx                    # React entry point
 │   ├── push-service-worker.js      # VitePWA InjectManifest service worker (Web Push & offline sync)
@@ -373,7 +373,7 @@ InboxSystemManagement/
 
 ### Docker Compose
 
-Optionally customize `backend/.env`, then launch MySQL, healthy backend (`:4000`), and non-root Nginx frontend (`:8080`, proxying `/api/` and `/socket.io/`):
+Optionally customize `backend/.env`, then launch MySQL, healthy backend (`:4000`), and non-root Nginx frontend (`:8080`, proxying `/api/`, `/socket.io/`, and `/uploads/`):
 
 ```bash
 docker compose up --build
@@ -406,10 +406,10 @@ The application is configured through frontend `VITE_*` variables and backend en
 | `CLIENT_ORIGIN`, `CLIENT_ORIGINS` | Allowed frontend origins for CORS |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | MySQL connection settings |
 | `DB_CONNECTION_LIMIT` | MySQL pool connection limit |
-| `BCRYPT_SALT_ROUNDS`, `GLOBAL_RATE_LIMIT` | Password hashing cost and global API rate limit |
+| `BCRYPT_SALT_ROUNDS`, `GLOBAL_RATE_LIMIT`, `ENFORCE_LOCAL_GLOBAL_RATE_LIMIT` | Password hashing cost, global API rate limit, and local dev rate-limit enforcement toggle |
 | `RECAPTCHA_ENABLED`, `RECAPTCHA_SECRET_KEY` | Opt-in backend reCAPTCHA verification (`RECAPTCHA_ENABLED=true` to enforce) |
 | `GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | OAuth provider credentials |
-| `PUBLIC_API_ORIGIN` | Public API origin used when generating local `/uploads` URLs |
+| `PUBLIC_API_ORIGIN`, `ALLOW_LOCAL_UPLOADS` | Public API origin for local `/uploads` URLs and production local-disk fallback toggle (default enabled in `docker-compose.yml` volume `/app/uploads`) |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary media upload integration (optional in local dev) |
 | `CLOUDINARY_ROOT_FOLDER` | Root folder for uploaded media assets |
 | `RESEND_API_KEY`, `RESEND_SENDER_EMAIL` | Resend email delivery configuration |
