@@ -3,6 +3,8 @@ const assert = require('node:assert/strict')
 const {
   createRateLimiter,
   cleanupExpiredBuckets,
+  globalRateLimit,
+  isLoopbackIp,
   _buckets,
 } = require('../src/middleware/rateLimit.middleware')
 
@@ -26,8 +28,11 @@ function createMockRes() {
 }
 
 describe('rateLimit middleware', () => {
+  const origEnv = { ...process.env }
+
   afterEach(() => {
     _buckets.clear()
+    process.env = { ...origEnv }
   })
 
   it('permits requests up to the limit and blocks subsequent requests with 429', () => {
@@ -72,5 +77,31 @@ describe('rateLimit middleware', () => {
     cleanupExpiredBuckets(10_000)
     assert.equal(_buckets.has('stale:ip:1'), false)
     assert.equal(_buckets.has('fresh:ip:2'), true)
+  })
+
+  it('skips loopback global rate limiting in non-production unless enforced, and enforces in production', () => {
+    assert.equal(isLoopbackIp('127.0.0.1'), true)
+    assert.equal(isLoopbackIp('::1'), true)
+    assert.equal(isLoopbackIp('::ffff:127.0.0.1'), true)
+    assert.equal(isLoopbackIp('203.0.113.42'), false)
+
+    process.env.NODE_ENV = 'development'
+    delete process.env.ENFORCE_LOCAL_GLOBAL_RATE_LIMIT
+    const devRes = createMockRes()
+    let passed = false
+    globalRateLimit({ ip: '127.0.0.1' }, devRes, () => {
+      passed = true
+    })
+    assert.equal(passed, true)
+    assert.equal(devRes.headers['X-RateLimit-Limit'], undefined)
+
+    process.env.NODE_ENV = 'production'
+    const prodRes = createMockRes()
+    let prodPassed = false
+    globalRateLimit({ ip: '127.0.0.1' }, prodRes, () => {
+      prodPassed = true
+    })
+    assert.equal(prodPassed, true)
+    assert.ok(Number(prodRes.headers['X-RateLimit-Limit']) >= 1)
   })
 })

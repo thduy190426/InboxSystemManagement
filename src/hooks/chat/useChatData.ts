@@ -11,7 +11,7 @@ export function useChatData() {
   const { data: conversations = [], isLoading: isConversationsLoading } = useQuery<Conversation[]>({
     queryKey: ['conversations'],
     queryFn: () => fetchConversations(),
-    refetchInterval: 30000,
+    refetchInterval: 60000,
   })
 
   const setConversations = useCallback(
@@ -65,7 +65,7 @@ export function useChatData() {
   } = useQuery<NotificationsPageResponse>({
     queryKey: ['notifications'],
     queryFn: () => fetchNotificationsPage(50, 0),
-    refetchInterval: 60000,
+    refetchInterval: 90000,
   })
 
   const notifications = notificationsPage?.notifications ?? []

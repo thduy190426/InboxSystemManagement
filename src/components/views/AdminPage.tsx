@@ -242,6 +242,19 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   const [isConfirmWorking, setIsConfirmWorking] = useState(false)
   const hasMountedSearchEffectRef = useRef(false)
   const suppressSearchEffectRef = useRef(false)
+  const lastErrorToastRef = useRef<{ message: string; timestamp: number }>({ message: '', timestamp: 0 })
+
+  function pushErrorToastDeduped(message: string) {
+    const now = Date.now()
+    if (
+      lastErrorToastRef.current.message === message &&
+      now - lastErrorToastRef.current.timestamp < 2500
+    ) {
+      return
+    }
+    lastErrorToastRef.current = { message, timestamp: now }
+    pushToast?.(message, 'error')
+  }
 
   const actorRank = ROLE_RANK[currentUser?.role || ''] || 0
   const canMutateUser = (user: AdminUser) =>
@@ -447,7 +460,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
         if (isMounted) {
           setPageError(message)
-          pushToast?.(message, 'error')
+          pushErrorToastDeduped(message)
         }
       } finally {
         if (isMounted) {
@@ -492,7 +505,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         if (isMounted) {
           setUsers([])
           setPageError(message)
-          pushToast?.(message, 'error')
+          pushErrorToastDeduped(message)
         }
       } finally {
         if (isMounted) {
@@ -511,8 +524,9 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   async function refreshStats() {
     try {
       setStats(await fetchAdminStats(timeFilter))
+      setPageError(null)
     } catch (error) {
-      pushToast?.(getErrorMessage(error, t('statsRefreshErr')), 'error')
+      pushErrorToastDeduped(getErrorMessage(error, t('statsRefreshErr')))
     }
   }
 
@@ -559,7 +573,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
       setUsers([])
       setPageError(message)
-      pushToast?.(message, 'error')
+      pushErrorToastDeduped(message)
     } finally {
       setIsUsersLoading(false)
     }

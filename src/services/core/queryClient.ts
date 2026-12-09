@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
 import localforage from 'localforage'
+import { ApiRequestError } from '../api/apiClient'
 import { clearOfflineUserCaches } from './indexedDB'
 import {
   clearE2eeMemoryCache,
@@ -9,11 +10,19 @@ import {
 
 export const QUERY_CACHE_KEY = 'INBOX_QUERY_OFFLINE_CACHE'
 
+const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 403, 404, 422, 429])
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: 1,
+      refetchOnReconnect: true,
+      retry: (failureCount, error) => {
+        if (error instanceof ApiRequestError && NON_RETRYABLE_HTTP_STATUSES.has(error.status)) {
+          return false
+        }
+        return failureCount < 1
+      },
       staleTime: 5 * 60 * 1000,
       gcTime: 24 * 60 * 60 * 1000,
     },

@@ -5,6 +5,20 @@ function getClientIp(request) {
   return request.ip || request.socket?.remoteAddress || 'unknown'
 }
 
+function isLoopbackIp(rawIp) {
+  const ip = String(rawIp || '').trim().toLowerCase()
+  return (
+    ip === '127.0.0.1' ||
+    ip === '::1' ||
+    ip === '::ffff:127.0.0.1' ||
+    ip === 'localhost'
+  )
+}
+
+function resetRateLimitBuckets() {
+  buckets.clear()
+}
+
 function cleanupExpiredBuckets(maxIdleTimeMs = 15 * 60 * 1000) {
   const now = Date.now()
   for (const [key, timestamps] of buckets.entries()) {
@@ -34,8 +48,12 @@ function createRateLimiter({
   keyPrefix,
   message = 'Bạn thao tác quá nhanh. Vui lòng thử lại sau!',
   keyGenerator,
+  skip,
 }) {
   return function rateLimiter(request, response, next) {
+    if (skip && skip(request)) {
+      return next()
+    }
     const identity = keyGenerator
       ? keyGenerator(request)
       : request.user?.id
@@ -306,7 +324,11 @@ const e2eeFetchKeysRateLimit = createRateLimiter({
 const globalRateLimit = createRateLimiter({
   keyPrefix: 'global',
   keyGenerator: (request) => `ip:${getClientIp(request)}`,
-  limit: Number(process.env.GLOBAL_RATE_LIMIT || 1500),
+  skip: (request) =>
+    process.env.NODE_ENV !== 'production' &&
+    process.env.ENFORCE_LOCAL_GLOBAL_RATE_LIMIT !== 'true' &&
+    isLoopbackIp(getClientIp(request)),
+  limit: Number(process.env.GLOBAL_RATE_LIMIT || 3000),
   windowMs: 15 * 60 * 1000,
   message: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau!',
 })
@@ -314,6 +336,8 @@ const globalRateLimit = createRateLimiter({
 module.exports = {
   createRateLimiter,
   cleanupExpiredBuckets,
+  isLoopbackIp,
+  resetRateLimitBuckets,
   _buckets: buckets,
   loginRateLimit,
   registerRateLimit,
