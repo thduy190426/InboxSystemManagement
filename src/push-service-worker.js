@@ -1,11 +1,24 @@
-import { precacheAndRoute } from 'workbox-precaching'
+import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching'
 import localforage from 'localforage'
 
+cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+const spaHandler = createHandlerBoundToURL('/index.html')
 
-self.addEventListener('install', (event) => {
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode !== 'navigate') return
+  const url = new URL(event.request.url)
+  if (url.origin !== self.location.origin) return
+  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io')) return
+  event.respondWith(
+    fetch(event.request).catch(() => spaHandler({ event, request: event.request, url })),
+  )
+})
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000/api').replace(/\/+$/, '')
+
+self.addEventListener('install', () => {
   self.skipWaiting()
 })
 
@@ -15,77 +28,184 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('sync', (event) => {
   if (event.tag === 'sync-messages') {
-    event.waitUntil(syncMessages())
+    event.waitUntil(syncMessagesWithLock())
   }
 })
+
+async function syncMessagesWithLock() {
+  if (self.navigator?.locks?.request) {
+    return self.navigator.locks.request(
+      'inbox_offline_queue_sync',
+      { ifAvailable: true },
+      async (lock) => {
+        if (!lock) return
+        return syncMessages()
+      },
+    )
+  }
+  return syncMessages()
+}
 
 async function syncMessages() {
   const pendingMessagesStore = localforage.createInstance({
     name: 'inbox_offline_db',
-    storeName: 'pending_messages'
+    storeName: 'pending_messages',
   })
-  
+
   const authStore = localforage.createInstance({
     name: 'inbox_offline_db',
-    storeName: 'auth'
+    storeName: 'auth',
   })
 
-  try {
-    const queue = await pendingMessagesStore.getItem('queue') || []
-    if (queue.length === 0) return
+  const session = await authStore.getItem('session')
+  const legacyToken = !session?.refreshToken ? await authStore.getItem('refreshToken') : null
+  const token = session?.refreshToken || legacyToken
+  const sessionUserId = session?.userId ? String(session.userId) : null
+  if (!token) return
 
-    const token = await authStore.getItem('refreshToken')
-    if (!token) return
+  const entries = []
+  let legacyQueue = null
+  await pendingMessagesStore.iterate((value, key) => {
+    if (key === 'queue' && Array.isArray(value)) {
+      legacyQueue = value
+      for (const entry of value) {
+        if (entry?.message?.id) {
+          entries.push({ key: 'queue', item: entry })
+        }
+      }
+      return
+    }
+    if (value?.message?.id) {
+      entries.push({ key, item: value })
+    }
+  })
 
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+  if (entries.length === 0) return
+
+  entries.sort((a, b) => {
+    const timeA = new Date(a.item.message?.createdAt || 0).getTime()
+    const timeB = new Date(b.item.message?.createdAt || 0).getTime()
+    if (timeA !== timeB) return timeA - timeB
+    return String(a.item.message.id).localeCompare(String(b.item.message.id))
+  })
+
+  const userEntries = sessionUserId
+    ? entries.filter(({ item }) => String(item.userId) === sessionUserId)
+    : entries
+
+  if (userEntries.length === 0) return
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  }
+
+  const synced = []
+  const failedIds = []
+  const removedLegacyIds = new Set()
+  let authExpired = false
+  let shouldRetry = false
+
+  for (const { key, item } of userEntries) {
+    if (item.conversationType === 'secret' || item.message?.isE2ee) {
+      continue
     }
 
-    const successfullySent = []
+    const safeParentId =
+      item.parentMessageId && !String(item.parentMessageId).startsWith('temp-')
+        ? item.parentMessageId
+        : undefined
 
-    for (const item of queue) {
-      if (item.conversationType === 'secret' || item.message?.isE2ee) {
-        // Never send unencrypted or queued secret-chat messages outside page E2EE session context
+    const payload = {
+      text: item.message.text,
+      parentMessageId: safeParentId,
+      isE2ee: Boolean(item.message?.isE2ee),
+      e2eeType: item.message?.e2eeType,
+      clientMessageId: item.message.id,
+    }
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/conversations/${item.conversationId}/messages`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      })
+
+      if (response.status === 401) {
+        await Promise.allSettled([
+          authStore.removeItem('session'),
+          authStore.removeItem('refreshToken'),
+        ])
+        authExpired = true
+        break
+      }
+
+      const contentType = response.headers.get('content-type') || ''
+      if (response.ok && contentType.includes('application/json')) {
+        const data = await response.json().catch(() => null)
+        if (data?.message) {
+          synced.push({
+            tempId: item.message.id,
+            conversationId: item.conversationId,
+            message: data.message,
+          })
+          if (key === 'queue') {
+            removedLegacyIds.add(item.message.id)
+          } else {
+            await pendingMessagesStore.removeItem(key)
+          }
+          continue
+        }
+        shouldRetry = true
+        break
+      }
+
+      if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+        failedIds.push({ tempId: item.message.id, conversationId: item.conversationId })
+        if (key === 'queue') {
+          removedLegacyIds.add(item.message.id)
+        } else {
+          await pendingMessagesStore.removeItem(key)
+        }
         continue
       }
-      const payload = {
-        text: item.message.text,
-        parentMessageId: item.parentMessageId,
-        isE2ee: item.message.isE2ee,
-        e2eeType: item.message.e2eeType
-      }
 
-      try {
-        const response = await fetch(`${API_BASE_URL}/conversations/${item.conversationId}/messages`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload)
-        })
-
-        if (response.ok) {
-          successfullySent.push(item.message.id)
-        }
-      } catch (err) {
-        console.error('Failed to sync message', item.message.id, err)
-        break 
-      }
+      shouldRetry = true
+      break
+    } catch (err) {
+      console.error('Failed to sync message', item.message.id, err)
+      shouldRetry = true
+      break
     }
+  }
 
-    if (successfullySent.length > 0) {
-      const remainingQueue = queue.filter(item => !successfullySent.includes(item.message.id))
-      await pendingMessagesStore.setItem('queue', remainingQueue)
-      
-      const clients = await self.clients.matchAll()
-      clients.forEach(client => {
-        client.postMessage({
-          type: 'MESSAGES_SYNCED',
-          syncedIds: successfullySent
-        })
+  if (legacyQueue && removedLegacyIds.size > 0) {
+    const remainingLegacy = legacyQueue.filter(
+      (entry) => !removedLegacyIds.has(entry?.message?.id),
+    )
+    if (remainingLegacy.length === 0) {
+      await pendingMessagesStore.removeItem('queue')
+    } else {
+      await pendingMessagesStore.setItem('queue', remainingLegacy)
+    }
+  }
+
+  if (synced.length > 0 || failedIds.length > 0 || authExpired) {
+    const clients = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' })
+    clients.forEach((client) => {
+      client.postMessage({
+        type: 'MESSAGES_SYNCED',
+        userId: sessionUserId,
+        synced,
+        syncedIds: synced.map((s) => s.tempId),
+        failedIds,
+        authExpired,
       })
-    }
-  } catch (err) {
-    console.error('Error in syncMessages:', err)
+    })
+  }
+
+  if (shouldRetry) {
+    throw new Error('Transient offline sync failure; scheduling SyncManager retry')
   }
 }
 
@@ -192,7 +312,12 @@ self.addEventListener('pushsubscriptionchange', (event) => {
           name: 'inbox_offline_db',
           storeName: 'auth',
         })
-        const token = await authStore.getItem('refreshToken')
+        const sessionRecord = await authStore.getItem('session')
+        const legacyToken = sessionRecord ? null : await authStore.getItem('refreshToken')
+        const token =
+          typeof sessionRecord === 'object' && sessionRecord !== null
+            ? sessionRecord.refreshToken || null
+            : legacyToken || null
         if (!token) return
 
         let applicationServerKey = event.oldSubscription?.options?.applicationServerKey || null

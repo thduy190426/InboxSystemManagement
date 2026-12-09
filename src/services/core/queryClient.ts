@@ -25,12 +25,19 @@ export const queryClientPersister = createAsyncStoragePersister({
   key: QUERY_CACHE_KEY,
 })
 
-export async function clearAllUserCaches(options?: { clearE2eeForUserId?: string }) {
+export async function clearAllUserCaches(options?: {
+  clearE2eeForUserId?: string
+  preservePendingQueue?: boolean
+  clearPendingForUserId?: string
+}) {
   queryClient.clear()
   clearE2eeMemoryCache()
   const cleanupTasks: Promise<unknown>[] = [
     localforage.removeItem(QUERY_CACHE_KEY),
-    clearOfflineUserCaches(),
+    clearOfflineUserCaches({
+      preservePendingQueue: options?.preservePendingQueue,
+      clearPendingForUserId: options?.clearPendingForUserId,
+    }),
   ]
   if (options?.clearE2eeForUserId) {
     const userSignalStore = localforage.createInstance({

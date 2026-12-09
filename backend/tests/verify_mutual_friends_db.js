@@ -16,9 +16,9 @@ async function testEdgeCases() {
 
   console.log('Testing getMutualFriendsList with invalid IDs...')
   const invalidList1 = await getMutualFriendsList(null, 2)
-  assert.deepStrictEqual(invalidList1, [])
+  assert.deepStrictEqual(invalidList1, { totalCount: 0, mutualFriends: [] })
   const invalidList2 = await getMutualFriendsList(1, 1)
-  assert.deepStrictEqual(invalidList2, [])
+  assert.deepStrictEqual(invalidList2, { totalCount: 0, mutualFriends: [] })
 
   console.log('All basic DB utility unit edge case tests passed successfully!')
 }

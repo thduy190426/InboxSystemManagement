@@ -37,7 +37,11 @@ export function ChatApp(props: ChatAppProps) {
   const ctrl = useChatAppController(props)
   const [fullProfileUser, setFullProfileUser] = useState<ContactUser | AuthUser | null>(null)
   const [chatMutualModalUser, setChatMutualModalUser] = useState<{ id: string; name: string } | null>(null)
-  useAutoTour('chat', ctrl.activeView === 'chat' && !ctrl.isLoading, props.currentUser?.id)
+  useAutoTour(
+    'chat',
+    ctrl.activeView === 'chat' && !ctrl.isLoading && Boolean(ctrl.activeConversation),
+    props.currentUser?.id,
+  )
 
   useEffect(() => {
     if (!props.currentUser) return

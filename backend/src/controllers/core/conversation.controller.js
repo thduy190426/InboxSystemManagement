@@ -367,6 +367,18 @@ const messengerEnhancedColumnsReady = withSchemaLock('inbox_system_management:me
   await ensureSafeColumn(connection, 'conversations', 'only_admins_can_send', 'TINYINT(1) NOT NULL DEFAULT 0')
   await ensureSafeColumn(connection, 'message_attachments', 'view_once', 'TINYINT(1) NOT NULL DEFAULT 0')
   await ensureSafeColumn(connection, 'message_attachments', 'viewed_at', 'DATETIME NULL')
+  await ensureSafeColumn(connection, 'messages', 'client_message_id', 'VARCHAR(80) NULL')
+  try {
+    await executeSchemaChangeWithRetry(
+      connection,
+      `ALTER TABLE messages
+        ADD UNIQUE KEY uq_messages_conv_sender_client_id (conversation_id, sender_id, client_message_id)`,
+    )
+  } catch (error) {
+    if (!error || (error.code !== 'ER_DUP_KEYNAME' && error.code !== 'ER_MULTIPLE_PRI_KEY')) {
+      throw error
+    }
+  }
 })
 
 let isConversationSchemaEnsured = false
@@ -4383,6 +4395,11 @@ async function createMessage(request, response, next) {
     const isE2ee = Boolean(request.body.isE2ee)
     const rawE2eeType = request.body.e2eeType
     const e2eeType = rawE2eeType !== undefined && rawE2eeType !== null ? Number(rawE2eeType) : null
+    const rawClientMessageId = typeof request.body.clientMessageId === 'string' ? request.body.clientMessageId.trim() : ''
+    const clientMessageId =
+      rawClientMessageId && rawClientMessageId.length <= 80 && /^[A-Za-z0-9_.:-]+$/.test(rawClientMessageId)
+        ? rawClientMessageId
+        : null
 
     if (parentMessageId !== null && !Number.isInteger(parentMessageId)) {
       return response.status(400).json({
@@ -4489,20 +4506,75 @@ async function createMessage(request, response, next) {
         }
       }
 
-      const [result] = await connection.execute(
-        `INSERT INTO messages (
-          public_id,
-          conversation_id,
-          sender_id,
-          parent_message_id,
-          type,
-          body,
-          status,
-          is_e2ee,
-          e2ee_type
-        ) VALUES (?, ?, ?, ?, 'text', ?, 'sent', ?, ?)`,
-        [randomUUID(), conversationId, currentUserId, parentMessageId, finalBody, isE2ee, finalE2eeType],
-      )
+      if (clientMessageId) {
+        const [duplicateRows] = await connection.execute(
+          `SELECT id
+          FROM messages
+          WHERE conversation_id = ?
+            AND sender_id = ?
+            AND client_message_id = ?
+            AND deleted_at IS NULL
+          LIMIT 1`,
+          [conversationId, currentUserId, clientMessageId],
+        )
+
+        if (duplicateRows[0]) {
+          const { messages: existingMessages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+            messageId: duplicateRows[0].id,
+          })
+          const existingMessage = existingMessages.find((message) => message.id === String(duplicateRows[0].id))
+          await connection.commit()
+          return response.status(200).json({
+            message: existingMessage,
+            deduplicated: true,
+          })
+        }
+      }
+
+      let insertResult
+      try {
+        ;[insertResult] = await connection.execute(
+          `INSERT INTO messages (
+            public_id,
+            conversation_id,
+            sender_id,
+            parent_message_id,
+            type,
+            body,
+            status,
+            is_e2ee,
+            e2ee_type,
+            client_message_id
+          ) VALUES (?, ?, ?, ?, 'text', ?, 'sent', ?, ?, ?)`,
+          [randomUUID(), conversationId, currentUserId, parentMessageId, finalBody, isE2ee, finalE2eeType, clientMessageId],
+        )
+      } catch (insertError) {
+        if (insertError && insertError.code === 'ER_DUP_ENTRY' && clientMessageId) {
+          const [winnerRows] = await connection.execute(
+            `SELECT id
+            FROM messages
+            WHERE conversation_id = ?
+              AND sender_id = ?
+              AND client_message_id = ?
+              AND deleted_at IS NULL
+            LIMIT 1`,
+            [conversationId, currentUserId, clientMessageId],
+          )
+          if (winnerRows[0]) {
+            const { messages: existingMessages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+              messageId: winnerRows[0].id,
+            })
+            const existingMessage = existingMessages.find((message) => message.id === String(winnerRows[0].id))
+            await connection.commit()
+            return response.status(200).json({
+              message: existingMessage,
+              deduplicated: true,
+            })
+          }
+        }
+        throw insertError
+      }
+      const result = insertResult
 
       const moderatedText = finalBody
 

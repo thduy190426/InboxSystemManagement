@@ -10,12 +10,28 @@ import {
   Share2,
   Trash2,
   UserCog,
+  FileText,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
 
-export function PrivacyPolicyPage() {
+type PrivacyPolicyPageProps = {
+  isAuthenticated?: boolean
+  onNavigate?: (path: string) => void
+}
+
+export function PrivacyPolicyPage({ isAuthenticated = false, onNavigate }: PrivacyPolicyPageProps = {}) {
   const { t } = useTranslation(['privacy', 'terms'])
+
+  const backHref = isAuthenticated ? '/chat' : '/register'
+  const backLabel = isAuthenticated ? t('backToApp') : t('backToRegister')
+
+  function handleNavClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
+    if (onNavigate) {
+      event.preventDefault()
+      onNavigate(path)
+    }
+  }
 
   const privacySections = [
     {
@@ -59,19 +75,19 @@ export function PrivacyPolicyPage() {
         <div className="legal-top-bar">
           <a
             className="legal-back-link"
-            href="/register"
-            onClick={(e) => {
-              if (window.history.length > 1) {
-                e.preventDefault()
-                window.history.back()
-              }
-            }}
+            href={backHref}
+            onClick={(e) => handleNavClick(e, backHref)}
           >
             <ArrowLeft size={18} />
-            {t('backToRegister')}
+            {backLabel}
           </a>
           <div className="legal-nav-links">
-            <a className="legal-back-link" href="/terms">
+            <a
+              className="legal-back-link"
+              href="/terms"
+              onClick={(e) => handleNavClick(e, '/terms')}
+            >
+              <FileText size={15} />
               {t('terms:title')}
             </a>
           </div>
@@ -90,7 +106,7 @@ export function PrivacyPolicyPage() {
           </div>
         </header>
 
-        <section className="legal-summary" aria-label={t('summary', { defaultValue: 'Summary' })}>
+        <section className="legal-summary" aria-label={t('summary')}>
           <div>
             <ShieldCheck size={18} />
             <span>{t('lastUpdate')}</span>

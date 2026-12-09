@@ -1,5 +1,5 @@
 import type { AuthResponse, AuthUser } from '../api/authApi'
-import { cacheAuthToken, authStore } from '../core/indexedDB'
+import { cacheAuthToken, clearAuthTokenCache } from '../core/indexedDB'
 
 const AUTH_USER_KEY = 'auth_user'
 const REFRESH_TOKEN_KEY = 'refresh_token'
@@ -157,7 +157,7 @@ export function switchActiveAccount(userIdOrEmail: string | number): SavedAccoun
   window.localStorage.setItem(AUTH_USER_KEY, JSON.stringify(target.user))
   window.localStorage.setItem(REFRESH_TOKEN_KEY, target.refreshToken)
   window.localStorage.setItem(REFRESH_TOKEN_EXPIRES_AT_KEY, target.expiresAt || '')
-  cacheAuthToken(target.refreshToken).catch(console.error)
+  void cacheAuthToken(target.refreshToken, target.user.id).catch(console.error)
 
   target.lastActiveAt = new Date().toISOString()
   window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts))
@@ -182,11 +182,12 @@ export function storeAuthSession(response: AuthResponse, rememberLogin: boolean)
   if (response.session) {
     targetStorage.setItem(REFRESH_TOKEN_KEY, response.session.refreshToken)
     targetStorage.setItem(REFRESH_TOKEN_EXPIRES_AT_KEY, response.session.expiresAt)
-    cacheAuthToken(response.session.refreshToken).catch(console.error)
     if (rememberLogin) {
+      void cacheAuthToken(response.session.refreshToken, response.user.id).catch(console.error)
       saveAccountSession(response.user, response.session)
     } else {
-      // Do not keep or add non-remembered accounts on shared devices
+      // Do not persist refreshToken in IndexedDB or saved_accounts on shared/unremembered sessions
+      void clearAuthTokenCache().catch(console.error)
       removeSavedAccount(response.user.id)
     }
   }
@@ -205,5 +206,5 @@ export function updateStoredAuthUser(user: AuthUser) {
 export function clearStoredAuthSession() {
   clearStorage(window.localStorage)
   clearStorage(window.sessionStorage)
-  authStore.removeItem('refreshToken').catch(console.error)
+  return clearAuthTokenCache().catch(console.error)
 }

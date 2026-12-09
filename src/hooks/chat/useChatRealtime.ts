@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { getRealtimeSocket } from '../../services/realtime/realtime'
 import { expireSession } from '../../services/api/apiClient'
 import { fetchConversations, fetchMessagesPage, fetchConversationMembers, markConversationRead } from '../../services/api/chatApi'
-import { mergeLatestMessages } from '../../services/core/offlineQueue'
+import { mergeLatestMessages, removeQueuedMessagesForConversation } from '../../services/core/offlineQueue'
 import { fetchFriends, fetchIncomingRequests } from '../../services/api/contactApi'
 import { fetchNotifications } from '../../services/api/notificationApi'
 import { toAppPath } from '../../services/core/appRoutes'
@@ -141,6 +141,7 @@ export function useChatRealtime({
 
         return nextConversations
       })
+      void removeQueuedMessagesForConversation(conversationId, currentUserIdRef.current).catch(() => undefined)
       setMessagesByConversation((current) => {
         const next = { ...current }
         delete next[conversationId]

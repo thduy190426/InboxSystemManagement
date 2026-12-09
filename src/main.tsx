@@ -4,6 +4,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import './i18n'
 import './style.css'
+import 'driver.js/dist/driver.css'
 import './styles/tour.css'
 import './styles/story.css'
 import { App } from './App'
@@ -23,8 +24,7 @@ window.addEventListener('vite:preloadError', () => {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'MESSAGES_SYNCED') {
-      queryClient.invalidateQueries({ queryKey: ['messages'] })
-      queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      void queryClient.invalidateQueries({ queryKey: ['conversations'] })
     }
   })
 }

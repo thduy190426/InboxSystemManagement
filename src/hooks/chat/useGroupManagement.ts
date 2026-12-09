@@ -16,6 +16,8 @@ import {
   fetchMessagesPage,
 } from '../../services/api/chatApi'
 import { toAppPath } from '../../services/core/appRoutes'
+import { removeQueuedMessagesForConversation } from '../../services/core/offlineQueue'
+import { getStoredAuthSession } from '../../services/storage/authStorage'
 import type { Conversation } from '../../types'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import { mergeLatestMessages, MESSAGE_PAGE_LIMIT } from '../../services/core/offlineQueue'
@@ -354,6 +356,7 @@ export function useGroupManagement({
       setBusyConversationAction('leave')
       setErrorMessage('')
       await leaveGroupConversation(activeConversation.id)
+      await removeQueuedMessagesForConversation(activeConversation.id, getStoredAuthSession()?.user?.id).catch(() => undefined)
 
       const nextConversations = conversations.filter(
         (conversation) => conversation.id !== activeConversation.id,
@@ -417,6 +420,7 @@ export function useGroupManagement({
       setErrorMessage('')
       locallyDisbandedConversationIdsRef.current.add(activeConversation.id)
       await disbandGroupConversation(activeConversation.id)
+      await removeQueuedMessagesForConversation(activeConversation.id, getStoredAuthSession()?.user?.id).catch(() => undefined)
 
       const nextConversations = conversations.filter(
         (conversation) => conversation.id !== activeConversation.id,

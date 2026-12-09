@@ -1,4 +1,11 @@
 import type { Message } from '../../types'
+import {
+  savePendingMessage,
+  getPendingMessages,
+  removePendingMessage as removePendingIndexedDB,
+  removePendingMessagesForConversation as removeConversationPendingIndexedDB,
+  registerBackgroundSync,
+} from './indexedDB'
 
 export const SIDEBAR_STATE_KEY = 'sidebar_is_open'
 export const INBOX_WIDTH_KEY = 'inbox_width'
@@ -72,7 +79,20 @@ export function getInitialCompactLayoutState() {
   return typeof window !== 'undefined' && window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY).matches
 }
 
-import { savePendingMessage, getPendingMessages, removePendingMessage as removePendingIndexedDB, registerBackgroundSync } from './indexedDB'
+const activeFlushingIds = new Set<string>()
+
+export function markQueueItemFlushing(messageId: string, isFlushing: boolean) {
+  if (!messageId) return
+  if (isFlushing) {
+    activeFlushingIds.add(messageId)
+  } else {
+    activeFlushingIds.delete(messageId)
+  }
+}
+
+export function isQueueItemFlushing(messageId: string): boolean {
+  return activeFlushingIds.has(messageId)
+}
 
 export async function getQueuedMessagesForUser(userId: string) {
   if (!userId) {
@@ -83,13 +103,22 @@ export async function getQueuedMessagesForUser(userId: string) {
   return queue.filter((item) => item.userId === userId)
 }
 
-export async function upsertQueuedMessage(item: QueuedMessage) {
+export async function upsertQueuedMessage(
+  item: QueuedMessage,
+  options?: { scheduleBackgroundSync?: boolean },
+) {
   await savePendingMessage(item)
-  await registerBackgroundSync()
+  if (options?.scheduleBackgroundSync) {
+    void registerBackgroundSync()
+  }
 }
 
-export async function removeQueuedMessage(messageId: string) {
-  await removePendingIndexedDB(messageId)
+export async function removeQueuedMessage(messageId: string, userId?: string) {
+  await removePendingIndexedDB(messageId, userId)
+}
+
+export async function removeQueuedMessagesForConversation(conversationId: string, userId?: string) {
+  await removeConversationPendingIndexedDB(conversationId, userId)
 }
 
 export function mergeQueuedMessages(existingMessages: Message[], queuedMessages: Message[]) {

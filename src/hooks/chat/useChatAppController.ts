@@ -30,7 +30,7 @@ import { useGroupManagement } from '../../hooks/chat/useGroupManagement'
 import { useConversationActions } from '../../hooks/chat/useConversationActions'
 import { useChatMessageActions } from '../../hooks/chat/useChatMessageActions'
 import { useChatRealtime } from '../../hooks/chat/useChatRealtime'
-import { getQueuedMessagesForUser, mergeQueuedMessages, mergeLatestMessages, getInitialSidebarState, getInitialInboxWidth, getInitialCompactLayoutState, MESSAGE_PAGE_LIMIT, CONVERSATION_FILTERS, SIDEBAR_STATE_KEY, INBOX_WIDTH_KEY } from '../../services/core/offlineQueue'
+import { getQueuedMessagesForUser, isQueueItemFlushing, mergeQueuedMessages, mergeLatestMessages, getInitialSidebarState, getInitialInboxWidth, getInitialCompactLayoutState, MESSAGE_PAGE_LIMIT, CONVERSATION_FILTERS, SIDEBAR_STATE_KEY, INBOX_WIDTH_KEY } from '../../services/core/offlineQueue'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import type { ConversationFilter } from '../../components/panels/InboxPanel'
 import { toast } from 'sonner'
@@ -89,14 +89,25 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>(
     initialRoute.view === 'chat' ? initialChatQueryParams.filter : 'all',
   )
+  const draftsStorageKey = currentUser?.id
+    ? `chat_drafts_by_conversation_${currentUser.id}`
+    : 'chat_drafts_by_conversation'
   const [draftsByConversation, setDraftsByConversation] = useState<Record<string, string>>(() => {
     try {
-      const saved = localStorage.getItem('chat_drafts_by_conversation')
+      const saved = localStorage.getItem(draftsStorageKey)
       return saved ? JSON.parse(saved) : {}
     } catch {
       return {}
     }
   })
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(draftsStorageKey)
+      setDraftsByConversation(saved ? JSON.parse(saved) : {})
+    } catch {
+      setDraftsByConversation({})
+    }
+  }, [draftsStorageKey])
   const [replyingByConversation, setReplyingByConversation] = useState<Record<string, Message | null>>({})
   const [unreadAnchorByConversation, setUnreadAnchorByConversation] = useState<Record<string, string>>({})
   const draft = activeId ? draftsByConversation[activeId] ?? '' : ''
@@ -114,12 +125,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
           delete updated[targetId]
         }
         try {
-          localStorage.setItem('chat_drafts_by_conversation', JSON.stringify(updated))
+          localStorage.setItem(draftsStorageKey, JSON.stringify(updated))
         } catch {}
         return updated
       })
     },
-    [],
+    [draftsStorageKey],
   )
   const replyingTo = activeId ? replyingByConversation[activeId] ?? null : null
   const setReplyingTo = useCallback(
@@ -320,8 +331,26 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     },
     [],
   )
+  const [socketStatus, setSocketStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'disconnected' : 'connected',
+  )
+
+  useEffect(() => {
+    const handleBrowserOffline = () => setSocketStatus('disconnected')
+    const handleBrowserOnline = () => {
+      setSocketStatus((current) => (current === 'disconnected' ? 'reconnecting' : current))
+    }
+    window.addEventListener('offline', handleBrowserOffline)
+    window.addEventListener('online', handleBrowserOnline)
+    return () => {
+      window.removeEventListener('offline', handleBrowserOffline)
+      window.removeEventListener('online', handleBrowserOnline)
+    }
+  }, [])
+
   useOfflineQueue({
     currentUserId: currentUser?.id,
+    socketStatus,
     conversationsRef,
     membersByConversationRef,
     setMessagesByConversation,
@@ -340,7 +369,6 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [pageErrorMessage, setPageErrorMessage] = useState('')
   const [typingByConversation, setTypingByConversation] = useState<Record<string, boolean>>({})
   const [typingUsersByConversation, setTypingUsersByConversation] = useState<Record<string, TypingUser[]>>({})
-  const [socketStatus, setSocketStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('connected')
   const [activeCall, setActiveCall] = useState<CallSession | null>(null)
   const [activeConversationCall, setActiveConversationCall] = useState<CallSession | null>(null)
   const activeCallRef = useRef<CallSession | null>(null)
@@ -721,12 +749,19 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       )
     }
 
+    function handleTourInboxDrawer(event: Event) {
+      const open = Boolean((event as CustomEvent<{ open: boolean }>).detail?.open)
+      setIsInboxOpen(open)
+    }
+
     window.addEventListener('popstate', handleLocationChange)
     window.addEventListener('hashchange', handleLocationChange)
+    window.addEventListener('app:tour-inbox-drawer', handleTourInboxDrawer)
 
     return () => {
       window.removeEventListener('popstate', handleLocationChange)
       window.removeEventListener('hashchange', handleLocationChange)
+      window.removeEventListener('app:tour-inbox-drawer', handleTourInboxDrawer)
     }
   }, [])
 
@@ -841,7 +876,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
           const queued = await getQueuedMessagesForUser(currentUserIdRef.current)
           const queuedMessages = queued
             .filter((queuedItem) => queuedItem.conversationId === activeId)
-            .map((queuedItem) => ({ ...queuedItem.message, state: 'failed' as const }))
+            .map((queuedItem) => ({
+              ...queuedItem.message,
+              state: isQueueItemFlushing(queuedItem.message.id) ? ('sending' as const) : ('failed' as const),
+            }))
 
           setMessagesByConversation((current) => ({
             ...current,

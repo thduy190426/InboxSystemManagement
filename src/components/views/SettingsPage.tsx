@@ -54,7 +54,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { TwoFactorSettings } from './TwoFactorSettings'
 import { useTheme } from '../providers/ThemeProvider'
 import { useAutoTour } from '../../hooks/tutorial/useAutoTour'
-import { navigateToTour } from '../../services/tutorial/tourService'
+import { navigateToTour, stopActiveTour } from '../../services/tutorial/tourService'
 import { useTutorialStore } from '../../stores/tutorialStore'
 import type { AppView } from '../../types'
 
@@ -1031,6 +1031,7 @@ export function SettingsPage(props: SettingsPageProps) {
                   className="sp-btn sp-btn--danger"
                   style={{ padding: '8px 14px', fontSize: '0.85rem' }}
                   onClick={() => {
+                    stopActiveTour()
                     useTutorialStore.getState().resetAllTours()
                     props.pushToast?.(t('tutorial.resetSuccess'), 'info')
                   }}

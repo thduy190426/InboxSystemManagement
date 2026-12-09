@@ -24,10 +24,20 @@ services:
       mysql:
         condition: service_healthy
     env_file:
-      - ./backend/.env
+      - path: ./backend/.env
+        required: false
     environment:
+      NODE_ENV: production
       DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-inbox_system_management}
+      DB_USER: ${DB_USER:-inbox_app}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me_app}
       PORT: 4000
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8080}
+      CLIENT_ORIGINS: ${CLIENT_ORIGINS:-http://localhost:8080}
+    volumes:
+      - backend_uploads:/app/uploads
     ports:
       - "4000:4000"
 
@@ -35,12 +45,20 @@ services:
     build:
       context: .
       args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000/api}
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_FACEBOOK_APP_ID: ${VITE_FACEBOOK_APP_ID:-}
+        VITE_RECAPTCHA_SITE_KEY: ${VITE_RECAPTCHA_SITE_KEY:-}
+        VITE_RECAPTCHA_ENABLED: ${VITE_RECAPTCHA_ENABLED:-false}
+        VITE_GIPHY_API_KEY: ${VITE_GIPHY_API_KEY:-}
+        VITE_RTC_ICE_SERVERS: ${VITE_RTC_ICE_SERVERS:-}
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "8080:80"
+      - "8080:8080"
 
 volumes:
   mysql_data:
+  backend_uploads:

@@ -20,6 +20,7 @@ type TutorialState = {
   isFeatureInteracted: (key: FeatureKey) => boolean
   setRunningTour: (isRunning: boolean, key?: TourKey | null) => void
   setPendingTour: (key: TourKey | null) => void
+  clearUserSession: (deleteForUserId?: string | number | null) => void
 }
 
 const STORAGE_PREFIX = 'inbox_tutorial_state_'
@@ -114,6 +115,9 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
       userId,
       completedTours: loaded.completedTours,
       interactedFeatures: loaded.interactedFeatures,
+      isRunningTour: false,
+      currentTourKey: null,
+      pendingTourKey: null,
     })
   },
 
@@ -173,5 +177,29 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
 
   setRunningTour: (isRunning, key = null) => {
     set({ isRunningTour: isRunning, currentTourKey: key })
+  },
+
+  clearUserSession: (deleteForUserId) => {
+    if (deleteForUserId) {
+      try {
+        localStorage.removeItem(`${STORAGE_PREFIX}${deleteForUserId}`)
+      } catch {
+        // ignore storage removal errors
+      }
+    }
+    set({
+      userId: null,
+      completedTours: { chat: false, story: false, profile: false, settings: false },
+      interactedFeatures: {
+        story: false,
+        emojiReaction: false,
+        poll: false,
+        pinnedMessages: false,
+        linkPreview: false,
+      },
+      isRunningTour: false,
+      currentTourKey: null,
+      pendingTourKey: null,
+    })
   },
 }))

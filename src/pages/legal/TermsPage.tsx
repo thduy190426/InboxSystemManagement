@@ -2,8 +2,16 @@ import { ArrowLeft, CheckCircle2, FileText, ShieldCheck, BookOpen, Lock, Users, 
 import { useTranslation } from 'react-i18next'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
 
-export function TermsPage() {
+type LegalPageProps = {
+  isAuthenticated?: boolean
+  onNavigate?: (path: string) => void
+}
+
+export function TermsPage({ isAuthenticated = false, onNavigate }: LegalPageProps = {}) {
   const { t } = useTranslation(['terms', 'privacy'])
+
+  const backHref = isAuthenticated ? '/chat' : '/register'
+  const backLabel = isAuthenticated ? t('backToApp') : t('backToRegister')
 
   const termsSections = [
     { icon: BookOpen, title: t('s1Title'), body: t('s1Body') },
@@ -14,6 +22,13 @@ export function TermsPage() {
     { icon: Scale, title: t('s6Title'), body: t('s6Body') },
   ]
 
+  function handleNavClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
+    if (onNavigate) {
+      event.preventDefault()
+      onNavigate(path)
+    }
+  }
+
   return (
     <main className="legal-shell">
       <div className="auth-top-controls">
@@ -23,19 +38,18 @@ export function TermsPage() {
         <div className="legal-top-bar">
           <a
             className="legal-back-link"
-            href="/register"
-            onClick={(e) => {
-              if (window.history.length > 1) {
-                e.preventDefault()
-                window.history.back()
-              }
-            }}
+            href={backHref}
+            onClick={(e) => handleNavClick(e, backHref)}
           >
             <ArrowLeft size={18} />
-            {t('backToRegister')}
+            {backLabel}
           </a>
           <div className="legal-nav-links">
-            <a className="legal-back-link" href="/privacy">
+            <a
+              className="legal-back-link"
+              href="/privacy"
+              onClick={(e) => handleNavClick(e, '/privacy')}
+            >
               <RefreshCw size={15} />
               {t('privacy:title')}
             </a>
@@ -55,7 +69,7 @@ export function TermsPage() {
           </div>
         </header>
 
-        <section className="legal-summary" aria-label={t('summary', { defaultValue: 'Summary' })}>
+        <section className="legal-summary" aria-label={t('summary')}>
           <div>
             <ShieldCheck size={18} />
             <span>{t('lastUpdate')}</span>

@@ -21,6 +21,8 @@ import {
   fetchFriends,
 } from '../../services/api/contactApi'
 import { toAppPath } from '../../services/core/appRoutes'
+import { removeQueuedMessagesForConversation } from '../../services/core/offlineQueue'
+import { getStoredAuthSession } from '../../services/storage/authStorage'
 import type { Conversation, ContactUser } from '../../types'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 
@@ -530,6 +532,7 @@ export function useConversationActions({
       setErrorMessage('')
 
       await hideConversation(conversationId)
+      await removeQueuedMessagesForConversation(conversationId, getStoredAuthSession()?.user?.id).catch(() => undefined)
 
       const nextConversations = conversations.filter((conversation) => conversation.id !== conversationId)
       const nextArchivedConversations = archivedConversations.filter((conversation) => conversation.id !== conversationId)

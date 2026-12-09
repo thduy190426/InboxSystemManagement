@@ -69,7 +69,6 @@ export function ProfilePage({
   onSendMessage,
   onViewUserProfile,
 }: ProfilePageProps) {
-  useAutoTour('profile', true, currentUser?.id)
   const { t } = useTranslation('profile')
 
   const isOwnProfile =
@@ -79,6 +78,7 @@ export function ProfilePage({
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null)
 
   const displayUser = isOwnProfile ? currentUser : (loadedPublicProfile || targetUser)
+  useAutoTour('profile', isOwnProfile && Boolean(displayUser), currentUser?.id)
 
   const [activeTab, setActiveTab] = useState<TabType>('timeline')
   const [followersSubTab, setFollowersSubTab] = useState<'followers' | 'following'>('followers')
@@ -766,55 +766,57 @@ export function ProfilePage({
           </div>
         )}
 
-        <ProfileCover
-          coverUrl={coverUrl}
-          isOwnProfile={isOwnProfile}
-          isUploading={isUploadingCover}
-          onCoverChange={handleCoverChange}
-        />
+        <div data-tour="profile-avatar-cover">
+          <ProfileCover
+            coverUrl={coverUrl}
+            isOwnProfile={isOwnProfile}
+            isUploading={isUploadingCover}
+            onCoverChange={handleCoverChange}
+          />
 
-        <ProfileHeader
-          friendshipStatus={friendshipStatus}
-          isAvatarUploading={isAvatarUploading}
-          isFollowLoading={isFollowLoading}
-          isFollowing={followStats.isFollowing}
-          isFriendLoading={isFriendLoading}
-          isOwnProfile={isOwnProfile}
-          onAvatarChange={handleAvatarSelect}
-          onBlockUser={handleBlockUser}
-          onCopyProfileLink={handleCopyProfileLink}
-          onEditProfile={() => {
-            setActiveTab('about')
-            setIsEditingAbout(true)
-          }}
-          onFollowToggle={handleToggleFollow}
-          onFriendAction={handleFriendAction}
-          onReportUser={() => setIsReportModalOpen(true)}
-          onSendMessage={() => onSendMessage?.(displayUser)}
-          onStatClick={(tab) => {
-            if (tab === 'following') {
-              setFollowersSubTab('following')
-              setActiveTab('followers')
-            } else if (tab === 'followers') {
-              setFollowersSubTab('followers')
-              setActiveTab('followers')
-            } else {
-              setActiveTab(tab as TabType)
-            }
-          }}
-          onUnblockUser={handleUnblockUser}
-          pushToast={pushToast}
-          requestDirection={requestDirection}
-          stats={{
-            postsCount: postsTotal || posts.length,
-            friendsCount: friends.length,
-            followersCount: followStats.followersCount,
-            followingCount: followStats.followingCount,
-          }}
-          user={displayUser}
-        />
+          <ProfileHeader
+            friendshipStatus={friendshipStatus}
+            isAvatarUploading={isAvatarUploading}
+            isFollowLoading={isFollowLoading}
+            isFollowing={followStats.isFollowing}
+            isFriendLoading={isFriendLoading}
+            isOwnProfile={isOwnProfile}
+            onAvatarChange={handleAvatarSelect}
+            onBlockUser={handleBlockUser}
+            onCopyProfileLink={handleCopyProfileLink}
+            onEditProfile={() => {
+              setActiveTab('about')
+              setIsEditingAbout(true)
+            }}
+            onFollowToggle={handleToggleFollow}
+            onFriendAction={handleFriendAction}
+            onReportUser={() => setIsReportModalOpen(true)}
+            onSendMessage={() => onSendMessage?.(displayUser)}
+            onStatClick={(tab) => {
+              if (tab === 'following') {
+                setFollowersSubTab('following')
+                setActiveTab('followers')
+              } else if (tab === 'followers') {
+                setFollowersSubTab('followers')
+                setActiveTab('followers')
+              } else {
+                setActiveTab(tab as TabType)
+              }
+            }}
+            onUnblockUser={handleUnblockUser}
+            pushToast={pushToast}
+            requestDirection={requestDirection}
+            stats={{
+              postsCount: postsTotal || posts.length,
+              friendsCount: friends.length,
+              followersCount: followStats.followersCount,
+              followingCount: followStats.followingCount,
+            }}
+            user={displayUser}
+          />
+        </div>
 
-        <nav aria-label="Profile tabs" className="profile-nav-tabs" role="tablist">
+        <nav aria-label="Profile tabs" className="profile-nav-tabs" data-tour="profile-nav-tabs" role="tablist">
           <button
             aria-selected={activeTab === 'timeline'}
             className={`profile-nav-tab${activeTab === 'timeline' ? ' profile-nav-tab--active' : ''}`}

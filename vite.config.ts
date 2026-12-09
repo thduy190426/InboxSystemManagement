@@ -14,7 +14,6 @@ export default defineConfig({
         globIgnores: [
           '**/mediapipe-vendor*.js',
           '**/charts-vendor*.js',
-          '**/crypto-vendor*.js',
           '**/emoji-vendor*.js',
         ],
       },

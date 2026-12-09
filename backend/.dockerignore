@@ -1,0 +1,12 @@
+node_modules
+.git
+.env
+.env.*
+uploads
+tests
+*.log
+*.local
+coverage
+.vscode
+.idea
+.DS_Store

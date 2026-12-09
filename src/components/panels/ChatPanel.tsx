@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react'
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 
 import {
   Check,
@@ -280,11 +280,26 @@ export function ChatPanel(props: ChatPanelProps) {
   const {
     activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, hasActiveCall = false, activeConversationCall = null, onJoinActiveCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, onResetE2eeSession, showReadReceipts = true
   } = props
+  const [isBrowserOffline, setIsBrowserOffline] = useState(
+    () => typeof navigator !== 'undefined' && !navigator.onLine,
+  )
+  useEffect(() => {
+    const handleOffline = () => setIsBrowserOffline(true)
+    const handleOnline = () => setIsBrowserOffline(false)
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('online', handleOnline)
+    return () => {
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('online', handleOnline)
+    }
+  }, [])
+
   const canInitiateCall =
     !isBlocked &&
     !activeConversation.restricted &&
     activeConversation.messageRequestStatus !== 'pending' &&
     socketStatus === 'connected' &&
+    !isBrowserOffline &&
     !hasActiveCall
 
   const isGroup = activeConversation.type === 'group'
@@ -590,11 +605,11 @@ export function ChatPanel(props: ChatPanelProps) {
         </div>
       </header>
 
-      {socketStatus !== 'connected' ? (
+      {socketStatus !== 'connected' || isBrowserOffline ? (
         <div className="chat-connection-banner" role="status" aria-live="polite">
           <WifiOff size={15} />
           <span>
-            {socketStatus === 'reconnecting'
+            {socketStatus === 'reconnecting' && !isBrowserOffline
               ? t('socketReconnecting', { defaultValue: 'Đang kết nối lại máy chủ tin nhắn...' })
               : t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Tin nhắn sẽ tự đồng bộ khi có mạng.' })}
           </span>

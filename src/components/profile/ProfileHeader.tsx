@@ -199,7 +199,7 @@ export function ProfileHeader({
           </div>
         </div>
 
-        <div className="profile-user-summary">
+        <div className="profile-user-summary" data-tour="profile-info-fields">
           <div className="profile-names-row">
             <h1 id="profile-heading" className="profile-display-name">{displayName}</h1>
             {role && (

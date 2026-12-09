@@ -53,6 +53,8 @@ import { unregisterWebPushSubscription } from './services/core/browserNotificati
 import { disconnectRealtimeSocket } from './services/realtime/realtime'
 import { clearAllUserCaches } from './services/core/queryClient'
 import { keyManager } from './lib/e2ee/KeyManager'
+import { stopActiveTour } from './services/tutorial/tourService'
+import { useTutorialStore } from './stores/tutorialStore'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import type { AuthScreen } from './types'
 
@@ -222,6 +224,7 @@ export function App() {
   const isRouteLoaderDisabled = isLoaderDisabledRoute(window.location.pathname, window.location.hash)
   const [authScreen, setAuthScreen] = useState<AuthScreen>(getInitialAuthScreen)
   const [isRouteKnown, setIsRouteKnown] = useState(getInitialRouteKnown)
+  const [, setRouteKey] = useState(() => `${window.location.pathname}${window.location.hash}`)
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(storedAuthSession))
 
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -300,6 +303,7 @@ export function App() {
 
   useEffect(() => {
     function handleLocationChange() {
+      setRouteKey(`${window.location.pathname}${window.location.hash}`)
       setIsRouteKnown(isKnownRoute())
 
       if (!isAuthenticated) {
@@ -338,9 +342,11 @@ export function App() {
 
   useEffect(() => {
     return onSessionExpired(() => {
+      stopActiveTour()
+      useTutorialStore.getState().clearUserSession()
       keyManager.resetSession()
       disconnectRealtimeSocket()
-      void clearAllUserCaches()
+      void clearAllUserCaches({ preservePendingQueue: true })
       window.history.replaceState(null, '', toAuthPath('login'))
       setIsRouteKnown(true)
       setIsAuthenticated(false)
@@ -415,10 +421,12 @@ export function App() {
     await unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     await logout().catch(() => undefined)
     setPausedUnrememberedSession(null)
+    stopActiveTour()
+    useTutorialStore.getState().clearUserSession()
     keyManager.resetSession()
     disconnectRealtimeSocket()
-    clearStoredAuthSession()
-    void clearAllUserCaches()
+    await clearStoredAuthSession()
+    void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -433,10 +441,12 @@ export function App() {
       invalidateSavedAccountToken(currentUser.id)
     }
     setPausedUnrememberedSession(null)
+    stopActiveTour()
+    useTutorialStore.getState().clearUserSession()
     keyManager.resetSession()
     disconnectRealtimeSocket()
-    clearStoredAuthSession()
-    void clearAllUserCaches()
+    void clearStoredAuthSession()
+    void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -452,10 +462,12 @@ export function App() {
       invalidateSavedAccountToken(deletedUserId)
     }
     setPausedUnrememberedSession(null)
+    stopActiveTour()
+    useTutorialStore.getState().clearUserSession(deletedUserId)
     keyManager.resetSession()
     disconnectRealtimeSocket()
-    clearStoredAuthSession()
-    void clearAllUserCaches({ clearE2eeForUserId: deletedUserId })
+    void clearStoredAuthSession()
+    void clearAllUserCaches({ clearE2eeForUserId: deletedUserId, clearPendingForUserId: deletedUserId })
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -470,10 +482,12 @@ export function App() {
       invalidateSavedAccountToken(currentUser.id)
     }
     setPausedUnrememberedSession(null)
+    stopActiveTour()
+    useTutorialStore.getState().clearUserSession()
     keyManager.resetSession()
     disconnectRealtimeSocket()
-    clearStoredAuthSession()
-    void clearAllUserCaches()
+    void clearStoredAuthSession()
+    void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
     window.history.replaceState(null, '', toAuthPath('login'))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
@@ -546,9 +560,11 @@ export function App() {
     }
     setPausedUnrememberedSession(null)
 
+    stopActiveTour()
+    useTutorialStore.getState().clearUserSession()
     keyManager.resetSession()
     disconnectRealtimeSocket()
-    await clearAllUserCaches()
+    await clearAllUserCaches({ preservePendingQueue: true })
     updateStoredAuthUser(verifiedUser)
     setCurrentUser(verifiedUser)
     setIsAuthenticated(true)
@@ -571,10 +587,12 @@ export function App() {
     } else {
       setPausedUnrememberedSession(null)
     }
+    stopActiveTour()
+    useTutorialStore.getState().clearUserSession()
     keyManager.resetSession()
     disconnectRealtimeSocket()
-    clearStoredAuthSession()
-    void clearAllUserCaches()
+    await clearStoredAuthSession()
+    void clearAllUserCaches({ preservePendingQueue: true })
     setIsAuthenticated(false)
     setCurrentUser(null)
     setPrefilledLoginEmail('')
@@ -740,10 +758,20 @@ export function App() {
   }
 
 
+  function navigateSpaPath(path: string) {
+    window.history.pushState(null, '', path)
+    setRouteKey(`${window.location.pathname}${window.location.hash}`)
+    setIsRouteKnown(isKnownRoute())
+    if (!isAuthenticated) {
+      setAuthScreen(readAuthScreenFromLocation())
+    }
+  }
+
   function handleGoHomeFromNotFound() {
     const nextPath = isAuthenticated ? toAppPath({ view: 'chat' }) : toAuthPath('login')
 
     window.history.pushState(null, '', nextPath)
+    setRouteKey(`${window.location.pathname}${window.location.hash}`)
     setIsRouteKnown(true)
     setAuthScreen('login')
   }
@@ -764,17 +792,18 @@ export function App() {
           isAuthenticated={isAuthenticated}
           onGoBack={handleGoBackFromNotFound}
           onGoHome={handleGoHomeFromNotFound}
+          onNavigate={navigateSpaPath}
         />
       )
     }
 
     const legacyHash = window.location.hash.replace(/^#\/?/, '').trim()
     if (window.location.pathname === '/terms' || legacyHash === 'terms') {
-      return <TermsPage />
+      return <TermsPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
     }
 
     if (window.location.pathname === '/privacy' || legacyHash === 'privacy') {
-      return <PrivacyPolicyPage />
+      return <PrivacyPolicyPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
     }
 
     if (isAuthenticated) {

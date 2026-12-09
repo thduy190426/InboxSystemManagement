@@ -17,12 +17,14 @@ type NotFoundPageProps = {
   isAuthenticated?: boolean
   onGoHome: () => void
   onGoBack: () => void
+  onNavigate?: (path: string) => void
 }
 
 export function NotFoundPage({
   isAuthenticated = false,
   onGoHome,
   onGoBack,
+  onNavigate,
 }: NotFoundPageProps) {
   const { t } = useTranslation('notfound')
   const [copied, setCopied] = useState(false)
@@ -60,14 +62,37 @@ export function NotFoundPage({
   }, [onGoBack, onGoHome])
 
   async function handleCopyPath() {
+    const fullUrl =
+      typeof window !== 'undefined' ? window.location.href : requestedPath
+    let didCopy = false
     try {
-      const fullUrl =
-        typeof window !== 'undefined' ? window.location.href : requestedPath
-      await navigator.clipboard.writeText(fullUrl)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fullUrl)
+        didCopy = true
+      }
+    } catch {
+      didCopy = false
+    }
+
+    if (!didCopy && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea')
+        textarea.value = fullUrl
+        textarea.setAttribute('readonly', '')
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        didCopy = document.execCommand('copy')
+        document.body.removeChild(textarea)
+      } catch {
+        didCopy = false
+      }
+    }
+
+    if (didCopy) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Clipboard API unavailable in restricted contexts
     }
   }
 
@@ -172,7 +197,7 @@ export function NotFoundPage({
               </button>
             </div>
             <div className="nf-path-value" title={requestedPath}>
-              <span className="nf-path-method">GET</span>
+              <span className="nf-path-method">{t('routeBadge')}</span>
               <code>{requestedPath}</code>
             </div>
             <div className="nf-tip-row">
@@ -203,9 +228,29 @@ export function NotFoundPage({
               </span>
             </div>
             <div className="nf-footer-links">
-              <a href="/terms">{t('termsLink')}</a>
+              <a
+                href="/terms"
+                onClick={(e) => {
+                  if (onNavigate) {
+                    e.preventDefault()
+                    onNavigate('/terms')
+                  }
+                }}
+              >
+                {t('termsLink')}
+              </a>
               <span aria-hidden="true">·</span>
-              <a href="/privacy">{t('privacyLink')}</a>
+              <a
+                href="/privacy"
+                onClick={(e) => {
+                  if (onNavigate) {
+                    e.preventDefault()
+                    onNavigate('/privacy')
+                  }
+                }}
+              >
+                {t('privacyLink')}
+              </a>
             </div>
           </footer>
         </div>

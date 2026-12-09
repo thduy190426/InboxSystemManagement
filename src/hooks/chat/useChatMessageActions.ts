@@ -22,10 +22,12 @@ import {
   type MessageSearchFilters,
 } from '../../services/api/chatApi'
 import type { Conversation, Message } from '../../types'
+import { ApiRequestError } from '../../services/api/apiClient'
 import {
   dedupeMessagesById,
   upsertQueuedMessage,
   removeQueuedMessage,
+  isQueueItemFlushing,
   prependOlderMessages,
   mergeLatestMessages,
   MESSAGE_PAGE_LIMIT,
@@ -230,7 +232,14 @@ export function useChatMessageActions({
     }
     text = moderatedText
 
-    const parentMessageId = retryMessage?.replyTo?.id ?? replyingTo?.id ?? undefined
+    const rawParentId = retryMessage?.replyTo?.id ?? replyingTo?.id ?? undefined
+    const parentMessageId =
+      rawParentId && !String(rawParentId).startsWith('temp-') ? rawParentId : undefined
+
+    if (retryMessage && isQueueItemFlushing(retryMessage.id)) {
+      return
+    }
+
     const temporaryMessage: Message =
       retryMessage ?? {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -240,6 +249,7 @@ export function useChatMessageActions({
         createdAt: new Date().toISOString(),
         type: 'text',
         state: 'sending',
+        isE2ee: activeConversation.type === 'secret',
         replyTo: replyingTo
           ? {
             id: replyingTo.id,
@@ -263,10 +273,13 @@ export function useChatMessageActions({
 
     try {
       setIsSending(true)
-      upsertQueuedMessage({
-        ...queuedMessage,
-        message: { ...temporaryMessage, state: 'sending' },
-      })
+      await upsertQueuedMessage(
+        {
+          ...queuedMessage,
+          message: { ...temporaryMessage, state: 'sending' },
+        },
+        { scheduleBackgroundSync: false },
+      )
 
       setMessagesByConversation((current: any) => ({
         ...current,
@@ -285,7 +298,10 @@ export function useChatMessageActions({
           conversation.id === activeConversation.id
             ? {
               ...conversation,
-              lastMessage: text,
+              lastMessage:
+                activeConversation.type === 'secret'
+                  ? t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' })
+                  : text,
               lastMessageByMe: true,
               lastMessageIsAttachment: false,
               lastMessageAt: temporaryMessage.createdAt,
@@ -339,12 +355,13 @@ export function useChatMessageActions({
         sendText,
         parentMessageId,
         isE2ee,
-        e2eeType
+        e2eeType,
+        temporaryMessage.id,
       )
       if (isE2ee && createdMessage?.id) {
         await saveE2eePlaintext(currentUser?.id, createdMessage.id, text)
       }
-      removeQueuedMessage(temporaryMessage.id)
+      await removeQueuedMessage(temporaryMessage.id, currentUserIdRef.current)
       emitTypingStop(activeConversation.id)
       updateTypingStatus(activeConversation.id, false).catch(() => undefined)
       lastSentTypingRef.current = {
@@ -366,21 +383,38 @@ export function useChatMessageActions({
         ),
       }))
     } catch (error) {
+      const isPermanentError =
+        error instanceof ApiRequestError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 401 &&
+        error.status !== 408 &&
+        error.status !== 429
+
       setMessagesByConversation((current: any) => ({
         ...current,
         [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
           message.id === temporaryMessage.id ? { ...message, state: 'failed' } : message,
         ),
       }))
-      upsertQueuedMessage({
-        ...queuedMessage,
-        message: { ...temporaryMessage, state: 'failed' },
-      })
-      pushToast(
-        error instanceof Error
-          ? `${error.message} ${t('sendRetainedSuffix')}`
-          : t('sendRetainedErr'),
-      )
+
+      if (isPermanentError) {
+        await removeQueuedMessage(temporaryMessage.id, currentUserIdRef.current).catch(() => undefined)
+        pushToast(error.message || t('sendRetainedErr'), 'error')
+      } else {
+        await upsertQueuedMessage(
+          {
+            ...queuedMessage,
+            message: { ...temporaryMessage, state: 'failed' },
+          },
+          { scheduleBackgroundSync: !(error instanceof ApiRequestError && error.status === 401) },
+        ).catch(() => undefined)
+        pushToast(
+          error instanceof Error
+            ? `${error.message} ${t('sendRetainedSuffix')}`
+            : t('sendRetainedErr'),
+        )
+      }
     } finally {
       setIsSending(false)
     }
@@ -542,7 +576,7 @@ export function useChatMessageActions({
 
   async function handleDiscardFailedMessage(messageId: string) {
     if (!activeConversation) return
-    await removeQueuedMessage(messageId).catch(() => undefined)
+    await removeQueuedMessage(messageId, currentUserIdRef.current).catch(() => undefined)
     setMessagesByConversation((current: any) => ({
       ...current,
       [activeConversation.id]: (current[activeConversation.id] ?? []).filter(

@@ -20021,7 +20021,8 @@ html.dark .legal-section {
   border-color: var(--line);
 }
 
-html.dark .legal-section-icon {
+html.dark .legal-section-icon,
+html.dark .legal-section:nth-child(odd) .legal-section-icon {
   background: rgba(20, 184, 166, 0.16);
   color: #5eead4;
 }

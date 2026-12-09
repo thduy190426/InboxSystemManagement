@@ -1,5 +1,5 @@
 import type { CallHistoryItem, Conversation, ConversationLink, ConversationMember, GroupJoinRequest, Message } from '../../types'
-import { API_BASE_URL, apiFetch, expireSession } from './apiClient'
+import { API_BASE_URL, ApiRequestError, apiFetch, expireSession } from './apiClient'
 import { getStoredRefreshToken } from '../storage/authStorage'
 import i18n from '../../i18n'
 import { cacheConversations, getCachedConversations, cacheMessages, getCachedMessages } from '../core/indexedDB'
@@ -97,7 +97,13 @@ async function request<T>(path: string, options: RequestInit = {}) {
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể tải dữ liệu từ máy chủ!' }))
+    throw new ApiRequestError(
+      body.message ?? i18n.t('api.error', { defaultValue: 'Không thể tải dữ liệu từ máy chủ!' }),
+      response.status,
+      body.errors,
+      body.retryAfterSeconds,
+      body.code,
+    )
   }
 
   return body as T
@@ -234,13 +240,23 @@ export async function sendMessage(
   text: string,
   parentMessageId?: string | null,
   isE2ee?: boolean,
-  e2eeType?: number
+  e2eeType?: number,
+  clientMessageId?: string,
 ) {
+  const safeParentMessageId =
+    parentMessageId && !String(parentMessageId).startsWith('temp-') ? parentMessageId : undefined
+
   const response = await request<CreateMessageResponse>(
     `/conversations/${conversationId}/messages`,
     {
       method: 'POST',
-      body: JSON.stringify({ text, parentMessageId, isE2ee, e2eeType }),
+      body: JSON.stringify({
+        text,
+        parentMessageId: safeParentMessageId,
+        isE2ee,
+        e2eeType,
+        clientMessageId,
+      }),
     },
   )
 
