@@ -1663,6 +1663,7 @@ module.exports = {
   reportUser,
   revokeOtherSessions,
   revokeSession,
+  toPublicUser,
   unblockUser,
   updateAvatar,
   updateCover,

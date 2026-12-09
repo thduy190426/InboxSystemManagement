@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   FileText,
   IdCard,
@@ -12,11 +12,14 @@ import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
 import {
   blockUserById,
+  fetchProfile,
   fetchPublicProfile,
+  hasAuthUserProfileChanged,
   reportUser,
   unblockUserById,
   updateProfile,
   uploadAvatar,
+  uploadCover,
   type ProfilePayload,
 } from '../../services/api/userApi'
 import {
@@ -86,6 +89,10 @@ export function ProfilePage({
 
   const [coverUrl, setCoverUrl] = useState<string | null>(null)
   const [isUploadingCover, setIsUploadingCover] = useState(false)
+  const currentUserRef = useRef(currentUser)
+  currentUserRef.current = currentUser
+  const onUserChangeRef = useRef(onUserChange)
+  onUserChangeRef.current = onUserChange
 
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null)
   const [isAvatarUploading, setIsAvatarUploading] = useState(false)
@@ -182,6 +189,26 @@ export function ProfilePage({
     setRequestDirection(null)
     refreshPublicProfile()
   }, [targetUserId, refreshPublicProfile, targetUser])
+
+  useEffect(() => {
+    if (!isOwnProfile || !currentUser?.id) return
+    let cancelled = false
+
+    fetchProfile()
+      .then(({ user }) => {
+        if (cancelled || !user) return
+        setCoverUrl(user.coverUrl ?? null)
+        const prev = currentUserRef.current
+        if (prev && String(prev.id) === String(user.id) && hasAuthUserProfileChanged(prev, user)) {
+          onUserChangeRef.current({ ...prev, ...user })
+        }
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+    }
+  }, [isOwnProfile, currentUser?.id])
 
   const loadPosts = useCallback(async () => {
     if (!targetUserId) return
@@ -298,9 +325,14 @@ export function ProfilePage({
 
     try {
       setIsUploadingCover(true)
-      const newUrl = await timelineApi.uploadCoverPhoto(file, currentUser.id)
-      setCoverUrl(newUrl)
-      onUserChange({ ...currentUser, coverUrl: newUrl })
+      const res = await uploadCover(file)
+      const newUrl = res.coverUrl || res.user?.coverUrl || ''
+      setCoverUrl(newUrl || null)
+      onUserChange(
+        res.user
+          ? { ...currentUser, ...res.user, coverUrl: newUrl || res.user.coverUrl || null }
+          : { ...currentUser, coverUrl: newUrl || null },
+      )
       pushToast(t('coverUpdated'), 'info')
     } catch (err) {
       pushToast(
@@ -865,64 +897,66 @@ export function ProfilePage({
           </button>
         </nav>
 
-        {activeTab === 'timeline' && (
-          <TimelineTab
-            currentUser={currentUser}
-            hasMore={postsHasMore}
-            isLoading={isPostsLoading}
-            isLoadingMore={isLoadingMorePosts}
-            isOwnProfile={isOwnProfile}
-            onAddComment={handleAddComment}
-            onCreatePost={handleCreatePost}
-            onDeleteComment={handleDeleteComment}
-            onDeletePost={handleDeletePost}
-            onLoadMore={handleLoadMorePosts}
-            onToggleReaction={handleToggleReaction}
-            onUpdateComment={handleUpdateComment}
-            onUpdatePost={handleUpdatePost}
-            posts={posts}
-          />
-        )}
+        <div key={activeTab} className="profile-tab-panel ui-tab-pane-enter" role="tabpanel">
+          {activeTab === 'timeline' && (
+            <TimelineTab
+              currentUser={currentUser}
+              hasMore={postsHasMore}
+              isLoading={isPostsLoading}
+              isLoadingMore={isLoadingMorePosts}
+              isOwnProfile={isOwnProfile}
+              onAddComment={handleAddComment}
+              onCreatePost={handleCreatePost}
+              onDeleteComment={handleDeleteComment}
+              onDeletePost={handleDeletePost}
+              onLoadMore={handleLoadMorePosts}
+              onToggleReaction={handleToggleReaction}
+              onUpdateComment={handleUpdateComment}
+              onUpdatePost={handleUpdatePost}
+              posts={posts}
+            />
+          )}
 
-        {activeTab === 'about' && (
-          <AboutTab
-            isEditing={isEditingAbout}
-            isOwnProfile={isOwnProfile}
-            isSaving={isSavingProfile}
-            onSaveProfile={handleSaveProfile}
-            onToggleEdit={setIsEditingAbout}
-            user={displayUser}
-          />
-        )}
+          {activeTab === 'about' && (
+            <AboutTab
+              isEditing={isEditingAbout}
+              isOwnProfile={isOwnProfile}
+              isSaving={isSavingProfile}
+              onSaveProfile={handleSaveProfile}
+              onToggleEdit={setIsEditingAbout}
+              user={displayUser}
+            />
+          )}
 
-        {activeTab === 'friends' && (
-          <FriendsTab
-            friends={friends}
-            isLoading={isFriendsLoading}
-            onSendMessage={onSendMessage}
-            onViewFriendProfile={onViewUserProfile}
-          />
-        )}
+          {activeTab === 'friends' && (
+            <FriendsTab
+              friends={friends}
+              isLoading={isFriendsLoading}
+              onSendMessage={onSendMessage}
+              onViewFriendProfile={onViewUserProfile}
+            />
+          )}
 
-        {activeTab === 'followers' && (
-          <FollowersTab
-            followers={followers}
-            following={following}
-            initialSubTab={followersSubTab}
-            isLoading={isFollowersLoading}
-            onToggleFollow={async (user) => {
-              if (!currentUser) return
-              try {
-                await timelineApi.toggleFollowUser(user.id, currentUser.id)
-                loadFollowersAndFollowing()
-                refreshPublicProfile()
-              } catch (err) {
-                pushToast(err instanceof Error ? err.message : t('friendActionError'), 'error')
-              }
-            }}
-            onViewUserProfile={onViewUserProfile}
-          />
-        )}
+          {activeTab === 'followers' && (
+            <FollowersTab
+              followers={followers}
+              following={following}
+              initialSubTab={followersSubTab}
+              isLoading={isFollowersLoading}
+              onToggleFollow={async (user) => {
+                if (!currentUser) return
+                try {
+                  await timelineApi.toggleFollowUser(user.id, currentUser.id)
+                  loadFollowersAndFollowing()
+                  refreshPublicProfile()
+                } catch (err) {
+                  pushToast(err instanceof Error ? err.message : t('friendActionError'), 'error')
+                }
+              }}
+              onViewUserProfile={onViewUserProfile}
+            />
+          )}
+        </div>
 
         {cropImageSrc && (
           <AvatarCropper

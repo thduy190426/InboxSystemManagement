@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Camera, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -18,6 +18,11 @@ export function ProfileCover({
 }: ProfileCoverProps) {
   const { t } = useTranslation('profile')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [hasImageError, setHasImageError] = useState(false)
+
+  useEffect(() => {
+    setHasImageError(false)
+  }, [coverUrl])
 
   function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -29,10 +34,11 @@ export function ProfileCover({
 
   return (
     <div className="profile-cover-container">
-      {coverUrl ? (
+      {coverUrl && !hasImageError ? (
         <img
           alt=""
           className="profile-cover-img"
+          onError={() => setHasImageError(true)}
           src={coverUrl}
         />
       ) : (

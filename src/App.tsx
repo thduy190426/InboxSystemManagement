@@ -26,6 +26,7 @@ import {
 } from './services/api/authApi'
 import { API_BASE_URL, onMaintenanceMode, onSessionExpired } from './services/api/apiClient'
 import { fetchPublicSystemStatus, type PublicSystemStatus } from './services/api/adminApi'
+import { fetchProfile, hasAuthUserProfileChanged } from './services/api/userApi'
 import {
   extractGroupJoinToken,
   isAppRoute,
@@ -240,6 +241,9 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     storedAuthSession?.user ?? null,
   )
+  const currentUserRef = useRef<AuthUser | null>(currentUser)
+  currentUserRef.current = currentUser
+  const lastHydratedUserIdRef = useRef<string | null>(null)
   const [systemStatus, setSystemStatus] = useState<PublicSystemStatus>({
     maintenanceMode: false,
     allowRegistration: true,
@@ -300,6 +304,38 @@ export function App() {
       window.removeEventListener('auth:role-updated', handleRoleUpdatedEvent)
     }
   }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser?.id) {
+      if (!isAuthenticated) {
+        lastHydratedUserIdRef.current = null
+      }
+      return
+    }
+    if (lastHydratedUserIdRef.current === String(currentUser.id)) {
+      return
+    }
+    const targetUserId = String(currentUser.id)
+    lastHydratedUserIdRef.current = targetUserId
+    let cancelled = false
+
+    fetchProfile()
+      .then(({ user }) => {
+        if (cancelled || !user || String(user.id) !== targetUserId) return
+        const prev = currentUserRef.current
+        if (!prev || String(prev.id) !== targetUserId) return
+        if (hasAuthUserProfileChanged(prev, user)) {
+          const merged = { ...prev, ...user }
+          updateStoredAuthUser(merged)
+          setCurrentUser(merged)
+        }
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated, currentUser?.id])
 
   useEffect(() => {
     function handleLocationChange() {

@@ -36,6 +36,7 @@ services:
       PORT: 4000
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8080}
       CLIENT_ORIGINS: ${CLIENT_ORIGINS:-http://localhost:8080}
+      ALLOW_LOCAL_UPLOADS: ${ALLOW_LOCAL_UPLOADS:-true}
     volumes:
       - backend_uploads:/app/uploads
     ports:

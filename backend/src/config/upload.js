@@ -50,7 +50,8 @@ function isCloudinaryConfigured() {
 }
 
 function shouldUseLocalUploadFallback() {
-  return !isCloudinaryConfigured() && process.env.NODE_ENV !== 'production'
+  const allowProdLocal = String(process.env.ALLOW_LOCAL_UPLOADS || '').trim().toLowerCase() === 'true'
+  return !isCloudinaryConfigured() && (process.env.NODE_ENV !== 'production' || allowProdLocal)
 }
 
 function sanitizeFolderSegment(folderName) {

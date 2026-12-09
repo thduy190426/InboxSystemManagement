@@ -24,7 +24,15 @@ const { getSystemSettings } = require('./services/platformSettings.service')
 const { pool } = require('./config/db')
 
 const app = express()
-app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1))
+const configuredTrustProxy = process.env.TRUST_PROXY_HOPS
+app.set(
+  'trust proxy',
+  configuredTrustProxy !== undefined && configuredTrustProxy !== ''
+    ? Number(configuredTrustProxy)
+    : process.env.NODE_ENV === 'production'
+      ? 1
+      : 0,
+)
 const allowedOrigins = new Set(getAllowedOrigins())
 const corsOptions = {
   origin(origin, callback) {
@@ -55,22 +63,18 @@ app.use(compression({
 }))
 app.use(express.json({ limit: '1mb' }))
 app.use(logRequest)
-if (process.env.NODE_ENV !== 'production') {
-  app.use(
-    '/uploads',
-    express.static(LOCAL_UPLOADS_DIR, {
-      dotfiles: 'deny',
-      index: false,
-      maxAge: '1h',
-      setHeaders(res) {
-        res.setHeader('X-Content-Type-Options', 'nosniff')
-        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
-      },
-    }),
-  )
-}
-app.use('/api', globalRateLimit)
-
+app.use(
+  '/uploads',
+  express.static(LOCAL_UPLOADS_DIR, {
+    dotfiles: 'deny',
+    index: false,
+    maxAge: '1h',
+    setHeaders(res) {
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+    },
+  }),
+)
 app.get('/api/health', async (_request, response) => {
   try {
     await pool.query('SELECT 1')
@@ -89,6 +93,8 @@ app.get('/api/health', async (_request, response) => {
     })
   }
 })
+
+app.use('/api', globalRateLimit)
 
 app.get('/api/system/status', async (_request, response, next) => {
   try {

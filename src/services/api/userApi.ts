@@ -73,6 +73,21 @@ async function requestProfile(path: string, options: RequestInit = {}) {
   return requestJson<ProfileResponse>(path, options, i18n.t('api.error', { defaultValue: 'Không thể xử lý hồ sơ người dùng!' }))
 }
 
+export function hasAuthUserProfileChanged(prev: AuthUser | null | undefined, next: AuthUser): boolean {
+  if (!prev) return true
+  return (
+    (prev.coverUrl ?? null) !== (next.coverUrl ?? null) ||
+    (prev.avatarUrl ?? null) !== (next.avatarUrl ?? null) ||
+    (prev.bio ?? null) !== (next.bio ?? null) ||
+    (prev.statusMessage ?? null) !== (next.statusMessage ?? null) ||
+    (prev.statusEmoji ?? null) !== (next.statusEmoji ?? null) ||
+    (prev.statusExpiresAt ?? null) !== (next.statusExpiresAt ?? null) ||
+    (prev.displayName ?? null) !== (next.displayName ?? null) ||
+    prev.fullName !== next.fullName ||
+    prev.updatedAt !== next.updatedAt
+  )
+}
+
 export function fetchProfile() {
   return requestProfile('/users/me')
 }

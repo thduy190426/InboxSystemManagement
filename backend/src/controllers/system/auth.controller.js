@@ -15,6 +15,7 @@ const { sendEmailVerificationCode, sendPasswordResetCode, sendSecurityAlertEmail
 const { deletePushSubscription, deletePushSubscriptionsByUser } = require('../../services/push.service')
 const { invalidateTokenCache, invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { getSystemSettings } = require('../../services/platformSettings.service')
+const { toPublicUser } = require('../core/user.controller')
 const logger = require('../../utils/logger')
 
 async function verifyRecaptchaToken(recaptchaToken, remoteIp) {
@@ -37,51 +38,6 @@ async function verifyRecaptchaToken(recaptchaToken, remoteIp) {
   } catch (error) {
     logger.warn('reCAPTCHA verification failed:', error?.message || error)
     return false
-  }
-}
-
-function countRemainingBackupCodes(rawValue) {
-  if (!rawValue) return 0
-  try {
-    const parsed = typeof rawValue === 'string' ? JSON.parse(rawValue) : rawValue
-    return Array.isArray(parsed) ? parsed.length : 0
-  } catch {
-    return 0
-  }
-}
-
-function toPublicUser(row) {
-  const twoFactorEnabled = Boolean(row.two_factor_enabled)
-  return {
-    id: row.public_id,
-    fullName: row.full_name,
-    displayName: row.display_name,
-    handle: row.handle,
-    email: row.email,
-    phone: row.phone,
-    gender: row.gender,
-    address: row.address,
-    birthDate: row.birth_date,
-    avatarUrl: row.avatar_url,
-    role: row.role,
-    presence: row.presence,
-    isEmailVerified: Boolean(row.is_email_verified),
-    twoFactorEnabled,
-    hasPassword: row.password_hash === undefined ? true : Boolean(row.password_hash),
-    backupCodesRemaining: twoFactorEnabled ? countRemainingBackupCodes(row.two_factor_backup_codes) : 0,
-    lastSeenAt: row.last_seen_at,
-    onlineSince: row.online_since,
-    showActivityStatus: row.show_activity_status === undefined ? true : Boolean(row.show_activity_status),
-    showPhone: row.show_phone === undefined ? false : Boolean(row.show_phone),
-    showAddress: row.show_address === undefined ? false : Boolean(row.show_address),
-    showGender: row.show_gender === undefined ? true : Boolean(row.show_gender),
-    showBirthDate: row.show_birth_date === undefined ? false : Boolean(row.show_birth_date),
-    showBio: row.show_bio === undefined ? true : Boolean(row.show_bio),
-    showStatusMessage: row.show_status_message === undefined ? true : Boolean(row.show_status_message),
-    showTypingIndicator: row.show_typing_indicator === undefined ? true : Boolean(row.show_typing_indicator),
-    showReadReceipts: row.show_read_receipts === undefined ? true : Boolean(row.show_read_receipts),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
   }
 }
 
@@ -134,6 +90,7 @@ async function getUserById(userId) {
 
   const [rows] = await pool.execute(
     `SELECT
+      id,
       public_id,
       full_name,
       display_name,
@@ -144,6 +101,11 @@ async function getUserById(userId) {
       address,
       birth_date,
       avatar_url,
+      cover_url,
+      bio,
+      status_message,
+      status_emoji,
+      status_expires_at,
       role,
       presence,
       is_email_verified,
@@ -188,6 +150,11 @@ async function getUserByEmail(email) {
       birth_date,
       password_hash,
       avatar_url,
+      cover_url,
+      bio,
+      status_message,
+      status_emoji,
+      status_expires_at,
       role,
       presence,
       is_email_verified,

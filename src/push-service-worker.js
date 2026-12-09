@@ -10,7 +10,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin) return
-  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io')) return
+  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io') || url.pathname.startsWith('/uploads')) return
   event.respondWith(
     fetch(event.request).catch(() => spaHandler({ event, request: event.request, url })),
   )

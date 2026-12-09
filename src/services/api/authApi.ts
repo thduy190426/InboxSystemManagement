@@ -2,6 +2,7 @@ import { apiFetch, ApiRequestError, requestJson, API_BASE_URL } from './apiClien
 
 export type AuthUser = {
   id: string
+  userId?: number
   fullName: string
   displayName: string | null
   handle: string | null
