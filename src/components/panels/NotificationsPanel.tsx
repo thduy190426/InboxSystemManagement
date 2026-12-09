@@ -21,6 +21,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -193,6 +194,190 @@ function formatNotificationDisplay(
     body,
     category,
   }
+}
+
+const SWIPE_DELETE_THRESHOLD = 88
+const SWIPE_START_SLOP = 8
+
+function SwipeableNotificationRow({
+  disabled = false,
+  deleteLabel,
+  onDelete,
+  children,
+}: {
+  disabled?: boolean
+  deleteLabel: string
+  onDelete?: () => Promise<void> | void
+  children: ReactNode
+}) {
+  const [offsetX, setOffsetX] = useState(0)
+  const [isDragging, setIsDragging] = useState(false)
+  const [isRemoving, setIsRemoving] = useState(false)
+
+  const gestureRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    startTime: number
+    locked: 'none' | 'horizontal' | 'vertical'
+  } | null>(null)
+  const didSwipeRef = useRef(false)
+  const dismissTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current) {
+        window.clearTimeout(dismissTimerRef.current)
+      }
+    }
+  }, [])
+
+  function computeDampedOffset(dx: number): number {
+    if (dx >= 0) return 0
+    const abs = Math.abs(dx)
+    if (abs <= 116) return -abs
+    return -(116 + (abs - 116) * 0.32)
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (disabled || !onDelete || isRemoving) return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+
+    const targetEl = event.target as HTMLElement | null
+    if (targetEl?.closest('.np-row-actions, .np-row-action-btn, .np-row-delete-btn, .np-inline-req-btn')) {
+      return
+    }
+
+    didSwipeRef.current = false
+    gestureRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTime: performance.now(),
+      locked: 'none',
+    }
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const gesture = gestureRef.current
+    if (!gesture || gesture.pointerId !== event.pointerId || isRemoving) return
+
+    const dx = event.clientX - gesture.startX
+    const dy = event.clientY - gesture.startY
+
+    if (gesture.locked === 'vertical') return
+
+    if (gesture.locked === 'none') {
+      if (Math.abs(dy) > SWIPE_START_SLOP && Math.abs(dy) > Math.abs(dx)) {
+        gesture.locked = 'vertical'
+        gestureRef.current = null
+        return
+      }
+      if (dx < -SWIPE_START_SLOP && Math.abs(dx) >= Math.abs(dy)) {
+        gesture.locked = 'horizontal'
+        didSwipeRef.current = true
+        setIsDragging(true)
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        } catch {
+          // Ignore browsers rejecting synthetic capture
+        }
+      } else {
+        return
+      }
+    }
+
+    setOffsetX(computeDampedOffset(dx))
+  }
+
+  function finishSwipe(event: ReactPointerEvent<HTMLDivElement>) {
+    const gesture = gestureRef.current
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+    gestureRef.current = null
+
+    if (gesture.locked !== 'horizontal') {
+      setIsDragging(false)
+      setOffsetX(0)
+      return
+    }
+
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+    } catch {
+      // Ignore release errors
+    }
+
+    const dx = event.clientX - gesture.startX
+    const finalOffset = computeDampedOffset(dx)
+    const elapsed = Math.max(16, performance.now() - gesture.startTime)
+    const velocityX = dx / elapsed
+    const shouldDelete =
+      finalOffset <= -SWIPE_DELETE_THRESHOLD || (velocityX < -0.55 && finalOffset <= -42)
+
+    setIsDragging(false)
+
+    if (shouldDelete && onDelete) {
+      setIsRemoving(true)
+      setOffsetX(-420)
+      dismissTimerRef.current = window.setTimeout(() => {
+        Promise.resolve(onDelete()).catch(() => {
+          setIsRemoving(false)
+          setOffsetX(0)
+        })
+      }, 210)
+    } else {
+      setOffsetX(0)
+    }
+  }
+
+  const progress = Math.min(1, Math.abs(offsetX) / SWIPE_DELETE_THRESHOLD)
+  const isArmed = Math.abs(offsetX) >= SWIPE_DELETE_THRESHOLD || isRemoving
+  const showBackdrop = offsetX < -2 || isRemoving
+
+  return (
+    <div className={`np-swipe-shell${isRemoving ? ' is-removing' : ''}`}>
+      {showBackdrop && (
+        <div
+          aria-hidden="true"
+          className={`np-swipe-backdrop${isArmed ? ' is-armed' : ''}`}
+          style={{ opacity: isRemoving ? 1 : Math.max(0.25, progress) }}
+        >
+          <div
+            className="np-swipe-backdrop-content"
+            style={{
+              transform: `scale(${isArmed ? 1.06 : 0.9 + progress * 0.14})`,
+            }}
+          >
+            <Trash2 size={18} />
+            <span>{deleteLabel}</span>
+          </div>
+        </div>
+      )}
+
+      <div
+        className={`np-swipe-card${isDragging ? ' is-dragging' : ''}`}
+        onClickCapture={(event) => {
+          if (didSwipeRef.current) {
+            didSwipeRef.current = false
+            event.preventDefault()
+            event.stopPropagation()
+          }
+        }}
+        onPointerCancel={finishSwipe}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishSwipe}
+        style={{
+          transform: `translate3d(${offsetX}px, 0, 0)`,
+          opacity: isRemoving ? 0 : 1,
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  )
 }
 
 export function NotificationsPanel({
@@ -457,108 +642,112 @@ export function NotificationsPanel({
     const isBusyReq = busyRequestId === notification.id
 
     return (
-      <div
-        className={`np-row np-row--wrap${!notification.readAt ? ' np-row--unread' : ''}`}
+      <SwipeableNotificationRow
+        deleteLabel={t('deleteShort', { defaultValue: 'Xóa' })}
+        disabled={deletingId === notification.id || !onDeleteNotification}
         key={notification.id}
+        onDelete={onDeleteNotification ? () => handleDeleteItem(notification.id) : undefined}
       >
-        <button
-          className="np-row-main-btn"
-          onClick={() => handleNotificationClick(notification)}
-          type="button"
-        >
-          <div className="np-row-avatar">
-            <AvatarFallback
-              name={display.actorName}
-              src={notification.actor?.avatarUrl || notification.conversationAvatar}
-            />
-            {!notification.readAt && <span className="np-unread-dot" />}
-          </div>
-          <div className="np-row-content">
-            <strong>{display.title}</strong>
-            <span>{display.body}</span>
-            <small>
-              {display.category}
-              {timeText ? ` · ${timeText}` : ''}
-            </small>
-          </div>
-        </button>
-
-        <div className="np-row-actions">
-          {canInlineFriendAction && (
-            <div className="np-inline-req-actions">
-              <button
-                aria-label={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
-                className="np-inline-req-btn np-inline-req-btn--accept"
-                disabled={isBusyReq}
-                onClick={() =>
-                  void handleInlineFriendAction('accept', matchingFriendReq?.contactId, notification.id)
-                }
-                title={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
-                type="button"
-              >
-                <UserCheck size={13} />
-              </button>
-              <button
-                aria-label={t('declineReqBtn', { defaultValue: 'Từ chối' })}
-                className="np-inline-req-btn np-inline-req-btn--decline"
-                disabled={isBusyReq}
-                onClick={() =>
-                  void handleInlineFriendAction('decline', matchingFriendReq?.contactId, notification.id)
-                }
-                title={t('declineReqBtn', { defaultValue: 'Từ chối' })}
-                type="button"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          )}
-
-          {notification.type === 'call' && (
-            <span className="np-call-badge" title={t('missedCallNotifBadge', { defaultValue: 'Cuộc gọi nhỡ' })}>
-              <PhoneMissed size={13} />
-            </span>
-          )}
-          {(notification.type === 'reaction' || notification.type === 'story_reaction') && (
-            <span className="np-call-badge" aria-hidden="true">
-              <Heart size={13} />
-            </span>
-          )}
-          {notification.type === 'story_reply' && (
-            <span className="np-call-badge" aria-hidden="true">
-              <Sparkles size={13} />
-            </span>
-          )}
-
-          {!notification.readAt && onMarkSingleAsRead && (
-            <button
-              aria-label={t('markAsRead')}
-              className="np-row-delete-btn"
-              onClick={() => void onMarkSingleAsRead(notification.id)}
-              title={t('markAsRead')}
-              type="button"
-            >
-              <Check size={14} />
-            </button>
-          )}
-
-          {!notification.readAt && (
-            <span className="np-badge" title={t('tabUnread')}>
-              1
-            </span>
-          )}
-
+        <div className={`np-row np-row--wrap${!notification.readAt ? ' np-row--unread' : ''}`}>
           <button
-            className="np-row-delete-btn"
-            disabled={deletingId === notification.id}
-            onClick={() => void handleDeleteItem(notification.id)}
-            title={t('deleteNotification')}
+            className="np-row-main-btn"
+            onClick={() => handleNotificationClick(notification)}
             type="button"
-            aria-label={t('deleteNotification')}
           >
-            <Trash2 size={14} className={deletingId === notification.id ? 'np-spin' : ''} />
+            <div className="np-row-avatar">
+              <AvatarFallback
+                name={display.actorName}
+                src={notification.actor?.avatarUrl || notification.conversationAvatar}
+              />
+              {!notification.readAt && <span className="np-unread-dot" />}
+            </div>
+            <div className="np-row-content">
+              <strong>{display.title}</strong>
+              <span>{display.body}</span>
+              <small>
+                {display.category}
+                {timeText ? ` · ${timeText}` : ''}
+              </small>
+            </div>
           </button>
+
+          <div className="np-row-actions">
+            {canInlineFriendAction && (
+              <div className="np-inline-req-actions">
+                <button
+                  aria-label={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
+                  className="np-inline-req-btn np-inline-req-btn--accept"
+                  disabled={isBusyReq}
+                  onClick={() =>
+                    void handleInlineFriendAction('accept', matchingFriendReq?.contactId, notification.id)
+                  }
+                  title={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
+                  type="button"
+                >
+                  <UserCheck size={17} />
+                </button>
+                <button
+                  aria-label={t('declineReqBtn', { defaultValue: 'Từ chối' })}
+                  className="np-inline-req-btn np-inline-req-btn--decline"
+                  disabled={isBusyReq}
+                  onClick={() =>
+                    void handleInlineFriendAction('decline', matchingFriendReq?.contactId, notification.id)
+                  }
+                  title={t('declineReqBtn', { defaultValue: 'Từ chối' })}
+                  type="button"
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            )}
+
+            {notification.type === 'call' && (
+              <span className="np-call-badge" title={t('missedCallNotifBadge', { defaultValue: 'Cuộc gọi nhỡ' })}>
+                <PhoneMissed size={16} />
+              </span>
+            )}
+            {(notification.type === 'reaction' || notification.type === 'story_reaction') && (
+              <span className="np-call-badge" aria-hidden="true">
+                <Heart size={16} />
+              </span>
+            )}
+            {notification.type === 'story_reply' && (
+              <span className="np-call-badge" aria-hidden="true">
+                <Sparkles size={16} />
+              </span>
+            )}
+
+            {!notification.readAt && onMarkSingleAsRead && (
+              <button
+                aria-label={t('markAsRead')}
+                className="np-row-action-btn np-row-read-btn"
+                onClick={() => void onMarkSingleAsRead(notification.id)}
+                title={t('markAsRead')}
+                type="button"
+              >
+                <Check size={17} />
+              </button>
+            )}
+
+            {!notification.readAt && (
+              <span className="np-badge" title={t('tabUnread')}>
+                1
+              </span>
+            )}
+
+            <button
+              className="np-row-action-btn np-row-delete-btn"
+              disabled={deletingId === notification.id}
+              onClick={() => void handleDeleteItem(notification.id)}
+              title={t('deleteNotification')}
+              type="button"
+              aria-label={t('deleteNotification')}
+            >
+              <Trash2 size={17} className={deletingId === notification.id ? 'np-spin' : ''} />
+            </button>
+          </div>
         </div>
-      </div>
+      </SwipeableNotificationRow>
     )
   }
 
@@ -756,7 +945,13 @@ export function NotificationsPanel({
         </div>
       </div>
 
-      <div aria-labelledby={`np-tab-${activeTab}`} id="np-tabpanel" role="tabpanel">
+      <div
+        key={activeTab}
+        aria-labelledby={`np-tab-${activeTab}`}
+        className="ui-tab-pane-enter"
+        id="np-tabpanel"
+        role="tabpanel"
+      >
         {isLoading && notifications.length === 0 ? (
           <div className="np-empty-card">
             <div className="np-empty-card-icon">
@@ -864,7 +1059,7 @@ export function NotificationsPanel({
                           type="button"
                         >
                           <div className="np-row-avatar">
-                            <AvatarFallback name={request.fullName} src={request.avatarUrl} />
+                            <AvatarFallback name={request.displayName || request.fullName} src={request.avatarUrl} />
                           </div>
                           <div className="np-row-content">
                             <strong>{request.displayName || request.fullName}</strong>
@@ -882,22 +1077,22 @@ export function NotificationsPanel({
                                 onClick={() =>
                                   void handleInlineFriendAction('accept', request.contactId, request.id)
                                 }
-                                title={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
-                                type="button"
-                              >
-                                <UserCheck size={13} />
-                              </button>
-                              <button
-                                aria-label={t('declineReqBtn', { defaultValue: 'Từ chối' })}
-                                className="np-inline-req-btn np-inline-req-btn--decline"
-                                disabled={isBusyReq}
-                                onClick={() =>
-                                  void handleInlineFriendAction('decline', request.contactId, request.id)
-                                }
-                                title={t('declineReqBtn', { defaultValue: 'Từ chối' })}
-                                type="button"
-                              >
-                                <X size={13} />
+                                  title={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
+                                  type="button"
+                                >
+                                  <UserCheck size={17} />
+                                </button>
+                                <button
+                                  aria-label={t('declineReqBtn', { defaultValue: 'Từ chối' })}
+                                  className="np-inline-req-btn np-inline-req-btn--decline"
+                                  disabled={isBusyReq}
+                                  onClick={() =>
+                                    void handleInlineFriendAction('decline', request.contactId, request.id)
+                                  }
+                                  title={t('declineReqBtn', { defaultValue: 'Từ chối' })}
+                                  type="button"
+                                >
+                                  <X size={17} />
                               </button>
                             </div>
                           )}

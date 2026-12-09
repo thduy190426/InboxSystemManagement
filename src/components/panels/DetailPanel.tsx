@@ -1,5 +1,5 @@
 
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Theme } from 'emoji-picker-react'
 import { useTheme } from '../providers/ThemeProvider'
 
@@ -17,6 +17,7 @@ import {
   LogOut,
   Pin,
   PinOff,
+  MoreHorizontal,
   RefreshCw,
   Save,
   Shield,
@@ -180,6 +181,30 @@ export function DetailPanel(props: DetailPanelProps) {
 
   const { theme: appTheme } = useTheme()
   const [isSafetyNumberModalOpen, setIsSafetyNumberModalOpen] = useState(false)
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
+  const actionsRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!isMuteMenuOpen && !isMoreMenuOpen) return undefined
+    const handlePointerDown = (event: MouseEvent) => {
+      if (actionsRef.current && !actionsRef.current.contains(event.target as Node)) {
+        setIsMuteMenuOpen(false)
+        setIsMoreMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMuteMenuOpen(false)
+        setIsMoreMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isMuteMenuOpen, isMoreMenuOpen, setIsMuteMenuOpen])
   const {
     activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
   } = props
@@ -226,7 +251,8 @@ export function DetailPanel(props: DetailPanelProps) {
           </button>
         ) : null}
       </div>
-      <div className="profile-block">
+      <div className="detail-scroll-body">
+        <div className="profile-block">
         <span className="profile-avatar-shell">
           <AvatarFallback name={activeConversation.name} src={activeConversation.avatar} />
           <OnlineDurationBadge
@@ -238,44 +264,59 @@ export function DetailPanel(props: DetailPanelProps) {
         <p>{getConversationRoleLabel(activeConversation.role)}</p>
       </div>
 
-      <div className="detail-actions">
+      <div className="detail-actions" ref={actionsRef}>
         {onStartCall ? (
           <>
             <button
+              className="detail-action-btn"
               disabled={Boolean(busyAction) || !canCallInDetail}
               onClick={() => onStartCall('audio')}
               type="button"
               title={t('callAudioBtn')}
             >
-              <Phone size={18} />
-              <span>{t('callAudioBtn')}</span>
+              <span className="detail-action-icon">
+                <Phone size={18} />
+              </span>
+              <span className="detail-action-label">{t('callAudioBtn')}</span>
             </button>
             <button
+              className="detail-action-btn"
               disabled={Boolean(busyAction) || !canCallInDetail}
               onClick={() => onStartCall('video')}
               type="button"
               title={t('callVideoBtn')}
             >
-              <Video size={18} />
-              <span>{t('callVideoBtn')}</span>
+              <span className="detail-action-icon">
+                <Video size={18} />
+              </span>
+              <span className="detail-action-label">{t('callVideoBtn')}</span>
             </button>
           </>
-        ) : null}
-        <button
-          className={activeConversation.pinned ? 'is-active' : ''}
-          disabled={Boolean(busyAction)}
-          onClick={onTogglePinned}
-          type="button"
-          title={activeConversation.pinned ? t('unpinBtn') : t('pinBtn')}
-        >
-          {activeConversation.pinned ? <PinOff size={18} /> : <Pin size={18} />}
-          <span>{activeConversation.pinned ? t('unpinBtn') : t('pinBtn')}</span>
-        </button>
-        <div style={{ position: 'relative' }}>
+        ) : (
           <button
-            className={activeConversation.muted ? 'is-active' : ''}
+            className={`detail-action-btn${activeConversation.pinned ? ' is-active' : ''}`}
+            disabled={Boolean(busyAction)}
+            onClick={onTogglePinned}
+            type="button"
+            title={activeConversation.pinned ? t('unpinBtn') : t('pinBtn')}
+          >
+            <span className="detail-action-icon">
+              {activeConversation.pinned ? <PinOff size={18} /> : <Pin size={18} />}
+            </span>
+            <span className="detail-action-label">
+              {activeConversation.pinned ? t('unpinBtn') : t('pinBtn')}
+            </span>
+          </button>
+        )}
+
+        <div className="detail-action-slot">
+          <button
+            aria-expanded={isMuteMenuOpen && !activeConversation.muted}
+            aria-haspopup={!activeConversation.muted ? 'menu' : undefined}
+            className={`detail-action-btn${activeConversation.muted ? ' is-active' : ''}`}
             disabled={Boolean(busyAction)}
             onClick={() => {
+              setIsMoreMenuOpen(false)
               if (activeConversation.muted) {
                 onToggleMuted()
                 setIsMuteMenuOpen(false)
@@ -285,10 +326,13 @@ export function DetailPanel(props: DetailPanelProps) {
             }}
             type="button"
             title={activeConversation.muted ? t('unmuteBtn') : t('muteBtn')}
-            style={{ width: '100%' }}
           >
-            {activeConversation.muted ? <BellOff size={18} /> : <Bell size={18} />}
-            <span>{activeConversation.muted ? t('mutedBtn') : t('muteBtn')}</span>
+            <span className="detail-action-icon">
+              {activeConversation.muted ? <BellOff size={18} /> : <Bell size={18} />}
+            </span>
+            <span className="detail-action-label">
+              {activeConversation.muted ? t('mutedBtn') : t('muteBtn')}
+            </span>
           </button>
           {isMuteMenuOpen && !activeConversation.muted ? (
             <div className="detail-mute-popover" role="menu">
@@ -299,6 +343,7 @@ export function DetailPanel(props: DetailPanelProps) {
               {muteDurations.map((opt) => (
                 <button
                   key={opt.label}
+                  role="menuitem"
                   type="button"
                   onClick={() => {
                     const until = opt.ms ? new Date(Date.now() + opt.ms).toISOString() : null
@@ -312,49 +357,108 @@ export function DetailPanel(props: DetailPanelProps) {
             </div>
           ) : null}
         </div>
-        <button
-          className="is-danger"
-          disabled={Boolean(busyAction)}
-          onClick={onArchive}
-          type="button"
-          title={t('archiveBtn')}
-        >
-          <Archive size={18} />
-          <span>{t('archiveBtn')}</span>
-        </button>
-        {(activeConversation.type === 'direct' || activeConversation.type === 'secret') && activeConversation.contactId ? (
-          <>
-            <button
-              className={activeConversation.restricted ? 'is-active' : ''}
-              disabled={Boolean(busyAction)}
-              onClick={() => onToggleRestricted?.()}
-              type="button"
-              title={activeConversation.restricted ? t('unrestrictActionBtn') : t('restrictBtn')}
-            >
-              <EyeOff size={18} />
-              <span>{activeConversation.restricted ? t('unrestrictActionBtn') : t('restrictBtn')}</span>
-            </button>
-            <button
-              className={activeConversation.blocked ? 'is-active' : 'is-danger'}
-              disabled={Boolean(busyAction)}
-              onClick={onToggleBlocked}
-              type="button"
-              title={activeConversation.blocked ? t('unblockBtn') : t('blockBtn')}
-            >
-              {activeConversation.blocked ? <UserCheck size={18} /> : <UserX size={18} />}
-              <span>{activeConversation.blocked ? t('unblockBtn') : t('blockBtn')}</span>
-            </button>
-            <button
-              disabled={Boolean(busyAction)}
-              onClick={openRestrictedModal}
-              type="button"
-              title={t('restrictedListBtn')}
-            >
-              <Shield size={18} />
-              <span>{t('restrictedListBtn')}</span>
-            </button>
-          </>
-        ) : null}
+
+        <div className="detail-action-slot">
+          <button
+            aria-expanded={isMoreMenuOpen}
+            aria-haspopup="menu"
+            className={`detail-action-btn${isMoreMenuOpen ? ' is-active' : ''}`}
+            disabled={Boolean(busyAction)}
+            onClick={() => {
+              setIsMuteMenuOpen(false)
+              setIsMoreMenuOpen((prev) => !prev)
+            }}
+            type="button"
+            title={t('moreBtn', { defaultValue: 'Thêm' })}
+          >
+            <span className="detail-action-icon">
+              <MoreHorizontal size={18} />
+            </span>
+            <span className="detail-action-label">{t('moreBtn', { defaultValue: 'Thêm' })}</span>
+          </button>
+
+          {isMoreMenuOpen ? (
+            <div className="detail-more-menu" role="menu">
+              {onStartCall ? (
+                <button
+                  className={`detail-more-item${activeConversation.pinned ? ' is-active' : ''}`}
+                  disabled={Boolean(busyAction)}
+                  onClick={() => {
+                    setIsMoreMenuOpen(false)
+                    onTogglePinned()
+                  }}
+                  role="menuitem"
+                  type="button"
+                >
+                  {activeConversation.pinned ? <PinOff size={15} /> : <Pin size={15} />}
+                  <span>{activeConversation.pinned ? t('unpinBtn') : t('pinBtn')}</span>
+                </button>
+              ) : null}
+
+              <button
+                className="detail-more-item"
+                disabled={Boolean(busyAction)}
+                onClick={() => {
+                  setIsMoreMenuOpen(false)
+                  onArchive()
+                }}
+                role="menuitem"
+                type="button"
+              >
+                <Archive size={15} />
+                <span>{t('archiveBtn')}</span>
+              </button>
+
+              {(activeConversation.type === 'direct' || activeConversation.type === 'secret') && activeConversation.contactId ? (
+                <>
+                  <button
+                    className={`detail-more-item${activeConversation.restricted ? ' is-active' : ''}`}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => {
+                      setIsMoreMenuOpen(false)
+                      onToggleRestricted?.()
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <EyeOff size={15} />
+                    <span>{activeConversation.restricted ? t('unrestrictActionBtn') : t('restrictBtn')}</span>
+                  </button>
+
+                  <button
+                    className="detail-more-item"
+                    disabled={Boolean(busyAction)}
+                    onClick={() => {
+                      setIsMoreMenuOpen(false)
+                      openRestrictedModal()
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <Shield size={15} />
+                    <span>{t('restrictedListBtn')}</span>
+                  </button>
+
+                  <div className="detail-more-divider" role="separator" />
+
+                  <button
+                    className={`detail-more-item${activeConversation.blocked ? ' is-active' : ' is-danger'}`}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => {
+                      setIsMoreMenuOpen(false)
+                      onToggleBlocked()
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    {activeConversation.blocked ? <UserCheck size={15} /> : <UserX size={15} />}
+                    <span>{activeConversation.blocked ? t('unblockBtn') : t('blockBtn')}</span>
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {(activeConversation.type === 'direct' || activeConversation.type === 'secret') && activeConversation.contactId ? (
@@ -850,61 +954,37 @@ export function DetailPanel(props: DetailPanelProps) {
           <span>{validAttachments.length}</span>
         </div>
         
-        <div style={{ display: 'flex', gap: '8px', padding: '0 16px 12px' }}>
+        <div className="detail-tab-pills" role="tablist">
           <button
+            aria-selected={attachmentTab === 'image'}
+            className={`detail-tab-pill ${attachmentTab === 'image' ? 'is-active' : ''}`}
             onClick={() => setAttachmentTab('image')}
-            style={{
-              flex: 1,
-              padding: '6px',
-              borderRadius: '6px',
-              border: 'none',
-              background: attachmentTab === 'image' ? 'var(--primary-soft)' : 'transparent',
-              color: attachmentTab === 'image' ? 'var(--primary-strong)' : 'var(--muted)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.2s'
-            }}
+            role="tab"
+            type="button"
           >
             {t('tabImages')} ({imageAttachments.length})
           </button>
           <button
+            aria-selected={attachmentTab === 'file'}
+            className={`detail-tab-pill ${attachmentTab === 'file' ? 'is-active' : ''}`}
             onClick={() => setAttachmentTab('file')}
-            style={{
-              flex: 1,
-              padding: '6px',
-              borderRadius: '6px',
-              border: 'none',
-              background: attachmentTab === 'file' ? 'var(--primary-soft)' : 'transparent',
-              color: attachmentTab === 'file' ? 'var(--primary-strong)' : 'var(--muted)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.2s'
-            }}
+            role="tab"
+            type="button"
           >
             {t('tabFiles')} ({fileAttachments.length})
           </button>
           <button
+            aria-selected={attachmentTab === 'link'}
+            className={`detail-tab-pill ${attachmentTab === 'link' ? 'is-active' : ''}`}
             onClick={() => setAttachmentTab('link')}
-            style={{
-              flex: 1,
-              padding: '6px',
-              borderRadius: '6px',
-              border: 'none',
-              background: attachmentTab === 'link' ? 'var(--primary-soft)' : 'transparent',
-              color: attachmentTab === 'link' ? 'var(--primary-strong)' : 'var(--muted)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.2s'
-            }}
+            role="tab"
+            type="button"
           >
             {t('tabLinks')} ({linkAttachments.length})
           </button>
         </div>
 
-        <div className="attachment-list">
+        <div key={attachmentTab} className="attachment-list ui-tab-pane-enter" role="tabpanel">
           {currentTabAttachments.map((attachment) => (
             <a
               className="attachment-row"
@@ -948,6 +1028,7 @@ export function DetailPanel(props: DetailPanelProps) {
           )}
         </div>
       </section>
+      </div>
 
       <MembersModal
         isMembersModalOpen={isMembersModalOpen}

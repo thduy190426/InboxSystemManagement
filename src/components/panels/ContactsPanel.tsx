@@ -15,6 +15,7 @@ import {
   Lock,
   MapPin,
   MessageCircle,
+  MoreHorizontal,
   Phone,
   Search,
   SearchX,
@@ -91,6 +92,14 @@ function formatProfileDate(value?: string | null, locale = 'vi-VN') {
   }).format(date)
 }
 
+function getPrimaryContactName(user: Pick<ContactUser, 'displayName' | 'fullName'>) {
+  return user.displayName || user.fullName
+}
+
+function getContactDisplayTitle(user: Pick<ContactUser, 'nickname' | 'displayName' | 'fullName'>) {
+  return user.nickname || user.displayName || user.fullName
+}
+
 function readContactsQuery() {
   return new URLSearchParams(window.location.search).get('q')?.trim() ?? ''
 }
@@ -124,6 +133,8 @@ export function ContactProfile({
   const { t, i18n } = useTranslation('panels')
   const locale = i18n.language?.startsWith('en') ? 'en-US' : 'vi-VN'
   const safePresence = ['online', 'away', 'busy'].includes(user.presence) ? user.presence : 'offline'
+  const primaryName = getPrimaryContactName(user)
+  const heroTitle = getContactDisplayTitle(user)
   const presenceLabel =
     safePresence === 'online'
       ? t('presenceOnline')
@@ -169,12 +180,16 @@ export function ContactProfile({
             <X size={16} />
           </button>
           <div className="cp-avatar-wrap">
-            <AvatarFallback className="cp-avatar" name={user.fullName} src={user.avatarUrl} />
+            <AvatarFallback className="cp-avatar" name={heroTitle} src={user.avatarUrl} />
             <span className={`cp-presence-dot ${presenceClass}`} />
           </div>
           <div className="cp-hero-text">
-            <strong id="cp-dialog-title">{user.nickname || user.fullName}</strong>
-            {user.nickname && <span className="cp-full-name">{user.fullName}</span>}
+            <strong id="cp-dialog-title">{heroTitle}</strong>
+            {user.nickname ? (
+              <span className="cp-full-name">{primaryName}</span>
+            ) : user.displayName && user.displayName !== user.fullName ? (
+              <span className="cp-full-name">{user.fullName}</span>
+            ) : null}
             {user.handle && <span className="cp-handle">@{user.handle}</span>}
             <span className={`cp-presence-label ${presenceClass}`}>{presenceLabel}</span>
           </div>
@@ -249,7 +264,7 @@ export function ContactProfile({
                   mutualCount={user.mutualCount}
                   mutualPreviews={user.mutualPreviews}
                   targetUserId={user.id}
-                  targetName={user.fullName}
+                  targetName={primaryName}
                   onOpenModal={onOpenMutualModal}
                 />
               </div>
@@ -319,7 +334,8 @@ type ContactCardProps = {
   onMessage: (user: ContactUser) => void
   onStartSecretChat?: (user: ContactUser) => void
   onCallContact?: (user: ContactUser, type: CallType) => void
-  action: React.ReactNode
+  onUnfriend?: (user: ContactUser) => void
+  action?: React.ReactNode
   onOpenMutualModal?: (targetUserId: string, targetName: string) => void
 }
 
@@ -330,16 +346,47 @@ function ContactCard({
   onMessage,
   onStartSecretChat,
   onCallContact,
+  onUnfriend,
   action,
   onOpenMutualModal,
 }: ContactCardProps) {
   const { t } = useTranslation('panels')
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
   const safePresence = ['online', 'away', 'busy'].includes(user.presence) ? user.presence : 'offline'
   const isFriend = user.friendshipStatus === 'accepted'
-  const displayTitle = user.nickname || user.fullName
+  const isBlocked = user.friendshipStatus === 'blocked'
+  const primaryName = getPrimaryContactName(user)
+  const displayTitle = getContactDisplayTitle(user)
+
+  const hasOverflowActions = Boolean(
+    (onStartSecretChat && !isBlocked) ||
+    (onCallContact && isFriend && !isBlocked) ||
+    onUnfriend,
+  )
+
+  useEffect(() => {
+    if (!isMenuOpen) return
+    function handleOutsideClick(event: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setIsMenuOpen(false)
+      }
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    window.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      window.removeEventListener('keydown', handleEscape)
+    }
+  }, [isMenuOpen])
 
   return (
-    <article className="cp-card">
+    <article className={`cp-card${isMenuOpen ? ' is-menu-open' : ''}`}>
       <div className="cp-card-main">
         <div
           aria-label={`${t('profileBtn')}: ${displayTitle}`}
@@ -355,7 +402,7 @@ function ContactCard({
           tabIndex={0}
           title={t('profileBtn')}
         >
-          <AvatarFallback name={user.fullName} src={user.avatarUrl} />
+          <AvatarFallback name={displayTitle} src={user.avatarUrl} />
           <span className={`cp-presence-dot cp-presence--${safePresence}`} />
         </div>
         <div className="cp-card-info">
@@ -371,7 +418,7 @@ function ContactCard({
               }}
               role="button"
               tabIndex={0}
-              title={user.fullName}
+              title={displayTitle}
             >
               {displayTitle}
             </strong>
@@ -389,7 +436,7 @@ function ContactCard({
             mutualCount={user.mutualCount}
             mutualPreviews={user.mutualPreviews}
             targetUserId={user.id}
-            targetName={user.fullName}
+            targetName={primaryName}
             onOpenModal={onOpenMutualModal}
           />
 
@@ -407,54 +454,126 @@ function ContactCard({
       </div>
 
       <div className="cp-card-actions">
-        <button className="cp-btn cp-btn--ghost cp-btn--sm" onClick={() => onProfile(user)} type="button">
-          <IdCard size={14} />
-          <span>{t('profileBtn')}</span>
-        </button>
+        {!action && (
+          <button
+            className="cp-btn cp-btn--ghost cp-btn--sm"
+            onClick={() => onProfile(user)}
+            title={t('profileBtn')}
+            type="button"
+          >
+            <IdCard size={14} />
+            <span>{t('profileBtn')}</span>
+          </button>
+        )}
+
         <button
           className={`cp-btn cp-btn--sm ${isFriend ? 'cp-btn--primary' : 'cp-btn--ghost'}`}
-          disabled={busyId === `message:${user.id}` || user.friendshipStatus === 'blocked'}
+          disabled={busyId === `message:${user.id}` || isBlocked}
           onClick={() => onMessage(user)}
+          title={t('messageBtn')}
           type="button"
         >
           <MessageCircle size={14} />
           <span>{busyId === `message:${user.id}` ? t('messageBusy') : t('messageBtn')}</span>
         </button>
-        {onStartSecretChat && user.friendshipStatus !== 'blocked' ? (
-          <button
-            aria-label={`${t('secretChatStartBtn', { defaultValue: 'Trò chuyện bí mật (E2EE)' })}: ${displayTitle}`}
-            className="cp-btn cp-btn--ghost cp-btn--sm"
-            disabled={busyId === `secret:${user.id}`}
-            onClick={() => onStartSecretChat(user)}
-            title={t('secretChatStartBtn', { defaultValue: 'Trò chuyện bí mật (E2EE)' })}
-            type="button"
-          >
-            <Lock size={14} />
-          </button>
-        ) : null}
-        {onCallContact && isFriend && user.friendshipStatus !== 'blocked' ? (
-          <>
-            <button
-              aria-label={`${t('callAudioBtn')}: ${displayTitle}`}
-              className="cp-btn cp-btn--ghost cp-btn--sm"
-              onClick={() => onCallContact(user, 'audio')}
-              title={t('callAudioBtn')}
-              type="button"
-            >
-              <Phone size={14} />
-            </button>
-            <button
-              aria-label={`${t('callVideoBtn')}: ${displayTitle}`}
-              className="cp-btn cp-btn--ghost cp-btn--sm"
-              onClick={() => onCallContact(user, 'video')}
-              title={t('callVideoBtn')}
-              type="button"
-            >
-              <Video size={14} />
-            </button>
-          </>
-        ) : null}
+
         {action}
+
+        {hasOverflowActions && (
+          <div className="cp-more-wrap" ref={menuRef}>
+            <button
+              aria-expanded={isMenuOpen}
+              aria-haspopup="menu"
+              aria-label={`${t('moreActionsBtn', { defaultValue: 'Tùy chọn khác' })}: ${displayTitle}`}
+              className={`cp-btn cp-btn--ghost cp-btn--sm cp-btn--icon${isMenuOpen ? ' is-open' : ''}`}
+              onClick={() => setIsMenuOpen((open) => !open)}
+              title={t('moreActionsBtn', { defaultValue: 'Tùy chọn khác' })}
+              type="button"
+            >
+              <MoreHorizontal size={17} />
+            </button>
+
+            {isMenuOpen && (
+              <div className="cp-more-menu" role="menu">
+                {Boolean(action) && (
+                  <button
+                    className="cp-more-item"
+                    onClick={() => {
+                      setIsMenuOpen(false)
+                      onProfile(user)
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <IdCard size={14} />
+                    <span>{t('profileBtn')}</span>
+                  </button>
+                )}
+
+                {onStartSecretChat && !isBlocked && (
+                  <button
+                    className="cp-more-item"
+                    disabled={busyId === `secret:${user.id}`}
+                    onClick={() => {
+                      setIsMenuOpen(false)
+                      onStartSecretChat(user)
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <Lock size={14} />
+                    <span>{t('secretChatStartBtn', { defaultValue: 'Trò chuyện bí mật (E2EE)' })}</span>
+                  </button>
+                )}
+
+                {onCallContact && isFriend && !isBlocked && (
+                  <>
+                    <button
+                      className="cp-more-item"
+                      onClick={() => {
+                        setIsMenuOpen(false)
+                        onCallContact(user, 'audio')
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Phone size={14} />
+                      <span>{t('callAudioBtn')}</span>
+                    </button>
+                    <button
+                      className="cp-more-item"
+                      onClick={() => {
+                        setIsMenuOpen(false)
+                        onCallContact(user, 'video')
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Video size={14} />
+                      <span>{t('callVideoBtn')}</span>
+                    </button>
+                  </>
+                )}
+
+                {onUnfriend && (
+                  <button
+                    className="cp-more-item cp-more-item--danger"
+                    disabled={busyId === user.id}
+                    onClick={() => {
+                      setIsMenuOpen(false)
+                      onUnfriend(user)
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <UserMinus size={14} />
+                    <span>{busyId === user.id ? t('processingBtn') : t('unfriendAction')}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </article>
   )
@@ -555,6 +674,7 @@ export function ContactsPanel({
 
   const matchesQuery = (user: ContactUser, q: string) =>
     (user.nickname?.toLowerCase().includes(q)) ||
+    (user.displayName?.toLowerCase().includes(q)) ||
     (user.fullName?.toLowerCase().includes(q)) ||
     (user.handle?.toLowerCase().includes(q)) ||
     (user.email?.toLowerCase().includes(q)) ||
@@ -575,13 +695,13 @@ export function ContactsPanel({
 
     if (sortOrder === 'az') {
       list.sort((a, b) =>
-        (a.nickname || a.fullName || '').localeCompare(b.nickname || b.fullName || '', sortLocale, {
+        getContactDisplayTitle(a).localeCompare(getContactDisplayTitle(b), sortLocale, {
           sensitivity: 'base',
         }),
       )
     } else if (sortOrder === 'za') {
       list.sort((a, b) =>
-        (b.nickname || b.fullName || '').localeCompare(a.nickname || a.fullName || '', sortLocale, {
+        getContactDisplayTitle(b).localeCompare(getContactDisplayTitle(a), sortLocale, {
           sensitivity: 'base',
         }),
       )
@@ -920,7 +1040,7 @@ export function ContactsPanel({
       title: t('unblockBtn', { defaultValue: 'Bỏ chặn' }),
       description: t('unblockConfirmDesc', {
         defaultValue: `Bạn có chắc chắn muốn bỏ chặn {{name}} không?`,
-        name: blocked.fullName,
+        name: getPrimaryContactName(blocked),
       }),
       confirmLabel: t('unblockBtn', { defaultValue: 'Bỏ chặn' }),
       tone: 'default',
@@ -976,7 +1096,7 @@ export function ContactsPanel({
       title: t('unfriendConfirmTitle'),
       description: t('unfriendConfirmDesc', {
         defaultValue: `Bạn sẽ hủy kết bạn với {{name}}. Hai bạn cần gửi lại lời mời nếu muốn kết bạn tiếp.`,
-        name: friend.nickname || friend.fullName,
+        name: getContactDisplayTitle(friend),
       }),
       confirmLabel: t('unfriendConfirmBtn'),
       tone: 'danger',
@@ -1212,8 +1332,9 @@ export function ContactsPanel({
       </div>
 
       <div
+        key={activeTab}
         aria-labelledby={`cp-tab-${activeTab}`}
-        className="cp-tab-pane"
+        className="cp-tab-pane ui-tab-pane-enter"
         id="cp-tabpanel"
         role="tabpanel"
       >
@@ -1247,9 +1368,10 @@ export function ContactsPanel({
                   onOpenMutualModal={openMutualModal}
                   action={
                     <button
-                      className={`cp-btn cp-btn--sm ${user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' ? 'cp-btn--ghost' : 'cp-btn--primary'}`}
+                      className={`cp-btn cp-btn--sm ${user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' ? 'cp-btn--danger' : 'cp-btn--primary'}`}
                       disabled={busyId === user.id || user.friendshipStatus === 'accepted'}
                       onClick={() => handleSendRequest(user)}
+                      title={getActionLabel(user, t)}
                       type="button"
                     >
                       {user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' ? <X size={14} /> : <UserPlus size={14} />}
@@ -1286,18 +1408,8 @@ export function ContactsPanel({
                   onMessage={handleMessageUser}
                   onStartSecretChat={onStartSecretChat ? handleStartSecretChatUser : undefined}
                   onCallContact={onCallContact ? (u, type) => void onCallContact(u, type) : undefined}
+                  onUnfriend={confirmUnfriend}
                   onOpenMutualModal={openMutualModal}
-                  action={
-                    <button
-                      className="cp-btn cp-btn--danger cp-btn--sm"
-                      disabled={busyId === friend.id}
-                      onClick={() => confirmUnfriend(friend)}
-                      type="button"
-                    >
-                      <UserMinus size={14} />
-                      <span>{busyId === friend.id ? t('processingBtn') : t('unfriendAction')}</span>
-                    </button>
-                  }
                 />
               ))}
             </div>
@@ -1315,11 +1427,13 @@ export function ContactsPanel({
             emptyText={t('noFriendRequests')}
           >
             <div className="cp-cards-grid">
-              {filteredRequests.map((request) => (
+              {filteredRequests.map((request) => {
+                const requestDisplayName = getPrimaryContactName(request)
+                return (
                 <article className="cp-card" key={request.id}>
                   <div className="cp-card-main">
                     <div
-                      aria-label={`${t('profileBtn')}: ${request.fullName}`}
+                      aria-label={`${t('profileBtn')}: ${requestDisplayName}`}
                       className="cp-card-avatar-wrap"
                       onClick={() => openContactProfile(request)}
                       onKeyDown={(e) => {
@@ -1332,7 +1446,7 @@ export function ContactsPanel({
                       tabIndex={0}
                       title={t('profileBtn')}
                     >
-                      <AvatarFallback name={request.fullName} src={request.avatarUrl} />
+                      <AvatarFallback name={requestDisplayName} src={request.avatarUrl} />
                     </div>
                     <div className="cp-card-info">
                       <div className="cp-card-title-row">
@@ -1347,9 +1461,9 @@ export function ContactsPanel({
                           }}
                           role="button"
                           tabIndex={0}
-                          title={request.fullName}
+                          title={requestDisplayName}
                         >
-                          {request.fullName}
+                          {requestDisplayName}
                         </strong>
                         <span className="cp-card-badge">{getGenderLabel(request.gender, t)}</span>
                       </div>
@@ -1357,7 +1471,7 @@ export function ContactsPanel({
                         mutualCount={request.mutualCount}
                         mutualPreviews={request.mutualPreviews}
                         targetUserId={request.id}
-                        targetName={request.fullName}
+                        targetName={requestDisplayName}
                         onOpenModal={openMutualModal}
                       />
                       <small className="cp-card-bio" title={request.address || t('addressEmptyCompact')}>
@@ -1387,7 +1501,8 @@ export function ContactsPanel({
                     </button>
                   </div>
                 </article>
-              ))}
+                )
+              })}
             </div>
           </ContactSection>
         )}
@@ -1413,9 +1528,10 @@ export function ContactsPanel({
                   onOpenMutualModal={openMutualModal}
                   action={
                     <button
-                      className="cp-btn cp-btn--ghost cp-btn--sm"
+                      className="cp-btn cp-btn--danger cp-btn--sm"
                       disabled={busyId === reqUser.id}
                       onClick={() => handleCancelOutgoingRequest(reqUser)}
+                      title={t('statusCancelReq')}
                       type="button"
                     >
                       <X size={14} />
@@ -1449,9 +1565,10 @@ export function ContactsPanel({
                   onOpenMutualModal={openMutualModal}
                   action={
                     <button
-                      className={`cp-btn cp-btn--sm ${user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' ? 'cp-btn--ghost' : 'cp-btn--primary'}`}
+                      className={`cp-btn cp-btn--sm ${user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' ? 'cp-btn--danger' : 'cp-btn--primary'}`}
                       disabled={busyId === user.id || user.friendshipStatus === 'accepted'}
                       onClick={() => handleSendRequest(user)}
+                      title={getActionLabel(user, t)}
                       type="button"
                     >
                       {user.friendshipStatus === 'pending' && user.requestDirection === 'outgoing' ? <X size={14} /> : <UserPlus size={14} />}
@@ -1476,15 +1593,17 @@ export function ContactsPanel({
               emptyText={t('noBlockedUsers', { defaultValue: 'Bạn chưa chặn người dùng nào.' })}
             >
               <div className="cp-cards-grid">
-                {filteredBlockedUsers.map((blocked) => (
+                {filteredBlockedUsers.map((blocked) => {
+                  const blockedName = getPrimaryContactName(blocked)
+                  return (
                   <article className="cp-card" key={blocked.id}>
                     <div className="cp-card-main">
                       <div className="cp-card-avatar-wrap">
-                        <AvatarFallback name={blocked.fullName} src={blocked.avatarUrl} />
+                        <AvatarFallback name={blockedName} src={blocked.avatarUrl} />
                       </div>
                       <div className="cp-card-info">
                         <div className="cp-card-title-row">
-                          <strong className="cp-card-name">{blocked.displayName || blocked.fullName}</strong>
+                          <strong className="cp-card-name">{blockedName}</strong>
                         </div>
                         {blocked.handle && <small className="cp-card-bio">@{blocked.handle}</small>}
                       </div>
@@ -1501,7 +1620,8 @@ export function ContactsPanel({
                       </button>
                     </div>
                   </article>
-                ))}
+                  )
+                })}
               </div>
             </ContactSection>
 
@@ -1514,15 +1634,17 @@ export function ContactsPanel({
                 emptyText={t('noRestrictedAcc', { defaultValue: 'Không có tài khoản bị hạn chế.' })}
               >
                 <div className="cp-cards-grid">
-                  {filteredRestrictedUsers.map((restricted) => (
+                  {filteredRestrictedUsers.map((restricted) => {
+                    const restrictedName = getContactDisplayTitle(restricted)
+                    return (
                     <article className="cp-card" key={restricted.id}>
                       <div className="cp-card-main">
                         <div className="cp-card-avatar-wrap">
-                          <AvatarFallback name={restricted.fullName} src={restricted.avatarUrl} />
+                          <AvatarFallback name={restrictedName} src={restricted.avatarUrl} />
                         </div>
                         <div className="cp-card-info">
                           <div className="cp-card-title-row">
-                            <strong className="cp-card-name">{restricted.nickname || restricted.fullName}</strong>
+                            <strong className="cp-card-name">{restrictedName}</strong>
                           </div>
                           {restricted.handle && <small className="cp-card-bio">@{restricted.handle}</small>}
                         </div>
@@ -1540,7 +1662,8 @@ export function ContactsPanel({
                         </button>
                       </div>
                     </article>
-                  ))}
+                    )
+                  })}
                 </div>
               </ContactSection>
             )}

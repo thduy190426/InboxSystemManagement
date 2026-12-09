@@ -146,7 +146,7 @@ export function ProfileHeader({
     } else if (friendshipStatus === 'pending') {
       icon = <UserX size={15} />
       label = t('friendCancel', { defaultValue: 'Hủy lời mời' })
-      btnClass = 'profile-btn profile-btn--ghost'
+      btnClass = 'profile-btn profile-btn--danger'
     }
 
     return (
@@ -172,7 +172,12 @@ export function ProfileHeader({
               name={displayName}
               src={user.avatarUrl}
             />
-            <span className={`profile-presence-indicator cp-presence--${presence}`} />
+            {presence !== 'offline' && (
+              <span
+                aria-label={presence}
+                className={`profile-presence-indicator cp-presence--${presence}`}
+              />
+            )}
             {isOwnProfile && (
               <>
                 <input

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { CSSProperties, ChangeEvent } from 'react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Lock, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, Pin, Plus, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Lock, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, MoreHorizontal, Pin, Plus, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
 import { globalSearch, type GlobalSearchResponse } from '../../services/api/searchApi'
 import type { ContactUser, Conversation, Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -156,6 +156,28 @@ export function InboxPanel({
   const [isStoryCreatorClosing, setIsStoryCreatorClosing] = useState(false)
   const [viewingStoryGroup, setViewingStoryGroup] = useState<UserStoryGroup | null>(null)
   const [isStoryViewerClosing, setIsStoryViewerClosing] = useState(false)
+  const [isMoreFiltersOpen, setIsMoreFiltersOpen] = useState(false)
+  const quickFiltersRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!isMoreFiltersOpen) return undefined
+    const handlePointerDown = (event: MouseEvent) => {
+      if (quickFiltersRef.current && !quickFiltersRef.current.contains(event.target as Node)) {
+        setIsMoreFiltersOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMoreFiltersOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isMoreFiltersOpen])
 
   function handleCloseStoryViewer() {
     setIsStoryViewerClosing(true)
@@ -518,6 +540,7 @@ export function InboxPanel({
         <span className={`friend-presence-dot ${conversation.presence}`} />
         <OnlineDurationBadge
           compact
+          lastSeenAt={conversation.lastSeenAt}
           onlineSince={conversation.onlineSince}
           status={conversation.status}
           presence={conversation.presence}
@@ -783,67 +806,132 @@ export function InboxPanel({
         </div>
       ) : null}
 
-      <div className="quick-filters" aria-label={t('quickFiltersLabel')}>
-        <button
-          className={activeFilter === 'all' ? 'is-active' : ''}
-          onClick={() => onFilterChange('all')}
-          type="button"
-          title={t('filterAll')}
-          aria-label={t('filterAll')}
-        >
-          <Inbox size={18} />
-        </button>
-        <button
-          className={activeFilter === 'unread' ? 'is-active' : ''}
-          onClick={() => onFilterChange('unread')}
-          type="button"
-          title={t('filterUnread')}
-          aria-label={t('filterUnread')}
-        >
-          <MessageCircle size={18} />
-          {filterBadgeCounts.unread > 0 ? (
-            <span className="quick-filter-badge">{filterBadgeCounts.unread > 99 ? '99+' : filterBadgeCounts.unread}</span>
-          ) : null}
-        </button>
-        <button
-          className={activeFilter === 'requests' ? 'is-active' : ''}
-          onClick={() => onFilterChange('requests')}
-          type="button"
-          title={t('filterWait')}
-          aria-label={t('filterWait')}
-        >
-          <MessageSquare size={18} />
-          {filterBadgeCounts.requests > 0 ? (
-            <span className="quick-filter-badge">{filterBadgeCounts.requests > 99 ? '99+' : filterBadgeCounts.requests}</span>
-          ) : null}
-        </button>
-        <button
-          className={activeFilter === 'group' ? 'is-active' : ''}
-          onClick={() => onFilterChange('group')}
-          type="button"
-          title={t('filterGroup')}
-          aria-label={t('filterGroup')}
-        >
-          <Users size={18} />
-        </button>
-        <button
-          className={activeFilter === 'secret' ? 'is-active' : ''}
-          onClick={() => onFilterChange('secret')}
-          type="button"
-          title={t('filterSecret', { defaultValue: 'Hội thoại bí mật' })}
-          aria-label={t('filterSecret', { defaultValue: 'Hội thoại bí mật' })}
-        >
-          <Lock size={18} />
-        </button>
-        <button
-          className={activeFilter === 'archived' ? 'is-active' : ''}
-          onClick={() => onFilterChange('archived')}
-          type="button"
-          title={t('filterArchived')}
-          aria-label={t('filterArchived')}
-        >
-          <Archive size={18} />
-        </button>
+      <div className="quick-filters-wrap" ref={quickFiltersRef}>
+        <div className="quick-filters" aria-label={t('quickFiltersLabel')}>
+          <button
+            className={activeFilter === 'all' ? 'is-active' : ''}
+            onClick={() => {
+              setIsMoreFiltersOpen(false)
+              onFilterChange('all')
+            }}
+            type="button"
+            title={t('filterAll')}
+            aria-label={t('filterAll')}
+          >
+            <Inbox size={18} />
+          </button>
+          <button
+            className={activeFilter === 'unread' ? 'is-active' : ''}
+            onClick={() => {
+              setIsMoreFiltersOpen(false)
+              onFilterChange('unread')
+            }}
+            type="button"
+            title={t('filterUnread')}
+            aria-label={t('filterUnread')}
+          >
+            <MessageCircle size={18} />
+            {filterBadgeCounts.unread > 0 ? (
+              <span className="quick-filter-badge">{filterBadgeCounts.unread > 99 ? '99+' : filterBadgeCounts.unread}</span>
+            ) : null}
+          </button>
+          <button
+            className={activeFilter === 'group' ? 'is-active' : ''}
+            onClick={() => {
+              setIsMoreFiltersOpen(false)
+              onFilterChange('group')
+            }}
+            type="button"
+            title={t('filterGroup')}
+            aria-label={t('filterGroup')}
+          >
+            <Users size={18} />
+          </button>
+          <button
+            aria-expanded={isMoreFiltersOpen}
+            aria-haspopup="menu"
+            className={
+              activeFilter === 'requests' || activeFilter === 'secret' || activeFilter === 'archived' || isMoreFiltersOpen
+                ? 'is-active'
+                : ''
+            }
+            onClick={() => setIsMoreFiltersOpen((prev) => !prev)}
+            type="button"
+            title={
+              activeFilter === 'requests'
+                ? t('filterWait')
+                : activeFilter === 'secret'
+                  ? t('filterSecret', { defaultValue: 'Hội thoại bí mật' })
+                  : activeFilter === 'archived'
+                    ? t('filterArchived')
+                    : t('moreFilters', { defaultValue: 'Bộ lọc khác' })
+            }
+            aria-label={t('moreFilters', { defaultValue: 'Bộ lọc khác' })}
+          >
+            {activeFilter === 'requests' ? (
+              <MessageSquare size={18} />
+            ) : activeFilter === 'secret' ? (
+              <Lock size={18} />
+            ) : activeFilter === 'archived' ? (
+              <Archive size={18} />
+            ) : (
+              <MoreHorizontal size={18} />
+            )}
+            {filterBadgeCounts.requests > 0 ? (
+              <span className="quick-filter-badge">{filterBadgeCounts.requests > 99 ? '99+' : filterBadgeCounts.requests}</span>
+            ) : null}
+          </button>
+        </div>
+
+        {isMoreFiltersOpen ? (
+          <div className="quick-filters-menu" role="menu">
+            <button
+              className={`quick-filters-menu-item${activeFilter === 'requests' ? ' is-active' : ''}`}
+              onClick={() => {
+                setIsMoreFiltersOpen(false)
+                onFilterChange('requests')
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <MessageSquare size={15} />
+              <span className="quick-filters-menu-label">{t('filterWait')}</span>
+              {filterBadgeCounts.requests > 0 ? (
+                <span className="quick-filters-menu-badge">
+                  {filterBadgeCounts.requests > 99 ? '99+' : filterBadgeCounts.requests}
+                </span>
+              ) : activeFilter === 'requests' ? (
+                <Check size={14} className="quick-filters-menu-check" />
+              ) : null}
+            </button>
+            <button
+              className={`quick-filters-menu-item${activeFilter === 'secret' ? ' is-active' : ''}`}
+              onClick={() => {
+                setIsMoreFiltersOpen(false)
+                onFilterChange('secret')
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <Lock size={15} />
+              <span className="quick-filters-menu-label">{t('filterSecret', { defaultValue: 'Hội thoại bí mật' })}</span>
+              {activeFilter === 'secret' ? <Check size={14} className="quick-filters-menu-check" /> : null}
+            </button>
+            <button
+              className={`quick-filters-menu-item${activeFilter === 'archived' ? ' is-active' : ''}`}
+              onClick={() => {
+                setIsMoreFiltersOpen(false)
+                onFilterChange('archived')
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <Archive size={15} />
+              <span className="quick-filters-menu-label">{t('filterArchived')}</span>
+              {activeFilter === 'archived' ? <Check size={14} className="quick-filters-menu-check" /> : null}
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="conversation-list" data-tour="inbox-conversation-list" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -896,6 +984,7 @@ export function InboxPanel({
                     <span className={`presence-dot ${conversation.presence}`} />
                     <OnlineDurationBadge
                       compact
+                      lastSeenAt={conversation.lastSeenAt}
                       onlineSince={conversation.onlineSince}
                       status={conversation.status}
                       presence={conversation.presence}
@@ -951,7 +1040,7 @@ export function InboxPanel({
             )}
           />
         ) : (
-          <div className="empty-state">
+          <div key={activeFilter} className="empty-state ui-tab-pane-enter">
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
               <MessageSquareOff size={32} strokeWidth={1.5} />
               <span>{t('noMatchingConv')}</span>

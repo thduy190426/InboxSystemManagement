@@ -67,7 +67,7 @@ export function FollowersTab({
       </div>
 
       {activeList.length === 0 ? (
-        <div className="empty-tab-state">
+        <div key={subTab} className="empty-tab-state ui-tab-pane-enter">
           <p>
             {subTab === 'followers'
               ? t('noFollowersYet', { defaultValue: 'Chưa có người theo dõi nào.' })
@@ -75,8 +75,10 @@ export function FollowersTab({
           </p>
         </div>
       ) : (
-        <div className="friends-grid-layout">
-          {activeList.map((item) => (
+        <div key={subTab} className="friends-grid-layout ui-tab-pane-enter">
+          {activeList.map((item) => {
+            const itemDisplayName = item.displayName || item.fullName
+            return (
             <div className="friend-profile-card" key={item.id}>
               <div
                 className="friend-card-left"
@@ -86,13 +88,13 @@ export function FollowersTab({
                 <div className="friend-card-avatar-wrap">
                   <AvatarFallback
                     className="friend-card-avatar"
-                    name={item.fullName}
+                    name={itemDisplayName}
                     src={item.avatarUrl}
                   />
                   <span className={`cp-presence-dot cp-presence--${item.presence || 'offline'}`} />
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div className="friend-card-name">{item.fullName}</div>
+                  <div className="friend-card-name">{itemDisplayName}</div>
                   <div className="friend-card-sub">
                     {item.handle ? `@${item.handle}` : null}
                   </div>
@@ -134,7 +136,8 @@ export function FollowersTab({
                 )}
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

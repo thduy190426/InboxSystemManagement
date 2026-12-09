@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { FilterX, Lock, MessageSquare, RotateCcw, ShieldAlert, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import { fetchPublicProfile } from '../../services/api/userApi'
 import type { ContactUser } from '../../types'
@@ -257,11 +258,18 @@ export function ChatApp(props: ChatAppProps) {
         return (
           <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
             {renderNavRail()}
-            <section className="loading-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', justifyContent: 'center' }}>
-              <p>Bạn không có quyền truy cập khu vực quản trị.</p>
-              <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('chat')}>
-                Quay lại hội thoại
-              </button>
+            <section className="loading-panel">
+              <div className="empty-chat-card">
+                <div className="empty-chat-icon" aria-hidden="true">
+                  <ShieldAlert size={24} />
+                </div>
+                <p className="empty-chat-desc">{ctrl.t('adminAccessDenied')}</p>
+                <div className="empty-chat-actions">
+                  <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('chat')}>
+                    {ctrl.t('backToConversations')}
+                  </button>
+                </div>
+              </div>
             </section>
           </main>
         )
@@ -321,21 +329,95 @@ export function ChatApp(props: ChatAppProps) {
     }
 
     if (!ctrl.activeConversation) {
+      const hasFilterOrQuery = ctrl.conversationFilter !== 'all' || ctrl.query.trim().length > 0
+      const isEmptyFiltered =
+        !ctrl.pageErrorMessage &&
+        ctrl.filteredConversations.length === 0 &&
+        (ctrl.conversations.length > 0 || hasFilterOrQuery)
+      const isAccountEmpty = !ctrl.pageErrorMessage && !isEmptyFiltered && ctrl.conversations.length === 0
+
       return (
         <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
           {renderNavRail()}
           {renderInboxPanel()}
-          <section className="loading-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', justifyContent: 'center' }}>
-            <p>{ctrl.pageErrorMessage || ctrl.t('noConversations')}</p>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button type="button" className="primary-btn" onClick={() => ctrl.handleChangeView('contacts')}>
-                Mở danh bạ
-              </button>
+          <section className="loading-panel ui-view-enter">
+            <div
+              key={`${ctrl.conversationFilter}-${ctrl.conversations.length}-${Boolean(ctrl.pageErrorMessage)}`}
+              className="empty-chat-card ui-tab-pane-enter"
+            >
+              <div className="empty-chat-icon" aria-hidden="true">
+                {ctrl.pageErrorMessage ? (
+                  <ShieldAlert size={24} />
+                ) : isEmptyFiltered && ctrl.conversationFilter === 'secret' ? (
+                  <Lock size={24} />
+                ) : isEmptyFiltered ? (
+                  <FilterX size={24} />
+                ) : (
+                  <MessageSquare size={24} />
+                )}
+              </div>
+
               {ctrl.pageErrorMessage ? (
-                <button type="button" className="secondary-btn" onClick={() => window.location.reload()}>
-                  Thử lại
+                <p className="empty-chat-desc">{ctrl.pageErrorMessage}</p>
+              ) : isEmptyFiltered ? (
+                <>
+                  <h2 className="empty-chat-title">{ctrl.t('noFilteredConversationsTitle')}</h2>
+                  <p className="empty-chat-desc">{ctrl.t('noFilteredConversationsDesc')}</p>
+                </>
+              ) : isAccountEmpty ? (
+                <>
+                  <h2 className="empty-chat-title">{ctrl.t('noConversationsTitle')}</h2>
+                  <p className="empty-chat-desc">{ctrl.t('noConversations')}</p>
+                </>
+              ) : (
+                <p className="empty-chat-desc">{ctrl.t('selectConversationPrompt')}</p>
+              )}
+
+              <div className="empty-chat-actions">
+                {ctrl.pageErrorMessage ? (
+                  <button type="button" className="primary-btn" onClick={() => window.location.reload()}>
+                    <RotateCcw size={16} />
+                    <span>{ctrl.t('retryAction')}</span>
+                  </button>
+                ) : null}
+
+                {isEmptyFiltered && ctrl.conversations.length > 0 ? (
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={() => {
+                      ctrl.setConversationFilter('all')
+                      ctrl.setQuery('')
+                    }}
+                  >
+                    <FilterX size={16} />
+                    <span>{ctrl.t('showAllConversations')}</span>
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  className={ctrl.pageErrorMessage || (isEmptyFiltered && ctrl.conversations.length > 0) ? 'secondary-btn' : 'primary-btn'}
+                  onClick={() => ctrl.handleChangeView('contacts')}
+                >
+                  <Users size={16} />
+                  <span>{ctrl.t('openContacts')}</span>
                 </button>
-              ) : null}
+
+                {isEmptyFiltered && ctrl.conversations.length === 0 ? (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => {
+                      ctrl.setConversationFilter('all')
+                      ctrl.setQuery('')
+                    }}
+                  >
+                    <FilterX size={16} />
+                    <span>{ctrl.t('showAllConversations')}</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
           </section>
         </main>

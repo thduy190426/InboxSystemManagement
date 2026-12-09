@@ -1,4 +1,4 @@
-import type { ChangeEvent, FormEvent } from 'react'
+import type { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import {
   Image as ImageIcon,
@@ -14,6 +14,7 @@ import {
   Edit3,
   Check,
   Film,
+  ChevronDown,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -43,6 +44,127 @@ type PendingMediaItem = {
   file: File
   previewUrl: string
   isVideo: boolean
+}
+
+type PrivacyOption = {
+  value: PostPrivacy
+  label: string
+  icon: typeof Globe
+}
+
+function PostPrivacySelect({
+  value,
+  onChange,
+  disabled = false,
+  ariaLabel,
+}: {
+  value: PostPrivacy
+  onChange: (value: PostPrivacy) => void
+  disabled?: boolean
+  ariaLabel: string
+}) {
+  const { t } = useTranslation('profile')
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  const options: PrivacyOption[] = [
+    { value: 'public', label: t('privacyPublic', { defaultValue: 'Công khai' }), icon: Globe },
+    { value: 'friends', label: t('privacyFriends', { defaultValue: 'Bạn bè' }), icon: Users },
+    { value: 'only_me', label: t('privacyOnlyMe', { defaultValue: 'Chỉ mình tôi' }), icon: Lock },
+  ]
+
+  const currentIndex = Math.max(
+    0,
+    options.findIndex((item) => item.value === value),
+  )
+  const selected = options[currentIndex] ?? options[0]
+  const SelectedIcon = selected.icon
+
+  useEffect(() => {
+    if (!open) return undefined
+    const handlePointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        setOpen(true)
+        return
+      }
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = (currentIndex + delta + options.length) % options.length
+      onChange(options[nextIndex].value)
+    }
+  }
+
+  return (
+    <div className="composer-privacy-picker" ref={rootRef}>
+      <button
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={ariaLabel}
+        className={`composer-privacy-select composer-privacy-trigger${open ? ' is-open' : ''}`}
+        disabled={disabled}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={handleTriggerKeyDown}
+        ref={triggerRef}
+        type="button"
+      >
+        <SelectedIcon size={14} />
+        <span>{selected.label}</span>
+        <ChevronDown
+          size={14}
+          className={`composer-privacy-chevron${open ? ' is-rotated' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <div aria-label={ariaLabel} className="composer-privacy-menu" role="listbox">
+          {options.map((option) => {
+            const OptionIcon = option.icon
+            const isSelected = option.value === selected.value
+            return (
+              <button
+                aria-selected={isSelected}
+                className={`composer-privacy-option${isSelected ? ' is-selected' : ''}`}
+                key={option.value}
+                onClick={() => {
+                  onChange(option.value)
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                }}
+                role="option"
+                type="button"
+              >
+                <OptionIcon size={14} />
+                <span className="composer-privacy-option-label">{option.label}</span>
+                {isSelected && <Check size={14} className="composer-privacy-check" />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }
 
 type TimelineTabProps = {
@@ -465,16 +587,12 @@ export function TimelineTab({
                 </span>
               </button>
 
-              <select
-                aria-label={t('privacyPublic', { defaultValue: 'Quyền riêng tư bài viết' })}
-                className="composer-privacy-select"
-                onChange={(e) => setPrivacy(e.target.value as PostPrivacy)}
+              <PostPrivacySelect
+                ariaLabel={t('privacyLabel', { defaultValue: 'Quyền riêng tư:' })}
+                disabled={isSubmitting}
+                onChange={setPrivacy}
                 value={privacy}
-              >
-                <option value="public">{t('privacyPublic', { defaultValue: 'Công khai' })}</option>
-                <option value="friends">{t('privacyFriends', { defaultValue: 'Bạn bè' })}</option>
-                <option value="only_me">{t('privacyOnlyMe', { defaultValue: 'Chỉ mình tôi' })}</option>
-              </select>
+              />
             </div>
 
             <button
@@ -611,15 +729,12 @@ export function TimelineTab({
                     )}
 
                     <div className="inline-editor-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px' }}>
-                      <select
-                        className="composer-privacy-select"
-                        onChange={(e) => setEditPrivacy(e.target.value as PostPrivacy)}
+                      <PostPrivacySelect
+                        ariaLabel={t('privacyLabel', { defaultValue: 'Quyền riêng tư:' })}
+                        disabled={isUpdatingPost}
+                        onChange={setEditPrivacy}
                         value={editPrivacy}
-                      >
-                        <option value="public">{t('privacyPublic', { defaultValue: 'Công khai' })}</option>
-                        <option value="friends">{t('privacyFriends', { defaultValue: 'Bạn bè' })}</option>
-                        <option value="only_me">{t('privacyOnlyMe', { defaultValue: 'Chỉ mình tôi' })}</option>
-                      </select>
+                      />
 
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button

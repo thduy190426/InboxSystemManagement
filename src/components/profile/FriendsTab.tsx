@@ -43,6 +43,7 @@ export function FriendsTab({
       <div className="friends-grid-layout">
         {friends.map((friend) => {
           const presence = friend.presence || 'offline'
+          const friendDisplayName = friend.displayName || friend.fullName
           return (
             <div className="friend-profile-card" key={friend.id}>
               <div
@@ -53,13 +54,13 @@ export function FriendsTab({
                 <div className="friend-card-avatar-wrap">
                   <AvatarFallback
                     className="friend-card-avatar"
-                    name={friend.fullName}
+                    name={friendDisplayName}
                     src={friend.avatarUrl}
                   />
                   <span className={`cp-presence-dot cp-presence--${presence}`} />
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div className="friend-card-name">{friend.fullName}</div>
+                  <div className="friend-card-name">{friendDisplayName}</div>
                   <div className="friend-card-sub">
                     {friend.handle ? `@${friend.handle}` : null}
                     {friend.mutualCount
