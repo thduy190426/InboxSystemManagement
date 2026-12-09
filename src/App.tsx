@@ -4,10 +4,14 @@ import { GlobalLoader } from './components/ui/AppSkeleton'
 const ChatApp = lazy(() => import('./components/views/ChatApp').then(m => ({ default: m.ChatApp })))
 const LoginPage = lazy(() => import('./pages/auth/LoginPage').then(m => ({ default: m.LoginPage })))
 const NotFoundPage = lazy(() => import('./pages/errors/NotFoundPage').then(m => ({ default: m.NotFoundPage })))
+const MaintenancePage = lazy(() => import('./pages/errors/MaintenancePage').then(m => ({ default: m.MaintenancePage })))
+const OfflineFallbackPage = lazy(() => import('./pages/errors/OfflineFallbackPage').then(m => ({ default: m.OfflineFallbackPage })))
+const HelpSupportPage = lazy(() => import('./pages/legal/HelpSupportPage').then(m => ({ default: m.HelpSupportPage })))
 const PrivacyPolicyPage = lazy(() => import('./pages/legal/PrivacyPolicyPage').then(m => ({ default: m.PrivacyPolicyPage })))
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage').then(m => ({ default: m.RegisterPage })))
 const TermsPage = lazy(() => import('./pages/legal/TermsPage').then(m => ({ default: m.TermsPage })))
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage').then(m => ({ default: m.ForgotPasswordPage })))
+const GroupJoinLandingPage = lazy(() => import('./pages/auth/GroupJoinLandingPage').then(m => ({ default: m.GroupJoinLandingPage })))
 const VerifyAccountPage = lazy(() => import('./pages/auth/VerifyAccountPage').then(m => ({ default: m.VerifyAccountPage })))
 import type { RegisterErrors } from './pages/auth/RegisterPage'
 
@@ -339,7 +343,7 @@ export function App() {
 
   useEffect(() => {
     function handleLocationChange() {
-      setRouteKey(`${window.location.pathname}${window.location.hash}`)
+      setRouteKey(`${window.location.pathname}${window.location.search}${window.location.hash}`)
       setIsRouteKnown(isKnownRoute())
 
       if (!isAuthenticated) {
@@ -363,13 +367,7 @@ export function App() {
   }, [isAuthenticated, isRouteKnown])
 
   useEffect(() => {
-    if (isRouteKnown && !isAuthenticated && isAppRoute()) {
-      const joinToken = extractGroupJoinToken(window.location)
-      if (joinToken) {
-        try {
-          sessionStorage.setItem(PENDING_GROUP_JOIN_TOKEN_KEY, joinToken)
-        } catch {}
-      }
+    if (isRouteKnown && !isAuthenticated && isAppRoute() && !extractGroupJoinToken(window.location)) {
       window.history.replaceState(null, '', toAuthPath('login'))
       setIsRouteKnown(true)
       setAuthScreen('login')
@@ -438,7 +436,17 @@ export function App() {
     storeAuthSession(response, rememberLogin)
     setCurrentUser(response.user)
 
-    if (isAppRoute()) {
+    let pendingJoinToken: string | null = null
+    try {
+      pendingJoinToken = sessionStorage.getItem(PENDING_GROUP_JOIN_TOKEN_KEY)
+      if (pendingJoinToken) {
+        sessionStorage.removeItem(PENDING_GROUP_JOIN_TOKEN_KEY)
+      }
+    } catch {}
+
+    if (pendingJoinToken) {
+      window.history.replaceState(null, '', `/join/${encodeURIComponent(pendingJoinToken)}`)
+    } else if (isAppRoute()) {
       window.history.replaceState(null, '', toAppPath(readAppRouteFromLocation()))
     } else {
       window.history.replaceState(null, '', toAppPath({ view: 'chat' }))
@@ -842,31 +850,72 @@ export function App() {
       return <PrivacyPolicyPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
     }
 
+    if (
+      window.location.pathname === '/help' ||
+      window.location.pathname === '/support' ||
+      legacyHash === 'help' ||
+      legacyHash === 'support'
+    ) {
+      return (
+        <HelpSupportPage
+          isAuthenticated={isAuthenticated}
+          currentUser={currentUser}
+          onNavigate={navigateSpaPath}
+        />
+      )
+    }
+
+    if (window.location.pathname === '/offline' || legacyHash === 'offline') {
+      return (
+        <OfflineFallbackPage
+          isAuthenticated={isAuthenticated}
+          onGoBack={handleGoBackFromNotFound}
+        />
+      )
+    }
+
+    const joinToken = extractGroupJoinToken(window.location)
+    if (joinToken) {
+      return (
+        <GroupJoinLandingPage
+          token={joinToken}
+          isAuthenticated={isAuthenticated}
+          onRequireLogin={(tokenToSave) => {
+            try {
+              sessionStorage.setItem(PENDING_GROUP_JOIN_TOKEN_KEY, tokenToSave)
+            } catch {}
+            navigateAuth('login')
+          }}
+          onRequireRegister={(tokenToSave) => {
+            try {
+              sessionStorage.setItem(PENDING_GROUP_JOIN_TOKEN_KEY, tokenToSave)
+            } catch {}
+            navigateAuth('register')
+          }}
+          onOpenConversation={(conversationId) => {
+            navigateSpaPath(toAppPath({ view: 'chat', conversationId }))
+          }}
+          onBackToApp={() => {
+            if (isAuthenticated) {
+              navigateSpaPath(toAppPath({ view: 'chat' }))
+            } else {
+              navigateAuth('login')
+            }
+          }}
+          pushToast={pushToast}
+        />
+      )
+    }
+
     if (isAuthenticated) {
       const isPrivilegedAdmin = currentUser?.role === 'admin' || currentUser?.role === 'owner'
       if (systemStatus.maintenanceMode && !isPrivilegedAdmin) {
         return (
-          <main className="auth-shell" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: '24px' }}>
-            <section className="auth-card" style={{ maxWidth: '480px', textAlign: 'center', padding: '32px' }}>
-              <span className="section-kicker" style={{ display: 'inline-block', marginBottom: '8px' }}>
-                {t('app.maintenanceBadge', { defaultValue: 'BẢO TRÌ HỆ THỐNG' })}
-              </span>
-              <h1 style={{ margin: '0 0 12px', fontSize: '24px' }}>
-                {t('app.maintenanceTitle', { defaultValue: 'Hệ thống đang tạm bảo trì' })}
-              </h1>
-              <p className="auth-maintenance-desc">
-                {maintenanceMessage || t('app.maintenanceDesc', { defaultValue: 'Chúng tôi đang nâng cấp hệ thống để phục vụ tốt hơn. Chỉ Quản trị viên mới có thể truy cập trong thời gian này.' })}
-              </p>
-              <button
-                type="button"
-                className="auth-primary"
-                onClick={() => void handleLogout()}
-                style={{ width: '100%' }}
-              >
-                {t('app.logoutToSwitchAccount', { defaultValue: 'Đăng xuất / Đăng nhập tài khoản Quản trị' })}
-              </button>
-            </section>
-          </main>
+          <MaintenancePage
+            message={maintenanceMessage}
+            onLogoutToSwitchAccount={() => void handleLogout()}
+            onNavigateHelp={() => navigateSpaPath('/help')}
+          />
         )
       }
 

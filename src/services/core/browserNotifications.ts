@@ -111,8 +111,12 @@ export async function registerWebPushSubscription() {
     }
   }
 
+  const swUrl = import.meta.env.DEV ? '/dev-sw.js?dev-sw' : '/push-service-worker.js'
   const expectedKey = urlBase64ToUint8Array(config.publicKey)
-  const registration = await navigator.serviceWorker.register('/push-service-worker.js')
+  const registration = await navigator.serviceWorker.register(
+    swUrl,
+    import.meta.env.DEV ? { type: 'module' } : undefined,
+  )
   let subscription = await registration.pushManager.getSubscription()
 
   if (subscription) {
@@ -149,8 +153,9 @@ export async function unregisterWebPushSubscription(options?: { unsubscribeBrows
   }
 
   try {
+    const swUrl = import.meta.env.DEV ? '/dev-sw.js?dev-sw' : '/push-service-worker.js'
     const registration =
-      (await navigator.serviceWorker.getRegistration('/push-service-worker.js')) ||
+      (await navigator.serviceWorker.getRegistration(swUrl)) ||
       (await navigator.serviceWorker.getRegistration())
     const subscription = await registration?.pushManager.getSubscription()
     if (!subscription?.endpoint) {

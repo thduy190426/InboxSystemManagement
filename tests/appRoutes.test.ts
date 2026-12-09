@@ -19,10 +19,16 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(isAppRoute({ pathname: '/notifications', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/terms', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/privacy', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/help', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/support', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/offline', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/chat/123', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/join/invite-abc', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/profile/123', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/u/alex_nguyen', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/u', hash: '' }), false)
     assert.equal(isKnownRoute({ pathname: '/does-not-exist', hash: '' }), false)
-    assert.equal(isKnownRoute({ pathname: '/profile/extra-segment', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/profile/extra-segment/too-deep', hash: '' }), false)
   })
 
   it('extracts conversation IDs, auth screens, legacy hashes, and group join tokens', () => {
@@ -40,8 +46,18 @@ describe('frontend route helpers (appRoutes.ts)', () => {
       extractGroupJoinToken({ pathname: '/chat', search: '?join=queryToken99' }),
       'queryToken99',
     )
+    assert.deepEqual(readAppRouteFromLocation({ pathname: '/profile/42', hash: '' }), {
+      view: 'profile',
+      profileUserId: '42',
+    })
+    assert.deepEqual(readAppRouteFromLocation({ pathname: '/u/@alex_dev', hash: '' }), {
+      view: 'profile',
+      profileUserId: 'alex_dev',
+    })
     assert.equal(toAuthPath('verify-account'), '/verify-account')
     assert.equal(toAppPath({ view: 'chat', conversationId: '99' }), '/chat/99')
+    assert.equal(toAppPath({ view: 'profile', profileUserId: 'alex_dev' }), '/profile/alex_dev')
+    assert.equal(toAppPath({ view: 'profile' }), '/profile')
     assert.equal(toAppPath({ view: 'settings' }), '/settings')
   })
 })

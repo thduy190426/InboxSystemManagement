@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { ServerErrorPage } from '../../pages/errors/ServerErrorPage'
 
 type ErrorBoundaryProps = {
   children: ReactNode
@@ -39,57 +40,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       }
 
       return (
-        <div
-          role="alert"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: '240px',
-            padding: '24px',
-            textAlign: 'center',
-            gap: '12px',
-            color: 'var(--text, #e2e8f0)',
+        <ServerErrorPage
+          errorMessage={this.state.errorMessage}
+          onNavigateHelp={() => {
+            window.history.pushState(null, '', '/help')
+            window.dispatchEvent(new PopStateEvent('popstate'))
+            this.handleRetry()
           }}
-        >
-          <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700 }}>
-            Đã xảy ra sự cố hiển thị
-          </h2>
-          <p style={{ margin: 0, maxWidth: '420px', opacity: 0.8, fontSize: '0.9rem' }}>
-            {this.state.errorMessage}
-          </p>
-          <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
-            <button
-              type="button"
-              onClick={this.handleRetry}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '10px',
-                border: '1px solid var(--line, rgba(255,255,255,0.16))',
-                background: 'var(--surface, #1a1d24)',
-                color: 'inherit',
-                cursor: 'pointer',
-              }}
-            >
-              Thử lại
-            </button>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '10px',
-                border: 'none',
-                background: 'var(--primary, #0f9f8e)',
-                color: '#fff',
-                cursor: 'pointer',
-              }}
-            >
-              Tải lại trang
-            </button>
-          </div>
-        </div>
+          onReload={() => window.location.reload()}
+          onRetry={this.handleRetry}
+        />
       )
     }
 

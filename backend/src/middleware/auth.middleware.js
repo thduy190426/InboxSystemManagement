@@ -123,6 +123,55 @@ async function authenticate(request, response, next) {
   }
 }
 
+async function optionalAuthenticate(request, _response, next) {
+  try {
+    const authorization = request.get('authorization') || ''
+    const [scheme, token] = authorization.split(' ')
+    if (scheme !== 'Bearer' || !token) {
+      request.user = null
+      return next()
+    }
+
+    const hashedToken = hashToken(token)
+    if (sessionCache.has(hashedToken)) {
+      const cached = sessionCache.get(hashedToken)
+      if (Date.now() - cached.timestamp < CACHE_TTL) {
+        request.user = cached.user
+        return next()
+      }
+      sessionCache.delete(hashedToken)
+    }
+
+    await ensureUserProfileColumns()
+    const [rows] = await pool.execute(
+      `SELECT
+        users.id,
+        users.public_id,
+        users.full_name,
+        users.display_name,
+        users.email,
+        users.avatar_url,
+        users.role,
+        users.presence
+      FROM user_sessions
+      INNER JOIN users ON users.id = user_sessions.user_id
+      WHERE user_sessions.refresh_token_hash = ?
+        AND user_sessions.revoked_at IS NULL
+        AND user_sessions.expires_at > CURRENT_TIMESTAMP
+        AND users.is_active = 1
+        AND users.deleted_at IS NULL
+        AND users.deactivated_at IS NULL
+      LIMIT 1`,
+      [hashedToken],
+    )
+    request.user = rows[0] || null
+    next()
+  } catch {
+    request.user = null
+    next()
+  }
+}
+
 function requireAdmin(request, response, next) {
   if (!request.user) {
     return response.status(401).json({
@@ -141,6 +190,7 @@ function requireAdmin(request, response, next) {
 
 module.exports = {
   authenticate,
+  optionalAuthenticate,
   requireAdmin,
   invalidateTokenCache,
   invalidateUserSessionCache,

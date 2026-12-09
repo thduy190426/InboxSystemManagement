@@ -3,6 +3,15 @@ import type { AppView, AuthScreen } from '../../types'
 export type AppRoute = {
   view: AppView
   conversationId?: string
+  profileUserId?: string
+}
+
+function safeDecodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment).trim()
+  } catch {
+    return segment.trim()
+  }
 }
 
 type RouteLocation = Pick<Location, 'hash' | 'pathname'>
@@ -50,7 +59,13 @@ export function readAppRouteFromLocation(location: RouteLocation = window.locati
   }
 
   if (firstSegment === 'profile' || legacyHash === 'profile') {
-    return { view: 'profile' }
+    const profileUserId = secondSegment ? safeDecodeSegment(secondSegment).replace(/^@/, '') : undefined
+    return profileUserId ? { view: 'profile', profileUserId } : { view: 'profile' }
+  }
+
+  if (firstSegment === 'u' && secondSegment) {
+    const profileUserId = safeDecodeSegment(secondSegment).replace(/^@/, '')
+    return profileUserId ? { view: 'profile', profileUserId } : { view: 'profile' }
   }
 
   if (firstSegment === 'settings' || legacyHash === 'settings') {
@@ -112,7 +127,7 @@ export function extractGroupJoinToken(location: Pick<Location, 'pathname' | 'sea
 }
 
 export function isAppRoute(location: RouteLocation = window.location) {
-  const [firstSegment] = getPathSegments(location)
+  const [firstSegment, secondSegment] = getPathSegments(location)
   const legacyHash = getLegacyHash(location)
 
   return (
@@ -121,6 +136,7 @@ export function isAppRoute(location: RouteLocation = window.location) {
     firstSegment === 'contacts' ||
     firstSegment === 'notifications' ||
     firstSegment === 'profile' ||
+    (firstSegment === 'u' && Boolean(secondSegment)) ||
     firstSegment === 'settings' ||
     firstSegment === 'admin' ||
     legacyHash === 'chat' ||
@@ -147,10 +163,14 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     'contacts',
     'notifications',
     'profile',
+    'u',
     'settings',
     'admin',
     'terms',
     'privacy',
+    'help',
+    'support',
+    'offline',
   ]
   const knownLegacyHashes = [
     '',
@@ -167,6 +187,9 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     'admin',
     'terms',
     'privacy',
+    'help',
+    'support',
+    'offline',
   ]
 
   if (segments.length === 0) {
@@ -177,8 +200,12 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     return false
   }
 
-  if (firstSegment === 'chat' || firstSegment === 'join') {
+  if (firstSegment === 'chat' || firstSegment === 'join' || firstSegment === 'profile') {
     return segments.length <= 2
+  }
+
+  if (firstSegment === 'u') {
+    return segments.length === 2
   }
 
   return segments.length === 1
@@ -194,7 +221,9 @@ export function toAppPath(route: AppRoute) {
   }
 
   if (route.view === 'profile') {
-    return '/profile'
+    return route.profileUserId
+      ? `/profile/${encodeURIComponent(route.profileUserId)}`
+      : '/profile'
   }
 
   if (route.view === 'settings') {

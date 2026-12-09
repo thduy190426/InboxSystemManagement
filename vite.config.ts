@@ -10,6 +10,10 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'push-service-worker.js',
       injectRegister: 'auto',
+      devOptions: {
+        enabled: true,
+        type: 'module',
+      },
       injectManifest: {
         globIgnores: [
           '**/mediapipe-vendor*.js',

@@ -2,9 +2,17 @@ import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from
 import localforage from 'localforage'
 
 cleanupOutdatedCaches()
-precacheAndRoute(self.__WB_MANIFEST)
+const manifestEntries = self.__WB_MANIFEST || []
+if (Array.isArray(manifestEntries) && manifestEntries.length > 0) {
+  precacheAndRoute(manifestEntries)
+}
 
-const spaHandler = createHandlerBoundToURL('/index.html')
+const hasPrecachedIndex = manifestEntries.some((entry) =>
+  typeof entry === 'string'
+    ? entry === '/index.html' || entry === 'index.html'
+    : entry?.url === '/index.html' || entry?.url === 'index.html',
+)
+const spaHandler = hasPrecachedIndex ? createHandlerBoundToURL('/index.html') : null
 
 self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return
@@ -12,7 +20,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
   if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io') || url.pathname.startsWith('/uploads')) return
   event.respondWith(
-    fetch(event.request).catch(() => spaHandler({ event, request: event.request, url })),
+    fetch(event.request).catch(() => (spaHandler ? spaHandler({ event, request: event.request, url }) : Response.error())),
   )
 })
 
