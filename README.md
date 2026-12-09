@@ -53,7 +53,7 @@ The application follows a realtime-first model. REST APIs provide authenticated 
 - **Progressive Web App & Offline Sync:** app manifest, VitePWA InjectManifest service worker, offline SPA navigation fallback, per-user IndexedDB message queue synchronized via Web Locks and idempotent `client_message_id` deduplication, and hardened VAPID web push notifications.
 - **Automated Testing & CI/CD:** built-in `node --test` suites covering localization parity, frontend routing/URL extraction, auth/rate-limit middleware, validation, E2EE payloads, upload signatures, link-preview SSRF, push endpoints, and mutual friends, orchestrated via GitHub Actions.
 - **Internationalization:** English and Vietnamese language resources powered by `i18next` and `react-i18next`.
-- **Modern interface:** responsive chat workspace, resizable panels, dark/light themes, redesigned 404 & bilingual legal pages, smooth transitions, and domain-specific UI components.
+- **Modern interface:** responsive chat workspace, resizable panels, dark/light themes, redesigned `/404`, `/403`, `/500`, maintenance, and offline pages, bilingual `/terms`, `/privacy`, and `/help` support center, smooth navigation transitions, and domain-specific UI components.
 
 ---
 
@@ -109,7 +109,7 @@ Primary application flow:
 - Resizable and collapsible inbox sidebar.
 - One-to-one, **Secret Chat (E2EE)**, and group conversations with per-conversation draft/reply persistence and customizable chat theme bubble colors and backgrounds.
 - Signal-based End-to-End Encryption (`Secret Chat` via `POST /api/conversations/secret`): automatic key sync & one-time prekey replenishment (`GET /api/e2ee/keys/count`, `POST /api/e2ee/keys/prekeys`), serialized session ratchets, persistent per-user `localforage` plaintext cache (`e2eePlaintextCache`), 60-digit **Safety Number** verification (`SafetyNumberModal`), inline session reset on key mismatch, strict ciphertext validation without trimming, and full exclusion of secret threads from attachments, GIFs, stickers, location shares, polls, edits, forwards, link previews, admin reports, search, and Service Worker background sync.
-- Group creation and governance for owners and admins: invite links (`/chat?join=...` and `/join/:token` preserved across login), join request approval queue, `requireJoinApproval` and `onlyAdminsCanSend` toggles, searchable member list, multi-select Add Members, nicknames, leaving, and disbanding with instant Socket.IO room eviction.
+- Group creation and governance for owners, admins, and deputies: invite links (`/chat?join=...` and `/join/:token` preview landing via `GroupJoinLandingPage`), join request approval queue, `requireJoinApproval` and `onlyAdminsCanSend` switches, video-only group calling, three-tier role hierarchy (`Owner` > `Admin` > `Deputy`/`Phó nhóm` > `Member`, where owners/admins appoint or revoke deputies), spacious searchable `MembersModal` with focus-aware auto-hiding action menus, validation-gated `EditGroupModal` with i18n image picker, multi-select Add Members, nicknames, localized system message formatters (`systemMessageFormatters.ts`), leaving, and disbanding with instant Socket.IO room eviction.
 - Rich composer and media pipeline: text messages, SSRF-hardened link previews (`/api/link-preview` with pinned DNS lookups, full IPv4/IPv6 private-CIDR blocking, manual redirect validation, 5s bounded `512 KB` HTML parsing, `http:`/`https:` sanitization, smart URL extraction, and Light Mode contrast fixes), cursor-position emoji insertion, Jumbo Emoji (1–3 emoji messages), GIFs, stickers, drag-and-drop & `Ctrl+V` paste uploads, PDF/Office/ZIP/TXT/CSV documents, multi-file staging overlay with captions, aspect cropping (`1:1`, `4:3`, `16:9`), upload progress & cancellation, and protected view-once media.
 - Multi-image Gallery Lightbox with Prev/Next carousel, zoom controls, and keyboard shortcuts.
 - Seekable voice message player with live elapsed time, `1x / 1.5x / 2x` speed toggle, single active audio stream, and live camera preview when recording video messages.
@@ -136,14 +136,17 @@ Primary application flow:
 - Music selection, custom audio uploads, and animated playback indicators.
 - Emoji, location, hashtag, and mention stickers.
 - Poll, emoji slider, and countdown widgets.
-- Full-screen Story viewer with progress bars, pause, next/previous navigation, and reactions.
+- Full-screen Story viewer with GPU-composited 60fps `scaleX` progress bars, deterministic timer & completion fallback, cached-media detection, pause-on-hold, next/previous navigation, and reactions.
+- Hardened Story uploads (`storyUploadFilter.js` + `StoryCreatorModal.tsx`) normalizing compressed/extensionless blobs and `.jfif`/codec MIME aliases alongside magic-byte verification.
 - Viewer list and reaction breakdown for Story authors.
 - Audience controls for Public, Friends, Close Friends, and Only Me.
 - Story archive and profile highlights.
 
 ### Contacts and Social Graph
 
-- Directory tabs for **Friends**, **Requests**, **Sent**, **Suggestions**, and **Blocked & Restricted** accounts, consistent `displayName || fullName` presentation aligned with profile views, compact action rows (max 2 primary buttons + square `⋯` More Actions menu, red danger Cancel Request), live query filtering, and locale-aware alphabetical sorting (`A–Z` / `Z–A`).
+- Directory tabs for **Friends**, **Requests**, **Sent**, **Suggestions**, and **Blocked & Restricted** accounts, consistent `displayName || fullName` presentation aligned with profile views, compact action rows (max 2 primary buttons + square `⋯` More Actions menu, red danger Cancel Request), balanced QR action buttons (**Scan QR** & **My QR**), live query filtering, and locale-aware alphabetical sorting (`A–Z` / `Z–A`).
+- Personal **User QR Code** modal (`UserQrModal` backed by `qrcode` and `jsqr`) with PNG download, link copying, live camera scanning, and QR image upload lookup.
+- Strict admin visibility & access enforcement (`adminAccessPolicy.js`): non-friend `admin`/`owner` accounts are hidden from Contacts (`Suggestions`, `Requests`, `Blocked`, `Search`) and Global Search, while unauthorized access (`403`) is blocked across public profiles, timelines, followers/friends, stories/highlights, friend requests, and chat/group creation; existing accepted friends retain full access.
 - Global search across users (by name, email, or handle), contacts/nicknames, groups/direct conversations, and non-E2EE message history (respecting `cleared_at`, hidden messages, archives, and bidirectional blocks).
 - People You May Know suggestions (`/api/contacts/suggestions`) plus mutual friend counts and a searchable Mutual Friends modal (`/api/contacts/:userId/mutual-friends`).
 - Friend request creation, cancellation, acceptance, and rejection, with direct messaging and calling shortcuts for active contacts.
@@ -152,7 +155,8 @@ Primary application flow:
 
 ### User Profiles and Social Timeline
 
-- Public and personal profile views with shareable `?profile=<id>` deep-linking, cover photo + avatar management persisted across auth sessions and `/users/me` hydration (magic-byte validation, automatic old-media cleanup, animated GIF avatar support, and Light/Dark-themed `PostPrivacySelect` dropdowns).
+- Public and personal profile views with concise `/profile/:slug` deep-linking (`profileSlug.ts`), cover photo + avatar management persisted across auth sessions and `/users/me` hydration (magic-byte validation, automatic old-media cleanup, animated GIF avatar support, and Light/Dark-themed `PostPrivacySelect` dropdowns), and unified role badges (`Owner`, `Admin`, `User`).
+- Validation- and dirty-state-gated profile editing in `AboutTab` alongside graceful `403`/`404` profile state cards.
 - In-browser avatar cropper with zoom slider, 90-degree rotation, 512x512 downscaling, and PNG/WebP transparency preservation.
 - Display name, handle (with reserved-handle protection), phone, gender, address, birthday, bio, and custom personal status with emoji and expiration duration.
 - Granular profile privacy controls (`show_phone`, `show_address`, `show_gender`, `show_birth_date`, `show_bio`, `show_status_message`) and bidirectional block enforcement across profiles, search, and timeline feeds.
@@ -170,7 +174,7 @@ Primary application flow:
 - Granular privacy controls persisted and enforced across REST, Socket.IO, and UI: online activity (`show_activity_status` with 2-minute `last_seen_at` staleness and peer presence sync), typing indicators (`show_typing_indicator`), read receipts (`show_read_receipts`), phone number, birthday, address, gender, bio, and personal status.
 - Device media permissions (`allowCamera`, `allowMicrophone` via `devicePermissions.ts`) enforced in WebRTC audio/video calls, chat audio/video recordings, and Story camera viewfinder.
 - Product tour reset and replay.
-- Account deactivation (preserving `deactivation_reason`) and rate-limited permanent account deletion accepting `XOA TAI KHOAN` / `DELETE ACCOUNT` alongside `422 INVALID_CURRENT_PASSWORD` field validation.
+- Account deactivation (preserving `deactivation_reason`) and rate-limited permanent account deletion accepting `XOA TAI KHOAN` / `DELETE ACCOUNT` alongside `422 INVALID_CURRENT_PASSWORD` field validation, automatically hidden for privileged `admin`/`owner` accounts to prevent accidental self-lockout.
 
 ### Notifications and Web Push
 
@@ -196,9 +200,10 @@ Primary application flow:
 - Smart target waiting, compact-viewport drawer synchronization (`app:tour-inbox-drawer`), visible-dialog suppression so hidden modals or sheets never block auto-tours, cancellation tokens against async races, and WCAG AA contrast styling in both Light and Dark modes.
 - Persisted per-user completion state (`tutorialStore`) with Settings replay/reset and automatic cleanup across logout, account switching, and account deletion.
 
-### Legal, 404, and Production Delivery
+### Legal, Help, Error States, and Production Delivery
 
-- SPA-aware `/terms`, `/privacy`, and `/404` pages with Dark Mode contrast fixes, clipboard copy fallback on restricted origins, and bilingual coverage describing E2EE keys, 2FA, Web Push, IndexedDB offline storage, moderation, and third-party providers.
+- SPA-aware `/join/:token` group invite landing (`GroupJoinLandingPage`), public `/help` FAQ & support ticket center (`HelpSupportPage` backed by `POST /api/support/tickets`), `/terms`, and `/privacy` bilingual pages with Dark Mode contrast fixes and clipboard fallback.
+- Standardized error and system pages under `src/pages/errors/` (`NotFoundPage`, `ForbiddenPage`, `MaintenancePage`, `ServerErrorPage` integrated with `ErrorBoundary`, and `OfflineFallbackPage`).
 - Containerized deployment with non-root `nginxinc/nginx-unprivileged` serving gzip-compressed SPA bundles on port `8080`, `/api/`, `/socket.io/`, and `/uploads/` reverse proxying, immutable asset caching, `no-cache` rules on `index.html` and `push-service-worker.js`, and hardened `public/_headers` CSP (Google OAuth/reCAPTCHA, Facebook SDK, MediaPipe WASM, and `geolocation=(self)`).
 
 ---
@@ -217,7 +222,7 @@ Primary application flow:
 | Virtualized lists | react-virtuoso |
 | Interface | CSS variables, vanilla CSS, lucide-react, sonner |
 | Internationalization | i18next, react-i18next |
-| Media | WebRTC, MediaRecorder, react-easy-crop, browser-image-compression |
+| Media & QR | WebRTC, MediaRecorder, react-easy-crop, browser-image-compression, qrcode, jsqr |
 | PWA | vite-plugin-pwa, Workbox |
 | Charts | Recharts |
 | Guided tours | driver.js |
@@ -253,18 +258,18 @@ InboxSystemManagement/
 │   │   ├── controllers/
 │   │   │   ├── communications/     # Notifications and web push controllers
 │   │   │   ├── core/               # Users, timeline, contacts, conversations, stories, E2EE
-│   │   │   └── system/             # Authentication and administration
-│   │   ├── middleware/             # Auth, rate limits, logging, error handling
+│   │   │   └── system/             # Authentication, administration, and support tickets
+│   │   ├── middleware/             # Auth, optionalAuth, rate limits, logging, error handling
 │   │   ├── realtime/               # Socket.IO and WebRTC signaling
 │   │   ├── routes/
 │   │   │   ├── communications/     # Notification and push routes
 │   │   │   ├── core/               # Contact, conversation, story, user, search routes
 │   │   │   └── system/             # Auth and admin routes
 │   │   ├── services/               # Mail, web push, and cached platform settings services
-│   │   ├── utils/                  # Validation, logging, mutual friends, and shared helpers
+│   │   ├── utils/                  # Validation, groupRoles, adminAccessPolicy, storyUploadFilter, mutual friends
 │   │   ├── app.js                  # Express application composition
-│   │   └── server.js               # HTTP server, database bootstrap, realtime init
-│   ├── tests/                      # Unit tests (node --test) for auth/cover, receipts, rate limits & DB utils
+│   │   └── server.js               # HTTP server, database bootstrap, realtime init, clean socket shutdown
+│   ├── tests/                      # Unit tests (node --test) for auth, group roles, admin policy, uploads & receipts
 │   ├── uploads/                    # Local upload directory (dev fallback when Cloudinary is unset)
 │   ├── .dockerignore
 │   ├── .env.example                # Backend environment variable template
@@ -282,6 +287,7 @@ InboxSystemManagement/
 │   │   ├── chat/                   # Chat-adjacent components (e.g., StoryReplyCard)
 │   │   ├── layout/                 # Navigation rail & responsive mobile bottom bar
 │   │   ├── media/                  # WebRTC call overlay
+│   │   ├── modals/                 # User QR code & scanner modal
 │   │   ├── panels/                 # Inbox, chat, details, contacts, notifications, modals/
 │   │   ├── profile/                # Profile header, cover, about, timeline, friends, followers, report modal
 │   │   ├── providers/              # Theme provider
@@ -292,7 +298,7 @@ InboxSystemManagement/
 │   ├── hooks/                      # Domain-specific React hooks (chat/, views/, media/, tutorial/)
 │   ├── lib/e2ee/                   # E2EE engine, key manager, Signal store, persistent plaintext cache
 │   ├── locales/                    # English and Vietnamese dictionaries
-│   ├── pages/                      # Auth, legal, and redesigned 404 error pages
+│   ├── pages/                      # Auth, group join landing, help/support, legal, and standardized error pages
 │   ├── services/
 │   │   ├── api/                    # REST API clients
 │   │   ├── core/                   # Routing, queryClient, notifications, IndexedDB, offline queue
@@ -301,13 +307,13 @@ InboxSystemManagement/
 │   │   └── tutorial/               # Product tour service
 │   ├── stores/                     # Zustand stores
 │   ├── styles/                     # Story and tour styles
-│   ├── utils/                      # URL extraction, call summary, and i18n activity presence formatters
+│   ├── utils/                      # URL extraction, profileSlug, userQr, systemMessageFormatters, presence formatters
 │   ├── App.tsx                     # Application shell and routing
 │   ├── main.tsx                    # React entry point
 │   ├── push-service-worker.js      # VitePWA InjectManifest service worker (Web Push & offline sync)
 │   ├── style.css                   # Global styles (Light & Dark themes)
 │   └── types.ts                    # Shared frontend types
-├── tests/                          # Frontend i18n parity, routing, and URL extraction tests
+├── tests/                          # Frontend i18n parity, routing, URL extraction, and QR helper tests
 ├── .dockerignore
 ├── .env.example                    # Frontend environment variable template
 ├── Dockerfile                      # Multi-stage Vite builder + non-root Nginx runtime
@@ -445,10 +451,11 @@ The backend registers its API under the `/api` prefix.
 | --- | --- |
 | `GET /api/health` | API health check |
 | `GET /api/system/status` | Public maintenance-mode and registration-status check |
+| `POST /api/support/tickets` | Public/authenticated support ticket submission (`/help`) |
 | `/api/auth` | Authentication, registration, OAuth, password reset, 2FA, sessions |
 | `/api/admin` | Dashboard stats, user management, session revocation (`/users/:id/sessions/...`), message & user reports (`/message-reports`, `/user-reports`), moderation & system settings, paginated audit logs (`/audit-logs`) |
-| `/api/contacts` | Friend requests (incoming/outgoing), contacts, suggestions (`/suggestions`), mutual friends (`/:userId/mutual-friends`), blocking, nicknames |
-| `/api/conversations` | Conversations, secret chat creation (`POST /secret`), messages, groups, invite/join (`/join/:token`), unread toggle (`/unread`), shared links (`/links`), view-once media (`/messages/:messageId/view-once`), files, polls & close poll (`/polls/:messageId/close`) |
+| `/api/contacts` | Friend requests (incoming/outgoing), contacts, suggestions (`/suggestions`), mutual friends (`/:userId/mutual-friends`), blocking, nicknames (hiding non-friend admins) |
+| `/api/conversations` | Conversations, secret chat creation (`POST /secret`), messages, groups, invite/join preview (`/join/:token/preview`) & join (`/join/:token`), member role management (`owner`/`admin`/`moderator`/`member`), unread toggle (`/unread`), shared links (`/links`), view-once media (`/messages/:messageId/view-once`), files, polls & close poll (`/polls/:messageId/close`) |
 | `/api/notifications` | Paginated notifications, read-all (`/read-all`), single read (`/:notificationId/read`), conversation read (`/conversations/:conversationId/read`), delete & clear |
 | `/api/push` | Public VAPID config (`/config`) and rate-limited subscription registration/removal (`/subscriptions`) |
 | `/api/search` | Unified global search across users, contacts/nicknames, conversations, and non-E2EE messages (`/`) |
