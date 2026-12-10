@@ -409,12 +409,12 @@ export function UserQrModal({
           : prev,
       )
       onFriendUpdated?.()
-      pushToast?.(t('friendRequestSent', { defaultValue: 'Đã gửi lời mời kết bạn!' }), 'info')
+      pushToast?.(t('reqSent'), 'info')
     } catch (err) {
       pushToast?.(
         err instanceof Error
           ? err.message
-          : t('friendRequestErr', { defaultValue: 'Không thể gửi lời mời kết bạn!' }),
+          : t('reqHandleErr'),
         'error',
       )
     } finally {

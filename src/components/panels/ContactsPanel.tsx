@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Ban,
   BookUser,
-  CalendarDays,
   Check,
   Clock,
   EyeOff,
@@ -150,6 +149,17 @@ export function ContactProfile({
       : t('presenceOffline')
   const presenceClass = `cp-presence--${safePresence}`
 
+  const safeStatusMessage = user.showStatusMessage !== false ? user.statusMessage?.trim() : ''
+  const safePhone = user.showPhone !== false ? user.phone?.trim() : ''
+  const safeBio = user.showBio !== false ? user.bio?.trim() : ''
+  const friendSinceDate =
+    user.friendshipStatus === 'accepted' ? formatProfileDate(user.contactCreatedAt, locale) : null
+  const joinedDate = formatProfileDate(user.createdAt, locale)
+  const hasMutualFriends = Boolean(user.mutualCount && user.mutualCount > 0)
+  const hasInfoCards = Boolean(
+    safeStatusMessage || safePhone || friendSinceDate || joinedDate || hasMutualFriends,
+  )
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -200,125 +210,100 @@ export function ContactProfile({
           </div>
         </div>
 
-        <div className="cp-info-list">
-          {user.showPhone !== false && (
-            <div className="cp-info-row">
-              <span className="cp-info-icon"><Phone size={14} /></span>
-              <div className="cp-info-text">
-                <small>{t('phoneLabel')}</small>
-                <span>{user.phone || t('genderUnset')}</span>
+        {hasInfoCards && (
+          <div className="cp-info-list">
+            {safeStatusMessage && (
+              <div className="cp-info-row">
+                <span className="cp-info-icon"><User size={14} /></span>
+                <div className="cp-info-text">
+                  <small>{t('statusMsgLabel')}</small>
+                  <span>{safeStatusMessage}</span>
+                </div>
               </div>
-            </div>
-          )}
-          {user.showStatusMessage !== false && (
-            <div className="cp-info-row">
-              <span className="cp-info-icon"><User size={14} /></span>
-              <div className="cp-info-text">
-                <small>{t('statusMsgLabel')}</small>
-                <span>{user.statusMessage || t('statusMsgUnset')}</span>
+            )}
+            {safePhone && (
+              <div className="cp-info-row">
+                <span className="cp-info-icon"><Phone size={14} /></span>
+                <div className="cp-info-text">
+                  <small>{t('phoneLabel')}</small>
+                  <span>{safePhone}</span>
+                </div>
               </div>
-            </div>
-          )}
-          {user.showAddress !== false && (
-            <div className="cp-info-row">
-              <span className="cp-info-icon"><MapPin size={14} /></span>
-              <div className="cp-info-text">
-                <small>{t('addressLabel')}</small>
-                <span>{user.address || t('genderUnset')}</span>
+            )}
+            {friendSinceDate ? (
+              <div className="cp-info-row">
+                <span className="cp-info-icon"><Clock size={14} /></span>
+                <div className="cp-info-text">
+                  <small>{t('friendSinceLabel')}</small>
+                  <span>{friendSinceDate}</span>
+                </div>
               </div>
-            </div>
-          )}
-          {user.showGender !== false && (
-            <div className="cp-info-row">
-              <span className="cp-info-icon"><User size={14} /></span>
-              <div className="cp-info-text">
-                <small>{t('genderLabel')}</small>
-                <span>{getGenderLabel(user.gender, t)}</span>
+            ) : joinedDate ? (
+              <div className="cp-info-row">
+                <span className="cp-info-icon"><Clock size={14} /></span>
+                <div className="cp-info-text">
+                  <small>{t('joinedLabel', { defaultValue: 'Tham gia' })}</small>
+                  <span>{joinedDate}</span>
+                </div>
               </div>
-            </div>
-          )}
-          {user.showBirthDate !== false && (
-            <div className="cp-info-row">
-              <span className="cp-info-icon"><CalendarDays size={14} /></span>
-              <div className="cp-info-text">
-                <small>{t('birthDateLabel')}</small>
-                <span>{formatProfileDate(user.birthDate, locale) || t('genderUnset')}</span>
+            ) : null}
+            {hasMutualFriends && (
+              <div className="cp-info-row">
+                <span className="cp-info-icon"><Users size={14} /></span>
+                <div className="cp-info-text">
+                  <small>{t('mutualFriends', { defaultValue: 'Bạn chung' })}</small>
+                  <MutualFriendsBadge
+                    mutualCount={user.mutualCount}
+                    mutualPreviews={user.mutualPreviews}
+                    targetUserId={user.id}
+                    targetName={primaryName}
+                    onOpenModal={onOpenMutualModal}
+                  />
+                </div>
               </div>
-            </div>
-          )}
-          <div className="cp-info-row">
-            <span className="cp-info-icon"><Clock size={14} /></span>
-            <div className="cp-info-text">
-              <small>{t('joinedLabel', { defaultValue: 'Tham gia' })}</small>
-              <span>{formatProfileDate(user.createdAt, locale) || '—'}</span>
-            </div>
+            )}
           </div>
-          <div className="cp-info-row">
-            <span className="cp-info-icon"><Clock size={14} /></span>
-            <div className="cp-info-text">
-              <small>{t('friendSinceLabel')}</small>
-              <span>{formatProfileDate(user.contactCreatedAt, locale) || t('notFriendsYet')}</span>
-            </div>
-          </div>
-          {Boolean(user.mutualCount && user.mutualCount > 0) && (
-            <div className="cp-info-row">
-              <span className="cp-info-icon"><Users size={14} /></span>
-              <div className="cp-info-text">
-                <small>{t('mutualFriends', { defaultValue: 'Bạn chung' })}</small>
-                <MutualFriendsBadge
-                  mutualCount={user.mutualCount}
-                  mutualPreviews={user.mutualPreviews}
-                  targetUserId={user.id}
-                  targetName={primaryName}
-                  onOpenModal={onOpenMutualModal}
-                />
-              </div>
-            </div>
-          )}
-        </div>
+        )}
 
-        {user.showBio !== false && (
+        {safeBio && (
           <div className="cp-bio">
             <small>{t('bioLabel')}</small>
-            <p>{user.bio || t('bioEmpty')}</p>
+            <p>{safeBio}</p>
           </div>
         )}
 
         {(onViewFullProfile || onCallContact) && (
-          <div style={{ padding: '0 20px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="cp-actions">
             {onCallContact && user.friendshipStatus === 'accepted' && (
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div className="cp-call-actions">
                 <button
-                  className="cp-btn cp-btn--ghost"
+                  className="cp-btn cp-btn--ghost cp-action-btn"
                   onClick={() => {
                     onClose()
                     void onCallContact(user, 'audio')
                   }}
-                  style={{ flex: 1, justifyContent: 'center', gap: '6px', padding: '9px 12px', borderRadius: '10px' }}
                   type="button"
                 >
-                  <Phone size={14} />
+                  <Phone size={15} />
                   <span>{t('callAudioBtn')}</span>
                 </button>
                 <button
-                  className="cp-btn cp-btn--ghost"
+                  className="cp-btn cp-btn--ghost cp-action-btn"
                   onClick={() => {
                     onClose()
                     void onCallContact(user, 'video')
                   }}
-                  style={{ flex: 1, justifyContent: 'center', gap: '6px', padding: '9px 12px', borderRadius: '10px' }}
                   type="button"
                 >
-                  <Video size={14} />
+                  <Video size={15} />
                   <span>{t('callVideoBtn')}</span>
                 </button>
               </div>
             )}
             {onViewFullProfile && (
               <button
-                className="cp-btn cp-btn--primary"
+                className="cp-btn cp-btn--primary cp-profile-btn"
                 onClick={() => onViewFullProfile(user)}
-                style={{ width: '100%', justifyContent: 'center', gap: '8px', padding: '10px 16px', borderRadius: '12px' }}
                 type="button"
               >
                 <User size={15} />

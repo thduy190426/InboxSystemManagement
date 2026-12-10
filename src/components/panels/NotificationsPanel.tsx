@@ -869,6 +869,7 @@ export function NotificationsPanel({
             tabIndex={activeTab === 'all' ? 0 : -1}
             type="button"
           >
+            <Inbox size={14} />
             <span>{t('tabAll')}</span>
             {tabCounts.all > 0 && <span className="np-tab-badge">{tabCounts.all}</span>}
           </button>
@@ -883,6 +884,7 @@ export function NotificationsPanel({
             tabIndex={activeTab === 'unread' ? 0 : -1}
             type="button"
           >
+            <BellRing size={14} />
             <span>{t('tabUnread')}</span>
             {tabCounts.unread > 0 && (
               <span className="np-tab-badge np-tab-badge--accent">{tabCounts.unread}</span>

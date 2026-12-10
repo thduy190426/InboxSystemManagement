@@ -18,12 +18,10 @@ export function useCallMedia(
   const [isSpeakerOn, setIsSpeakerOn] = useState(true)
   const [isCameraOn, setIsCameraOn] = useState(callType === 'video' && initialPerms.allowCamera)
   const [isScreenSharing, setIsScreenSharing] = useState(false)
-  const [isBlurOn, setIsBlurOn] = useState(false)
 
   const isMicOnRef = useRef(initialPerms.allowMicrophone)
   const isCameraOnRef = useRef(callType === 'video' && initialPerms.allowCamera)
   const isScreenSharingRef = useRef(false)
-  const isBlurOnRef = useRef(false)
   const isStoppedRef = useRef(false)
   
   const [audioInputs, setAudioInputs] = useState<DeviceOption[]>([])
@@ -36,12 +34,6 @@ export function useCallMedia(
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
-  
-  const blurCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const hiddenVideoRef = useRef<HTMLVideoElement | null>(null)
-  const segmenterRef = useRef<any>(null)
-  const blurRafId = useRef<number | null>(null)
-  const rawStreamRef = useRef<MediaStream | null>(null)
 
   const canSelectAudioOutput =
     typeof HTMLMediaElement !== 'undefined' &&
@@ -191,54 +183,14 @@ export function useCallMedia(
     return stream
   }
 
-  function stopBlurPipeline(restoreCameraTrack = false) {
-    isBlurOnRef.current = false
-    setIsBlurOn(false)
-    if (blurRafId.current) {
-      cancelAnimationFrame(blurRafId.current)
-      blurRafId.current = null
-    }
-    if (hiddenVideoRef.current) {
-      hiddenVideoRef.current.pause()
-      hiddenVideoRef.current.srcObject = null
-    }
-
-    if (restoreCameraTrack && rawStreamRef.current && localStreamRef.current) {
-      const rawVideoTrack = rawStreamRef.current.getVideoTracks()[0]
-      const oldVideo = localStreamRef.current.getVideoTracks()[0]
-      if (oldVideo && oldVideo !== rawVideoTrack) {
-        localStreamRef.current.removeTrack(oldVideo)
-        oldVideo.stop()
-      }
-      if (rawVideoTrack && rawVideoTrack.readyState === 'live') {
-        rawVideoTrack.enabled = isCameraOnRef.current
-        if (!localStreamRef.current.getVideoTracks().some((tTrack) => tTrack === rawVideoTrack)) {
-          localStreamRef.current.addTrack(rawVideoTrack)
-        }
-        replacePeerVideoTrack(rawVideoTrack)
-      }
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = localStreamRef.current
-      }
-    } else if (rawStreamRef.current) {
-      rawStreamRef.current.getTracks().forEach((track) => track.stop())
-    }
-    rawStreamRef.current = null
-  }
-
   function stopMedia() {
     isStoppedRef.current = true
     isScreenSharingRef.current = false
     setIsScreenSharing(false)
-    stopBlurPipeline(false)
     localStreamRef.current?.getTracks().forEach((track) => track.stop())
     localStreamRef.current = null
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = null
-    }
-    if (segmenterRef.current) {
-      segmenterRef.current.close?.()
-      segmenterRef.current = null
     }
   }
 
@@ -281,9 +233,6 @@ export function useCallMedia(
 
     isCameraOnRef.current = nextEnabled
     existingVideoTracks.forEach((track) => {
-      track.enabled = nextEnabled
-    })
-    rawStreamRef.current?.getVideoTracks().forEach((track) => {
       track.enabled = nextEnabled
     })
     setIsCameraOn(nextEnabled)
@@ -342,21 +291,12 @@ export function useCallMedia(
       const newCameraTrack = stream.getVideoTracks()[0]
       if (newCameraTrack && wantCameraVideo) {
         newCameraTrack.enabled = isCameraOnRef.current
-        if (isBlurOnRef.current) {
-          rawStreamRef.current?.getTracks().forEach((track) => track.stop())
-          rawStreamRef.current = new MediaStream([newCameraTrack])
-          if (hiddenVideoRef.current) {
-            hiddenVideoRef.current.srcObject = rawStreamRef.current
-            await hiddenVideoRef.current.play().catch(() => undefined)
-          }
-        } else {
-          localStreamRef.current.getVideoTracks().forEach((oldVideo) => {
-            localStreamRef.current?.removeTrack(oldVideo)
-            oldVideo.stop()
-          })
-          localStreamRef.current.addTrack(newCameraTrack)
-          replacePeerVideoTrack(newCameraTrack)
-        }
+        localStreamRef.current.getVideoTracks().forEach((oldVideo) => {
+          localStreamRef.current?.removeTrack(oldVideo)
+          oldVideo.stop()
+        })
+        localStreamRef.current.addTrack(newCameraTrack)
+        replacePeerVideoTrack(newCameraTrack)
       }
 
       if (localVideoRef.current) {
@@ -410,9 +350,6 @@ export function useCallMedia(
 
   async function startScreenShare() {
     if (isScreenSharingRef.current) return
-    if (isBlurOnRef.current) {
-      stopBlurPipeline(true)
-    }
 
     try {
       const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true })
@@ -453,147 +390,6 @@ export function useCallMedia(
     }
   }
 
-  async function toggleBackgroundBlur() {
-    try {
-      if (isBlurOnRef.current) {
-        stopBlurPipeline(true)
-        return
-      }
-
-      if (isScreenSharingRef.current) {
-        await stopScreenShare()
-      }
-
-      const activeStream = localStreamRef.current || (await ensureLocalStream())
-      const currentVideoTrack = activeStream.getVideoTracks()[0]
-      if (!currentVideoTrack || currentVideoTrack.readyState !== 'live') {
-        onError(t('noCameraBlur', { defaultValue: 'Không tìm thấy luồng Camera!' }))
-        return
-      }
-
-      rawStreamRef.current = new MediaStream([currentVideoTrack])
-      isBlurOnRef.current = true
-      setIsBlurOn(true)
-
-      if (!segmenterRef.current) {
-        const { ImageSegmenter, FilesetResolver } = await import('@mediapipe/tasks-vision')
-        const vision = await FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.1.0/wasm',
-        )
-        segmenterRef.current = await ImageSegmenter.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          outputCategoryMask: true,
-        })
-      }
-
-      if (!isBlurOnRef.current || isStoppedRef.current) {
-        return
-      }
-
-      if (!hiddenVideoRef.current) {
-        hiddenVideoRef.current = document.createElement('video')
-        hiddenVideoRef.current.autoplay = true
-        hiddenVideoRef.current.playsInline = true
-        hiddenVideoRef.current.muted = true
-      }
-      if (!blurCanvasRef.current) {
-        blurCanvasRef.current = document.createElement('canvas')
-      }
-
-      hiddenVideoRef.current.srcObject = rawStreamRef.current
-      await hiddenVideoRef.current.play()
-
-      const canvas = blurCanvasRef.current
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })
-      if (!ctx) {
-        stopBlurPipeline(false)
-        return
-      }
-
-      let lastVideoTime = -1
-
-      function renderLoop() {
-        if (!isBlurOnRef.current || isStoppedRef.current || !hiddenVideoRef.current || !segmenterRef.current || !ctx) {
-          return
-        }
-
-        const video = hiddenVideoRef.current
-        if (video.videoWidth > 0 && video.videoHeight > 0) {
-          if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-            canvas.width = video.videoWidth
-            canvas.height = video.videoHeight
-          }
-        }
-
-        if (video.currentTime !== lastVideoTime && canvas.width > 0 && canvas.height > 0) {
-          lastVideoTime = video.currentTime
-          const startTimeMs = performance.now()
-          const result = segmenterRef.current.segmentForVideo(video, startTimeMs)
-
-          try {
-            if (result && result.categoryMask) {
-              const width = canvas.width
-              const height = canvas.height
-              const maskArray = result.categoryMask.getAsUint8Array()
-
-              ctx.drawImage(video, 0, 0, width, height)
-              const clearData = ctx.getImageData(0, 0, width, height)
-
-              ctx.filter = 'blur(12px)'
-              ctx.drawImage(video, 0, 0, width, height)
-              ctx.filter = 'none'
-              const blurredData = ctx.getImageData(0, 0, width, height)
-
-              for (let i = 0; i < maskArray.length; i++) {
-                if (maskArray[i] > 0) {
-                  const offset = i * 4
-                  blurredData.data[offset] = clearData.data[offset]
-                  blurredData.data[offset + 1] = clearData.data[offset + 1]
-                  blurredData.data[offset + 2] = clearData.data[offset + 2]
-                  blurredData.data[offset + 3] = clearData.data[offset + 3]
-                }
-              }
-
-              ctx.putImageData(blurredData, 0, 0)
-            }
-          } finally {
-            result?.close?.()
-          }
-        }
-        blurRafId.current = requestAnimationFrame(renderLoop)
-      }
-
-      renderLoop()
-
-      const processedStream = canvas.captureStream(30)
-      const processedVideoTrack = processedStream.getVideoTracks()[0]
-
-      if (processedVideoTrack && localStreamRef.current) {
-        const oldVideo = localStreamRef.current.getVideoTracks()[0]
-        if (oldVideo && oldVideo !== currentVideoTrack) {
-          oldVideo.stop()
-        }
-        if (oldVideo) {
-          localStreamRef.current.removeTrack(oldVideo)
-        }
-        localStreamRef.current.addTrack(processedVideoTrack)
-        replacePeerVideoTrack(processedVideoTrack)
-      }
-
-      if (localVideoRef.current && localStreamRef.current) {
-        localVideoRef.current.srcObject = localStreamRef.current
-      }
-    } catch (error) {
-      console.error(error)
-      onError(t('blurFailed', { defaultValue: 'Không thể khởi tạo Mờ phông nền!' }))
-      stopBlurPipeline(true)
-    }
-  }
-
   return {
     isMicOn,
     setIsMicOn: (next: boolean | ((prev: boolean) => boolean)) => {
@@ -625,8 +421,6 @@ export function useCallMedia(
     },
     isScreenSharing,
     setIsScreenSharing,
-    isBlurOn,
-    setIsBlurOn,
     audioInputs,
     audioOutputs,
     videoInputs,
@@ -641,8 +435,6 @@ export function useCallMedia(
     setSelectedVideoInputId,
     localVideoRef,
     localStreamRef,
-    blurCanvasRef,
-    hiddenVideoRef,
     canSelectAudioOutput,
     refreshMediaDevices,
     ensureLocalStream,
@@ -651,6 +443,5 @@ export function useCallMedia(
     toggleSpeaker,
     replaceDeviceTrack,
     toggleScreenShare,
-    toggleBackgroundBlur,
   }
 }

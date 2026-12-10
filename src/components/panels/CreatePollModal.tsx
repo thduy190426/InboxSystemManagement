@@ -88,8 +88,8 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
 
   return (
     <div className={`forward-dialog-backdrop ${isExiting ? 'is-exiting' : ''}`} role="presentation">
-      <section aria-modal="true" className={`forward-dialog create-poll-dialog ${isExiting ? 'is-exiting' : ''}`} role="dialog" style={{ width: '450px', maxWidth: '95vw', padding: 0, overflow: 'hidden', borderRadius: '16px', border: '1px solid var(--border-color)', boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.3)' }}>
-        <header style={{ padding: '20px 24px', background: 'linear-gradient(135deg, var(--accent-color) 0%, #a855f7 100%)', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <section aria-modal="true" className={`forward-dialog create-poll-dialog ${isExiting ? 'is-exiting' : ''}`} role="dialog" style={{ border: '1px solid var(--border-color)', boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.3)' }}>
+        <header style={{ flexShrink: 0, padding: '20px 24px', background: 'linear-gradient(135deg, var(--accent-color) 0%, #a855f7 100%)', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ background: 'rgba(255, 255, 255, 0.2)', padding: '8px', borderRadius: '10px' }}>
               <ListPlus size={20} color="white" />
@@ -101,7 +101,8 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
           </button>
         </header>
         
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', padding: '24px', gap: '24px', maxHeight: '75vh', overflowY: 'auto' }}>
+        <form className="create-poll-dialog__form" onSubmit={handleSubmit}>
+          <div className="create-poll-dialog__body">
           {validationError ? (
             <div role="alert" style={{ padding: '10px 14px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', color: 'var(--sp-danger, #dc2626)', fontSize: '13px', fontWeight: 500 }}>
               {validationError}
@@ -220,7 +221,8 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '12px', marginTop: '12px' }}>
+          </div>
+          <div className="create-poll-dialog__footer">
             <button type="button" onClick={handleClose} disabled={isSubmitting} style={{ flex: 1, padding: '12px', borderRadius: '12px', background: 'var(--input-bg)', border: '1px solid var(--border-color)', cursor: 'pointer', color: 'var(--text-color)', fontWeight: 600, fontSize: '15px', transition: 'all 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = 'var(--border-color)'} onMouseOut={(e) => e.currentTarget.style.background = 'var(--input-bg)'}>
               {t('cancelBtn')}
             </button>

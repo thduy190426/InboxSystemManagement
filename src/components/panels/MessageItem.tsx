@@ -45,7 +45,9 @@ function isJumboEmojiText(text: string): boolean {
 }
 
 export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
-  const { t } = useTranslation('panels')
+  const { t, i18n } = useTranslation('panels')
+  const locale = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN'
+  const isEnglish = locale.startsWith('en')
   const { theme: appTheme } = useTheme()
   const { index, message: originalMessage, displayMessages } = props;
   const { 
@@ -477,11 +479,12 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         }}>
                           {seenByMembers.slice(0, 4).map(m => {
                             const formattedReadTime = m.lastReadAt
-                              ? new Date(m.lastReadAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+                              ? new Date(m.lastReadAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
                               : ''
+                            const readerName = m.fullName || m.handle || (isEnglish ? 'User' : 'Người dùng')
                             const seenTitle = formattedReadTime
-                              ? `Đã xem bởi ${m.fullName || m.handle || 'Người dùng'} lúc ${formattedReadTime}`
-                              : `Đã xem bởi ${m.fullName || m.handle || 'Người dùng'}`
+                              ? (isEnglish ? `Seen by ${readerName} at ${formattedReadTime}` : `Đã xem bởi ${readerName} lúc ${formattedReadTime}`)
+                              : (isEnglish ? `Seen by ${readerName}` : `Đã xem bởi ${readerName}`)
 
                             return (
                               <div key={m.userId} title={seenTitle}>

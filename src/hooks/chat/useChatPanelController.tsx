@@ -76,7 +76,7 @@ export function isSameLocalDay(left: Date | null, right: Date | null) {
   )
 }
 
-function formatDateHeader(date: Date | null, t: any, now = new Date()) {
+function formatDateHeader(date: Date | null, t: any, locale = 'vi-VN', now = new Date()) {
   if (!date) {
     return ''
   }
@@ -93,14 +93,14 @@ function formatDateHeader(date: Date | null, t: any, now = new Date()) {
     return t('yesterday')
   }
 
-  return new Intl.DateTimeFormat('vi-VN', {
+  return new Intl.DateTimeFormat(locale, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
   }).format(date)
 }
 
-function formatMessageTime(message: Message, t: any) {
+function formatMessageTime(message: Message, t: any, locale = 'vi-VN') {
   if (message.time === t('now') || message.time === t('sending')) {
     return message.time
   }
@@ -108,7 +108,7 @@ function formatMessageTime(message: Message, t: any) {
   const date = parseMessageDate(message)
   
   if (date) {
-    return date.toLocaleTimeString('vi-VN', {
+    return date.toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
     })
@@ -314,7 +314,11 @@ export function useChatPanelController(props: ChatPanelProps) {
       return ''
     }
 
-    return formatDateHeader(messageDate, t)
+    return formatDateHeader(
+      messageDate,
+      t,
+      (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN',
+    )
   }
 
   useEffect(() => {
@@ -974,7 +978,8 @@ export function useChatPanelController(props: ChatPanelProps) {
       if (timeToParse) {
         const readDate = new Date(timeToParse)
         if (!Number.isNaN(readDate.getTime())) {
-          const formattedTime = readDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+          const locale = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN'
+          const formattedTime = readDate.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
           return t('statusSeenTime', { time: formattedTime })
         }
       }
@@ -1273,7 +1278,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     const isDeclined = parsed.status === 'declined'
 
     let title = t('callTitle')
-    let subtitle = formatMessageTime(message, t)
+    let subtitle = formatMessageTime(message, t, isEnglish ? 'en-US' : 'vi-VN')
 
     if (isMissed) {
       title = t('missedCall', { type: typeLabel })
@@ -1819,6 +1824,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     startEditing,
     startForwarding,
     startReplying,
+    i18n,
     t,
     virtuosoRef
   }

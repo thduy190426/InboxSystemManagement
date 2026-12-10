@@ -1,4 +1,4 @@
-import { Mic, MicOff, Phone, Volume2, VolumeX, Video, VideoOff, X, MonitorUp, Minimize2, Maximize2, PictureInPicture, Zap } from 'lucide-react'
+import { Mic, MicOff, Phone, Volume2, VolumeX, Video, VideoOff, X, MonitorUp, Minimize2, Maximize2, PictureInPicture } from 'lucide-react'
 import { memo, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CallParticipant, CallSession } from '../../types'
@@ -128,7 +128,6 @@ export function CallOverlay(props: CallOverlayProps) {
     fullStatusLabel,
     handleAccept,
     hangUp,
-    isBlurOn,
     isCaller,
     isCameraOn,
     isDragging,
@@ -162,7 +161,6 @@ export function CallOverlay(props: CallOverlayProps) {
     stopDraggingOverlay,
     stopResizingOverlay,
     t,
-    toggleBackgroundBlur,
     toggleCamera,
     toggleMic,
     togglePiP,
@@ -392,11 +390,6 @@ export function CallOverlay(props: CallOverlayProps) {
               <button className={`call-control ${isCameraOn ? 'is-active' : ''}`} onClick={() => void toggleCamera()} title={isCameraOn ? t('turnOffCam', { defaultValue: 'Tắt camera' }) : t('turnOnCam', { defaultValue: 'Bật camera' })} type="button">
                 {isCameraOn ? <Video size={20} /> : <VideoOff size={20} />}
               </button>
-              {canShowVideo && isCameraOn ? (
-                <button className={`call-control ${isBlurOn ? 'is-active' : ''}`} onClick={toggleBackgroundBlur} title={t('toggleBlur', { defaultValue: 'Làm mờ phông nền' })} type="button">
-                  <Zap size={20} />
-                </button>
-              ) : null}
               {callStatus === 'ongoing' ? (
                 isScreenSharing ? (
                   <button className="call-control is-danger" onClick={toggleScreenShare} title={t('stopShare', { defaultValue: 'Dừng chia sẻ' })} type="button" style={{ borderRadius: '24px', padding: '0 16px', gap: '8px', width: 'auto' }}>

@@ -2,7 +2,7 @@ import { getNotificationPrefs } from '../storage/notificationPrefs'
 
 let titleFlashInterval: number | null = null
 let incomingRingAudio: HTMLAudioElement | null = null
-let activeBaseTitle = typeof document !== 'undefined' ? document.title || 'Inbox' : 'Inbox'
+let activeBaseTitle = typeof document !== 'undefined' ? document.title || 'TDuyyMessage' : 'TDuyyMessage'
 let cleanupFlashListeners: (() => void) | null = null
 
 export function playAlertSound() {
@@ -57,7 +57,7 @@ export function flashDocumentTitle(message: string) {
   }
 
   if (!titleFlashInterval) {
-    activeBaseTitle = document.title || 'Inbox'
+    activeBaseTitle = document.title || 'TDuyyMessage'
   } else {
     window.clearInterval(titleFlashInterval)
   }

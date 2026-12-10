@@ -1660,7 +1660,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       return
     }
     if (socketStatus !== 'connected') {
-      pushToast(t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Vui lòng thử lại khi có mạng!' }))
+      pushToast(t('panels:socketDisconnected'))
       return
     }
     if (activeCallRef.current || isStartingCallRef.current) {
@@ -1694,7 +1694,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       return
     }
     if (socketStatus !== 'connected') {
-      pushToast(t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Vui lòng thử lại khi có mạng!' }))
+      pushToast(t('panels:socketDisconnected'))
       return
     }
     if (activeCallRef.current || isStartingCallRef.current) {
@@ -1750,7 +1750,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         status: 'ongoing',
       })
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : t('errReceiveCall', { defaultValue: 'Không thể tham gia cuộc gọi!' }))
+      pushToast(error instanceof Error ? error.message : t('translation:errReceiveCall'))
       if (activeId) {
         fetchActiveConversationCall(activeId).then(setActiveConversationCall).catch(() => undefined)
       }
