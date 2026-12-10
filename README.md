@@ -46,7 +46,7 @@ The application follows a realtime-first model. REST APIs provide authenticated 
 - **Realtime communication:** instant message delivery, typing indicators, presence updates, read receipts, reactions, notifications, and Story synchronization.
 - **Rich messaging experience:** text, links, emojis, GIFs, stickers, images, videos, documents, audio files, voice recordings, polls, replies, forwarding, pinning, editing, revocation, and reporting.
 - **WebRTC calling:** peer-to-peer audio and video calls with microphone control, camera control, screen sharing, floating call windows, and call history summaries.
-- **24-hour Stories:** media Stories, text Stories, camera capture, filters, music, stickers, mentions, hashtags, locations, polls, emoji sliders, countdowns, close friends, archives, and highlights.
+- **24-hour Stories & Messenger Notes:** media Stories, text Stories, camera capture, filters, music, stickers, mentions, hashtags, locations, polls, emoji sliders, countdowns, close friends, archives, highlights, instant author deletion, and Messenger-style 24-hour status Notes on the Story strip.
 - **Security-focused account layer:** email/password authentication, Google OAuth, Facebook login, TOTP-based two-factor authentication, session management, password reset, reCAPTCHA, and role-based access control.
 - **End-to-end encryption support:** frontend E2EE modules based on Signal-style key management and Curve25519 cryptographic primitives.
 - **Administrative governance:** user management, role management, ban/unban workflows, moderation settings, report handling, blocked words, blocked file extensions, and dashboard analytics.
@@ -107,17 +107,17 @@ Primary application flow:
 - Message Requests banner with Accept/Decline actions and Restrict/Unrestrict account controls.
 - Search across users, contacts, conversations, and message content (filtering out hidden, cleared, archived, and E2EE messages) with Enter-key in-chat search.
 - Resizable and collapsible inbox sidebar.
-- One-to-one, **Secret Chat (E2EE)**, and group conversations with per-conversation draft/reply persistence and customizable chat theme bubble colors and backgrounds.
+- One-to-one, **Secret Chat (E2EE)**, and group conversations with per-conversation draft/reply persistence and project-wide dynamic **Chat Theme Color** synchronization (`--chat-theme-color` across Sidebar, Inbox, Chat bubbles/composer, Detail panel, Call overlay, Story cards, and modals), plus **TDuyyMessage** browser tab and alert branding.
 - Signal-based End-to-End Encryption (`Secret Chat` via `POST /api/conversations/secret`): automatic key sync & one-time prekey replenishment (`GET /api/e2ee/keys/count`, `POST /api/e2ee/keys/prekeys`), serialized session ratchets, persistent per-user `localforage` plaintext cache (`e2eePlaintextCache`), 60-digit **Safety Number** verification (`SafetyNumberModal`), inline session reset on key mismatch, strict ciphertext validation without trimming, and full exclusion of secret threads from attachments, GIFs, stickers, location shares, polls, edits, forwards, link previews, admin reports, search, and Service Worker background sync.
 - Group creation and governance for owners, admins, and deputies: invite links (`/chat?join=...` and `/join/:token` preview landing via `GroupJoinLandingPage`), join request approval queue, `requireJoinApproval` and `onlyAdminsCanSend` switches, video-only group calling, three-tier role hierarchy (`Owner` > `Admin` > `Deputy`/`Phó nhóm` > `Member`, where owners/admins appoint or revoke deputies), spacious searchable `MembersModal` with focus-aware auto-hiding action menus, validation-gated `EditGroupModal` with i18n image picker, multi-select Add Members, nicknames, localized system message formatters (`systemMessageFormatters.ts`), leaving, and disbanding with instant Socket.IO room eviction.
 - Rich composer and media pipeline: text messages, SSRF-hardened link previews (`/api/link-preview` with pinned DNS lookups, full IPv4/IPv6 private-CIDR blocking, manual redirect validation, 5s bounded `512 KB` HTML parsing, `http:`/`https:` sanitization, smart URL extraction, and Light Mode contrast fixes), cursor-position emoji insertion, Jumbo Emoji (1–3 emoji messages), GIFs, stickers, drag-and-drop & `Ctrl+V` paste uploads, PDF/Office/ZIP/TXT/CSV documents, multi-file staging overlay with captions, aspect cropping (`1:1`, `4:3`, `16:9`), upload progress & cancellation, and protected view-once media.
 - Multi-image Gallery Lightbox with Prev/Next carousel, zoom controls, and keyboard shortcuts.
-- Seekable voice message player with live elapsed time, `1x / 1.5x / 2x` speed toggle, single active audio stream, and live camera preview when recording video messages.
+- Seekable voice message player with live elapsed time, `1x / 1.5x / 2x` speed toggle, dark/light-mode `.voice-preview` contrast styling, single active audio stream, and live camera preview when recording video messages.
 - Virtualized message thread (`react-virtuoso`) with stable older-message pagination, unread separator line, floating scroll-to-latest badge, and Socket.IO reconnect status banner with automatic resync.
-- Message lifecycle states (`sending`, `sent`, `delivered`, `seen`, `failed` with retry/discard), idempotent `delivered`/`read` receipt broadcasts (`actorPublicId` self-echo guard), localized activity/presence status (`lastSeenAt` + `presenceFormatters`), Messenger-style duration badges, peer-only typing indicators, per-user offline message queue (`${userId}:${messageId}` IndexedDB records), cross-tab/Service Worker Web Locks mutex (`inbox_offline_queue_sync`), idempotent server deduplication (`client_message_id`), instant UI reconciliation via `MESSAGES_SYNCED`, and per-user draft persistence (`chat_drafts_by_conversation_${userId}`).
+- Message lifecycle states (`sending`, `sent`, `delivered`, `seen`, `failed` with retry/discard), idempotent `delivered`/`read` receipt broadcasts (`actorPublicId` self-echo guard), localized activity/presence status & message timestamps (`lastSeenAt`, `presenceFormatters`, and i18n-formatted dates/toasts), Messenger-style duration badges, peer-only typing indicators, per-user offline message queue (`${userId}:${messageId}` IndexedDB records), cross-tab/Service Worker Web Locks mutex (`inbox_offline_queue_sync`), idempotent server deduplication (`client_message_id`), instant UI reconciliation via `MESSAGES_SYNCED`, and per-user draft persistence (`chat_drafts_by_conversation_${userId}`).
 - Reply, `@all` and clickable `@mention`, multi-select bulk forward/delete, pin, edit, revoke/delete, and report actions.
 - Quick Reaction Bar (`❤️ 😆 😮 😢 😠 👍 +`), full emoji reaction picker, "Who reacted" breakdown modal, and animated reaction effects.
-- Interactive polls with single/multiple-choice, anonymous voting, end-time auto-expiry, and creator/admin Close Poll control.
+- Interactive polls (`CreatePollModal` with pinned header/footer and smooth scrollable body) supporting single/multiple-choice, anonymous voting, end-time auto-expiry, and creator/admin Close Poll control.
 - Detail panel with fixed non-overlapping header, compact 1-row quick actions (Calls, Mute + More menu for Pin, Archive, Restrict, Restricted list, and Block), Shared Media/Files/Links tabs, and timed Mute duration picker (`15m`, `1h`, `8h`, `24h`, or until turned back on).
 
 ### Voice and Video Calls
@@ -128,15 +128,15 @@ Primary application flow:
 - Camera switching where supported by the browser.
 - Missed-call records, call duration summaries, and call event bubbles in chat.
 
-### Stories
+### Stories & Messenger Notes
 
-- Avatar-based Story feed.
-- Story creation from camera capture, uploaded media, or text backgrounds.
+- Avatar-based Story strip with compact last-word display names and integrated **Messenger-style Notes** (`NoteCreatorModal`, `NoteViewerModal`, `/api/notes`) featuring floating speech-bubble previews and smooth enter/exit modal transitions.
+- Story creation (`StoryCreatorModal`) with theme-adaptive dark/light cards from camera capture, uploaded media, or text backgrounds.
 - Visual filters such as Normal, Warm, Cool, Vintage, Noir, Vivid, Cyberpunk, and Dreamy.
 - Music selection, custom audio uploads, and animated playback indicators.
 - Emoji, location, hashtag, and mention stickers.
 - Poll, emoji slider, and countdown widgets.
-- Full-screen Story viewer with GPU-composited 60fps `scaleX` progress bars, deterministic timer & completion fallback, cached-media detection, pause-on-hold, next/previous navigation, and reactions.
+- Full-screen Story viewer with GPU-composited 60fps `scaleX` progress bars, deterministic timer & completion fallback, cached-media detection, pause-on-hold, next/previous navigation, reactions, and instant 24-hour Story deletion (with UUID `user_id` ownership verification in both Viewer and Archive).
 - Hardened Story uploads (`storyUploadFilter.js` + `StoryCreatorModal.tsx`) normalizing compressed/extensionless blobs and `.jfif`/codec MIME aliases alongside magic-byte verification.
 - Viewer list and reaction breakdown for Story authors.
 - Audience controls for Public, Friends, Close Friends, and Only Me.
@@ -144,7 +144,7 @@ Primary application flow:
 
 ### Contacts and Social Graph
 
-- Directory tabs for **Friends**, **Requests**, **Sent**, **Suggestions**, and **Blocked & Restricted** accounts, consistent `displayName || fullName` presentation aligned with profile views, compact action rows (max 2 primary buttons + square `⋯` More Actions menu, red danger Cancel Request), balanced QR action buttons (**Scan QR** & **My QR**), live query filtering, and locale-aware alphabetical sorting (`A–Z` / `Z–A`).
+- Directory tabs for **Friends**, **Requests**, **Sent**, **Suggestions**, and **Blocked & Restricted** accounts, consistent `displayName || fullName` presentation aligned with profile views, compact action rows (max 2 primary buttons + square `⋯` More Actions menu, red danger Cancel Request), a wider, streamlined User Info modal displaying essential details without excessive scrolling, balanced QR action buttons (**Scan QR** & **My QR**), live query filtering, and locale-aware alphabetical sorting (`A–Z` / `Z–A`).
 - Personal **User QR Code** modal (`UserQrModal` backed by `qrcode` and `jsqr`) with PNG download, link copying, live camera scanning, and QR image upload lookup.
 - Strict admin visibility & access enforcement (`adminAccessPolicy.js`): non-friend `admin`/`owner` accounts are hidden from Contacts (`Suggestions`, `Requests`, `Blocked`, `Search`) and Global Search, while unauthorized access (`403`) is blocked across public profiles, timelines, followers/friends, stories/highlights, friend requests, and chat/group creation; existing accepted friends retain full access.
 - Global search across users (by name, email, or handle), contacts/nicknames, groups/direct conversations, and non-E2EE message history (respecting `cleared_at`, hidden messages, archives, and bidirectional blocks).
@@ -178,7 +178,7 @@ Primary application flow:
 
 ### Notifications and Web Push
 
-- Real-time paginated Notification Center (`All`, `Unread`, `Messages & Mentions`, `Friend Requests`) covering messages, `@mentions`, message reactions, friend requests/acceptances, group invite & join requests, polls, 24-hour Story replies/reactions, timeline post likes/comments, and missed calls.
+- Real-time paginated Notification Center (`All`, `Unread`, `Messages & Mentions`, `Friend Requests`, with dedicated tab icons) covering messages, `@mentions`, message reactions, friend requests/acceptances, group invite & join requests, polls, 24-hour Story replies/reactions, timeline post likes/comments, and missed calls.
 - Deduplicated friend-request rows with inline `38x38` Accept/Decline/Mark-read/Delete controls, smooth right-to-left swipe-to-delete rows, single-item and bulk read/delete synchronization (`notifications:changed`), unread badges, mute/restrict/block filtering, and `Load more` pagination.
 - Multi-tab browser notification deduplication when background Service Worker push is active, plus DND and lock-screen preview privacy guards.
 - Hardened VAPID Web Push delivery via `src/push-service-worker.js`: SSRF-safe HTTPS endpoint validation, RFC 8291 payload byte capping (`<= 3600` bytes), E2EE ciphertext protection, session-bound push subscription cleanup on logout/password reset/deactivation/socket disconnect, `pushsubscriptionchange` & `applicationServerKey` rotation handling, and same-origin `notificationclick` deep-linking.
@@ -257,19 +257,19 @@ InboxSystemManagement/
 │   │   ├── config/                 # Database, upload, and Cloudinary configuration
 │   │   ├── controllers/
 │   │   │   ├── communications/     # Notifications and web push controllers
-│   │   │   ├── core/               # Users, timeline, contacts, conversations, stories, E2EE
+│   │   │   ├── core/               # Users, timeline, contacts, conversations, stories, notes, E2EE
 │   │   │   └── system/             # Authentication, administration, and support tickets
 │   │   ├── middleware/             # Auth, optionalAuth, rate limits, logging, error handling
 │   │   ├── realtime/               # Socket.IO and WebRTC signaling
 │   │   ├── routes/
 │   │   │   ├── communications/     # Notification and push routes
-│   │   │   ├── core/               # Contact, conversation, story, user, search routes
+│   │   │   ├── core/               # Contact, conversation, story, note, user, search routes
 │   │   │   └── system/             # Auth and admin routes
 │   │   ├── services/               # Mail, web push, and cached platform settings services
 │   │   ├── utils/                  # Validation, groupRoles, adminAccessPolicy, storyUploadFilter, mutual friends
 │   │   ├── app.js                  # Express application composition
 │   │   └── server.js               # HTTP server, database bootstrap, realtime init, clean socket shutdown
-│   ├── tests/                      # Unit tests (node --test) for auth, group roles, admin policy, uploads & receipts
+│   ├── tests/                      # Unit tests (node --test) for auth, group roles, admin policy, stories, notes & uploads
 │   ├── uploads/                    # Local upload directory (dev fallback when Cloudinary is unset)
 │   ├── .dockerignore
 │   ├── .env.example                # Backend environment variable template
@@ -291,7 +291,7 @@ InboxSystemManagement/
 │   │   ├── panels/                 # Inbox, chat, details, contacts, notifications, modals/
 │   │   ├── profile/                # Profile header, cover, about, timeline, friends, followers, report modal
 │   │   ├── providers/              # Theme provider
-│   │   ├── story/                  # Story feed, editor, viewer, widgets
+│   │   ├── story/                  # Story feed, editor, viewer, widgets, and Messenger Note modals
 │   │   ├── ui/                     # Shared UI primitives, SafetyNumberModal, LinkPreview, MutualFriendsModal & ErrorBoundary
 │   │   └── views/                  # Chat, profile, settings, and admin/ (Users, Drawer, Reports, Audit, Charts) views
 │   ├── features/                   # Feature configuration and tour steps
@@ -300,7 +300,7 @@ InboxSystemManagement/
 │   ├── locales/                    # English and Vietnamese dictionaries
 │   ├── pages/                      # Auth, group join landing, help/support, legal, and standardized error pages
 │   ├── services/
-│   │   ├── api/                    # REST API clients
+│   │   ├── api/                    # REST API clients (including noteApi)
 │   │   ├── core/                   # Routing, queryClient, notifications, IndexedDB, offline queue
 │   │   ├── realtime/               # Socket.IO and RTC configuration
 │   │   ├── storage/                # Auth, notification preferences, and device permissions storage
@@ -433,7 +433,7 @@ The MySQL schema in `database/schema.sql` defines the foundational persistence m
 - **Identity and access:** `users` (including cover/avatar public IDs, status emoji/expiry, `deactivation_reason`, and 8 `show_*` privacy flags including `show_typing_indicator` and `show_read_receipts`), sessions, password reset tokens, verification tokens, roles, and account state.
 - **Social graph & timeline:** contacts, friend requests, blocked relationships, private nicknames, mutual friends, `user_follows`, `profile_posts`, `profile_post_media`, `profile_post_likes`, and `profile_post_comments`.
 - **Messaging & E2EE:** conversations (`direct`, `group`, `support`, `secret` with `theme_color`, `require_join_approval`, `only_admins_can_send`), per-user participants (`archived_at`, `cleared_at`, `muted_until`, `is_marked_unread`, `is_restricted`, `message_request_status`), messages (`is_e2ee`, `e2ee_type`, `client_message_id` with `uq_messages_conv_sender_client_id` deduplication index), attachments (`view_once`, `viewed_at`), polls (`message_polls`, `message_poll_options`, `message_poll_votes`), Signal key tables (`e2ee_identity_keys`, `e2ee_signed_prekeys`, `e2ee_one_time_prekeys`), reactions, read receipts, pinned messages, hidden entries, and group invite/join-request metadata.
-- **Stories:** Story entries, viewers, reactions, audience settings, close friends, archives, and highlights.
+- **Stories & Notes:** Story entries (24h expiration), viewers, reactions, audience settings, close friends, archives, highlights, and `user_notes` (24h Messenger-style status notes).
 - **Notifications:** `notifications` (including `story_reply` and `story_reaction` types plus paginated user/timestamp indexing) and `push_subscriptions` (with `session_id` foreign key, `last_used_at`, and `failure_count` tracking).
 - **Moderation and administration:** `message_reports` and `user_reports` (with `reviewed_by`, `reviewed_at`, `resolution_note`, `action_taken`), `admin_audit_logs`, `admin_platform_settings` (moderation rules & system switches), banned words, blocked extensions, user lock/role state, and administrative controls.
 
@@ -460,7 +460,8 @@ The backend registers its API under the `/api` prefix.
 | `/api/push` | Public VAPID config (`/config`) and rate-limited subscription registration/removal (`/subscriptions`) |
 | `/api/search` | Unified global search across users, contacts/nicknames, conversations, and non-E2EE messages (`/`) |
 | `/api/users` | Public/personal profiles (`/:userId`), avatar/cover uploads (`/me/cover`), granular privacy (`/me/privacy`), block/unblock (`/:userId/block`), user reports (`/:userId/report`), timeline posts/comments/reactions (`/:userId/posts`), follows (`/:userId/follow`, `/followers`, `/following`), and profile friends (`/:userId/friends`) |
-| `/api/stories` | Story feed, viewers, archive, highlights |
+| `/api/stories` | Story feed, 24h expiration/delete, viewers, archive, highlights |
+| `/api/notes` | Messenger-style 24-hour user status notes (`user_notes`) |
 | `/api/e2ee` | Identity & prekey bundles (`/keys`, `/keys/:userId`), remaining one-time prekey count (`/keys/count`), and additive prekey replenishment (`/keys/prekeys`) |
 | `/api/link-preview` | Rate-limited, SSRF-hardened bounded URL metadata preview |
 
