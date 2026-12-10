@@ -314,61 +314,35 @@ export function StoryCreatorModal({
         </header>
 
         <div className="story-creator-body">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(170px, 100%), 1fr))', gap: '16px', padding: '16px 0' }}>
+          <div className="story-source-grid">
             <button
               type="button"
-              className="upload-placeholder"
-              style={{ minHeight: '180px', margin: 0, cursor: 'pointer', border: '2px dashed rgba(99, 102, 241, 0.5)' }}
+              className="story-source-card story-source-card--camera"
               onClick={() => setShowCamera(true)}
             >
-              <div
-                style={{
-                  width: '56px',
-                  height: '56px',
-                  borderRadius: '50%',
-                  background: 'rgba(99, 102, 241, 0.15)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#6366f1',
-                  marginBottom: '10px',
-                }}
-              >
-                <Camera size={28} />
+              <div className="story-source-icon story-source-icon--camera">
+                <Camera size={26} />
               </div>
-              <p style={{ fontWeight: 700, margin: '4px 0', color: 'var(--text)' }}>
+              <p className="story-source-title">
                 {t('openCamera', { defaultValue: 'Chụp / Quay Camera' })}
               </p>
-              <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+              <span className="story-source-desc">
                 {t('cameraDesc', { defaultValue: 'Chụp ảnh hoặc quay video 15s trực tiếp' })}
               </span>
             </button>
 
             <button
               type="button"
-              className="upload-placeholder"
-              style={{ minHeight: '180px', margin: 0, cursor: 'pointer', border: '2px dashed var(--line)' }}
+              className="story-source-card story-source-card--gallery"
               onClick={() => fileInputRef.current?.click()}
             >
-              <div
-                style={{
-                  width: '56px',
-                  height: '56px',
-                  borderRadius: '50%',
-                  background: 'var(--surface-soft)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--text)',
-                  marginBottom: '10px',
-                }}
-              >
-                <ImageIcon size={28} />
+              <div className="story-source-icon story-source-icon--gallery">
+                <ImageIcon size={26} />
               </div>
-              <p style={{ fontWeight: 700, margin: '4px 0', color: 'var(--text)' }}>
+              <p className="story-source-title">
                 {t('uploadFromDevice', { defaultValue: 'Thư viện thiết bị' })}
               </p>
-              <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+              <span className="story-source-desc">
                 {t('uploadDesc', { defaultValue: 'Chọn ảnh hoặc video từ máy tính' })}
               </span>
             </button>

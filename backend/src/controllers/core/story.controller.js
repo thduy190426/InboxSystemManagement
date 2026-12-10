@@ -19,6 +19,14 @@ const logger = require('../../utils/logger');
 const VALID_PRIVACIES = new Set(['public', 'friends', 'close_friends', 'only_me']);
 const MAX_TEXT_CONTENT_BYTES = 60 * 1024;
 const ALLOWED_REACTION_MAX_LEN = 16;
+const STORY_EXPIRATION_HOURS = 24;
+const STORY_EXPIRATION_MS = STORY_EXPIRATION_HOURS * 60 * 60 * 1000;
+
+function computeStoryExpiresAt(baseDate = new Date()) {
+  const baseMs = baseDate instanceof Date ? baseDate.getTime() : new Date(baseDate).getTime();
+  const safeBaseMs = Number.isFinite(baseMs) ? baseMs : Date.now();
+  return new Date(safeBaseMs + STORY_EXPIRATION_MS);
+}
 
 let storySchemaReadyPromise = null;
 
@@ -260,7 +268,7 @@ async function canUserAccessStory(viewerId, story, options = {}) {
     return { allowed: false, status: 404, message: 'Story không tồn tại hoặc đã hết hạn!' };
   }
 
-  if (Number(story.user_id) === Number(viewerId)) {
+  if (String(story.user_id) === String(viewerId)) {
     return { allowed: true };
   }
 
@@ -606,11 +614,10 @@ exports.createStory = async (req, res, next) => {
     });
 
     const storyId = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
     await pool.query(
-      `INSERT INTO stories (id, user_id, media_url, media_public_id, media_type, text_content, privacy, views_count, reactions_count, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+      `INSERT INTO stories (id, user_id, media_url, media_public_id, media_type, text_content, privacy, views_count, reactions_count, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, NOW(), DATE_ADD(NOW(), INTERVAL ? HOUR))`,
       [
         storyId,
         userId,
@@ -619,9 +626,16 @@ exports.createStory = async (req, res, next) => {
         media_type,
         moderatedTextContent,
         privacy,
-        expiresAt,
+        STORY_EXPIRATION_HOURS,
       ],
     );
+
+    const [insertedTimeRows] = await pool.query(
+      'SELECT created_at, expires_at FROM stories WHERE id = ? LIMIT 1',
+      [storyId],
+    );
+    const createdAt = insertedTimeRows[0]?.created_at || new Date();
+    const expiresAt = insertedTimeRows[0]?.expires_at || computeStoryExpiresAt(createdAt);
 
     const [userRows] = await pool.query(
       'SELECT id, public_id, full_name, display_name, avatar_url FROM users WHERE id = ?',
@@ -646,7 +660,7 @@ exports.createStory = async (req, res, next) => {
       views_count: 0,
       reactions_count: 0,
       expires_at: expiresAt,
-      created_at: new Date(),
+      created_at: createdAt,
     };
 
     const io = getIO();
@@ -765,8 +779,8 @@ exports.getActiveStories = async (req, res, next) => {
 
     const sortedGroups = Array.from(groupedMap.values())
       .sort((a, b) => {
-        const aIsMe = Number(a.user_id) === Number(userId) ? 0 : 1;
-        const bIsMe = Number(b.user_id) === Number(userId) ? 0 : 1;
+        const aIsMe = String(a.user_id) === String(userId) ? 0 : 1;
+        const bIsMe = String(b.user_id) === String(userId) ? 0 : 1;
         if (aIsMe !== bIsMe) return aIsMe - bIsMe;
 
         const aHasUnread = a.items.some((i) => !i.has_viewed) ? 0 : 1;
@@ -807,7 +821,7 @@ exports.recordView = async (req, res, next) => {
       return res.status(access.status).json({ success: false, message: access.message });
     }
 
-    if (Number(story.user_id) === Number(viewerId)) {
+    if (String(story.user_id) === String(viewerId)) {
       const [countRows] = await pool.query('SELECT views_count FROM stories WHERE id = ?', [storyId]);
       return res.json({
         success: true,
@@ -1611,13 +1625,14 @@ exports.getHighlights = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const currentUserId = req.user.id;
-    const targetUserId = req.query.userId !== undefined ? Number(req.query.userId) : currentUserId;
+    const rawTargetUserId = req.query.userId;
+    const targetUserId = rawTargetUserId !== undefined ? String(rawTargetUserId).trim() : String(currentUserId);
 
-    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+    if (!targetUserId) {
       return res.status(400).json({ success: false, message: 'userId không hợp lệ!' });
     }
 
-    const isOwner = Number(targetUserId) === Number(currentUserId);
+    const isOwner = String(targetUserId) === String(currentUserId);
     if (!isOwner) {
       const [targetRows] = await pool.execute('SELECT id, role FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1', [targetUserId]);
       if (!targetRows[0]) {
@@ -1920,7 +1935,7 @@ exports.getHighlightById = async (req, res, next) => {
     }
     const hl = hlRows[0];
 
-    if (Number(hl.user_id) !== Number(currentUserId)) {
+    if (String(hl.user_id) !== String(currentUserId)) {
       const access = await assertTargetUserAccess(pool, req.user, { id: hl.user_id, role: hl.owner_role });
       if (!access.allowed) {
         return res.status(access.statusCode).json({ success: false, message: access.message });
@@ -1954,7 +1969,7 @@ exports.getHighlightById = async (req, res, next) => {
       [currentUserId, highlightId, currentUserId, currentUserId, currentUserId, currentUserId],
     );
 
-    if (Number(hl.user_id) !== Number(currentUserId) && items.length === 0) {
+    if (String(hl.user_id) !== String(currentUserId) && items.length === 0) {
       return res.status(403).json({ success: false, message: 'Tin nổi bật này không có nội dung khả dụng!' });
     }
 
@@ -2011,3 +2026,7 @@ exports.deleteHighlight = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.STORY_EXPIRATION_HOURS = STORY_EXPIRATION_HOURS;
+exports.STORY_EXPIRATION_MS = STORY_EXPIRATION_MS;
+exports.computeStoryExpiresAt = computeStoryExpiresAt;

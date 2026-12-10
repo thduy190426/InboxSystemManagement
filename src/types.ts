@@ -333,6 +333,7 @@ export type AuthPageProps = {
 
 export type Story = {
   id: string
+  user_id?: string | number
   media_url: string
   media_type: 'image' | 'video'
   text_content: string | null
@@ -358,7 +359,7 @@ export type StoryViewerItem = {
 }
 
 export type CloseFriendItem = {
-  id: number
+  id: string | number
   full_name: string
   display_name?: string
   avatar_url?: string
@@ -367,7 +368,7 @@ export type CloseFriendItem = {
 }
 
 export type UserStoryGroup = {
-  user_id: number
+  user_id: string | number
   public_id: string
   full_name: string
   display_name: string
@@ -378,7 +379,7 @@ export type UserStoryGroup = {
 
 export type StoryHighlightSummary = {
   id: string
-  user_id: number
+  user_id: string | number
   title: string
   cover_url: string | null
   story_count: number
@@ -399,5 +400,28 @@ export type SliderStats = {
   average: number | null
   myValue: number | null
   total: number
+}
+
+export type NoteMusicMeta = {
+  id?: string
+  title: string
+  artist: string
+  emoji?: string
+  previewUrl?: string
+}
+
+export type UserNoteItem = {
+  id: string
+  user_id: string | number
+  public_id?: string
+  full_name: string
+  display_name?: string
+  avatar_url?: string
+  content: string
+  music?: NoteMusicMeta | null
+  emoji?: string | null
+  privacy: 'friends' | 'close_friends'
+  created_at: string
+  expires_at: string
 }
 

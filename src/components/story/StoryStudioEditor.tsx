@@ -17,6 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCw,
+  Clock,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { StoryFilterSelector, STORY_FILTERS } from './StoryFilterSelector'
@@ -739,6 +740,13 @@ export function StoryStudioEditor({
               </div>
             )}
           </div>
+
+          {isVideo && (
+            <span className="story-video-ttl-pill" title={t('videoExpires24h', { defaultValue: 'Video tự hết hạn sau 24 giờ' })}>
+              <Clock size={13} />
+              <span>{t('videoExpires24h', { defaultValue: 'Video tự hết hạn sau 24 giờ' })}</span>
+            </span>
+          )}
 
           <button
             type="button"

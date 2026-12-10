@@ -13,6 +13,7 @@ import {
   Loader2,
   AlertCircle,
   Check,
+  Trash2,
 } from 'lucide-react'
 import type { StoryHighlightSummary, UserStoryGroup } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -34,7 +35,7 @@ type StoryViewerOverlayProps = {
   initialGroup: UserStoryGroup
   allGroups: UserStoryGroup[]
   onClose: () => void
-  onReply?: (userId: number, text: string, storyId?: string) => void
+  onReply?: (userId: string | number, text: string, storyId?: string) => void
   onStoryDeleted?: (storyId: string) => void
   pushToast?: (text: string, tone?: 'info' | 'error') => void
   isClosing?: boolean
@@ -81,6 +82,7 @@ export function StoryViewerOverlay({
   const [reactions, setReactions] = useState<Record<string, string | null>>({})
   const [liveViewsMap, setLiveViewsMap] = useState<Record<string, number>>({})
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [isMuted, setIsMuted] = useState(false)
   const [mounted, setMounted] = useState(false)
@@ -112,7 +114,11 @@ export function StoryViewerOverlay({
     ? Math.min(currentItemIndex, Math.max(0, currentGroup.items.length - 1))
     : 0
   const currentItem = currentGroup?.items[safeItemIndex]
-  const isAuthor = String(currentUser?.id) === String(currentGroup?.user_id)
+  const isAuthor = Boolean(
+    currentUser?.id &&
+      (String(currentUser.id) === String(currentGroup?.user_id ?? '') ||
+        (currentItem?.user_id && String(currentUser.id) === String(currentItem.user_id))),
+  )
   const isExpired = currentItem?.expires_at
     ? new Date(currentItem.expires_at).getTime() <= Date.now()
     : false
@@ -344,7 +350,7 @@ export function StoryViewerOverlay({
 
   // Main progress ticker: drives GPU transform directly at 60fps without per-frame React re-renders
   const effectivePaused = Boolean(
-    isClosing || isPaused || isDrawerOpen || showHighlightPicker || isMediaBuffering || mediaError,
+    isClosing || isPaused || isDrawerOpen || showHighlightPicker || showDeleteConfirm || isMediaBuffering || mediaError,
   )
   const currentItemId = currentItem?.id
   const currentMediaType = currentItem?.media_type
@@ -618,6 +624,7 @@ export function StoryViewerOverlay({
       window.dispatchEvent(new CustomEvent('story:refresh'))
       if (pushToast) pushToast(t('deleteStorySuccess'), 'info')
       setIsDrawerOpen(false)
+      setShowDeleteConfirm(false)
       if (onStoryDeleted) onStoryDeleted(deletedId)
       if (wasLastInGroup) {
         onClose()
@@ -732,22 +739,52 @@ export function StoryViewerOverlay({
                   hour: '2-digit',
                   minute: '2-digit',
                 })}
+                {(() => {
+                  if (!currentItem.expires_at) return null
+                  const remainingMs = new Date(currentItem.expires_at).getTime() - Date.now()
+                  if (remainingMs <= 0) {
+                    return ` • ${t('expiredBadge', { defaultValue: 'Đã hết hạn' })}`
+                  }
+                  if (isAuthor || currentItem.media_type === 'video') {
+                    const hours = Math.floor(remainingMs / (60 * 60 * 1000))
+                    if (hours >= 1) {
+                      return ` • ${t('expiresInHours', { hours, defaultValue: `Còn ${hours}g` })}`
+                    }
+                    const minutes = Math.max(1, Math.ceil(remainingMs / (60 * 1000)))
+                    return ` • ${t('expiresInMinutes', { minutes, defaultValue: `Còn ${minutes}p` })}`
+                  }
+                  return null
+                })()}
               </small>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
             {isAuthor && (
-              <button
-                className="story-action-icon-btn"
-                onClick={handleOpenHighlightPicker}
-                type="button"
-                style={{ color: '#fff' }}
-                title={t('addToHighlight', { defaultValue: 'Thêm vào Tin nổi bật' })}
-                aria-label={t('addToHighlight', { defaultValue: 'Thêm vào Tin nổi bật' })}
-              >
-                <Bookmark size={19} />
-              </button>
+              <>
+                <button
+                  className="story-action-icon-btn"
+                  onClick={handleOpenHighlightPicker}
+                  type="button"
+                  style={{ color: '#fff' }}
+                  title={t('addToHighlight', { defaultValue: 'Thêm vào Tin nổi bật' })}
+                  aria-label={t('addToHighlight', { defaultValue: 'Thêm vào Tin nổi bật' })}
+                >
+                  <Bookmark size={19} />
+                </button>
+                <button
+                  className="story-action-icon-btn story-viewer-delete-btn"
+                  onClick={() => {
+                    setShowHighlightPicker(false)
+                    setShowDeleteConfirm(true)
+                  }}
+                  type="button"
+                  title={t('removeStory', { defaultValue: 'Gỡ tin' })}
+                  aria-label={t('removeStory', { defaultValue: 'Gỡ tin' })}
+                >
+                  <Trash2 size={18} />
+                </button>
+              </>
             )}
             {(currentItem.media_type === 'video' || storyMetadata?.music) && (
               <button
@@ -1081,6 +1118,52 @@ export function StoryViewerOverlay({
           onDelete={handleDeleteStory}
           isDeleting={isDeleting}
         />
+      )}
+
+      {isAuthor && showDeleteConfirm && (
+        <div
+          className="story-delete-confirm-backdrop"
+          role="presentation"
+          onClick={e => {
+            e.stopPropagation()
+            if (!isDeleting) setShowDeleteConfirm(false)
+          }}
+        >
+          <div
+            className="story-delete-confirm-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="story-delete-confirm-title"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="story-delete-confirm-icon">
+              <Trash2 size={20} />
+            </div>
+            <h4 id="story-delete-confirm-title">
+              {t('removeStory', { defaultValue: 'Gỡ tin' })}
+            </h4>
+            <p>{t('deleteStoryConfirm')}</p>
+            <div className="story-delete-confirm-actions">
+              <button
+                type="button"
+                className="cp-btn cp-btn--ghost"
+                disabled={isDeleting}
+                onClick={() => setShowDeleteConfirm(false)}
+              >
+                {t('cancel', { defaultValue: 'Hủy' })}
+              </button>
+              <button
+                type="button"
+                className="drawer-delete-btn"
+                disabled={isDeleting}
+                onClick={handleDeleteStory}
+              >
+                {isDeleting ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                <span>{t('removeStory', { defaultValue: 'Gỡ tin' })}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>,
     document.body,

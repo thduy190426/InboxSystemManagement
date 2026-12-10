@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Archive, Loader2, Play, Sparkles, Eye } from 'lucide-react'
+import { X, Archive, Loader2, Play, Sparkles, Eye, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { storyApi } from '../../services/api/storyApi'
 import { getStoredAuthSession } from '../../services/storage/authStorage'
 import { StoryViewerOverlay } from './StoryViewerOverlay'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import type { Story, UserStoryGroup } from '../../types'
 
 interface StoryArchiveModalProps {
@@ -29,6 +30,8 @@ export function StoryArchiveModal({
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [previewGroup, setPreviewGroup] = useState<UserStoryGroup | null>(null)
+  const [pendingDeleteStory, setPendingDeleteStory] = useState<Story | null>(null)
+  const [isDeletingStory, setIsDeletingStory] = useState(false)
 
   const loadArchive = useCallback(async (offset = 0, append = false) => {
     if (append) setIsLoadingMore(true)
@@ -72,7 +75,7 @@ export function StoryArchiveModal({
     const startIdx = stories.findIndex(s => s.id === story.id)
     const ordered = startIdx > 0 ? [...stories.slice(startIdx), ...stories.slice(0, startIdx)] : stories
     setPreviewGroup({
-      user_id: Number(currentUser?.id || 0),
+      user_id: currentUser?.id || '',
       public_id: '',
       full_name: currentUser?.fullName || t('yourStory'),
       display_name: currentUser?.displayName || currentUser?.fullName || t('yourStory'),
@@ -90,6 +93,29 @@ export function StoryArchiveModal({
       })
     } catch {
       return ''
+    }
+  }
+
+  const handleConfirmDeleteArchivedStory = async () => {
+    if (!pendingDeleteStory || isDeletingStory) return
+    const targetId = pendingDeleteStory.id
+    setIsDeletingStory(true)
+    setErrorMsg(null)
+    try {
+      await storyApi.deleteStory(targetId)
+      setStories(prev => prev.filter(s => s.id !== targetId))
+      setTotal(prev => Math.max(0, prev - 1))
+      setPreviewGroup(prev =>
+        prev
+          ? { ...prev, items: prev.items.filter(i => i.id !== targetId) }
+          : null,
+      )
+      window.dispatchEvent(new CustomEvent('story:refresh'))
+      setPendingDeleteStory(null)
+    } catch (err: any) {
+      setErrorMsg(err?.message || t('deleteStoryError'))
+    } finally {
+      setIsDeletingStory(false)
     }
   }
 
@@ -218,6 +244,20 @@ export function StoryArchiveModal({
                         </button>
                       )}
 
+                      <button
+                        type="button"
+                        className="story-archive-delete-btn"
+                        style={!onCreateHighlightFromStory ? { right: '6px' } : undefined}
+                        title={t('removeStory', { defaultValue: 'Gỡ tin' })}
+                        aria-label={t('removeStory', { defaultValue: 'Gỡ tin' })}
+                        onClick={e => {
+                          e.stopPropagation()
+                          setPendingDeleteStory(story)
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+
                       <span className="story-archive-date">
                         {formatDate(story.created_at)}
                       </span>
@@ -278,6 +318,26 @@ export function StoryArchiveModal({
           }}
         />
       )}
+
+      <ConfirmDialog
+        dialog={
+          pendingDeleteStory
+            ? {
+                title: t('removeStory', { defaultValue: 'Gỡ tin' }),
+                description: t('deleteStoryConfirm'),
+                confirmLabel: t('removeStory', { defaultValue: 'Gỡ tin' }),
+                cancelLabel: t('cancel', { defaultValue: 'Hủy' }),
+                tone: 'danger',
+                onConfirm: handleConfirmDeleteArchivedStory,
+              }
+            : null
+        }
+        isWorking={isDeletingStory}
+        onCancel={() => {
+          if (!isDeletingStory) setPendingDeleteStory(null)
+        }}
+        onConfirm={handleConfirmDeleteArchivedStory}
+      />
     </>,
     document.body,
   )

@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Plus, Star } from 'lucide-react'
+import { Music, Plus, Star } from 'lucide-react'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { storyApi } from '../../services/api/storyApi'
-import type { UserStoryGroup } from '../../types'
+import { noteApi } from '../../services/api/noteApi'
+import type { UserNoteItem, UserStoryGroup } from '../../types'
 import { getRealtimeSocket } from '../../services/realtime/realtime'
 import { getStoredAuthSession } from '../../services/storage/authStorage'
 import { useTranslation } from 'react-i18next'
 import { CloseFriendsModal } from './CloseFriendsModal'
+import { NoteCreatorModal } from './NoteCreatorModal'
+import { NoteViewerModal } from './NoteViewerModal'
 
 type StoryFeedProps = {
   onCreateClick: () => void
@@ -14,19 +17,48 @@ type StoryFeedProps = {
   pushToast?: (text: string, tone?: 'info' | 'error') => void
 }
 
+function getShortStoryName(name?: string | null) {
+  const trimmed = (name || '').trim()
+  if (!trimmed) return ''
+  const parts = trimmed.split(/\s+/)
+  return parts[parts.length - 1]
+}
+
 export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedProps) {
   const user = getStoredAuthSession()?.user
   const [storyGroups, setStoryGroups] = useState<UserStoryGroup[]>([])
+  const [myNote, setMyNote] = useState<UserNoteItem | null>(null)
+  const [friendsNotes, setFriendsNotes] = useState<UserNoteItem[]>([])
+  const [isNoteCreatorOpen, setIsNoteCreatorOpen] = useState(false)
+  const [viewingNote, setViewingNote] = useState<UserNoteItem | null>(null)
   const [showCloseFriendsModal, setShowCloseFriendsModal] = useState(false)
   const { t } = useTranslation('story')
 
   useEffect(() => {
     loadStories()
+    loadNotes()
     const handleRefresh = () => {
       loadStories()
+      loadNotes()
     }
+    const pruneExpiredTimer = window.setInterval(() => {
+      const now = Date.now()
+      setStoryGroups(prev =>
+        prev
+          .map(group => ({
+            ...group,
+            items: group.items.filter(item => !item.expires_at || new Date(item.expires_at).getTime() > now),
+          }))
+          .filter(group => group.items.length > 0),
+      )
+      setMyNote(prev => (prev && prev.expires_at && new Date(prev.expires_at).getTime() <= now ? null : prev))
+      setFriendsNotes(prev => prev.filter(n => !n.expires_at || new Date(n.expires_at).getTime() > now))
+    }, 60_000)
     window.addEventListener('story:refresh', handleRefresh)
-    return () => window.removeEventListener('story:refresh', handleRefresh)
+    return () => {
+      window.clearInterval(pruneExpiredTimer)
+      window.removeEventListener('story:refresh', handleRefresh)
+    }
   }, [])
 
   useEffect(() => {
@@ -52,20 +84,58 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
       loadStories()
     }
 
+    const handleNoteUpdated = () => {
+      loadNotes()
+    }
+
+    const handleNoteDeleted = () => {
+      loadNotes()
+    }
+
     socket.on('story:created', handleStoryCreated)
     socket.on('story:deleted', handleStoryDeleted)
+    socket.on('note:updated', handleNoteUpdated)
+    socket.on('note:deleted', handleNoteDeleted)
 
     return () => {
       socket.off('story:created', handleStoryCreated)
       socket.off('story:deleted', handleStoryDeleted)
+      socket.off('note:updated', handleNoteUpdated)
+      socket.off('note:deleted', handleNoteDeleted)
     }
   }, [user?.id, t, pushToast])
+
+  async function loadNotes() {
+    try {
+      const res = await noteApi.getActiveNotes()
+      if (res?.success && res.data) {
+        const now = Date.now()
+        const nextMyNote = res.data.myNote && new Date(res.data.myNote.expires_at).getTime() > now
+          ? res.data.myNote
+          : null
+        const nextFriends = (res.data.friendsNotes || []).filter(
+          n => !n.expires_at || new Date(n.expires_at).getTime() > now,
+        )
+        setMyNote(nextMyNote)
+        setFriendsNotes(nextFriends)
+      }
+    } catch (err) {
+      console.error('Failed to load notes', err)
+    }
+  }
 
   async function loadStories() {
     try {
       const res = await storyApi.getActiveStories()
       if (res?.success && Array.isArray(res.data)) {
-        setStoryGroups(res.data)
+        const now = Date.now()
+        const activeGroups = res.data
+          .map(group => ({
+            ...group,
+            items: group.items.filter(item => !item.expires_at || new Date(item.expires_at).getTime() > now),
+          }))
+          .filter(group => group.items.length > 0)
+        setStoryGroups(activeGroups)
       }
     } catch (err) {
       console.error('Failed to load stories', err)
@@ -74,11 +144,30 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
 
   const myStoryGroup = storyGroups.find(g => String(g.user_id) === String(user?.id) && Array.isArray(g.items) && g.items.length > 0)
   const otherStoryGroups = storyGroups.filter(g => String(g.user_id) !== String(user?.id) && Array.isArray(g.items) && g.items.length > 0)
+  const friendsNoteByUserId = new Map(friendsNotes.map(note => [String(note.user_id), note]))
+  const storyUserIds = new Set(otherStoryGroups.map(g => String(g.user_id)))
+  const noteOnlyFriends = friendsNotes.filter(note => !storyUserIds.has(String(note.user_id)))
+
+  const myNotePreview = myNote
+    ? (myNote.content || (myNote.music ? myNote.music.title : ''))
+    : t('addNoteBubblePlaceholder', { defaultValue: 'Đăng ghi chú...' })
 
   return (
     <div className="story-feed" data-tour="story-feed">
       <div className="story-feed-scroll">
-        <div className="story-circle-slot" style={{ position: 'relative', display: 'inline-flex' }}>
+        <div className="story-circle-slot story-circle-slot--with-note" style={{ position: 'relative', display: 'inline-flex' }}>
+          <button
+            type="button"
+            className={`story-note-bubble${myNote ? ' has-note' : ' is-empty'}`}
+            onClick={() => setIsNoteCreatorOpen(true)}
+            title={myNote ? myNotePreview : t('newNoteTitle', { defaultValue: 'Ghi chú mới' })}
+          >
+            {myNote?.music && <Music size={10} className="story-note-music-icon" />}
+            <span className="story-note-bubble-text">{myNotePreview}</span>
+            <span className="story-note-dot story-note-dot--lg" aria-hidden="true" />
+            <span className="story-note-dot story-note-dot--sm" aria-hidden="true" />
+          </button>
+
           <button
             className={`story-circle create-story ${myStoryGroup ? 'has-story' : ''}`}
             data-tour="create-story-btn"
@@ -131,23 +220,75 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
             circleClass += ' is-close-friend'
           }
 
+          const fullDisplayName = group.display_name || group.full_name
+          const friendNote = friendsNoteByUserId.get(String(group.user_id))
+          const friendNoteText = friendNote
+            ? (friendNote.content || (friendNote.music ? friendNote.music.title : ''))
+            : ''
+
           return (
-            <button
-              key={group.user_id}
-              className={circleClass}
-              onClick={() => onStoryClick(group, storyGroups)}
-              type="button"
-            >
-              <div className="story-avatar-wrap" style={{ position: 'relative' }}>
-                <AvatarFallback name={group.full_name} src={group.avatar_url} />
-                {isCloseFriend && (
-                  <span className="story-close-friend-badge" title={t('closeFriends')}>
-                    <Star size={10} fill="#ffffff" color="#ffffff" />
-                  </span>
-                )}
-              </div>
-              <span className="story-name">{group.display_name || group.full_name}</span>
-            </button>
+            <div key={group.user_id} className="story-circle-slot story-circle-slot--with-note">
+              {friendNote && (
+                <button
+                  type="button"
+                  className="story-note-bubble has-note"
+                  onClick={() => setViewingNote(friendNote)}
+                  title={friendNoteText}
+                >
+                  {friendNote.music && <Music size={10} className="story-note-music-icon" />}
+                  <span className="story-note-bubble-text">{friendNoteText}</span>
+                  <span className="story-note-dot story-note-dot--lg" aria-hidden="true" />
+                  <span className="story-note-dot story-note-dot--sm" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                className={circleClass}
+                onClick={() => onStoryClick(group, storyGroups)}
+                title={fullDisplayName}
+                type="button"
+              >
+                <div className="story-avatar-wrap" style={{ position: 'relative' }}>
+                  <AvatarFallback name={group.full_name} src={group.avatar_url} />
+                  {isCloseFriend && (
+                    <span className="story-close-friend-badge" title={t('closeFriends')}>
+                      <Star size={10} fill="#ffffff" color="#ffffff" />
+                    </span>
+                  )}
+                </div>
+                <span className="story-name">{getShortStoryName(fullDisplayName)}</span>
+              </button>
+            </div>
+          )
+        })}
+
+        {noteOnlyFriends.map((note) => {
+          const authorName = note.display_name || note.full_name
+          const noteText = note.content || (note.music ? note.music.title : '')
+          return (
+            <div key={`note-${note.id}`} className="story-circle-slot story-circle-slot--with-note">
+              <button
+                type="button"
+                className="story-note-bubble has-note"
+                onClick={() => setViewingNote(note)}
+                title={noteText}
+              >
+                {note.music && <Music size={10} className="story-note-music-icon" />}
+                <span className="story-note-bubble-text">{noteText}</span>
+                <span className="story-note-dot story-note-dot--lg" aria-hidden="true" />
+                <span className="story-note-dot story-note-dot--sm" aria-hidden="true" />
+              </button>
+              <button
+                className="story-circle"
+                onClick={() => setViewingNote(note)}
+                title={authorName}
+                type="button"
+              >
+                <div className="story-avatar-wrap" style={{ position: 'relative' }}>
+                  <AvatarFallback name={authorName} src={note.avatar_url || ''} />
+                </div>
+                <span className="story-name">{getShortStoryName(authorName)}</span>
+              </button>
+            </div>
           )
         })}
 
@@ -158,20 +299,10 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
           title={t('manageCloseFriends')}
           style={{ opacity: 0.9 }}
         >
-          <div 
-            className="story-avatar-wrap" 
-            style={{ 
-              background: 'rgba(16, 185, 129, 0.12)', 
-              borderColor: '#10b981', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center',
-              color: '#10b981'
-            }}
-          >
-            <Star size={24} fill="#10b981" />
+          <div className="story-avatar-wrap manage-close-friends-avatar">
+            <Star size={24} fill="currentColor" />
           </div>
-          <span className="story-name" style={{ color: '#10b981' }}>{t('closeFriends')}</span>
+          <span className="story-name manage-close-friends-label">{t('closeFriends')}</span>
         </button>
       </div>
 
@@ -181,6 +312,22 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
           pushToast={pushToast}
         />
       )}
+
+      <NoteCreatorModal
+        isOpen={isNoteCreatorOpen}
+        currentUser={user}
+        existingNote={myNote}
+        onClose={() => setIsNoteCreatorOpen(false)}
+        onSaved={(savedNote) => setMyNote(savedNote)}
+        onDeleted={() => setMyNote(null)}
+        pushToast={pushToast}
+      />
+
+      <NoteViewerModal
+        note={viewingNote}
+        onClose={() => setViewingNote(null)}
+        pushToast={pushToast}
+      />
     </div>
   )
 }
