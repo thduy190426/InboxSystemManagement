@@ -170,6 +170,24 @@ export function ChatApp(props: ChatAppProps) {
     ) : null
   }
 
+  const activeThemeColor = ctrl.activeConversation?.themeColor || null
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const root = document.documentElement
+    if (activeThemeColor) {
+      root.classList.add('has-custom-theme')
+      root.style.setProperty('--chat-theme-color', activeThemeColor)
+    } else {
+      root.classList.remove('has-custom-theme')
+      root.style.removeProperty('--chat-theme-color')
+    }
+    return () => {
+      root.classList.remove('has-custom-theme')
+      root.style.removeProperty('--chat-theme-color')
+    }
+  }, [activeThemeColor])
+
   const shellClassName = [
     'app-shell',
     ctrl.isSidebarOpen ? 'is-sidebar-open' : '',
@@ -177,12 +195,14 @@ export function ChatApp(props: ChatAppProps) {
     ctrl.activeView === 'chat' ? 'has-inbox-drawer' : '',
     ctrl.activeView === 'chat' && ctrl.isInboxOpen ? 'is-inbox-open' : '',
     ctrl.isResizing ? 'is-resizing' : '',
+    activeThemeColor ? 'has-custom-theme' : '',
   ]
     .filter(Boolean)
     .join(' ')
 
   const shellStyle = {
-    '--inbox-width': ctrl.inboxWidth === 100 ? '100px' : `clamp(320px, ${ctrl.inboxWidth}px, 45vw)`
+    '--inbox-width': ctrl.inboxWidth === 100 ? '100px' : `clamp(320px, ${ctrl.inboxWidth}px, 45vw)`,
+    ...(activeThemeColor ? { '--chat-theme-color': activeThemeColor } : {}),
   } as React.CSSProperties
 
   function renderMainShell() {

@@ -66,7 +66,7 @@ export function isSameLocalDay(left: Date | null, right: Date | null) {
 }
 
 
-function formatMessageTime(message: Message, t: any) {
+function formatMessageTime(message: Message, t: any, locale = 'vi-VN') {
   if (message.time === t('now') || message.time === t('sending')) {
     return message.time
   }
@@ -74,7 +74,7 @@ function formatMessageTime(message: Message, t: any) {
   const date = parseMessageDate(message)
   
   if (date) {
-    return date.toLocaleTimeString('vi-VN', {
+    return date.toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
     })
@@ -274,6 +274,7 @@ export function ChatPanel(props: ChatPanelProps) {
     startEditing,
     startForwarding,
     startReplying,
+    i18n,
     t,
     virtuosoRef
   } = useChatPanelController(props)
@@ -303,6 +304,7 @@ export function ChatPanel(props: ChatPanelProps) {
     !isBrowserOffline &&
     !hasActiveCall
 
+  const locale = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN'
   const isGroup = activeConversation.type === 'group'
   const isSendRestrictedByGroup = isGroup && Boolean(activeConversation.onlyAdminsCanSend) && !canManageGroup
   const groupMembers = (members as any[]) || []
@@ -399,12 +401,12 @@ export function ChatPanel(props: ChatPanelProps) {
   const chatUIValue = useMemo(() => ({
     getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
     renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
-    getMessageStateLabel, formatMessageTime: (msg: Message) => formatMessageTime(msg, t), renderAttachments, renderReactions,
+    getMessageStateLabel, formatMessageTime: (msg: Message) => formatMessageTime(msg, t, locale), renderAttachments, renderReactions,
     isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
   }), [
     getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
     renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
-    getMessageStateLabel, formatMessageTime, t, renderAttachments, renderReactions,
+    getMessageStateLabel, formatMessageTime, t, locale, renderAttachments, renderReactions,
     isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
   ])
 
@@ -732,7 +734,7 @@ export function ChatPanel(props: ChatPanelProps) {
                   {getReplyText(message)}
                   {message.pinnedBy && message.pinnedAt && (
                     <span style={{ display: 'block', color: activeConversation.backgroundImage ? 'rgba(255, 255, 255, 0.8)' : 'var(--muted)', fontSize: '0.85em', marginTop: '2px' }}>
-                      {t('pinnedBy', { name: message.pinnedBy, time: new Date(message.pinnedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) })}
+                      {t('pinnedBy', { name: message.pinnedBy, time: new Date(message.pinnedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) })}
                     </span>
                   )}
                 </small>

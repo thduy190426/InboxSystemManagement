@@ -801,7 +801,7 @@ export function DetailPanel(props: DetailPanelProps) {
               </div>
             )}
           </div>
-          {onUpdateThemeColor ? (
+          {onUpdateThemeColor && (activeConversation.type !== 'group' || canManageGroup) ? (
             <div className="detail-theme-picker">
               <div className="detail-theme-label">
                 <Palette size={15} color="var(--primary-strong)" />

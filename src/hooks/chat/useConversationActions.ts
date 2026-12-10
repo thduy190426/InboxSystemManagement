@@ -266,8 +266,16 @@ export function useConversationActions({
             : conversation,
         ),
       )
+      pushToast(
+        updatedConversation.themeColor
+          ? t('panels:themeUpdated', { defaultValue: 'Đã cập nhật màu chủ đề!' })
+          : t('panels:themeReset', { defaultValue: 'Đã khôi phục màu chủ đề mặc định!' }),
+        'info',
+      )
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, t('themeUpdateErr', { defaultValue: 'Không thể đổi màu chủ đề!' })))
+      const message = getErrorMessage(error, t('panels:themeUpdateErr', { defaultValue: 'Không thể đổi màu chủ đề!' }))
+      setErrorMessage(message)
+      pushToast(message, 'error')
     } finally {
       setBusyConversationAction('')
     }

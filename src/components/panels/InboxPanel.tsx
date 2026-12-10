@@ -65,7 +65,7 @@ function getStartOfWeek(date: Date) {
   return startOfDay
 }
 
-function formatConversationLastTime(conversation: Conversation) {
+function formatConversationLastTime(conversation: Conversation, locale = 'vi-VN') {
   if (!conversation.lastMessageAt) {
     return conversation.lastTime
   }
@@ -81,19 +81,19 @@ function formatConversationLastTime(conversation: Conversation) {
   const today = getStartOfDay(now)
 
   if (sentDay.getTime() === today.getTime()) {
-    return new Intl.DateTimeFormat('vi-VN', {
+    return new Intl.DateTimeFormat(locale, {
       hour: '2-digit',
       minute: '2-digit',
     }).format(sentAt)
   }
 
   if (sentDay >= getStartOfWeek(now)) {
-    return new Intl.DateTimeFormat('vi-VN', {
+    return new Intl.DateTimeFormat(locale, {
       weekday: 'short',
     }).format(sentAt)
   }
 
-  return new Intl.DateTimeFormat('vi-VN', {
+  return new Intl.DateTimeFormat(locale, {
     day: '2-digit',
     month: '2-digit',
   }).format(sentAt).replace(/-/g, '/')
@@ -994,7 +994,7 @@ export function InboxPanel({
                       startConversationLongPress(conversation.id, touch.clientX, touch.clientY)
                     }
                   }}
-                  style={{ '--conversation-accent': conversation.accent } as CSSProperties}
+                  style={{ '--conversation-accent': conversation.themeColor || conversation.accent } as CSSProperties}
                   type="button"
                 >
                   <span className="avatar-wrap">
@@ -1027,7 +1027,12 @@ export function InboxPanel({
                   </span>
                   <span className="conversation-meta">
                     {activeFilter !== 'archived' ? (
-                      <span className="conversation-time">{formatConversationLastTime(conversation)}</span>
+                      <span className="conversation-time">
+                        {formatConversationLastTime(
+                          conversation,
+                          (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN',
+                        )}
+                      </span>
                     ) : null}
                     {activeFilter === 'archived' ? (
                       <span className="restore-chip">
