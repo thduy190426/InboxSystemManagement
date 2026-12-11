@@ -108,6 +108,20 @@ async function ensureTimelineSchema() {
           CONSTRAINT fk_user_follows_following FOREIGN KEY (following_id) REFERENCES users (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `)
+
+      await pool.execute(`
+        CREATE TABLE IF NOT EXISTS profile_post_saves (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          post_id CHAR(36) NOT NULL,
+          user_id BIGINT UNSIGNED NOT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_profile_post_user_save (post_id, user_id),
+          KEY idx_profile_post_saves_user_created (user_id, created_at),
+          CONSTRAINT fk_profile_post_saves_post FOREIGN KEY (post_id) REFERENCES profile_posts (id) ON DELETE CASCADE,
+          CONSTRAINT fk_profile_post_saves_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `)
     } catch (err) {
       timelineSchemaPromise = null
       logger.warn('[timeline.controller] Schema init error:', err?.message || err)
@@ -171,42 +185,53 @@ async function canViewPost(viewerId, post) {
   return true
 }
 
-async function hydratePosts(postRows) {
+async function hydratePosts(postRows, viewerId = null) {
   if (!postRows || postRows.length === 0) return []
   const postIds = postRows.map((p) => p.id)
   const placeholders = postIds.map(() => '?').join(', ')
 
-  const [mediaRows] = await pool.query(
-    `SELECT post_id, media_url, media_type, order_index
-     FROM profile_post_media
-     WHERE post_id IN (${placeholders})
-     ORDER BY order_index ASC, id ASC`,
-    postIds,
-  )
-
-  const [likeRows] = await pool.query(
-    `SELECT pl.post_id, pl.reaction, pl.created_at, u.public_id AS user_public_id, u.full_name, u.display_name
-     FROM profile_post_likes pl
-     JOIN users u ON u.id = pl.user_id
-     WHERE pl.post_id IN (${placeholders})
-       AND u.is_active = 1
-       AND u.deleted_at IS NULL
-     ORDER BY pl.created_at ASC`,
-    postIds,
-  )
-
-  const [commentRows] = await pool.query(
-    `SELECT pc.id, pc.post_id, pc.content, pc.created_at, pc.updated_at,
-            u.public_id AS user_public_id, u.full_name, u.display_name, u.avatar_url, u.handle
-     FROM profile_post_comments pc
-     JOIN users u ON u.id = pc.user_id
-     WHERE pc.post_id IN (${placeholders})
-       AND pc.deleted_at IS NULL
-       AND u.is_active = 1
-       AND u.deleted_at IS NULL
-     ORDER BY pc.created_at ASC`,
-    postIds,
-  )
+  const [
+    [mediaRows],
+    [likeRows],
+    [commentRows],
+    saveQueryResult,
+  ] = await Promise.all([
+    pool.query(
+      `SELECT post_id, media_url, media_type, order_index
+       FROM profile_post_media
+       WHERE post_id IN (${placeholders})
+       ORDER BY order_index ASC, id ASC`,
+      postIds,
+    ),
+    pool.query(
+      `SELECT pl.post_id, pl.reaction, pl.created_at, u.public_id AS user_public_id, u.full_name, u.display_name
+       FROM profile_post_likes pl
+       JOIN users u ON u.id = pl.user_id
+       WHERE pl.post_id IN (${placeholders})
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
+       ORDER BY pl.created_at ASC`,
+      postIds,
+    ),
+    pool.query(
+      `SELECT pc.id, pc.post_id, pc.content, pc.created_at, pc.updated_at,
+              u.public_id AS user_public_id, u.full_name, u.display_name, u.avatar_url, u.handle
+       FROM profile_post_comments pc
+       JOIN users u ON u.id = pc.user_id
+       WHERE pc.post_id IN (${placeholders})
+         AND pc.deleted_at IS NULL
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
+       ORDER BY pc.created_at ASC`,
+      postIds,
+    ),
+    viewerId
+      ? pool.query(
+          `SELECT post_id FROM profile_post_saves WHERE user_id = ? AND post_id IN (${placeholders})`,
+          [Number(viewerId), ...postIds],
+        )
+      : Promise.resolve([[]]),
+  ])
 
   const mediaByPost = new Map()
   for (const m of mediaRows) {
@@ -241,6 +266,12 @@ async function hydratePosts(postRows) {
     })
   }
 
+  const savedPostIds = new Set()
+  const [saveRows] = saveQueryResult
+  for (const s of saveRows) {
+    savedPostIds.add(s.post_id)
+  }
+
   return postRows.map((p) => ({
     id: p.id,
     userId: p.author_public_id,
@@ -253,12 +284,13 @@ async function hydratePosts(postRows) {
     privacy: p.privacy || 'public',
     reactions: likesByPost.get(p.id) || [],
     comments: commentsByPost.get(p.id) || [],
+    isSaved: savedPostIds.has(p.id),
     createdAt: p.created_at,
     updatedAt: p.updated_at,
   }))
 }
 
-async function fetchSingleHydratedPost(postId) {
+async function fetchSingleHydratedPost(postId, viewerId = null) {
   const [rows] = await pool.query(
     `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
             u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
@@ -270,7 +302,7 @@ async function fetchSingleHydratedPost(postId) {
     [postId],
   )
   if (!rows[0]) return null
-  const [hydrated] = await hydratePosts(rows)
+  const [hydrated] = await hydratePosts(rows, viewerId)
   return hydrated
 }
 
@@ -306,24 +338,25 @@ exports.listUserPosts = async (req, res, next) => {
         ? "p.privacy IN ('public', 'friends')"
         : "p.privacy = 'public'"
 
-    const [[countRow]] = await pool.query(
-      `SELECT COUNT(*) AS total FROM profile_posts p WHERE p.user_id = ? AND p.deleted_at IS NULL AND ${privacyFilter}`,
-      [targetId],
-    )
+    const [[[countRow]], [rows]] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*) AS total FROM profile_posts p WHERE p.user_id = ? AND p.deleted_at IS NULL AND ${privacyFilter}`,
+        [targetId],
+      ),
+      pool.query(
+        `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
+                u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
+                u.handle AS author_handle, u.role AS author_role
+         FROM profile_posts p
+         JOIN users u ON u.id = p.user_id
+         WHERE p.user_id = ? AND p.deleted_at IS NULL AND ${privacyFilter}
+         ORDER BY p.created_at DESC
+         LIMIT ? OFFSET ?`,
+        [targetId, limit, offset],
+      ),
+    ])
 
-    const [rows] = await pool.query(
-      `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
-              u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
-              u.handle AS author_handle, u.role AS author_role
-       FROM profile_posts p
-       JOIN users u ON u.id = p.user_id
-       WHERE p.user_id = ? AND p.deleted_at IS NULL AND ${privacyFilter}
-       ORDER BY p.created_at DESC
-       LIMIT ? OFFSET ?`,
-      [targetId, limit, offset],
-    )
-
-    const posts = await hydratePosts(rows)
+    const posts = await hydratePosts(rows, viewerId)
     const total = Number(countRow?.total || 0)
 
     res.json({
@@ -377,20 +410,21 @@ exports.createPost = async (req, res, next) => {
       }
     }
 
-    const uploadedMedia = []
-    for (const file of files) {
-      const isVideo = String(file.mimetype || '').startsWith('video/')
-      const result = await uploadBufferToCloudinary(file, {
-        folder: 'posts',
-        resourceType: isVideo ? 'video' : 'image',
-        request: req,
-      })
-      uploadedMedia.push({
-        url: result.secure_url,
-        publicId: result.public_id || null,
-        type: isVideo ? 'video' : 'image',
-      })
-    }
+    const uploadedMedia = await Promise.all(
+      files.map(async (file) => {
+        const isVideo = String(file.mimetype || '').startsWith('video/')
+        const result = await uploadBufferToCloudinary(file, {
+          folder: 'posts',
+          resourceType: isVideo ? 'video' : 'image',
+          request: req,
+        })
+        return {
+          url: result.secure_url,
+          publicId: result.public_id || null,
+          type: isVideo ? 'video' : 'image',
+        }
+      }),
+    )
 
     const postId = crypto.randomUUID()
     await pool.query(
@@ -408,11 +442,28 @@ exports.createPost = async (req, res, next) => {
       )
     }
 
-    const post = await fetchSingleHydratedPost(postId)
+    const post = await fetchSingleHydratedPost(postId, userId)
     res.status(201).json({ post })
   } catch (error) {
     next(error)
   }
+}
+
+function parseKeepMediaUrls(rawBody) {
+  const candidate = rawBody?.keepMediaUrls !== undefined ? rawBody.keepMediaUrls : rawBody?.mediaUrls
+  if (candidate === undefined) return null
+  if (Array.isArray(candidate)) return candidate.map(String)
+  if (typeof candidate === 'string') {
+    const trimmed = candidate.trim()
+    if (!trimmed) return []
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (Array.isArray(parsed)) return parsed.map(String)
+    } catch {
+      return [trimmed]
+    }
+  }
+  return []
 }
 
 exports.updatePost = async (req, res, next) => {
@@ -434,6 +485,7 @@ exports.updatePost = async (req, res, next) => {
       req.body?.content !== undefined ? String(req.body.content).trim() : existing.content || ''
     const nextPrivacy =
       req.body?.privacy !== undefined ? String(req.body.privacy).trim() : existing.privacy
+    const files = Array.isArray(req.files) ? req.files : []
 
     if (!VALID_POST_PRIVACIES.has(nextPrivacy)) {
       return res.status(422).json({ message: 'Quyền riêng tư bài viết không hợp lệ!' })
@@ -447,26 +499,85 @@ exports.updatePost = async (req, res, next) => {
       return res.status(422).json({ code: 'MODERATION_BLOCKED', message: mod.errorMessage })
     }
 
-    if (Array.isArray(req.body?.mediaUrls)) {
-      const keepSet = new Set(req.body.mediaUrls.map(String))
-      const [currentMedia] = await pool.query(
-        'SELECT id, media_url, media_public_id, media_type FROM profile_post_media WHERE post_id = ?',
-        [postId],
-      )
-      for (const m of currentMedia) {
-        if (!keepSet.has(m.media_url)) {
-          await pool.query('DELETE FROM profile_post_media WHERE id = ?', [m.id])
+    const [currentMedia] = await pool.query(
+      'SELECT id, media_url, media_public_id, media_type, order_index FROM profile_post_media WHERE post_id = ? ORDER BY order_index ASC, id ASC',
+      [postId],
+    )
+
+    const requestedKeepList = parseKeepMediaUrls(req.body)
+    const keepSet = requestedKeepList !== null ? new Set(requestedKeepList) : null
+    const keptMedia = keepSet
+      ? currentMedia.filter((m) => keepSet.has(m.media_url))
+      : currentMedia
+
+    if (keptMedia.length + files.length > 10) {
+      return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết!' })
+    }
+
+    // Validate new uploaded files before modifying DB or deleting old media
+    for (const file of files) {
+      const isVideo = String(file.mimetype || '').startsWith('video/')
+      const check = await validateUploadFileAgainstModeration(file, {
+        enforceSizeLimit: true,
+        ...(isVideo ? { maxSizeMBOverride: 50 } : { maxSizeMBOverride: 10 }),
+      })
+      if (!check.allowed) {
+        return res.status(check.statusCode || 422).json({ message: check.message })
+      }
+      if (!validateMediaMagicBytes(file.buffer, file.mimetype)) {
+        return res.status(422).json({ message: 'Nội dung tệp ảnh/video không hợp lệ!' })
+      }
+    }
+
+    if (!mod.text && keptMedia.length === 0 && files.length === 0) {
+      return res.status(422).json({ message: 'Bài viết phải có nội dung hoặc ít nhất 1 ảnh/video!' })
+    }
+
+    if (keepSet) {
+      const removedMedia = currentMedia.filter((m) => !keepSet.has(m.media_url))
+      if (removedMedia.length > 0) {
+        const removedIds = removedMedia.map((m) => m.id)
+        await pool.query('DELETE FROM profile_post_media WHERE id IN (?)', [removedIds])
+        for (const m of removedMedia) {
           void deleteStoredMedia(m.media_url, m.media_public_id, m.media_type === 'video' ? 'video' : 'image')
         }
       }
     }
 
-    const [[mediaCountRow]] = await pool.query(
-      'SELECT COUNT(*) AS cnt FROM profile_post_media WHERE post_id = ?',
-      [postId],
-    )
-    if (!mod.text && Number(mediaCountRow?.cnt || 0) === 0) {
-      return res.status(422).json({ message: 'Bài viết phải có nội dung hoặc ít nhất 1 ảnh/video!' })
+    if (files.length > 0) {
+      const uploadedMedia = await Promise.all(
+        files.map(async (file) => {
+          const isVideo = String(file.mimetype || '').startsWith('video/')
+          const result = await uploadBufferToCloudinary(file, {
+            folder: 'posts',
+            resourceType: isVideo ? 'video' : 'image',
+            request: req,
+          })
+          return {
+            url: result.secure_url,
+            publicId: result.public_id || null,
+            type: isVideo ? 'video' : 'image',
+          }
+        }),
+      )
+
+      const maxOrderIndex = keptMedia.reduce(
+        (max, m) => Math.max(max, Number(m.order_index || 0)),
+        -1,
+      )
+      const placeholders = uploadedMedia.map(() => '(?, ?, ?, ?, ?)').join(', ')
+      const values = uploadedMedia.flatMap((m, idx) => [
+        postId,
+        m.url,
+        m.publicId,
+        m.type,
+        maxOrderIndex + 1 + idx,
+      ])
+      await pool.query(
+        `INSERT INTO profile_post_media (post_id, media_url, media_public_id, media_type, order_index)
+         VALUES ${placeholders}`,
+        values,
+      )
     }
 
     await pool.query(
@@ -474,7 +585,7 @@ exports.updatePost = async (req, res, next) => {
       [mod.text, nextPrivacy, postId],
     )
 
-    const post = await fetchSingleHydratedPost(postId)
+    const post = await fetchSingleHydratedPost(postId, userId)
     res.json({ post })
   } catch (error) {
     next(error)
@@ -582,8 +693,120 @@ exports.togglePostReaction = async (req, res, next) => {
       }
     }
 
-    const post = await fetchSingleHydratedPost(postId)
+    const post = await fetchSingleHydratedPost(postId, userId)
     res.json({ post })
+  } catch (error) {
+    next(error)
+  }
+}
+
+exports.toggleSavePost = async (req, res, next) => {
+  try {
+    await ensureTimelineSchema()
+    const userId = Number(req.user.id)
+    const postId = String(req.params.postId || '').trim()
+
+    const [rows] = await pool.query(
+      'SELECT id, user_id, privacy FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      [postId],
+    )
+    const post = rows[0]
+    if (!post) {
+      return res.status(404).json({ message: 'Bài viết không tồn tại!' })
+    }
+    if (!(await canViewPost(userId, post))) {
+      return res.status(403).json({ message: 'Bạn không có quyền lưu bài viết này!' })
+    }
+
+    const [existing] = await pool.query(
+      'SELECT id FROM profile_post_saves WHERE post_id = ? AND user_id = ? LIMIT 1',
+      [postId, userId],
+    )
+
+    let saved = false
+    if (existing.length > 0) {
+      await pool.query('DELETE FROM profile_post_saves WHERE id = ?', [existing[0].id])
+      saved = false
+    } else {
+      await pool.query(
+        'INSERT INTO profile_post_saves (post_id, user_id) VALUES (?, ?)',
+        [postId, userId],
+      )
+      saved = true
+    }
+
+    res.json({ saved, postId })
+  } catch (error) {
+    next(error)
+  }
+}
+
+exports.listSavedPosts = async (req, res, next) => {
+  try {
+    await ensureTimelineSchema()
+    await ensureUserProfileColumns()
+    const viewerId = Number(req.user.id)
+    const rawLimit = Number(req.query.limit)
+    const rawOffset = Number(req.query.offset)
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 50) : 20
+    const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+
+    const visibilityCondition = `
+      p.deleted_at IS NULL
+      AND u.is_active = 1
+      AND u.deleted_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM contacts blk
+        WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = p.user_id)
+            OR (blk.owner_user_id = p.user_id AND blk.contact_user_id = ?))
+          AND blk.status = 'blocked'
+      )
+      AND (
+        p.user_id = ?
+        OR p.privacy = 'public'
+        OR (
+          p.privacy = 'friends'
+          AND EXISTS (
+            SELECT 1 FROM contacts cf
+            WHERE cf.status = 'accepted'
+              AND ((cf.owner_user_id = ? AND cf.contact_user_id = p.user_id)
+                OR (cf.owner_user_id = p.user_id AND cf.contact_user_id = ?))
+          )
+        )
+      )
+    `
+
+    const [[[countRow]], [rows]] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*) AS total
+         FROM profile_post_saves ps
+         JOIN profile_posts p ON p.id = ps.post_id
+         JOIN users u ON u.id = p.user_id
+         WHERE ps.user_id = ? AND ${visibilityCondition}`,
+        [viewerId, viewerId, viewerId, viewerId, viewerId, viewerId],
+      ),
+      pool.query(
+        `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
+                u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
+                u.handle AS author_handle, u.role AS author_role
+         FROM profile_post_saves ps
+         JOIN profile_posts p ON p.id = ps.post_id
+         JOIN users u ON u.id = p.user_id
+         WHERE ps.user_id = ? AND ${visibilityCondition}
+         ORDER BY ps.created_at DESC
+         LIMIT ? OFFSET ?`,
+        [viewerId, viewerId, viewerId, viewerId, viewerId, viewerId, limit, offset],
+      ),
+    ])
+
+    const posts = await hydratePosts(rows, viewerId)
+    const total = Number(countRow?.total || 0)
+
+    res.json({
+      posts,
+      total,
+      hasMore: offset + posts.length < total,
+    })
   } catch (error) {
     next(error)
   }
@@ -785,16 +1008,17 @@ exports.getFollowStats = async (req, res, next) => {
     }
     const targetId = Number(target.id)
 
-    const [[flrRow]] = await pool.query('SELECT COUNT(*) AS cnt FROM user_follows WHERE following_id = ?', [targetId])
-    const [[flgRow]] = await pool.query('SELECT COUNT(*) AS cnt FROM user_follows WHERE follower_id = ?', [targetId])
-    let isFollowing = false
-    if (viewerId !== targetId) {
-      const [fRows] = await pool.query(
-        'SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ? LIMIT 1',
-        [viewerId, targetId],
-      )
-      isFollowing = fRows.length > 0
-    }
+    const [[[flrRow]], [[flgRow]], followCheckResult] = await Promise.all([
+      pool.query('SELECT COUNT(*) AS cnt FROM user_follows WHERE following_id = ?', [targetId]),
+      pool.query('SELECT COUNT(*) AS cnt FROM user_follows WHERE follower_id = ?', [targetId]),
+      viewerId !== targetId
+        ? pool.query(
+            'SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ? LIMIT 1',
+            [viewerId, targetId],
+          )
+        : Promise.resolve([[]]),
+    ])
+    const isFollowing = Array.isArray(followCheckResult[0]) && followCheckResult[0].length > 0
 
     res.json({
       followersCount: Number(flrRow?.cnt || 0),

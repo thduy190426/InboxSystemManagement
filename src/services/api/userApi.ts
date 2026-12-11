@@ -167,10 +167,10 @@ export function deleteAccount(payload: DeleteAccountPayload) {
   )
 }
 
-export function fetchPublicProfile(userId: string) {
+export function fetchPublicProfile(userId: string, options: { signal?: AbortSignal } = {}) {
   return requestJson<{ user: AuthUser & Record<string, any> }>(
     `/users/${encodeURIComponent(userId)}`,
-    {},
+    { signal: options.signal },
     i18n.t('api.error', { defaultValue: 'Không thể tải trang cá nhân!' }),
   )
 }

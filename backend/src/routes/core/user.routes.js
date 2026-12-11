@@ -69,9 +69,11 @@ router.delete('/me', changePasswordRateLimit, deleteAccount)
 
 // Timeline posts & comments
 router.post('/me/posts', updateProfileRateLimit, postMediaMulter.array('media', 10), timelineController.createPost)
-router.patch('/posts/:postId', updateProfileRateLimit, timelineController.updatePost)
+router.get('/me/saved-posts', timelineController.listSavedPosts)
+router.patch('/posts/:postId', updateProfileRateLimit, postMediaMulter.array('media', 10), timelineController.updatePost)
 router.delete('/posts/:postId', timelineController.deletePost)
 router.post('/posts/:postId/react', timelineController.togglePostReaction)
+router.post('/posts/:postId/save', timelineController.toggleSavePost)
 router.post('/posts/:postId/comments', timelineController.addPostComment)
 router.patch('/posts/:postId/comments/:commentId', timelineController.updatePostComment)
 router.delete('/posts/:postId/comments/:commentId', timelineController.deletePostComment)

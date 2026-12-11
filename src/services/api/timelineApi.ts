@@ -25,7 +25,7 @@ export const timelineApi = {
 
   async fetchUserPostsPage(
     userId: string,
-    params?: { limit?: number; offset?: number },
+    params?: { limit?: number; offset?: number; signal?: AbortSignal },
   ): Promise<PaginatedPostsResponse> {
     const search = new URLSearchParams()
     if (params?.limit) search.set('limit', String(params.limit))
@@ -33,7 +33,7 @@ export const timelineApi = {
     const qs = search.toString() ? `?${search.toString()}` : ''
     return requestJson<PaginatedPostsResponse>(
       `/users/${encodeURIComponent(userId)}/posts${qs}`,
-      {},
+      { signal: params?.signal },
       'Không thể tải bài viết dòng thời gian!',
     )
   },
@@ -71,17 +71,64 @@ export const timelineApi = {
   async updatePost(
     postId: string,
     _userId: string,
-    updates: { content?: string; privacy?: PostPrivacy; mediaUrls?: string[] },
+    updates: { content?: string; privacy?: PostPrivacy; mediaUrls?: string[]; newFiles?: File[] },
   ): Promise<TimelinePost> {
+    if (Array.isArray(updates.newFiles) && updates.newFiles.length > 0) {
+      const formData = new FormData()
+      if (updates.content !== undefined) formData.append('content', updates.content)
+      if (updates.privacy !== undefined) formData.append('privacy', updates.privacy)
+      if (Array.isArray(updates.mediaUrls)) {
+        formData.append('keepMediaUrls', JSON.stringify(updates.mediaUrls))
+      }
+      updates.newFiles.forEach((file) => {
+        formData.append('media', file)
+      })
+      const response = await apiFetch(`/users/posts/${encodeURIComponent(postId)}`, {
+        method: 'PATCH',
+        body: formData,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(data?.message || 'Không thể cập nhật bài viết!')
+      }
+      return data.post as TimelinePost
+    }
+
     const res = await requestJson<{ post: TimelinePost }>(
       `/users/posts/${encodeURIComponent(postId)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify(updates),
+        body: JSON.stringify({
+          content: updates.content,
+          privacy: updates.privacy,
+          mediaUrls: updates.mediaUrls,
+        }),
       },
       'Không thể cập nhật bài viết!',
     )
     return res.post
+  },
+
+  async toggleSavePost(postId: string): Promise<{ saved: boolean; postId: string }> {
+    return requestJson<{ saved: boolean; postId: string }>(
+      `/users/posts/${encodeURIComponent(postId)}/save`,
+      { method: 'POST' },
+      'Không thể lưu bài viết!',
+    )
+  },
+
+  async fetchSavedPostsPage(
+    params?: { limit?: number; offset?: number },
+  ): Promise<PaginatedPostsResponse> {
+    const search = new URLSearchParams()
+    if (params?.limit) search.set('limit', String(params.limit))
+    if (params?.offset) search.set('offset', String(params.offset))
+    const qs = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<PaginatedPostsResponse>(
+      `/users/me/saved-posts${qs}`,
+      {},
+      'Không thể tải danh sách bài viết đã lưu!',
+    )
   },
 
   async toggleReaction(
@@ -133,10 +180,14 @@ export const timelineApi = {
     return true
   },
 
-  async fetchFollowStats(targetUserId: string, _currentUserId?: string): Promise<FollowStats> {
+  async fetchFollowStats(
+    targetUserId: string,
+    _currentUserId?: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<FollowStats> {
     return requestJson<FollowStats>(
       `/users/${encodeURIComponent(targetUserId)}/follow-stats`,
-      {},
+      { signal: options?.signal },
       'Không thể tải thống kê theo dõi!',
     )
   },
@@ -152,28 +203,28 @@ export const timelineApi = {
     )
   },
 
-  async fetchFollowersList(userId: string): Promise<ContactUser[]> {
+  async fetchFollowersList(userId: string, options?: { signal?: AbortSignal }): Promise<ContactUser[]> {
     const res = await requestJson<{ users: ContactUser[] }>(
       `/users/${encodeURIComponent(userId)}/followers`,
-      {},
+      { signal: options?.signal },
       'Không thể tải danh sách người theo dõi!',
     )
     return res.users || []
   },
 
-  async fetchFollowingList(userId: string): Promise<ContactUser[]> {
+  async fetchFollowingList(userId: string, options?: { signal?: AbortSignal }): Promise<ContactUser[]> {
     const res = await requestJson<{ users: ContactUser[] }>(
       `/users/${encodeURIComponent(userId)}/following`,
-      {},
+      { signal: options?.signal },
       'Không thể tải danh sách đang theo dõi!',
     )
     return res.users || []
   },
 
-  async fetchUserFriends(userId: string): Promise<ContactUser[]> {
+  async fetchUserFriends(userId: string, options?: { signal?: AbortSignal }): Promise<ContactUser[]> {
     const res = await requestJson<{ friends: ContactUser[] }>(
       `/users/${encodeURIComponent(userId)}/friends`,
-      {},
+      { signal: options?.signal },
       'Không thể tải danh sách bạn bè!',
     )
     return res.friends || []

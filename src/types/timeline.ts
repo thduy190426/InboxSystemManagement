@@ -33,6 +33,7 @@ export type TimelinePost = {
   privacy: PostPrivacy
   reactions: PostReaction[]
   comments: PostComment[]
+  isSaved?: boolean
   createdAt: string
   updatedAt?: string
 }

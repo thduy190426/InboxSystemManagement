@@ -164,6 +164,7 @@ export function PostMediaLightbox({
             <img
               alt=""
               className="post-lightbox-img"
+              decoding="async"
               key={currentMedia}
               onClick={() => setZoomed((z) => !z)}
               src={currentMedia}

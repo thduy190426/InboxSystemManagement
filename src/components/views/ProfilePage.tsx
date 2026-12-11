@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useCallback } from 'react'
 import {
   FileText,
   IdCard,
@@ -31,9 +31,7 @@ import {
   cancelFriendRequest,
   unfriend,
 } from '../../services/api/contactApi'
-import { ReportUserModal } from '../profile/ReportUserModal'
 import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
-import { UserQrModal } from '../modals/UserQrModal'
 import { timelineApi } from '../../services/api/timelineApi'
 import type {
   TimelinePost,
@@ -41,17 +39,20 @@ import type {
   PostReactionType,
   FollowStats,
 } from '../../types/timeline'
-import { AvatarCropper } from '../ui/AvatarCropper'
 import { ProfileCover } from '../profile/ProfileCover'
 import { ProfileHeader } from '../profile/ProfileHeader'
 import { TimelineTab } from '../profile/TimelineTab'
-import { AboutTab } from '../profile/AboutTab'
-import { FriendsTab } from '../profile/FriendsTab'
-import { FollowersTab } from '../profile/FollowersTab'
 import {
   validateImageFile,
   PROFILE_LIMITS,
 } from '../../utils/profileValidation'
+
+const ReportUserModal = lazy(() => import('../profile/ReportUserModal').then((m) => ({ default: m.ReportUserModal })))
+const UserQrModal = lazy(() => import('../modals/UserQrModal').then((m) => ({ default: m.UserQrModal })))
+const AvatarCropper = lazy(() => import('../ui/AvatarCropper').then((m) => ({ default: m.AvatarCropper })))
+const AboutTab = lazy(() => import('../profile/AboutTab').then((m) => ({ default: m.AboutTab })))
+const FriendsTab = lazy(() => import('../profile/FriendsTab').then((m) => ({ default: m.FriendsTab })))
+const FollowersTab = lazy(() => import('../profile/FollowersTab').then((m) => ({ default: m.FollowersTab })))
 import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
 import { toAppPath } from '../../services/core/appRoutes'
 
@@ -113,6 +114,10 @@ export function ProfilePage({
   currentUserRef.current = currentUser
   const onUserChangeRef = useRef(onUserChange)
   onUserChangeRef.current = onUserChange
+  const targetUserRef = useRef(targetUser)
+  targetUserRef.current = targetUser
+  const profileViewportRef = useRef<HTMLDivElement | null>(null)
+  const cropObjectUrlRef = useRef<string | null>(null)
 
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null)
   const [isAvatarUploading, setIsAvatarUploading] = useState(false)
@@ -146,9 +151,28 @@ export function ProfilePage({
   const [isFriendLoading, setIsFriendLoading] = useState(false)
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
+  const [hasOpenedReportModal, setHasOpenedReportModal] = useState(false)
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
+  const [hasOpenedQrModal, setHasOpenedQrModal] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirmWorking, setIsConfirmWorking] = useState(false)
+
+  useEffect(() => {
+    if (isReportModalOpen) setHasOpenedReportModal(true)
+  }, [isReportModalOpen])
+
+  useEffect(() => {
+    if (isQrModalOpen) setHasOpenedQrModal(true)
+  }, [isQrModalOpen])
+
+  useEffect(() => {
+    return () => {
+      if (cropObjectUrlRef.current) {
+        URL.revokeObjectURL(cropObjectUrlRef.current)
+        cropObjectUrlRef.current = null
+      }
+    }
+  }, [])
 
   const publicLookupKey = isOwnProfile
     ? null
@@ -158,19 +182,21 @@ export function ProfilePage({
     ? currentUser?.id
     : (loadedPublicProfile?.id || targetUser?.id || null)
 
-  const refreshPublicProfile = useCallback(async () => {
+  const refreshPublicProfile = useCallback(async (signal?: AbortSignal) => {
     if (isOwnProfile) {
       setLoadedPublicProfile(null)
       setProfileLoadError(null)
       setIsProfileLoading(false)
-      setCoverUrl(currentUser?.coverUrl ?? null)
+      setCoverUrl(currentUserRef.current?.coverUrl ?? null)
       setFriendshipStatus('none')
       setRequestDirection(null)
       setContactId(null)
       if (currentUser?.id) {
         try {
-          const stats = await timelineApi.fetchFollowStats(currentUser.id, currentUser.id)
-          setFollowStats(stats)
+          const stats = await timelineApi.fetchFollowStats(currentUser.id, currentUser.id, { signal })
+          if (!signal?.aborted) {
+            setFollowStats(stats)
+          }
         } catch {
           // Non-fatal
         }
@@ -182,7 +208,8 @@ export function ProfilePage({
     setIsProfileLoading(true)
     setProfileLoadError(null)
     try {
-      const { user } = await fetchPublicProfile(publicLookupKey)
+      const { user } = await fetchPublicProfile(publicLookupKey, { signal })
+      if (signal?.aborted) return
       setLoadedPublicProfile(user)
       setCoverUrl(user.coverUrl ?? null)
       const canonicalSlug = buildProfileSlug(user)
@@ -205,6 +232,7 @@ export function ProfilePage({
         })
       }
     } catch (err) {
+      if (signal?.aborted) return
       setLoadedPublicProfile(null)
       setProfileLoadError(
         err instanceof Error
@@ -212,11 +240,21 @@ export function ProfilePage({
           : t('profileNotFoundDesc', { defaultValue: 'Hồ sơ này không tồn tại, đã bị xóa hoặc bạn không có quyền xem.' }),
       )
     } finally {
-      setIsProfileLoading(false)
+      if (!signal?.aborted) {
+        setIsProfileLoading(false)
+      }
     }
-  }, [isOwnProfile, currentUser?.id, currentUser?.coverUrl, publicLookupKey, t])
+  }, [isOwnProfile, currentUser?.id, publicLookupKey, t])
 
   useEffect(() => {
+    if (isOwnProfile) {
+      setCoverUrl(currentUser?.coverUrl ?? null)
+    }
+  }, [isOwnProfile, currentUser?.coverUrl])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const currentTarget = targetUserRef.current
     setActiveTab('timeline')
     setIsEditingAbout(false)
     setLoadedPublicProfile(null)
@@ -225,12 +263,16 @@ export function ProfilePage({
     setFollowers([])
     setFollowing([])
     setFriendshipStatus(
-      targetUser && 'friendshipStatus' in targetUser ? targetUser.friendshipStatus : 'none',
+      currentTarget && 'friendshipStatus' in currentTarget ? currentTarget.friendshipStatus : 'none',
     )
-    setContactId(targetUser && 'contactId' in targetUser ? (targetUser.contactId ?? null) : null)
+    setContactId(currentTarget && 'contactId' in currentTarget ? (currentTarget.contactId ?? null) : null)
     setRequestDirection(null)
-    refreshPublicProfile()
-  }, [publicLookupKey, isOwnProfile, refreshPublicProfile, targetUser])
+    if (profileViewportRef.current) {
+      profileViewportRef.current.scrollTop = 0
+    }
+    void refreshPublicProfile(controller.signal)
+    return () => controller.abort()
+  }, [publicLookupKey, isOwnProfile, refreshPublicProfile])
 
   useEffect(() => {
     if (!isOwnProfile || !currentUser?.id) return
@@ -252,18 +294,21 @@ export function ProfilePage({
     }
   }, [isOwnProfile, currentUser?.id])
 
-  const loadPosts = useCallback(async () => {
+  const loadPosts = useCallback(async (signal?: AbortSignal) => {
     if (!targetUserId) return
     try {
       setIsPostsLoading(true)
       const page = await timelineApi.fetchUserPostsPage(targetUserId, {
         limit: POSTS_PAGE_SIZE,
         offset: 0,
+        signal,
       })
+      if (signal?.aborted) return
       setPosts(page.posts)
       setPostsTotal(page.total)
       setPostsHasMore(page.hasMore)
     } catch (err) {
+      if (signal?.aborted) return
       setPosts([])
       setPostsTotal(0)
       setPostsHasMore(false)
@@ -274,12 +319,16 @@ export function ProfilePage({
         )
       }
     } finally {
-      setIsPostsLoading(false)
+      if (!signal?.aborted) {
+        setIsPostsLoading(false)
+      }
     }
   }, [targetUserId, profileLoadError, pushToast, t])
 
   useEffect(() => {
-    loadPosts()
+    const controller = new AbortController()
+    void loadPosts(controller.signal)
+    return () => controller.abort()
   }, [loadPosts])
 
   async function handleLoadMorePosts() {
@@ -307,43 +356,55 @@ export function ProfilePage({
     }
   }
 
-  const loadFriends = useCallback(async () => {
+  const loadFriends = useCallback(async (signal?: AbortSignal) => {
     if (!targetUserId) return
     try {
       setIsFriendsLoading(true)
-      const list = await timelineApi.fetchUserFriends(targetUserId)
+      const list = await timelineApi.fetchUserFriends(targetUserId, { signal })
+      if (signal?.aborted) return
       setFriends(list)
     } catch {
+      if (signal?.aborted) return
       setFriends([])
     } finally {
-      setIsFriendsLoading(false)
+      if (!signal?.aborted) {
+        setIsFriendsLoading(false)
+      }
     }
   }, [targetUserId])
 
   useEffect(() => {
-    loadFriends()
+    const controller = new AbortController()
+    void loadFriends(controller.signal)
+    return () => controller.abort()
   }, [loadFriends])
 
-  const loadFollowersAndFollowing = useCallback(async () => {
+  const loadFollowersAndFollowing = useCallback(async (signal?: AbortSignal) => {
     if (!targetUserId) return
     try {
       setIsFollowersLoading(true)
       const [fList, fgList] = await Promise.all([
-        timelineApi.fetchFollowersList(targetUserId),
-        timelineApi.fetchFollowingList(targetUserId),
+        timelineApi.fetchFollowersList(targetUserId, { signal }),
+        timelineApi.fetchFollowingList(targetUserId, { signal }),
       ])
+      if (signal?.aborted) return
       setFollowers(fList)
       setFollowing(fgList)
     } catch {
+      if (signal?.aborted) return
       setFollowers([])
       setFollowing([])
     } finally {
-      setIsFollowersLoading(false)
+      if (!signal?.aborted) {
+        setIsFollowersLoading(false)
+      }
     }
   }, [targetUserId])
 
   useEffect(() => {
-    loadFollowersAndFollowing()
+    const controller = new AbortController()
+    void loadFollowersAndFollowing(controller.signal)
+    return () => controller.abort()
   }, [loadFollowersAndFollowing])
 
   async function handleCoverChange(file: File) {
@@ -417,18 +478,25 @@ export function ProfilePage({
       return
     }
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      setCropImageSrc(reader.result?.toString() || null)
+    if (cropObjectUrlRef.current) {
+      URL.revokeObjectURL(cropObjectUrlRef.current)
+      cropObjectUrlRef.current = null
     }
-    reader.onerror = () => {
-      pushToast(t('avatarUpdateFailed'), 'error')
+    const objectUrl = URL.createObjectURL(file)
+    cropObjectUrlRef.current = objectUrl
+    setCropImageSrc(objectUrl)
+  }
+
+  function clearCropImageSrc() {
+    if (cropObjectUrlRef.current) {
+      URL.revokeObjectURL(cropObjectUrlRef.current)
+      cropObjectUrlRef.current = null
     }
-    reader.readAsDataURL(file)
+    setCropImageSrc(null)
   }
 
   async function handleCroppedAvatar(croppedBlob: Blob) {
-    setCropImageSrc(null)
+    clearCropImageSrc()
     const mime = croppedBlob.type || 'image/jpeg'
     const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg'
     const file = new File([croppedBlob], `avatar.${ext}`, { type: mime })
@@ -482,7 +550,7 @@ export function ProfilePage({
 
   async function handleUpdatePost(
     postId: string,
-    updates: { content: string; privacy: PostPrivacy; mediaUrls: string[] },
+    updates: { content: string; privacy: PostPrivacy; mediaUrls: string[]; newFiles?: File[] },
   ) {
     if (!currentUser) return
     try {
@@ -498,6 +566,64 @@ export function ProfilePage({
       )
       throw err
     }
+  }
+
+  async function handleToggleSavePost(postId: string) {
+    if (!currentUser) return
+    try {
+      const res = await timelineApi.toggleSavePost(postId)
+      setPosts((prev) =>
+        prev.map((p) => (p.id === postId ? { ...p, isSaved: res.saved } : p)),
+      )
+      pushToast(
+        res.saved
+          ? t('postSavedSuccess', { defaultValue: 'Đã lưu bài viết!' })
+          : t('postUnsavedSuccess', { defaultValue: 'Đã bỏ lưu bài viết!' }),
+        'info',
+      )
+    } catch (err) {
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : t('postSaveFailed', { defaultValue: 'Không thể lưu bài viết!' }),
+        'error',
+      )
+    }
+  }
+
+  async function handleSharePost(post: TimelinePost) {
+    const basePath = displayUser
+      ? `/profile/${encodeURIComponent(buildProfileSlug(displayUser))}`
+      : `/profile/${encodeURIComponent(post.authorHandle || post.userId)}`
+    const shareUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${basePath}?post=${encodeURIComponent(post.id)}`
+        : `${basePath}?post=${encodeURIComponent(post.id)}`
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: post.authorName,
+          text: post.content ? post.content.slice(0, 140) : post.authorName,
+          url: shareUrl,
+        })
+        return
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+    }
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl)
+        pushToast(t('postLinkCopied', { defaultValue: 'Đã sao chép liên kết bài viết!' }), 'info')
+        return
+      }
+    } catch {
+      // Fallback below
+    }
+
+    pushToast(shareUrl, 'info')
   }
 
   async function handleToggleReaction(postId: string, type: PostReactionType) {
@@ -882,7 +1008,7 @@ export function ProfilePage({
     null
 
   return (
-    <div className="public-profile-viewport">
+    <div className="public-profile-viewport" ref={profileViewportRef}>
       <section className="public-profile-shell" aria-labelledby="profile-heading">
         {!isOwnProfile && (
           <div className="profile-route-topbar">
@@ -1022,6 +1148,11 @@ export function ProfilePage({
             <TimelineTab
               currentUser={currentUser}
               hasMore={postsHasMore}
+              highlightedPostId={
+                typeof window !== 'undefined'
+                  ? new URLSearchParams(window.location.search).get('post')
+                  : null
+              }
               isLoading={isPostsLoading}
               isLoadingMore={isLoadingMorePosts}
               isOwnProfile={isOwnProfile}
@@ -1030,7 +1161,9 @@ export function ProfilePage({
               onDeleteComment={handleDeleteComment}
               onDeletePost={handleDeletePost}
               onLoadMore={handleLoadMorePosts}
+              onSharePost={handleSharePost}
               onToggleReaction={handleToggleReaction}
+              onToggleSavePost={handleToggleSavePost}
               onUpdateComment={handleUpdateComment}
               onUpdatePost={handleUpdatePost}
               posts={posts}
@@ -1038,61 +1171,71 @@ export function ProfilePage({
           )}
 
           {activeTab === 'about' && (
-            <AboutTab
-              isEditing={isEditingAbout}
-              isOwnProfile={isOwnProfile}
-              isSaving={isSavingProfile}
-              onSaveProfile={handleSaveProfile}
-              onToggleEdit={setIsEditingAbout}
-              user={displayUser}
-            />
+            <Suspense fallback={<div className="skeleton-loader" style={{ height: 220, borderRadius: 16 }} />}>
+              <AboutTab
+                isEditing={isEditingAbout}
+                isOwnProfile={isOwnProfile}
+                isSaving={isSavingProfile}
+                onSaveProfile={handleSaveProfile}
+                onToggleEdit={setIsEditingAbout}
+                user={displayUser}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'friends' && (
-            <FriendsTab
-              friends={friends}
-              isLoading={isFriendsLoading}
-              onSendMessage={onSendMessage}
-              onViewFriendProfile={onViewUserProfile}
-            />
+            <Suspense fallback={<div className="skeleton-loader" style={{ height: 220, borderRadius: 16 }} />}>
+              <FriendsTab
+                friends={friends}
+                isLoading={isFriendsLoading}
+                onSendMessage={onSendMessage}
+                onViewFriendProfile={onViewUserProfile}
+              />
+            </Suspense>
           )}
 
           {activeTab === 'followers' && (
-            <FollowersTab
-              followers={followers}
-              following={following}
-              initialSubTab={followersSubTab}
-              isLoading={isFollowersLoading}
-              onToggleFollow={async (user) => {
-                if (!currentUser) return
-                try {
-                  await timelineApi.toggleFollowUser(user.id, currentUser.id)
-                  loadFollowersAndFollowing()
-                  refreshPublicProfile()
-                } catch (err) {
-                  pushToast(err instanceof Error ? err.message : t('friendActionError'), 'error')
-                }
-              }}
-              onViewUserProfile={onViewUserProfile}
-            />
+            <Suspense fallback={<div className="skeleton-loader" style={{ height: 220, borderRadius: 16 }} />}>
+              <FollowersTab
+                followers={followers}
+                following={following}
+                initialSubTab={followersSubTab}
+                isLoading={isFollowersLoading}
+                onToggleFollow={async (user) => {
+                  if (!currentUser) return
+                  try {
+                    await timelineApi.toggleFollowUser(user.id, currentUser.id)
+                    loadFollowersAndFollowing()
+                    refreshPublicProfile()
+                  } catch (err) {
+                    pushToast(err instanceof Error ? err.message : t('friendActionError'), 'error')
+                  }
+                }}
+                onViewUserProfile={onViewUserProfile}
+              />
+            </Suspense>
           )}
         </div>
 
         {cropImageSrc && (
-          <AvatarCropper
-            imageSrc={cropImageSrc}
-            onCancel={() => setCropImageSrc(null)}
-            onCropped={handleCroppedAvatar}
-          />
+          <Suspense fallback={null}>
+            <AvatarCropper
+              imageSrc={cropImageSrc}
+              onCancel={clearCropImageSrc}
+              onCropped={handleCroppedAvatar}
+            />
+          </Suspense>
         )}
 
-        {!isOwnProfile && displayUser && (
-          <ReportUserModal
-            isOpen={isReportModalOpen}
-            onClose={() => setIsReportModalOpen(false)}
-            onSubmit={handleReportSubmit}
-            targetUser={displayUser}
-          />
+        {!isOwnProfile && displayUser && (isReportModalOpen || hasOpenedReportModal) && (
+          <Suspense fallback={null}>
+            <ReportUserModal
+              isOpen={isReportModalOpen}
+              onClose={() => setIsReportModalOpen(false)}
+              onSubmit={handleReportSubmit}
+              targetUser={displayUser}
+            />
+          </Suspense>
         )}
 
         <ConfirmDialog
@@ -1102,17 +1245,21 @@ export function ProfilePage({
           onConfirm={executeConfirmDialog}
         />
 
-        <UserQrModal
-          currentUser={currentUser}
-          initialMode="my-qr"
-          isOpen={isQrModalOpen}
-          onClose={() => setIsQrModalOpen(false)}
-          onFriendUpdated={() => void loadFriends()}
-          onOpenProfile={(user) => onViewUserProfile?.(user as ContactUser)}
-          onSendMessage={onSendMessage}
-          pushToast={pushToast}
-          targetUser={displayUser}
-        />
+        {(isQrModalOpen || hasOpenedQrModal) && (
+          <Suspense fallback={null}>
+            <UserQrModal
+              currentUser={currentUser}
+              initialMode="my-qr"
+              isOpen={isQrModalOpen}
+              onClose={() => setIsQrModalOpen(false)}
+              onFriendUpdated={() => void loadFriends()}
+              onOpenProfile={(user) => onViewUserProfile?.(user as ContactUser)}
+              onSendMessage={onSendMessage}
+              pushToast={pushToast}
+              targetUser={displayUser}
+            />
+          </Suspense>
+        )}
       </section>
     </div>
   )

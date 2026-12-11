@@ -38,6 +38,7 @@ export function ProfileCover({
         <img
           alt=""
           className="profile-cover-img"
+          decoding="async"
           onError={() => setHasImageError(true)}
           src={coverUrl}
         />
