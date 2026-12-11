@@ -22,7 +22,7 @@ async function ensureNoteSchema() {
       await pool.execute(`
         CREATE TABLE IF NOT EXISTS user_notes (
           id VARCHAR(36) PRIMARY KEY,
-          user_id CHAR(36) NOT NULL,
+          user_id BIGINT UNSIGNED NOT NULL,
           content VARCHAR(60) NOT NULL DEFAULT '',
           music_json TEXT NULL,
           emoji VARCHAR(16) NULL,
@@ -342,8 +342,8 @@ exports.replyToNote = async (req, res, next) => {
     let conversationId = existingConv[0]?.id;
     if (!conversationId) {
       const [convInsert] = await pool.query(
-        `INSERT INTO conversations (type, name, created_by) VALUES ('direct', '', ?)`,
-        [senderId],
+        `INSERT INTO conversations (public_id, type, title, created_by) VALUES (?, 'direct', ?, ?)`,
+        [crypto.randomUUID(), '', senderId],
       );
       conversationId = convInsert.insertId;
       await pool.query(
@@ -357,9 +357,9 @@ exports.replyToNote = async (req, res, next) => {
     const messageBody = `[Note Reply ${notePreview}]: ${mod.text}`;
 
     const [msgInsert] = await pool.query(
-      `INSERT INTO messages (conversation_id, sender_id, message_type, content, status, created_at)
-       VALUES (?, ?, 'text', ?, 'sent', NOW())`,
-      [conversationId, senderId, messageBody],
+      `INSERT INTO messages (public_id, conversation_id, sender_id, type, body, status, created_at)
+       VALUES (?, ?, ?, 'text', ?, 'sent', NOW())`,
+      [crypto.randomUUID(), conversationId, senderId, messageBody],
     );
     const messageId = msgInsert.insertId;
 

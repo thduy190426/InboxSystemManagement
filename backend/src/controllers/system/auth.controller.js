@@ -32,6 +32,7 @@ async function verifyRecaptchaToken(recaptchaToken, remoteIp) {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
+      signal: AbortSignal.timeout(8000),
     })
     const result = await response.json()
     return Boolean(result?.success)
@@ -1073,20 +1074,27 @@ async function googleLogin(req, res, next) {
       return res.status(400).json({ message: 'Thiếu mã xác thực Google!' })
     }
 
-    const response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    const [response, tokenInfoRes] = await Promise.all([
+      fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000),
+      }),
+      fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`, {
+        signal: AbortSignal.timeout(8000),
+      }),
+    ])
     if (!response.ok) {
       return res.status(401).json({ message: 'Token Google không hợp lệ!' })
     }
-    const payload = await response.json()
+    const [payload, tokenInfo] = await Promise.all([
+      response.json(),
+      tokenInfoRes.ok ? tokenInfoRes.json() : Promise.resolve(null),
+    ])
 
     if (!payload.email || payload.email_verified === false) {
       return res.status(400).json({ message: 'Tài khoản Google chưa có Email hoặc chưa được xác thực!' })
     }
 
-    const tokenInfoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)
-    const tokenInfo = tokenInfoRes.ok ? await tokenInfoRes.json() : null
     const aud = tokenInfo?.aud || tokenInfo?.azp
     if (!aud || aud !== process.env.GOOGLE_CLIENT_ID) {
       return res.status(401).json({ message: 'Google token không khớp ứng dụng đã cấu hình!' })
@@ -1158,20 +1166,26 @@ async function facebookLogin(req, res, next) {
       return res.status(400).json({ message: 'Thiếu mã xác thực Facebook!' })
     }
 
-    const response = await fetch(
-      `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(token)}`,
-    )
-    const payload = await response.json()
+    const appAccessToken = `${process.env.FACEBOOK_APP_ID}|${process.env.FACEBOOK_APP_SECRET}`
+    const [response, debugRes] = await Promise.all([
+      fetch(
+        `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(token)}`,
+        { signal: AbortSignal.timeout(8000) },
+      ),
+      fetch(
+        `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(appAccessToken)}`,
+        { signal: AbortSignal.timeout(8000) },
+      ),
+    ])
+    const [payload, debugData] = await Promise.all([
+      response.json(),
+      debugRes.ok ? debugRes.json() : Promise.resolve(null),
+    ])
 
     if (!response.ok || payload.error || !payload.id) {
       return res.status(400).json({ message: 'Token Facebook không hợp lệ!' })
     }
 
-    const appAccessToken = `${process.env.FACEBOOK_APP_ID}|${process.env.FACEBOOK_APP_SECRET}`
-    const debugRes = await fetch(
-      `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(token)}&access_token=${encodeURIComponent(appAccessToken)}`,
-    )
-    const debugData = debugRes.ok ? await debugRes.json() : null
     if (!debugData?.data?.is_valid || String(debugData?.data?.app_id) !== String(process.env.FACEBOOK_APP_ID)) {
       return res.status(401).json({ message: 'Facebook token không khớp ứng dụng đã cấu hình!' })
     }

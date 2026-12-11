@@ -735,10 +735,12 @@ exports.getActiveStories = async (req, res, next) => {
              )
            )
          )
-       ORDER BY s.created_at ASC`,
+       ORDER BY s.created_at DESC
+       LIMIT 250`,
       [userId, userId, viewerIsPrivileged ? 1 : 0, userId, userId, userId, userId, userId, userId, userId, userId],
     );
 
+    stories.reverse();
     const groupedMap = new Map();
     for (const story of stories) {
       if (!groupedMap.has(story.user_id)) {

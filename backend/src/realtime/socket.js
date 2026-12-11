@@ -368,8 +368,17 @@ async function createMissedCallNotifications(connection, call, messageId) {
       : `${call.caller_name || 'Ai đó'} — Cuộc gọi thoại nhỡ`
   const body = 'Cuộc gọi nhỡ'
 
-  for (const uid of missedUserIds) {
-    await connection.execute(
+  const notifValues = missedUserIds.map((uid) => [
+    uid,
+    call.started_by,
+    call.conversation_id,
+    messageId || null,
+    'call',
+    title.slice(0, 160),
+    body,
+  ])
+  if (notifValues.length > 0) {
+    await connection.query(
       `INSERT INTO notifications (
         user_id,
         actor_id,
@@ -378,8 +387,8 @@ async function createMissedCallNotifications(connection, call, messageId) {
         type,
         title,
         body
-      ) VALUES (?, ?, ?, ?, 'call', ?, ?)`,
-      [uid, call.started_by, call.conversation_id, messageId || null, title.slice(0, 160), body],
+      ) VALUES ?`,
+      [notifValues],
     )
   }
 

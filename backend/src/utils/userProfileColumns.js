@@ -33,68 +33,57 @@ const profileColumns = [
 
 let userProfileColumnsReady = null
 
-async function addColumnIfMissing(column) {
-  const [rows] = await pool.execute(
-    `SELECT COLUMN_NAME
-    FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = 'users'
-      AND COLUMN_NAME = ?
-    LIMIT 1`,
-    [column.name],
-  )
-
-  if (rows[0]) {
-    if (column.indexName) {
-      await addIndexIfMissing(column)
-    }
-    return
-  }
-
-  try {
-    await pool.execute(`ALTER TABLE users ADD COLUMN ${column.name} ${column.definition}`)
-  } catch (error) {
-    if (error?.code === 'ER_DUP_FIELDNAME') {
-      return
-    }
-
-    throw error
-  }
-
-  if (column.indexName) {
-    await addIndexIfMissing(column)
-  }
-}
-
-async function addIndexIfMissing(column) {
-  const [rows] = await pool.execute(
-    `SELECT INDEX_NAME
-    FROM INFORMATION_SCHEMA.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = 'users'
-      AND INDEX_NAME = ?
-    LIMIT 1`,
-    [column.indexName],
-  )
-
-  if (rows[0]) {
-    return
-  }
-
-  try {
-    await pool.execute(`ALTER TABLE users ADD ${column.indexDefinition}`)
-  } catch (error) {
-    if (error?.code === 'ER_DUP_KEYNAME') {
-      return
-    }
-
-    throw error
-  }
-}
-
 async function ensureUserProfileColumns() {
   if (!userProfileColumnsReady) {
-    userProfileColumnsReady = Promise.all(profileColumns.map(addColumnIfMissing)).catch((error) => {
+    userProfileColumnsReady = (async () => {
+      const columnNames = profileColumns.map((c) => c.name)
+      const [existingCols] = await pool.query(
+        `SELECT COLUMN_NAME
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'users'
+          AND COLUMN_NAME IN (?)`,
+        [columnNames],
+      )
+      const existingColSet = new Set(existingCols.map((row) => String(row.COLUMN_NAME)))
+
+      const indexNames = profileColumns.map((c) => c.indexName).filter(Boolean)
+      const existingIndexSet = new Set()
+      if (indexNames.length > 0) {
+        const [existingIndexes] = await pool.query(
+          `SELECT INDEX_NAME
+          FROM INFORMATION_SCHEMA.STATISTICS
+          WHERE TABLE_SCHEMA = DATABASE()
+            AND TABLE_NAME = 'users'
+            AND INDEX_NAME IN (?)`,
+          [indexNames],
+        )
+        for (const row of existingIndexes) {
+          existingIndexSet.add(String(row.INDEX_NAME))
+        }
+      }
+
+      for (const column of profileColumns) {
+        if (!existingColSet.has(column.name)) {
+          try {
+            await pool.execute(`ALTER TABLE users ADD COLUMN ${column.name} ${column.definition}`)
+          } catch (error) {
+            if (error?.code !== 'ER_DUP_FIELDNAME') {
+              throw error
+            }
+          }
+        }
+        if (column.indexName && !existingIndexSet.has(column.indexName)) {
+          try {
+            await pool.execute(`ALTER TABLE users ADD ${column.indexDefinition}`)
+          } catch (error) {
+            if (error?.code !== 'ER_DUP_KEYNAME') {
+              throw error
+            }
+          }
+        }
+      }
+    })().catch((error) => {
       userProfileColumnsReady = null
       throw error
     })

@@ -40,42 +40,55 @@ async function attachMutualFriendsSummary(currentUserId, userRows) {
 
   try {
     const [rows] = await pool.query(
-      `SELECT
-        c_target.owner_user_id AS target_user_id,
-        m.id AS mutual_user_id,
-        m.public_id,
-        m.full_name,
-        m.display_name,
-        m.avatar_url,
-        m.handle
-      FROM contacts c_target
-      INNER JOIN contacts c_me
-        ON c_me.owner_user_id = ?
-        AND c_me.contact_user_id = c_target.contact_user_id
-        AND c_me.status = 'accepted'
-      INNER JOIN users m
-        ON m.id = c_target.contact_user_id
-        AND m.deleted_at IS NULL
-        AND m.deactivated_at IS NULL
-        AND m.is_active = 1
-      WHERE c_target.owner_user_id IN (?)
-        AND c_target.status = 'accepted'
-        AND c_target.contact_user_id != ?
-        AND NOT EXISTS (
-          SELECT 1 FROM contacts blk
-          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = m.id)
-              OR (blk.owner_user_id = m.id AND blk.contact_user_id = ?))
-            AND blk.status = 'blocked'
-        )
-      ORDER BY c_target.owner_user_id, m.full_name ASC`,
+      `WITH ranked AS (
+        SELECT
+          c_target.owner_user_id AS target_user_id,
+          m.id AS mutual_user_id,
+          m.public_id,
+          m.full_name,
+          m.display_name,
+          m.avatar_url,
+          m.handle,
+          COUNT(*) OVER (PARTITION BY c_target.owner_user_id) AS mutual_count,
+          ROW_NUMBER() OVER (PARTITION BY c_target.owner_user_id ORDER BY m.full_name ASC) AS rn
+        FROM contacts c_target
+        INNER JOIN contacts c_me
+          ON c_me.owner_user_id = ?
+          AND c_me.contact_user_id = c_target.contact_user_id
+          AND c_me.status = 'accepted'
+        INNER JOIN users m
+          ON m.id = c_target.contact_user_id
+          AND m.deleted_at IS NULL
+          AND m.deactivated_at IS NULL
+          AND m.is_active = 1
+        WHERE c_target.owner_user_id IN (?)
+          AND c_target.status = 'accepted'
+          AND c_target.contact_user_id != ?
+          AND NOT EXISTS (
+            SELECT 1 FROM contacts blk
+            WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = m.id)
+                OR (blk.owner_user_id = m.id AND blk.contact_user_id = ?))
+              AND blk.status = 'blocked'
+          )
+      )
+      SELECT target_user_id, mutual_user_id, public_id, full_name, display_name, avatar_url, handle, mutual_count
+      FROM ranked
+      WHERE rn <= 3
+      ORDER BY target_user_id, rn ASC`,
       [currentUserId, targetIds, currentUserId, currentUserId, currentUserId],
     )
 
     const mutualMap = new Map()
     for (const row of rows) {
       const targetId = Number(row.target_user_id)
-      const entry = mutualMap.get(targetId) || { count: 0, previews: [] }
-      entry.count += 1
+      const hasWindowCount = row.mutual_count !== undefined && row.mutual_count !== null
+      const entry = mutualMap.get(targetId) || {
+        count: hasWindowCount ? Number(row.mutual_count) : 0,
+        previews: [],
+      }
+      if (!hasWindowCount) {
+        entry.count += 1
+      }
       if (entry.previews.length < 3) {
         entry.previews.push({
           id: row.public_id,
@@ -126,84 +139,85 @@ async function getMutualFriendsList(currentUserId, targetUserId, pagination = {}
   const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 100
   const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
 
-  const [[countRow]] = await pool.query(
-    `SELECT COUNT(*) AS total_count
-    FROM contacts c_target
-    INNER JOIN contacts c_me
-      ON c_me.owner_user_id = ?
-      AND c_me.contact_user_id = c_target.contact_user_id
-      AND c_me.status = 'accepted'
-    INNER JOIN users m
-      ON m.id = c_target.contact_user_id
-      AND m.deleted_at IS NULL
-      AND m.deactivated_at IS NULL
-      AND m.is_active = 1
-    WHERE c_target.owner_user_id = ?
-      AND c_target.status = 'accepted'
-      AND c_target.contact_user_id NOT IN (?, ?)
-      AND NOT EXISTS (
-        SELECT 1 FROM contacts blk
-        WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = m.id)
-            OR (blk.owner_user_id = m.id AND blk.contact_user_id = ?))
-          AND blk.status = 'blocked'
-      )`,
-    [currentUserId, targetUserId, currentUserId, targetUserId, currentUserId, currentUserId],
-  )
+  const [[[countRow]], [rows]] = await Promise.all([
+    pool.query(
+      `SELECT COUNT(*) AS total_count
+      FROM contacts c_target
+      INNER JOIN contacts c_me
+        ON c_me.owner_user_id = ?
+        AND c_me.contact_user_id = c_target.contact_user_id
+        AND c_me.status = 'accepted'
+      INNER JOIN users m
+        ON m.id = c_target.contact_user_id
+        AND m.deleted_at IS NULL
+        AND m.deactivated_at IS NULL
+        AND m.is_active = 1
+      WHERE c_target.owner_user_id = ?
+        AND c_target.status = 'accepted'
+        AND c_target.contact_user_id NOT IN (?, ?)
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = m.id)
+              OR (blk.owner_user_id = m.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )`,
+      [currentUserId, targetUserId, currentUserId, targetUserId, currentUserId, currentUserId],
+    ),
+    pool.query(
+      `SELECT
+        m.id AS user_id,
+        m.public_id AS id,
+        m.full_name,
+        m.display_name,
+        m.avatar_url,
+        m.handle,
+        m.status_message,
+        m.status_emoji,
+        m.status_expires_at,
+        m.bio,
+        m.show_activity_status,
+        m.show_bio,
+        m.show_status_message,
+        ${effectivePresenceSql} AS presence,
+        m.created_at,
+        c_me.created_at AS friend_since
+      FROM contacts c_target
+      INNER JOIN contacts c_me
+        ON c_me.owner_user_id = ?
+        AND c_me.contact_user_id = c_target.contact_user_id
+        AND c_me.status = 'accepted'
+      INNER JOIN users m
+        ON m.id = c_target.contact_user_id
+        AND m.deleted_at IS NULL
+        AND m.deactivated_at IS NULL
+        AND m.is_active = 1
+      WHERE c_target.owner_user_id = ?
+        AND c_target.status = 'accepted'
+        AND c_target.contact_user_id NOT IN (?, ?)
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts blk
+          WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = m.id)
+              OR (blk.owner_user_id = m.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
+      ORDER BY m.full_name ASC
+      LIMIT ? OFFSET ?`,
+      [
+        currentUserId,
+        targetUserId,
+        currentUserId,
+        targetUserId,
+        currentUserId,
+        currentUserId,
+        limit,
+        offset,
+      ],
+    ),
+  ])
   const totalCount = Number(countRow?.total_count || 0)
   if (totalCount === 0) {
     return { totalCount: 0, mutualFriends: [] }
   }
-
-  const [rows] = await pool.query(
-    `SELECT
-      m.id AS user_id,
-      m.public_id AS id,
-      m.full_name,
-      m.display_name,
-      m.avatar_url,
-      m.handle,
-      m.status_message,
-      m.status_emoji,
-      m.status_expires_at,
-      m.bio,
-      m.show_activity_status,
-      m.show_bio,
-      m.show_status_message,
-      ${effectivePresenceSql} AS presence,
-      m.created_at,
-      c_me.created_at AS friend_since
-    FROM contacts c_target
-    INNER JOIN contacts c_me
-      ON c_me.owner_user_id = ?
-      AND c_me.contact_user_id = c_target.contact_user_id
-      AND c_me.status = 'accepted'
-    INNER JOIN users m
-      ON m.id = c_target.contact_user_id
-      AND m.deleted_at IS NULL
-      AND m.deactivated_at IS NULL
-      AND m.is_active = 1
-    WHERE c_target.owner_user_id = ?
-      AND c_target.status = 'accepted'
-      AND c_target.contact_user_id NOT IN (?, ?)
-      AND NOT EXISTS (
-        SELECT 1 FROM contacts blk
-        WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = m.id)
-            OR (blk.owner_user_id = m.id AND blk.contact_user_id = ?))
-          AND blk.status = 'blocked'
-      )
-    ORDER BY m.full_name ASC
-    LIMIT ? OFFSET ?`,
-    [
-      currentUserId,
-      targetUserId,
-      currentUserId,
-      targetUserId,
-      currentUserId,
-      currentUserId,
-      limit,
-      offset,
-    ],
-  )
 
   const mutualFriends = rows.map((row) => {
     const canShowActivity = row.show_activity_status === undefined || Boolean(row.show_activity_status)

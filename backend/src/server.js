@@ -30,8 +30,12 @@ async function ensureOptimalIndexes() {
       'ALTER TABLE conversation_participants ADD INDEX idx_cp_user_active_conv (user_id, left_at, hidden_at, archived_at, conversation_id)',
       'ALTER TABLE conversation_participants ADD INDEX idx_cp_conv_left_user (conversation_id, left_at, user_id)',
       'ALTER TABLE messages ADD INDEX idx_messages_conv_del_created_id (conversation_id, deleted_at, created_at DESC, id DESC)',
+      'ALTER TABLE messages ADD INDEX idx_messages_conv_del_id (conversation_id, deleted_at, id)',
+      'ALTER TABLE messages ADD INDEX idx_messages_del_created (deleted_at, created_at)',
       'ALTER TABLE message_attachments ADD INDEX idx_msg_attachments_msg_created (message_id, created_at, id)',
-      'ALTER TABLE messages ADD INDEX idx_messages_sender_conv (sender_id, conversation_id, deleted_at)'
+      'ALTER TABLE messages ADD INDEX idx_messages_sender_conv (sender_id, conversation_id, deleted_at)',
+      'ALTER TABLE admin_audit_logs ADD INDEX idx_admin_audit_target_created (target_id, created_at DESC, id DESC)',
+      'ALTER TABLE user_sessions ADD INDEX idx_user_sessions_active (user_id, revoked_at, expires_at)'
     ]
     for (const sql of indexes) {
       try {

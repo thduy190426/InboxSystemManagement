@@ -19,16 +19,18 @@ function resetRateLimitBuckets() {
   buckets.clear()
 }
 
-function cleanupExpiredBuckets(maxIdleTimeMs = 15 * 60 * 1000) {
+function cleanupExpiredBuckets(defaultMaxIdleTimeMs = 15 * 60 * 1000) {
   const now = Date.now()
-  for (const [key, timestamps] of buckets.entries()) {
+  for (const [key, entry] of buckets.entries()) {
+    const timestamps = Array.isArray(entry) ? entry : entry?.timestamps
+    const ttlMs = Array.isArray(entry) ? defaultMaxIdleTimeMs : entry?.windowMs || defaultMaxIdleTimeMs
     if (!Array.isArray(timestamps) || timestamps.length === 0) {
       buckets.delete(key)
       continue
     }
 
     const newestHit = timestamps[timestamps.length - 1]
-    if (now - newestHit >= maxIdleTimeMs) {
+    if (now - newestHit >= ttlMs) {
       buckets.delete(key)
     }
   }
@@ -61,8 +63,9 @@ function createRateLimiter({
         : `ip:${getClientIp(request)}`
     const key = `${keyPrefix}:${identity}`
     const now = Date.now()
-    const bucket = buckets.get(key) || []
-    const recentHits = bucket.filter((timestamp) => now - timestamp < windowMs)
+    const existing = buckets.get(key)
+    const rawTimestamps = Array.isArray(existing) ? existing : existing?.timestamps || []
+    const recentHits = rawTimestamps.filter((timestamp) => now - timestamp < windowMs)
 
     if (recentHits.length >= limit) {
       const oldestHit = recentHits[0]
@@ -79,12 +82,15 @@ function createRateLimiter({
 
     recentHits.push(now)
     if (!buckets.has(key) && buckets.size >= MAX_BUCKETS) {
-      const oldestKey = buckets.keys().next().value
-      if (oldestKey !== undefined) {
-        buckets.delete(oldestKey)
+      cleanupExpiredBuckets()
+      if (buckets.size >= MAX_BUCKETS) {
+        const oldestKey = buckets.keys().next().value
+        if (oldestKey !== undefined) {
+          buckets.delete(oldestKey)
+        }
       }
     }
-    buckets.set(key, recentHits)
+    buckets.set(key, { windowMs, timestamps: recentHits })
 
     response.setHeader('X-RateLimit-Limit', String(limit))
     response.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - recentHits.length)))

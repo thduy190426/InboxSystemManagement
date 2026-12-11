@@ -26,8 +26,16 @@ const logger = require('../../utils/logger')
 const accentColors = ['#14b8a6', '#f97316', '#4f46e5', '#db2777', '#2563eb']
 const typingIndicators = new Map()
 const TYPING_TTL_MS = 5000
+const MAX_TYPING_INDICATORS = 10000
 const SCHEMA_LOCK_TIMEOUT_SECONDS = 10
 const RETRYABLE_SCHEMA_ERRORS = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT', 'ER_LOCK_NOWAIT'])
+
+const typingCleanupInterval = setInterval(() => {
+  pruneTypingIndicators()
+}, 30000)
+if (typingCleanupInterval.unref) {
+  typingCleanupInterval.unref()
+}
 
 function delay(ms) {
   return new Promise((resolve) => {
@@ -886,6 +894,15 @@ function pruneTypingIndicators(now = Date.now()) {
       typingIndicators.delete(key)
     }
   }
+  if (typingIndicators.size > MAX_TYPING_INDICATORS) {
+    const excess = typingIndicators.size - MAX_TYPING_INDICATORS
+    let removed = 0
+    for (const key of typingIndicators.keys()) {
+      typingIndicators.delete(key)
+      removed += 1
+      if (removed >= excess) break
+    }
+  }
 }
 
 async function hasBlockedDirectContact(connection, conversationId, currentUserId) {
@@ -1576,51 +1593,54 @@ async function loadConversationMessages(
   if (messageIds.length > 0) {
     const placeholders = messageIds.map(() => '?').join(',')
 
-    ;[attachmentRows] = await connection.execute(
-      `SELECT
-        id,
-        message_id,
-        original_name,
-        mime_type,
-        file_size_bytes,
-        storage_url,
-        view_once,
-        viewed_at
-      FROM message_attachments
-      WHERE message_id IN (${placeholders})
-      ORDER BY created_at ASC`,
-      messageIds,
-    )
-
-    ;[reactionRows] = await connection.execute(
-      `SELECT
-        mr.message_id,
-        mr.emoji,
-        mr.user_id,
-        u.public_id AS user_public_id,
-        COALESCE(NULLIF(u.display_name, ''), u.full_name) AS user_name,
-        u.avatar_url AS user_avatar_url
-      FROM message_reactions mr
-      INNER JOIN users u ON u.id = mr.user_id
-      WHERE mr.message_id IN (${placeholders})
-      ORDER BY mr.created_at ASC`,
-      messageIds,
-    )
-
-    ;[mentionRows] = await connection.execute(
-      `SELECT
-        notifications.message_id,
-        users.public_id,
-        users.full_name,
-        users.handle,
-        users.avatar_url
-      FROM notifications
-      INNER JOIN users ON users.id = notifications.user_id
-      WHERE notifications.type = 'mention'
-        AND notifications.message_id IN (${placeholders})
-      ORDER BY users.full_name ASC`,
-      messageIds,
-    )
+    const [[attRes], [reactRes], [mentionRes]] = await Promise.all([
+      pool.execute(
+        `SELECT
+          id,
+          message_id,
+          original_name,
+          mime_type,
+          file_size_bytes,
+          storage_url,
+          view_once,
+          viewed_at
+        FROM message_attachments
+        WHERE message_id IN (${placeholders})
+        ORDER BY created_at ASC`,
+        messageIds,
+      ),
+      pool.execute(
+        `SELECT
+          mr.message_id,
+          mr.emoji,
+          mr.user_id,
+          u.public_id AS user_public_id,
+          COALESCE(NULLIF(u.display_name, ''), u.full_name) AS user_name,
+          u.avatar_url AS user_avatar_url
+        FROM message_reactions mr
+        INNER JOIN users u ON u.id = mr.user_id
+        WHERE mr.message_id IN (${placeholders})
+        ORDER BY mr.created_at ASC`,
+        messageIds,
+      ),
+      pool.execute(
+        `SELECT
+          notifications.message_id,
+          users.public_id,
+          users.full_name,
+          users.handle,
+          users.avatar_url
+        FROM notifications
+        INNER JOIN users ON users.id = notifications.user_id
+        WHERE notifications.type = 'mention'
+          AND notifications.message_id IN (${placeholders})
+        ORDER BY users.full_name ASC`,
+        messageIds,
+      ),
+    ])
+    attachmentRows = attRes
+    reactionRows = reactRes
+    mentionRows = mentionRes
   }
 
   const attachmentsByMessage = attachmentRows.reduce((result, row) => {
@@ -1758,16 +1778,22 @@ async function touchDeliveredReceipts(connection, conversationId, currentUserId)
     `INSERT INTO message_receipts (message_id, user_id, delivered_at)
     SELECT messages.id, ?, CURRENT_TIMESTAMP
     FROM messages
+    INNER JOIN conversation_participants AS cp_self
+      ON cp_self.conversation_id = messages.conversation_id
+      AND cp_self.user_id = ?
+      AND cp_self.left_at IS NULL
     LEFT JOIN message_receipts AS existing_receipts
       ON existing_receipts.message_id = messages.id
       AND existing_receipts.user_id = ?
     WHERE messages.conversation_id = ?
       AND messages.sender_id <> ?
       AND messages.deleted_at IS NULL
+      AND messages.id > COALESCE(cp_self.last_read_message_id, 0)
+      AND messages.created_at >= cp_self.joined_at
       AND (existing_receipts.delivered_at IS NULL OR existing_receipts.id IS NULL)
     ON DUPLICATE KEY UPDATE
       delivered_at = COALESCE(message_receipts.delivered_at, VALUES(delivered_at))`,
-    [currentUserId, currentUserId, conversationId, currentUserId],
+    [currentUserId, currentUserId, currentUserId, conversationId, currentUserId],
   )
   return Number(result?.affectedRows || 0)
 }
@@ -1801,6 +1827,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       last_messages.type AS last_message_type,
       last_message_attachments.mime_type AS last_message_attachment_mime,
       last_messages.sender_id AS last_message_sender_id,
+      last_message_sender.full_name AS last_message_sender_name,
       other_users.id AS direct_user_id,
       other_users.full_name AS direct_name,
       other_users.avatar_url AS direct_avatar_url,
@@ -1864,6 +1891,8 @@ async function loadConversationSummary(connection, conversationId, currentUserId
         ORDER BY visible_messages.created_at DESC, visible_messages.id DESC
         LIMIT 1
       )
+    LEFT JOIN users AS last_message_sender
+      ON last_message_sender.id = last_messages.sender_id
     LEFT JOIN message_attachments AS last_message_attachments
       ON last_message_attachments.id = (
         SELECT message_attachments.id
@@ -1937,7 +1966,9 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     onlyAdminsCanSend: Boolean(row.only_admins_can_send),
     accent: accentColors[0],
     lastMessage: lastMessagePreview.text,
+    lastMessageType: row.last_message_type || null,
     lastMessageByMe: row.last_message_sender_id === currentUserId,
+    lastMessageSenderName: row.last_message_sender_name || null,
     lastMessageIsAttachment: lastMessagePreview.isAttachment,
     lastMessageIsE2ee: Boolean(lastMessagePreview.isE2ee),
     lastTime: formatRelativeTime(row.visible_last_message_at),
@@ -1998,6 +2029,7 @@ async function listConversations(request, response, next) {
         last_messages.id AS last_message_id,
         last_message_attachments.mime_type AS last_message_attachment_mime,
         last_messages.sender_id AS last_message_sender_id,
+        last_message_sender.full_name AS last_message_sender_name,
         other_users.id AS direct_user_id,
         other_users.full_name AS direct_name,
         other_users.avatar_url AS direct_avatar_url,
@@ -2040,6 +2072,8 @@ async function listConversations(request, response, next) {
           ORDER BY visible_messages.created_at DESC, visible_messages.id DESC
           LIMIT 1
         )
+      LEFT JOIN users AS last_message_sender
+        ON last_message_sender.id = last_messages.sender_id
       LEFT JOIN message_attachments AS last_message_attachments
         ON last_message_attachments.id = (
           SELECT message_attachments.id
@@ -2251,7 +2285,9 @@ async function listConversations(request, response, next) {
         onlyAdminsCanSend: Boolean(row.only_admins_can_send),
         accent: accentColors[index % accentColors.length],
         lastMessage: lastMessagePreview.text,
+        lastMessageType: row.last_message_type || null,
         lastMessageByMe: row.last_message_sender_id === currentUserId,
+        lastMessageSenderName: row.last_message_sender_name || null,
         lastMessageIsAttachment: lastMessagePreview.isAttachment,
         lastMessageIsE2ee: Boolean(lastMessagePreview.isE2ee),
         lastTime: formatRelativeTime(row.visible_last_message_at),
@@ -2916,13 +2952,18 @@ async function requestGroupJoin(request, response, next) {
       if (adminIds.length > 0) {
         const reqName = request.user.display_name || request.user.full_name
         const notifTitle = `${reqName} yêu cầu tham gia nhóm ${invite.title || ''}`.trim().slice(0, 160)
-        for (const aid of adminIds) {
-          await pool.execute(
-            `INSERT INTO notifications (user_id, actor_id, conversation_id, type, title, body)
-             VALUES (?, ?, ?, 'system', ?, ?)`,
-            [aid, currentUserId, invite.conversation_id, notifTitle, invite.title || 'Nhóm chat'],
-          )
-        }
+        const notifValues = adminIds.map((aid) => [
+          aid,
+          currentUserId,
+          invite.conversation_id,
+          'system',
+          notifTitle,
+          invite.title || 'Nhóm chat',
+        ])
+        await pool.query(
+          `INSERT INTO notifications (user_id, actor_id, conversation_id, type, title, body) VALUES ?`,
+          [notifValues],
+        )
         emitToUsers(adminIds, 'notifications:changed', {
           eventType: 'group:join:requested',
           conversationId: String(invite.conversation_id),
@@ -4631,11 +4672,11 @@ async function createMessage(request, response, next) {
       finalBody = moderationResult.text
     }
 
+    await ensureConversationSchemaOnce()
     const connection = await pool.getConnection()
 
     try {
       await connection.beginTransaction()
-      await ensureConversationSchemaOnce()
 
       if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
         await connection.rollback()
@@ -4881,8 +4922,8 @@ async function createAttachmentMessage(request, response, next) {
       })
     }
 
-    await connection.beginTransaction()
     await ensureConversationSchemaOnce()
+    await connection.beginTransaction()
 
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
 
@@ -5101,8 +5142,8 @@ async function createGifMessage(request, response, next) {
       })
     }
 
-    await connection.beginTransaction()
     await ensureConversationSchemaOnce()
+    await connection.beginTransaction()
 
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
 
@@ -6223,6 +6264,7 @@ async function markConversationRead(request, response, next) {
 
     let receiptAffectedRows = 0
     if (canSendReadReceipts) {
+      const lowerMessageBound = Number(previousLastReadMessageId) > 0 ? Number(previousLastReadMessageId) : 0
       const [receiptResult] = await connection.execute(
         `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
         SELECT messages.id, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
@@ -6231,13 +6273,14 @@ async function markConversationRead(request, response, next) {
           ON existing_receipts.message_id = messages.id
           AND existing_receipts.user_id = ?
         WHERE messages.conversation_id = ?
+          AND messages.id > ?
           AND messages.sender_id <> ?
           AND messages.deleted_at IS NULL
           AND (existing_receipts.read_at IS NULL OR existing_receipts.id IS NULL)
         ON DUPLICATE KEY UPDATE
           delivered_at = COALESCE(message_receipts.delivered_at, VALUES(delivered_at)),
           read_at = COALESCE(message_receipts.read_at, VALUES(read_at))`,
-        [currentUserId, currentUserId, conversationId, currentUserId],
+        [currentUserId, currentUserId, conversationId, lowerMessageBound, currentUserId],
       )
       receiptAffectedRows = Number(receiptResult?.affectedRows || 0)
     }
@@ -6851,8 +6894,8 @@ async function createPollMessage(request, response, next) {
       moderatedOptions.push(optMod.text)
     }
 
-    await connection.beginTransaction()
     await ensureConversationSchemaOnce()
+    await connection.beginTransaction()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
@@ -6906,10 +6949,11 @@ async function createPollMessage(request, response, next) {
     )
     const pollId = pollResult.insertId
 
-    for (let i = 0; i < moderatedOptions.length; i += 1) {
-      await connection.execute(
-        `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES (?, ?, ?)`,
-        [pollId, moderatedOptions[i].slice(0, 120), i],
+    if (moderatedOptions.length > 0) {
+      const optionValues = moderatedOptions.map((optText, i) => [pollId, optText.slice(0, 120), i])
+      await connection.query(
+        `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES ?`,
+        [optionValues],
       )
     }
 
@@ -7032,10 +7076,11 @@ async function votePollMessage(request, response, next) {
       [pollId, currentUserId],
     )
 
-    for (const optId of selectedIds) {
-      await connection.execute(
-        `INSERT IGNORE INTO message_poll_votes (option_id, user_id) VALUES (?, ?)`,
-        [optId, currentUserId],
+    if (selectedIds.length > 0) {
+      const voteValues = selectedIds.map((optId) => [optId, currentUserId])
+      await connection.query(
+        `INSERT IGNORE INTO message_poll_votes (option_id, user_id) VALUES ?`,
+        [voteValues],
       )
     }
 
