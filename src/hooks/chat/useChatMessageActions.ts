@@ -881,7 +881,9 @@ export function useChatMessageActions({
             ? {
               ...conversation,
               lastMessage: nextLastMessage,
+              lastMessageType: nextLastMessageItem?.type ?? null,
               lastMessageByMe: nextLastMessageItem?.author === 'me',
+              lastMessageSenderName: nextLastMessageItem?.senderName ?? null,
               lastMessageIsAttachment: Boolean(nextLastMessageItem?.attachments?.length),
               lastMessageAt: nextLastMessageItem?.createdAt ?? null,
               lastTime: nextLastTime,

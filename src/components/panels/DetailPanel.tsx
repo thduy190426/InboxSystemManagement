@@ -1003,6 +1003,7 @@ export function DetailPanel(props: DetailPanelProps) {
                     {attachment.url ? (
                       <img
                         alt={attachment.name}
+                        decoding="async"
                         loading="lazy"
                         onError={(event) => {
                           event.currentTarget.style.display = 'none'

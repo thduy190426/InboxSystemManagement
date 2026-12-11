@@ -198,7 +198,9 @@ export type Conversation = {
   onlyAdminsCanSend?: boolean
   accent: string
   lastMessage: string
+  lastMessageType?: Message['type'] | null
   lastMessageByMe?: boolean
+  lastMessageSenderName?: string | null
   lastMessageIsAttachment?: boolean
   lastTime: string
   lastMessageAt?: string | null

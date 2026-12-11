@@ -65,6 +65,18 @@ function getStartOfWeek(date: Date) {
   return startOfDay
 }
 
+const inboxFormatterCache = new Map<string, Intl.DateTimeFormat>()
+
+function getCachedInboxFormatter(locale: string, key: string, options: Intl.DateTimeFormatOptions) {
+  const cacheKey = `${locale}:${key}`
+  let formatter = inboxFormatterCache.get(cacheKey)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options)
+    inboxFormatterCache.set(cacheKey, formatter)
+  }
+  return formatter
+}
+
 function formatConversationLastTime(conversation: Conversation, locale = 'vi-VN') {
   if (!conversation.lastMessageAt) {
     return conversation.lastTime
@@ -81,22 +93,24 @@ function formatConversationLastTime(conversation: Conversation, locale = 'vi-VN'
   const today = getStartOfDay(now)
 
   if (sentDay.getTime() === today.getTime()) {
-    return new Intl.DateTimeFormat(locale, {
+    return getCachedInboxFormatter(locale, 'time', {
       hour: '2-digit',
       minute: '2-digit',
     }).format(sentAt)
   }
 
   if (sentDay >= getStartOfWeek(now)) {
-    return new Intl.DateTimeFormat(locale, {
+    return getCachedInboxFormatter(locale, 'weekday', {
       weekday: 'short',
     }).format(sentAt)
   }
 
-  return new Intl.DateTimeFormat(locale, {
+  return getCachedInboxFormatter(locale, 'date', {
     day: '2-digit',
     month: '2-digit',
-  }).format(sentAt).replace(/-/g, '/')
+  })
+    .format(sentAt)
+    .replace(/-/g, '/')
 }
 
 function HighlightText({ text, query }: { text: string; query: string }) {
@@ -427,17 +441,24 @@ export function InboxPanel({
   }
 
 
-  const directFriends = conversations.filter(
-    (conversation) => !conversation.type || conversation.type === 'direct',
+  const directFriends = useMemo(
+    () =>
+      conversations.filter(
+        (conversation) => !conversation.type || conversation.type === 'direct',
+      ),
+    [conversations],
   )
-  const stripConversations =
-    activeFilter === 'all'
-      ? directFriends
-      : activeFilter === 'unread'
-        ? conversations.filter((conversation) => conversation.unread > 0)
-        : activeFilter === 'group'
-          ? conversations.filter((conversation) => conversation.type === 'group')
-          : conversations
+  const stripConversations = useMemo(
+    () =>
+      activeFilter === 'all'
+        ? directFriends
+        : activeFilter === 'unread'
+          ? conversations.filter((conversation) => conversation.unread > 0)
+          : activeFilter === 'group'
+            ? conversations.filter((conversation) => conversation.type === 'group')
+            : conversations,
+    [activeFilter, directFriends, conversations],
+  )
   function getResolvedConversationName(conversation: { type?: string; name: string }) {
     if (conversation.type !== 'group' && conversation.name === 'Hội thoại') {
       return t('unknownUser')
@@ -466,7 +487,7 @@ export function InboxPanel({
     return getLastNameWord(resolvedName)
   }
 
-  function translateConversationPreviewText(message: string) {
+  function translateConversationPreviewText(message: string, systemActorName?: string | null) {
     const text = message.trim()
     const normalized = text.replace(/\s+/g, ' ')
     const isEnglish = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en')
@@ -509,11 +530,21 @@ export function InboxPanel({
       return knownPreviews[normalized]
     }
 
-    const translatedSystem = translateSystemMessageText(normalized, t)
+    const translatedSystem = translateSystemMessageText(normalized, t, systemActorName)
     return translatedSystem ?? message
   }
 
   function getConversationPreview(conversation: Conversation) {
+    const normalizedLastMessage = conversation.lastMessage.trim().replace(/\s+/g, ' ')
+    const systemActorName =
+      conversation.lastMessageType === 'system' || conversation.lastMessageType == null
+        ? conversation.lastMessageSenderName
+        : undefined
+    const translatedSystem = translateSystemMessageText(normalizedLastMessage, t, systemActorName)
+    if (translatedSystem && (conversation.lastMessageType === 'system' || conversation.lastMessageType == null)) {
+      return translatedSystem
+    }
+
     const translatedLastMessage = translateConversationPreviewText(conversation.lastMessage)
 
     if (!conversation.lastMessageByMe) {
@@ -963,8 +994,8 @@ export function InboxPanel({
                 <button
                   className={
                     conversation.id === activeConversation?.id
-                      ? `conversation-row is-active${conversation.unread ? ' is-unread' : ''} animate-in`
-                      : `conversation-row${conversation.unread ? ' is-unread' : ''} animate-in`
+                      ? `conversation-row is-active${conversation.unread ? ' is-unread' : ''}`
+                      : `conversation-row${conversation.unread ? ' is-unread' : ''}`
                   }
                   key={conversation.id}
                   onContextMenu={(event) => {
@@ -1046,7 +1077,7 @@ export function InboxPanel({
                         {conversation.unread > 99 ? '99+' : conversation.unread}
                       </span>
                     ) : null}
-                    {conversation.lastMessageByMe ? (
+                    {conversation.lastMessageByMe && conversation.lastMessageType !== 'system' ? (
                       messagesByConversation?.[conversation.id]?.at(-1)?.state === 'seen' ? (
                         <AvatarFallback
                           className="conversation-seen-avatar"

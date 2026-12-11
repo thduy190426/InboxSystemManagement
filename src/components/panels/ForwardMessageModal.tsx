@@ -76,7 +76,7 @@ export function ForwardMessageModal({
             >
               <div className="forward-target-avatar">
                 {conversation.avatar ? (
-                  <img alt={conversation.name} src={conversation.avatar} />
+                  <img alt={conversation.name} decoding="async" loading="lazy" src={conversation.avatar} />
                 ) : (
                   <AvatarFallback name={conversation.name} />
                 )}

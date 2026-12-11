@@ -139,6 +139,18 @@ export function CreateGroupModal({
     })
   }
 
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !isClosing && !isCreating) {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, isClosing, isCreating, onClose])
+
   if (!isOpen) return null
 
   return createPortal(
@@ -148,8 +160,10 @@ export function CreateGroupModal({
       style={{ zIndex: 100 }}
     >
       <form
+        aria-modal="true"
         className="group-modal"
         onSubmit={handleSubmit}
+        role="dialog"
         style={{
           width: 'min(520px, 95vw)',
           maxHeight: 'min(760px, 90vh)',

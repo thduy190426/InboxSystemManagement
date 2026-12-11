@@ -1,9 +1,10 @@
 import type { FormEvent } from 'react'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
   Check,
   ChevronDown,
+  ChevronUp,
   Info,
   Lock,
   Menu,
@@ -81,6 +82,83 @@ function formatMessageTime(message: Message, t: any, locale = 'vi-VN') {
   }
 
   return message.time
+}
+
+type ThreadVirtuosoContext = {
+  hasOlderMessages: boolean
+  isLoadingOlderMessages: boolean
+  onLoadOlderMessages: () => Promise<void> | void
+  loadingOlderText: string
+  loadOlderText: string
+  showEmptyState: boolean
+  emptySuggestText: string
+  hasBackgroundImage: boolean
+  showTypingIndicator: boolean
+  typingLabel: string
+}
+
+function ThreadVirtuosoHeader({ context }: { context?: ThreadVirtuosoContext }) {
+  if (!context) return null
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      {context.hasOlderMessages ? (
+        <button
+          className="load-older-messages-button"
+          disabled={context.isLoadingOlderMessages}
+          onClick={context.onLoadOlderMessages}
+          type="button"
+        >
+          {context.isLoadingOlderMessages ? context.loadingOlderText : context.loadOlderText}
+        </button>
+      ) : null}
+
+      {context.showEmptyState ? (
+        <div
+          className="thread-empty-state"
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            height: '100%',
+            padding: '40px 16px',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+            <MessageSquare
+              size={48}
+              strokeWidth={1.5}
+              style={{ opacity: 0.45, color: context.hasBackgroundImage ? '#ffffff' : 'var(--muted)' }}
+            />
+            <span style={{ color: context.hasBackgroundImage ? 'rgba(255, 255, 255, 0.9)' : 'var(--muted)' }}>
+              {context.emptySuggestText}
+            </span>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ThreadVirtuosoFooter({ context }: { context?: ThreadVirtuosoContext }) {
+  return (
+    <div style={{ paddingBottom: '32px' }}>
+      {context?.showTypingIndicator ? (
+        <div className="typing-indicator" aria-live="polite">
+          <span className="typing-dot" />
+          <span className="typing-dot" />
+          <span className="typing-dot" />
+          <strong>{context.typingLabel}</strong>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+const THREAD_VIRTUOSO_COMPONENTS = {
+  Header: ThreadVirtuosoHeader,
+  Footer: ThreadVirtuosoFooter,
 }
 
 export type ChatPanelProps = {
@@ -216,6 +294,7 @@ export function ChatPanel(props: ChatPanelProps) {
     handleUpdatePendingAttachment,
     hasSearchFilters,
     insertMention,
+    isAtFirstMessage,
     isAtLatestMessage,
     isComposerEmojiOpen,
     isConfirming,
@@ -244,6 +323,7 @@ export function ChatPanel(props: ChatPanelProps) {
     renderReactions,
     renderReplyPreview,
     runAdvancedSearch,
+    scrollToFirstMessage,
     scrollToLatestMessage,
     searchDateFrom,
     searchDateTo,
@@ -255,6 +335,7 @@ export function ChatPanel(props: ChatPanelProps) {
     setForwardQuery,
     setGalleryImage,
     setGifQuery,
+    setIsAtFirstMessage,
     setIsAtLatestMessage,
     setIsComposerEmojiOpen,
     setIsGifPickerOpen,
@@ -331,26 +412,32 @@ export function ChatPanel(props: ChatPanelProps) {
     return `${otherTypingUsers[0].userName}, ${otherTypingUsers[1].userName} +${otherTypingUsers.length - 2} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
   }, [otherTypingUsers, activeConversation.name, t])
 
-  const handleToggleSelectMessage = (messageId: string) => {
-    setSelectedMessageIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(messageId)) {
-        next.delete(messageId)
-      } else {
-        next.add(messageId)
-      }
-      if (next.size === 0) {
-        setIsMultiSelectMode(false)
-      }
-      return next
-    })
-  }
+  const handleToggleSelectMessage = useCallback(
+    (messageId: string) => {
+      setSelectedMessageIds((prev) => {
+        const next = new Set(prev)
+        if (next.has(messageId)) {
+          next.delete(messageId)
+        } else {
+          next.add(messageId)
+        }
+        if (next.size === 0) {
+          setIsMultiSelectMode(false)
+        }
+        return next
+      })
+    },
+    [setIsMultiSelectMode, setSelectedMessageIds],
+  )
 
-  const handleStartMultiSelect = (messageId: string) => {
-    setIsMultiSelectMode(true)
-    setSelectedMessageIds(new Set([messageId]))
-    setOpenActionMenuId('')
-  }
+  const handleStartMultiSelect = useCallback(
+    (messageId: string) => {
+      setIsMultiSelectMode(true)
+      setSelectedMessageIds(new Set([messageId]))
+      setOpenActionMenuId('')
+    },
+    [setIsMultiSelectMode, setOpenActionMenuId, setSelectedMessageIds],
+  )
 
   const handleBulkDeleteSelected = () => {
     const ids = Array.from(selectedMessageIds)
@@ -384,6 +471,11 @@ export function ChatPanel(props: ChatPanelProps) {
     unreadAnchorMessageId, isMultiSelectMode, selectedMessageIds, canManageGroup,
   ])
 
+  const boundFormatMessageTime = useCallback(
+    (msg: Message) => formatMessageTime(msg, t, locale),
+    [t, locale],
+  )
+
   const messageActionValue = useMemo(() => ({
     startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
     handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
@@ -395,20 +487,50 @@ export function ChatPanel(props: ChatPanelProps) {
   }), [
     startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
     handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
-    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, setReactionDetailsMessage, onResetE2eeSession,
+    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, handleToggleSelectMessage, handleStartMultiSelect,
+    setReactionDetailsMessage, onResetE2eeSession,
   ])
 
   const chatUIValue = useMemo(() => ({
     getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
     renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
-    getMessageStateLabel, formatMessageTime: (msg: Message) => formatMessageTime(msg, t, locale), renderAttachments, renderReactions,
+    getMessageStateLabel, formatMessageTime: boundFormatMessageTime, renderAttachments, renderReactions,
     isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
   }), [
     getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
     renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
-    getMessageStateLabel, formatMessageTime, t, locale, renderAttachments, renderReactions,
+    getMessageStateLabel, boundFormatMessageTime, renderAttachments, renderReactions,
     isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
   ])
+
+  const virtuosoContext = useMemo<ThreadVirtuosoContext>(
+    () => ({
+      hasOlderMessages: Boolean(hasOlderMessages),
+      isLoadingOlderMessages: Boolean(isLoadingOlderMessages),
+      onLoadOlderMessages,
+      loadingOlderText: t('loadingOlderMsgs'),
+      loadOlderText: t('loadOlderMsgs'),
+      showEmptyState: displayMessages.length === 0 && activeConversation.type !== 'group',
+      emptySuggestText: t('startChatSuggest', { name: activeConversation.name }),
+      hasBackgroundImage: Boolean(activeConversation.backgroundImage),
+      showTypingIndicator: otherTypingUsers.length > 0 || (Boolean(isTyping) && typingUsers.length === 0),
+      typingLabel,
+    }),
+    [
+      hasOlderMessages,
+      isLoadingOlderMessages,
+      onLoadOlderMessages,
+      t,
+      displayMessages.length,
+      activeConversation.type,
+      activeConversation.name,
+      activeConversation.backgroundImage,
+      otherTypingUsers.length,
+      isTyping,
+      typingUsers.length,
+      typingLabel,
+    ],
+  )
 
   const chatInputValue = useMemo(() => ({
     onSubmit, replyingTo: replyingTo ?? null, getReplyAuthorLabel, getReplyText,
@@ -759,6 +881,9 @@ export function ChatPanel(props: ChatPanelProps) {
           ref={virtuosoRef}
           className="thread-virtuoso"
           data={displayMessages}
+          computeItemKey={(_vIndex, message) => message.id}
+          defaultItemHeight={72}
+          increaseViewportBy={{ top: 480, bottom: 320 }}
           firstItemIndex={firstItemIndex}
           initialTopMostItemIndex={displayMessages.length > 0 ? displayMessages.length - 1 : 0}
           followOutput={(isAtBottom) => {
@@ -769,67 +894,50 @@ export function ChatPanel(props: ChatPanelProps) {
             return isAtBottom ? 'smooth' : false
           }}
           alignToBottom
+          atTopStateChange={(atTop) => setIsAtFirstMessage(atTop)}
+          atTopThreshold={120}
           atBottomStateChange={(atBottom) => setIsAtLatestMessage(atBottom)}
           atBottomThreshold={100}
           startReached={onLoadOlderMessages}
-          components={{
-            Header: () => (
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                {hasOlderMessages ? (
-                  <button
-                    className="load-older-messages-button"
-                    disabled={isLoadingOlderMessages}
-                    onClick={onLoadOlderMessages}
-                    type="button"
-                  >
-                    {isLoadingOlderMessages ? t('loadingOlderMsgs') : t('loadOlderMsgs')}
-                  </button>
-                ) : null}
-
-                {displayMessages.length === 0 && activeConversation.type !== 'group' ? (
-                  <div className="thread-empty-state" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '40px 16px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                      <MessageSquare size={48} strokeWidth={1.5} style={{ opacity: 0.45, color: activeConversation.backgroundImage ? '#ffffff' : 'var(--muted)' }} />
-                      <span style={{ color: activeConversation.backgroundImage ? 'rgba(255, 255, 255, 0.9)' : 'var(--muted)' }}>{t('startChatSuggest', { name: activeConversation.name })}</span>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            ),
-            Footer: () => (
-              <div style={{ paddingBottom: '32px' }}>
-                {otherTypingUsers.length > 0 || (isTyping && typingUsers.length === 0) ? (
-                  <div className="typing-indicator" aria-live="polite">
-                    <span className="typing-dot" />
-                    <span className="typing-dot" />
-                    <span className="typing-dot" />
-                    <strong>{typingLabel}</strong>
-                  </div>
-                ) : null}
-              </div>
-            )
-          }}
+          context={virtuosoContext}
+          components={THREAD_VIRTUOSO_COMPONENTS}
           itemContent={(vIndex, message) => (
             <MessageItem index={vIndex - firstItemIndex} message={message} displayMessages={displayMessages} />
           )}
         />
       </div>
 
-      {!isAtLatestMessage ? (
-        <button
-          className="scroll-to-latest-button"
-          onClick={() => {
-            setUnreadBelowCount(0)
-            scrollToLatestMessage('smooth')
-          }}
-          title={t('scrollToLatest')}
-          type="button"
-        >
-          {unreadBelowCount > 0 ? (
-            <span className="scroll-unread-badge">{unreadBelowCount > 99 ? '99+' : unreadBelowCount}</span>
+      {displayMessages.length > 0 && (!isAtFirstMessage || !isAtLatestMessage) ? (
+        <div className="thread-scroll-controls">
+          {!isAtFirstMessage ? (
+            <button
+              aria-label={t('scrollToFirst', { defaultValue: 'Cuộn lên tin nhắn đầu tiên' })}
+              className="scroll-to-top-button"
+              onClick={() => scrollToFirstMessage()}
+              title={t('scrollToFirst', { defaultValue: 'Cuộn lên tin nhắn đầu tiên' })}
+              type="button"
+            >
+              <ChevronUp size={20} />
+            </button>
           ) : null}
-          <ChevronDown size={20} />
-        </button>
+          {!isAtLatestMessage ? (
+            <button
+              aria-label={t('scrollToLatest')}
+              className="scroll-to-latest-button"
+              onClick={() => {
+                setUnreadBelowCount(0)
+                scrollToLatestMessage('smooth')
+              }}
+              title={t('scrollToLatest')}
+              type="button"
+            >
+              {unreadBelowCount > 0 ? (
+                <span className="scroll-unread-badge">{unreadBelowCount > 99 ? '99+' : unreadBelowCount}</span>
+              ) : null}
+              <ChevronDown size={20} />
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {pendingAttachments.length > 0 && (

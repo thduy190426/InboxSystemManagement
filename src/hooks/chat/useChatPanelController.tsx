@@ -11,11 +11,11 @@ import {
   Phone,
   PhoneMissed,
   PhoneOff,
-  Play,
-  Pause,
+  RotateCcw,
   Users,
   Video,
 } from 'lucide-react'
+import { AudioAttachmentPlayer } from '../../components/panels/AudioAttachmentPlayer'
 import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
 import { splitTextWithUrls } from '../../utils/urlExtract'
 import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
@@ -188,6 +188,7 @@ export function useChatPanelController(props: ChatPanelProps) {
   const [attachmentError, setAttachmentError] = useState('')
   const [galleryImage, setGalleryImage] = useState<MessageAttachment | null>(null)
   const [isPollModalOpen, setIsPollModalOpen] = useState(false)
+  const [isAtFirstMessage, setIsAtFirstMessage] = useState(false)
   const [isAtLatestMessage, setIsAtLatestMessage] = useState(true)
   const [unreadBelowCount, setUnreadBelowCount] = useState(0)
   const [firstItemIndex, setFirstItemIndex] = useState(INITIAL_FIRST_ITEM_INDEX)
@@ -276,6 +277,18 @@ export function useChatPanelController(props: ChatPanelProps) {
       )
   }, [activeConversation.id, conversations, forwardQuery])
 
+  const scrollToFirstMessage = useCallback(
+    (behavior?: 'auto' | 'smooth') => {
+      const resolvedBehavior = behavior ?? (props.messages.length > 80 ? 'auto' : 'smooth')
+      virtuosoRef.current?.scrollToIndex({
+        index: 0,
+        align: 'start',
+        behavior: resolvedBehavior,
+      })
+    },
+    [props.messages.length],
+  )
+
   const scrollToLatestMessage = useCallback((behavior: 'auto' | 'smooth' = 'smooth') => {
     virtuosoRef.current?.scrollToIndex({
       index: 'LAST',
@@ -353,6 +366,11 @@ export function useChatPanelController(props: ChatPanelProps) {
     setIsMultiSelectMode(false)
     setSelectedMessageIds(new Set())
     setReactionDetailsMessage(null)
+    if (activeAudioElRef.current) {
+      activeAudioElRef.current.pause()
+      activeAudioElRef.current = null
+    }
+    setPlayingAudioId(null)
     setFirstItemIndex(INITIAL_FIRST_ITEM_INDEX)
     prevFirstMessageIdRef.current = null
     prevMessageCountRef.current = 0
@@ -1065,7 +1083,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     })
   }
 
-  function getDisplayMessageText(text: string) {
+  function getDisplayMessageText(text: string, systemActorName?: string | null) {
     const withoutLeadingIcon = text.replace(/^\s*(📍|📌)\s*/, '')
     const normalized = withoutLeadingIcon.replace(/\s+/g, ' ').trim()
 
@@ -1094,7 +1112,7 @@ export function useChatPanelController(props: ChatPanelProps) {
       return t('inboxDeclined')
     }
 
-    const translatedSystem = translateSystemMessageText(normalized, t)
+    const translatedSystem = translateSystemMessageText(normalized, t, systemActorName)
     if (translatedSystem) {
       return translatedSystem
     }
@@ -1103,7 +1121,10 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function renderHighlightedText(message: Message) {
-    const displayText = getDisplayMessageText(message.text)
+    const displayText = getDisplayMessageText(
+      message.text,
+      message.author === 'system' ? message.senderName : undefined,
+    )
 
     if (!normalizedSearch) {
       const mentionNames = message.mentions?.flatMap((mention) => [
@@ -1203,7 +1224,10 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     if (message.text) {
-      return getDisplayMessageText(message.text)
+      return getDisplayMessageText(
+        message.text,
+        message.author === 'system' ? message.senderName : undefined,
+      )
     }
 
     if (message.type === 'image') {
@@ -1334,22 +1358,23 @@ export function useChatPanelController(props: ChatPanelProps) {
           onClick={() => onStartCall(isVideo ? 'video' : 'audio')}
           type="button"
         >
-          {t('callAgain')}
+          <RotateCcw size={15} aria-hidden="true" />
+          <span>{t('callAgain')}</span>
         </button>
       </div>
     )
   }
 
-  const [audioProgressMap, setAudioProgressMap] = useState<Record<string, { current: number; duration: number }>>({})
-  const [audioSpeedMap, setAudioSpeedMap] = useState<Record<string, number>>({})
   const activeAudioElRef = useRef<HTMLAudioElement | null>(null)
 
-  function formatAudioTime(seconds: number) {
-    if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.floor(seconds % 60)
-    return `${mins}:${String(secs).padStart(2, '0')}`
-  }
+  useEffect(() => {
+    return () => {
+      if (activeAudioElRef.current) {
+        activeAudioElRef.current.pause()
+        activeAudioElRef.current = null
+      }
+    }
+  }, [])
 
   function renderAttachmentPreview(attachment: MessageAttachment, messageId?: string) {
     if (attachment.viewOnce) {
@@ -1401,121 +1426,16 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     if (attachment.type === 'audio') {
-      const heights = [25, 45, 70, 35, 85, 55, 95, 75, 45, 65, 35, 85, 55, 92, 70, 45, 65, 35, 25, 40]
-      const safeId = `audio-${attachment.url.replace(/[^a-zA-Z0-9]/g, '')}`
-      const progressState = audioProgressMap[attachment.url]
-      const duration = progressState?.duration || 0
-      const current = progressState?.current || 0
-      const progressRatio = duration > 0 ? Math.min(1, current / duration) : 0
-      const playbackSpeed = audioSpeedMap[attachment.url] || 1
-      const isPlayingThis = playingAudioId === attachment.url
-
+      const instanceKey = `${messageId || 'msg'}:${attachment.url}`
       return (
-        <div className="message-audio-attachment custom-audio-player" key={attachment.url}>
-          <button 
-            className="audio-play-btn"
-            onClick={() => {
-               const audio = document.getElementById(safeId) as HTMLAudioElement | null
-               if (!audio) return
-               if (audio.paused) {
-                 if (activeAudioElRef.current && activeAudioElRef.current !== audio) {
-                   activeAudioElRef.current.pause()
-                 }
-                 audio.playbackRate = playbackSpeed
-                 activeAudioElRef.current = audio
-                 void audio.play()
-                 setPlayingAudioId(attachment.url)
-               } else {
-                 audio.pause()
-                 setPlayingAudioId(null)
-               }
-            }}
-            type="button"
-            aria-label={isPlayingThis ? t('pauseAudio', { defaultValue: 'Tạm dừng' }) : t('playAudio', { defaultValue: 'Phát âm thanh' })}
-          >
-            {isPlayingThis ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
-          </button>
-          <div
-            className="audio-waveform is-seekable"
-            role="slider"
-            aria-label={t('audioSeek', { defaultValue: 'Tua tin nhắn thoại' })}
-            aria-valuemin={0}
-            aria-valuemax={Math.round(duration || 100)}
-            aria-valuenow={Math.round(current)}
-            tabIndex={0}
-            onClick={(e) => {
-              const audio = document.getElementById(safeId) as HTMLAudioElement | null
-              if (!audio || !audio.duration || !Number.isFinite(audio.duration)) return
-              const rect = e.currentTarget.getBoundingClientRect()
-              const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
-              audio.currentTime = ratio * audio.duration
-              setAudioProgressMap((prev) => ({
-                ...prev,
-                [attachment.url]: { current: audio.currentTime, duration: audio.duration },
-              }))
-            }}
-          >
-             {heights.map((h, i) => {
-               const barProgress = (i + 1) / heights.length
-               const isPlayed = barProgress <= progressRatio
-               return (
-                 <div
-                   key={i}
-                   className={`waveform-bar ${isPlayed ? 'is-played' : ''}`}
-                   style={{ height: `${h}%` }}
-                 />
-               )
-             })}
-          </div>
-          <span className="audio-duration">
-            {duration > 0 ? `${formatAudioTime(current)} / ${formatAudioTime(duration)}` : attachment.meta || '0:00'}
-          </span>
-          <button
-            type="button"
-            className="audio-speed-btn"
-            onClick={() => {
-              const nextSpeed = playbackSpeed === 1 ? 1.5 : playbackSpeed === 1.5 ? 2 : 1
-              setAudioSpeedMap((prev) => ({ ...prev, [attachment.url]: nextSpeed }))
-              const audio = document.getElementById(safeId) as HTMLAudioElement | null
-              if (audio) audio.playbackRate = nextSpeed
-            }}
-            title={t('playbackSpeed', { defaultValue: 'Tốc độ phát' })}
-          >
-            {playbackSpeed}x
-          </button>
-          <audio 
-            id={safeId} 
-            src={attachment.url} 
-            preload="metadata"
-            style={{ display: 'none' }} 
-            onLoadedMetadata={(e) => {
-              const el = e.currentTarget
-              if (Number.isFinite(el.duration)) {
-                setAudioProgressMap((prev) => ({
-                  ...prev,
-                  [attachment.url]: { current: el.currentTime, duration: el.duration },
-                }))
-              }
-            }}
-            onTimeUpdate={(e) => {
-              const el = e.currentTarget
-              setAudioProgressMap((prev) => ({
-                ...prev,
-                [attachment.url]: {
-                  current: el.currentTime,
-                  duration: Number.isFinite(el.duration) ? el.duration : prev[attachment.url]?.duration || 0,
-                },
-              }))
-            }}
-            onEnded={() => {
-              setPlayingAudioId((prev) => (prev === attachment.url ? null : prev))
-              setAudioProgressMap((prev) => ({
-                ...prev,
-                [attachment.url]: { current: 0, duration: prev[attachment.url]?.duration || 0 },
-              }))
-            }}
-          />
-        </div>
+        <AudioAttachmentPlayer
+          key={instanceKey}
+          attachment={attachment}
+          activeAudioElRef={activeAudioElRef}
+          activeInstanceKey={playingAudioId}
+          instanceKey={instanceKey}
+          onPlayInstance={setPlayingAudioId}
+        />
       )
     }
 
@@ -1735,6 +1655,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     handleUpdatePendingAttachment,
     hasSearchFilters,
     insertMention,
+    isAtFirstMessage,
     isAtLatestMessage,
     isAtLatestMessageRef,
     isComposerEmojiOpen,
@@ -1776,6 +1697,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     renderReplyPreview,
     rotateImageFile,
     runAdvancedSearch,
+    scrollToFirstMessage,
     scrollToLatestMessage,
     scrollToMessage,
     searchDateFrom,
@@ -1796,6 +1718,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     setGifError,
     setGifQuery,
     setGifResults,
+    setIsAtFirstMessage,
     setIsAtLatestMessage,
     setIsComposerEmojiOpen,
     setIsConfirming,

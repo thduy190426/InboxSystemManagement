@@ -187,8 +187,16 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
             const prevEffectiveAuthor = getEffectiveAuthor(previousMessage)
             const nextEffectiveAuthor = getEffectiveAuthor(nextMessage)
 
-            const isGroupedWithPrevious = isSameMessageGroup(message, previousMessage) && effectiveAuthor === prevEffectiveAuthor
-            const isGroupedWithNext = isSameMessageGroup(message, nextMessage) && effectiveAuthor === nextEffectiveAuthor
+            const isPollOrPrevPoll = message.type === 'poll' || previousMessage?.type === 'poll'
+            const isPollOrNextPoll = message.type === 'poll' || nextMessage?.type === 'poll'
+            const isGroupedWithPrevious =
+              !isPollOrPrevPoll &&
+              isSameMessageGroup(message, previousMessage) &&
+              effectiveAuthor === prevEffectiveAuthor
+            const isGroupedWithNext =
+              !isPollOrNextPoll &&
+              isSameMessageGroup(message, nextMessage) &&
+              effectiveAuthor === nextEffectiveAuthor
             const shouldShowAvatar = effectiveAuthor === 'them' && !isGroupedWithNext
             const shouldShowSenderName = effectiveAuthor === 'them' && !isGroupedWithPrevious
             const isNearBottom = index >= displayMessages.length - 4;
@@ -198,9 +206,11 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
             let isHiddenSystemMessage = false
 
             if (isSystem) {
+              const messageActorKey = message.senderName || ''
               const isSameAsPrev =
                 prevEffectiveAuthor === 'system' &&
                 previousMessage?.text === message.text &&
+                (previousMessage?.senderName || '') === messageActorKey &&
                 isSameLocalDay(parseMessageDate(message), parseMessageDate(previousMessage))
 
               if (isSameAsPrev) {
@@ -210,6 +220,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                   if (
                     displayMessages[i].author === 'system' &&
                     displayMessages[i].text === message.text &&
+                    (displayMessages[i].senderName || '') === messageActorKey &&
                     isSameLocalDay(parseMessageDate(displayMessages[i]), parseMessageDate(message))
                   ) {
                     systemGroupCount++
@@ -225,7 +236,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
             }
 
             return (
-              <div key={message.id} style={{ marginTop: isGroupedWithPrevious ? '2px' : '16px', display: 'flex', flexDirection: 'column' }}>
+              <div key={message.id} style={{ paddingTop: isGroupedWithPrevious ? '4px' : '14px', display: 'flex', flexDirection: 'column' }}>
                 {dateDividerLabel ? (
                   <div className="day-divider message-time-divider">
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -247,10 +258,10 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                   }}
                   className={[
                     effectiveAuthor === 'system'
-                      ? 'message-row system-message-row animate-in'
+                      ? 'message-row system-message-row'
                       : effectiveAuthor === 'me'
-                        ? 'message-row outgoing animate-in'
-                        : 'message-row animate-in',
+                        ? 'message-row outgoing'
+                        : 'message-row',
                     isGroupedWithPrevious ? 'is-grouped-with-previous' : 'is-group-start',
                     isGroupedWithNext ? 'is-grouped-with-next' : 'is-group-end',
                     searchMatches.some((match) => match.id === message.id) ? 'is-search-match' : '',

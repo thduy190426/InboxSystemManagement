@@ -1,108 +1,212 @@
 type TranslateFn = (key: string, options?: Record<string, unknown>) => string
 
-export function translateSystemMessageText(rawText: string, t: TranslateFn): string | null {
+function formatWithOptionalActor(
+  t: TranslateFn,
+  actor: string,
+  keyWithActor: string,
+  defaultWithActor: string,
+  keyWithoutActor: string,
+  defaultWithoutActor: string,
+  params: Record<string, string>,
+  requireDistinctFrom?: string,
+): string {
+  const isDistinctActor =
+    Boolean(actor) &&
+    (!requireDistinctFrom || actor.toLowerCase() !== requireDistinctFrom.toLowerCase())
+
+  if (isDistinctActor) {
+    return t(keyWithActor, {
+      ...params,
+      actor,
+      defaultValue: defaultWithActor,
+    })
+  }
+
+  return t(keyWithoutActor, {
+    ...params,
+    defaultValue: defaultWithoutActor,
+  })
+}
+
+export function translateSystemMessageText(
+  rawText: string,
+  t: TranslateFn,
+  actorName?: string | null,
+): string | null {
   const normalized = rawText.replace(/\s+/g, ' ').trim()
   if (!normalized) return null
+  const actor = (actorName || '').replace(/\s+/g, ' ').trim()
 
   const groupCreatedMatch = normalized.match(/^Đã tạo nhóm\s+(.+?)!?$/i)
   if (groupCreatedMatch) {
-    return t('sysGroupCreated', {
-      title: groupCreatedMatch[1].trim(),
-      defaultValue: `Đã tạo nhóm ${groupCreatedMatch[1].trim()}!`,
-    })
+    const title = groupCreatedMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupCreatedBy',
+      `${actor} đã tạo nhóm ${title}!`,
+      'sysGroupCreated',
+      `Đã tạo nhóm ${title}!`,
+      { title },
+    )
   }
 
   const joinedViaLinkMatch = normalized.match(/^(.+?)\s+đã tham gia nhóm qua link mời!?$/i)
   if (joinedViaLinkMatch) {
+    const name = joinedViaLinkMatch[1].trim()
     return t('sysGroupJoinedViaLink', {
-      name: joinedViaLinkMatch[1].trim(),
-      defaultValue: `${joinedViaLinkMatch[1].trim()} đã tham gia nhóm qua link mời!`,
+      name,
+      defaultValue: `${name} đã tham gia nhóm qua link mời!`,
     })
   }
 
   const joinedChatMatch = normalized.match(/^(.+?)\s+đã tham gia nhóm chat!?$/i)
   if (joinedChatMatch) {
-    return t('sysGroupJoinedChat', {
-      name: joinedChatMatch[1].trim(),
-      defaultValue: `${joinedChatMatch[1].trim()} đã tham gia nhóm chat!`,
-    })
+    const name = joinedChatMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupJoinedChatBy',
+      `${name} đã tham gia nhóm chat (do ${actor} duyệt)!`,
+      'sysGroupJoinedChat',
+      `${name} đã tham gia nhóm chat!`,
+      { name },
+      name,
+    )
   }
 
   const joinedMatch = normalized.match(/^(.+?)\s+đã tham gia nhóm!?$/i)
   if (joinedMatch) {
-    return t('sysGroupJoined', {
-      name: joinedMatch[1].trim(),
-      defaultValue: `${joinedMatch[1].trim()} đã tham gia nhóm`,
-    })
+    const name = joinedMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupJoinedBy',
+      `${actor} đã thêm ${name} vào nhóm`,
+      'sysGroupJoined',
+      `${name} đã tham gia nhóm`,
+      { name },
+      name,
+    )
   }
 
   const promotedAdminMatch = normalized.match(/^(.+?)\s+đã được nâng lên Admin!?$/i)
   if (promotedAdminMatch) {
-    return t('sysGroupPromotedAdmin', {
-      name: promotedAdminMatch[1].trim(),
-      defaultValue: `${promotedAdminMatch[1].trim()} đã được nâng lên Admin`,
-    })
+    const name = promotedAdminMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupPromotedAdminBy',
+      `${name} đã được ${actor} nâng lên Admin`,
+      'sysGroupPromotedAdmin',
+      `${name} đã được nâng lên Admin`,
+      { name },
+    )
   }
 
   const promotedModeratorMatch = normalized.match(/^(.+?)\s+đã được bổ nhiệm làm Phó nhóm!?$/i)
   if (promotedModeratorMatch) {
-    return t('sysGroupPromotedModerator', {
-      name: promotedModeratorMatch[1].trim(),
-      defaultValue: `${promotedModeratorMatch[1].trim()} đã được bổ nhiệm làm Phó nhóm`,
-    })
+    const name = promotedModeratorMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupPromotedModeratorBy',
+      `${name} đã được ${actor} bổ nhiệm làm Phó nhóm`,
+      'sysGroupPromotedModerator',
+      `${name} đã được bổ nhiệm làm Phó nhóm`,
+      { name },
+    )
   }
 
   const demotedModeratorMatch = normalized.match(/^(.+?)\s+đã bị thu hồi quyền Phó nhóm!?$/i)
   if (demotedModeratorMatch) {
-    return t('sysGroupDemotedModerator', {
-      name: demotedModeratorMatch[1].trim(),
-      defaultValue: `${demotedModeratorMatch[1].trim()} đã bị thu hồi quyền Phó nhóm`,
-    })
+    const name = demotedModeratorMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupDemotedModeratorBy',
+      `${name} đã bị ${actor} thu hồi quyền Phó nhóm`,
+      'sysGroupDemotedModerator',
+      `${name} đã bị thu hồi quyền Phó nhóm`,
+      { name },
+    )
   }
 
   const demotedMemberMatch = normalized.match(/^(.+?)\s+đã được hạ xuống thành viên!?$/i)
   if (demotedMemberMatch) {
-    return t('sysGroupDemotedMember', {
-      name: demotedMemberMatch[1].trim(),
-      defaultValue: `${demotedMemberMatch[1].trim()} đã được hạ xuống thành viên`,
-    })
+    const name = demotedMemberMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupDemotedMemberBy',
+      `${name} đã được ${actor} hạ xuống thành viên`,
+      'sysGroupDemotedMember',
+      `${name} đã được hạ xuống thành viên`,
+      { name },
+    )
   }
 
   const transferredOwnerMatch = normalized.match(/^(.+?)\s+đã trở thành owner nhóm!?$/i)
   if (transferredOwnerMatch) {
-    return t('sysGroupTransferredOwner', {
-      name: transferredOwnerMatch[1].trim(),
-      defaultValue: `${transferredOwnerMatch[1].trim()} đã trở thành owner nhóm`,
-    })
+    const name = transferredOwnerMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupTransferredOwnerBy',
+      `${actor} đã chuyển quyền chủ nhóm cho ${name}`,
+      'sysGroupTransferredOwner',
+      `${name} đã trở thành owner nhóm`,
+      { name },
+      name,
+    )
   }
 
   const renamedMatch = normalized.match(/^Đã đổi tên nhóm thành\s+(.+?)!?$/i)
   if (renamedMatch) {
-    return t('sysGroupRenamed', {
-      title: renamedMatch[1].trim(),
-      defaultValue: `Đã đổi tên nhóm thành ${renamedMatch[1].trim()}`,
-    })
+    const title = renamedMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupRenamedBy',
+      `${actor} đã đổi tên nhóm thành ${title}`,
+      'sysGroupRenamed',
+      `Đã đổi tên nhóm thành ${title}`,
+      { title },
+    )
   }
 
   if (/^Đã cập nhật avatar nhóm!?$/i.test(normalized)) {
-    return t('sysGroupAvatarUpdated', {
-      defaultValue: 'Đã cập nhật avatar nhóm',
-    })
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupAvatarUpdatedBy',
+      `${actor} đã cập nhật avatar nhóm`,
+      'sysGroupAvatarUpdated',
+      'Đã cập nhật avatar nhóm',
+      {},
+    )
   }
 
   const removedMatch = normalized.match(/^(.+?)\s+đã bị xóa khỏi nhóm!?$/i)
   if (removedMatch) {
-    return t('sysGroupMemberRemoved', {
-      name: removedMatch[1].trim(),
-      defaultValue: `${removedMatch[1].trim()} đã bị xóa khỏi nhóm!`,
-    })
+    const name = removedMatch[1].trim()
+    return formatWithOptionalActor(
+      t,
+      actor,
+      'sysGroupMemberRemovedBy',
+      `${name} đã bị ${actor} xóa khỏi nhóm!`,
+      'sysGroupMemberRemoved',
+      `${name} đã bị xóa khỏi nhóm!`,
+      { name },
+    )
   }
 
   const leftMatch = normalized.match(/^(.+?)\s+đã rời nhóm!?$/i)
   if (leftMatch) {
+    const name = leftMatch[1].trim()
     return t('sysGroupMemberLeft', {
-      name: leftMatch[1].trim(),
-      defaultValue: `${leftMatch[1].trim()} đã rời nhóm!`,
+      name,
+      defaultValue: `${name} đã rời nhóm!`,
     })
   }
 

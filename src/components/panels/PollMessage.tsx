@@ -136,7 +136,7 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
     }}>
       <div className="poll-header" style={{ marginBottom: '20px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(147, 51, 234, 0.14)', color: '#9333ea', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 600 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 16%, transparent)', color: 'var(--primary-strong, var(--chat-theme-color, #9333ea))', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 600 }}>
             <PieChart size={14} />
             <span>{t('pollTitle')}</span>
           </div>
@@ -179,9 +179,9 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
                   alignItems: 'center',
                   padding: '12px 14px',
                   borderRadius: '12px',
-                  border: isSelected ? '2px solid #9333ea' : isWinner ? '2px solid #d97706' : '1.5px solid var(--line)',
-                  background: isSelected ? 'rgba(147, 51, 234, 0.14)' : 'var(--surface-soft)',
-                  boxShadow: isSelected ? '0 4px 12px rgba(147, 51, 234, 0.2)' : 'none',
+                  border: isSelected ? '2px solid var(--chat-theme-color, var(--primary, #9333ea))' : isWinner ? '2px solid #d97706' : '1.5px solid var(--line)',
+                  background: isSelected ? 'color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 14%, transparent)' : 'var(--surface-soft)',
+                  boxShadow: isSelected ? '0 4px 12px color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 22%, transparent)' : 'none',
                   cursor: isPollEnded ? 'default' : 'pointer',
                   position: 'relative',
                   overflow: 'hidden',
@@ -191,7 +191,7 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
                 }}
                 onMouseOver={(e) => {
                   if (!isPollEnded && !isSelected) {
-                    e.currentTarget.style.borderColor = '#a855f7';
+                    e.currentTarget.style.borderColor = 'var(--chat-theme-color, var(--primary, #a855f7))';
                     e.currentTarget.style.transform = 'translateY(-1px)';
                   }
                 }}
@@ -210,7 +210,7 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
                       top: 0,
                       bottom: 0,
                       width: `${percentage}%`,
-                      background: isWinner ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.08) 100%)' : isVotedByMe ? 'linear-gradient(90deg, rgba(147, 51, 234, 0.22) 0%, rgba(147, 51, 234, 0.06) 100%)' : 'rgba(148, 163, 184, 0.16)',
+                      background: isWinner ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.08) 100%)' : isVotedByMe ? 'linear-gradient(90deg, color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 24%, transparent) 0%, color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 7%, transparent) 100%)' : 'rgba(148, 163, 184, 0.16)',
                       transition: 'width 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)'
                     }} 
                   />
@@ -222,7 +222,7 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
                     height: '20px', 
                     borderRadius: poll.allowMultipleAnswers ? '6px' : '50%', 
                     border: isSelected ? 'none' : isWinner ? '2px solid #d97706' : '2px solid var(--muted)',
-                    backgroundColor: isSelected ? '#9333ea' : isWinner ? '#d97706' : 'transparent',
+                    backgroundColor: isSelected ? 'var(--chat-theme-color, var(--primary, #9333ea))' : isWinner ? '#d97706' : 'transparent',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -261,7 +261,7 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
                 flex: 1,
                 padding: '10px 16px',
                 borderRadius: '10px',
-                background: isVoteUnchanged ? 'var(--surface-soft)' : 'linear-gradient(135deg, #9333ea 0%, #a855f7 100%)',
+                background: isVoteUnchanged ? 'var(--surface-soft)' : 'linear-gradient(135deg, var(--chat-theme-color, var(--primary, #9333ea)) 0%, color-mix(in srgb, var(--chat-theme-color, var(--primary, #a855f7)) 75%, #0f172a) 100%)',
                 color: isVoteUnchanged ? 'var(--muted)' : '#ffffff',
                 border: isVoteUnchanged ? '1px solid var(--line)' : 'none',
                 fontWeight: 600,

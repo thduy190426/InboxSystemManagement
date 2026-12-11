@@ -58,6 +58,24 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
     }
   }, [])
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      if (isCropMode) {
+        setIsCropMode(false)
+        return
+      }
+      if (isUploading) {
+        abortControllerRef.current?.abort()
+        return
+      }
+      onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isCropMode, isUploading, onClose])
+
   if (!activeAttachment) return null
 
   function formatBytes(bytes: number) {
@@ -167,11 +185,16 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   }
 
   return (
-    <div className="attachment-preview-overlay" style={{
-      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      backgroundColor: 'rgba(0,0,0,0.95)', zIndex: 9999,
-      display: 'flex', flexDirection: 'column', color: 'white'
-    }}>
+    <div
+      aria-modal="true"
+      className="attachment-preview-overlay"
+      role="dialog"
+      style={{
+        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.95)', zIndex: 9999,
+        display: 'flex', flexDirection: 'column', color: 'white'
+      }}
+    >
       <div className="preview-header" style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '16px', background: 'linear-gradient(to bottom, rgba(0,0,0,0.5), transparent)'

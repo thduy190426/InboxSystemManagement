@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { X, Plus, Trash2, Clock, Users, CheckSquare, EyeOff, ListPlus } from 'lucide-react'
 import type { MessagePoll } from '../../types'
 import { useTranslation } from 'react-i18next'
@@ -32,6 +32,17 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
       onClose()
     }, 140)
   }
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !isSubmitting && !isExiting) {
+        event.preventDefault()
+        handleClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isSubmitting, isExiting])
 
   const handleAddOption = () => {
     if (options.length >= 10) return

@@ -118,7 +118,21 @@ export function MessageInput({}: MessageInputProps) {
 
   const quickEmoji = activeConversation.quickEmoji || '👍'
   const holdIntervalRef = useRef<number | null>(null)
+  const resizeRafRef = useRef<number | null>(null)
   const [isHoldingEmoji, setIsHoldingEmoji] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      if (holdIntervalRef.current !== null) {
+        clearInterval(holdIntervalRef.current)
+        holdIntervalRef.current = null
+      }
+      if (resizeRafRef.current !== null) {
+        window.cancelAnimationFrame(resizeRafRef.current)
+        resizeRafRef.current = null
+      }
+    }
+  }, [])
 
   function handleQuickEmojiPointerDown(e: React.PointerEvent) {
     if (isBlocked || isUploadingAttachment) return
@@ -204,21 +218,51 @@ export function MessageInput({}: MessageInputProps) {
           </div>
         ) : null}
         {recordingKind ? (
-          <div className="recording-status">
-            {recordingKind === 'video' ? (
-              <video
-                ref={videoPreviewRef}
-                autoPlay
-                muted
-                playsInline
-                className="recording-live-video-preview"
-              />
-            ) : null}
-            <span />
-            <strong>{recordingKind === 'video' ? 'Video' : 'Audio'} {formatRecordingDuration(recordingDuration)}</strong>
-            <button onClick={cancelMediaRecording} title={t('recordingCancelTitle')} type="button">
-              <X size={14} />
-            </button>
+          <div className={`recording-status${recordingKind === 'video' ? ' is-video' : ''}`}>
+            <div className="recording-status__info">
+              {recordingKind === 'video' ? (
+                <video
+                  ref={videoPreviewRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="recording-live-video-preview"
+                />
+              ) : null}
+              <div className="recording-status__meta">
+                <span className="recording-status__dot" aria-hidden="true" />
+                <div className="recording-status__text">
+                  <strong>
+                    {recordingKind === 'video'
+                      ? t('recordingVideoLabel', { defaultValue: 'Đang quay video' })
+                      : t('recordingAudioLabel', { defaultValue: 'Đang ghi âm' })}
+                  </strong>
+                  <span className="recording-status__timer">
+                    {formatRecordingDuration(recordingDuration)}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="recording-status__actions">
+              <button
+                className="recording-status__stop-btn"
+                onClick={stopMediaRecording}
+                title={t('stopRecordingTitle')}
+                type="button"
+              >
+                <Square size={14} />
+                <span>{t('stopRecordingBtn', { defaultValue: 'Dừng' })}</span>
+              </button>
+              <button
+                aria-label={t('recordingCancelTitle')}
+                className="recording-status__cancel-btn"
+                onClick={cancelMediaRecording}
+                title={t('recordingCancelTitle')}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
         ) : null}
         {recordingError ? (
@@ -269,8 +313,15 @@ export function MessageInput({}: MessageInputProps) {
               disabled={isComposerDisabled}
               onChange={(event) => {
                 handleDraftChange(event)
-                event.target.style.height = 'auto'
-                event.target.style.height = `${Math.min(event.target.scrollHeight, 128)}px`
+                const el = event.target
+                if (resizeRafRef.current !== null) {
+                  window.cancelAnimationFrame(resizeRafRef.current)
+                }
+                resizeRafRef.current = window.requestAnimationFrame(() => {
+                  resizeRafRef.current = null
+                  el.style.height = 'auto'
+                  el.style.height = `${Math.min(el.scrollHeight, 128)}px`
+                })
               }}
               onPaste={(event) => {
                 if (isComposerDisabled || isUploadingAttachment) return
@@ -557,7 +608,7 @@ export function MessageInput({}: MessageInputProps) {
                             title={gif.title}
                             type="button"
                           >
-                            <img alt={gif.title} loading="lazy" src={gif.previewUrl} />
+                            <img alt={gif.title} decoding="async" loading="lazy" src={gif.previewUrl} />
                           </button>
                         ))}
                       </span>

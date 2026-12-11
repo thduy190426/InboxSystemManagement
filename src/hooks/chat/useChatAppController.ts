@@ -1,7 +1,7 @@
 import { useModerationSettings } from '../../hooks/useModerationSettings'
 import { keyManager } from '../../lib/e2ee/KeyManager'
 import type { FormEvent } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
 import { touchPresence } from '../../services/api/authApi'
 import { readAppRouteFromLocation, toAppPath } from '../../services/core/appRoutes'
@@ -112,6 +112,22 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [replyingByConversation, setReplyingByConversation] = useState<Record<string, Message | null>>({})
   const [unreadAnchorByConversation, setUnreadAnchorByConversation] = useState<Record<string, string>>({})
   const draft = activeId ? draftsByConversation[activeId] ?? '' : ''
+  const draftSaveTimerRef = useRef<number | null>(null)
+  const latestDraftsRef = useRef(draftsByConversation)
+  latestDraftsRef.current = draftsByConversation
+
+  useEffect(() => {
+    return () => {
+      if (draftSaveTimerRef.current !== null) {
+        window.clearTimeout(draftSaveTimerRef.current)
+        draftSaveTimerRef.current = null
+        try {
+          localStorage.setItem(draftsStorageKey, JSON.stringify(latestDraftsRef.current))
+        } catch {}
+      }
+    }
+  }, [draftsStorageKey])
+
   const setDraft = useCallback(
     (next: string | ((prev: string) => string)) => {
       const targetId = activeIdRef.current
@@ -119,15 +135,23 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       setDraftsByConversation((current) => {
         const prev = current[targetId] ?? ''
         const value = typeof next === 'function' ? next(prev) : next
+        if (value === prev) return current
         const updated = { ...current }
         if (value) {
           updated[targetId] = value
         } else {
           delete updated[targetId]
         }
-        try {
-          localStorage.setItem(draftsStorageKey, JSON.stringify(updated))
-        } catch {}
+        latestDraftsRef.current = updated
+        if (draftSaveTimerRef.current !== null) {
+          window.clearTimeout(draftSaveTimerRef.current)
+        }
+        draftSaveTimerRef.current = window.setTimeout(() => {
+          draftSaveTimerRef.current = null
+          try {
+            localStorage.setItem(draftsStorageKey, JSON.stringify(latestDraftsRef.current))
+          } catch {}
+        }, 350)
         return updated
       })
     },
@@ -678,15 +702,27 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     [],
   )
 
+  const inboxWidthRef = useRef(inboxWidth)
+  inboxWidthRef.current = inboxWidth
+  const resizerCleanupRef = useRef<(() => void) | null>(null)
+
   useEffect(() => {
     localStorage.setItem(SIDEBAR_STATE_KEY, String(isSidebarOpen))
-    localStorage.setItem(INBOX_WIDTH_KEY, String(inboxWidth))
-  }, [isSidebarOpen, inboxWidth])
+  }, [isSidebarOpen])
+
+  useEffect(() => {
+    return () => {
+      resizerCleanupRef.current?.()
+    }
+  }, [])
 
   const handleResizerMouseDown = (e: React.MouseEvent) => {
     e.preventDefault()
+    resizerCleanupRef.current?.()
     const startX = e.clientX
-    const startWidth = inboxWidth
+    const startWidth = inboxWidthRef.current
+    let latestWidth = startWidth
+    let rafId: number | null = null
     setIsResizing(true)
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
@@ -698,16 +734,35 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       } else if (newWidth > 600) {
         newWidth = 600
       }
+      latestWidth = newWidth
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null
+          setInboxWidth(latestWidth)
+        })
+      }
+    }
 
-      setInboxWidth(newWidth)
+    const cleanup = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+      resizerCleanupRef.current = null
     }
 
     const handleMouseUp = () => {
+      cleanup()
       setIsResizing(false)
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
+      setInboxWidth(latestWidth)
+      try {
+        localStorage.setItem(INBOX_WIDTH_KEY, String(latestWidth))
+      } catch {}
     }
 
+    resizerCleanupRef.current = cleanup
     document.addEventListener('mousemove', handleMouseMove)
     document.addEventListener('mouseup', handleMouseUp)
   }
@@ -906,26 +961,55 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
   }, [activeId, messagePaginationByConversation, syncDeliveredReceipts])
 
-  let activeConversation = conversations.find((conversation) => conversation.id === activeId)
-  if (activeConversation) {
+  const rawActiveConversation = useMemo(
+    () => conversations.find((conversation) => conversation.id === activeId),
+    [conversations, activeId],
+  )
+  const [bgOverrideByConvId, setBgOverrideByConvId] = useState<Record<string, string | null>>({})
+
+  useEffect(() => {
+    if (!rawActiveConversation) return
     try {
-      const savedOverride = localStorage.getItem(`bg-override-${activeConversation.id}`)
-      const knownBackend = localStorage.getItem(`bg-known-backend-${activeConversation.id}`)
-      const currentBackendBg = activeConversation.backgroundImage || ''
+      const convId = rawActiveConversation.id
+      const savedOverride = localStorage.getItem(`bg-override-${convId}`)
+      const knownBackend = localStorage.getItem(`bg-known-backend-${convId}`)
+      const currentBackendBg = rawActiveConversation.backgroundImage || ''
 
       if (knownBackend !== null && currentBackendBg !== knownBackend && currentBackendBg !== savedOverride) {
-        localStorage.removeItem(`bg-override-${activeConversation.id}`)
-        localStorage.removeItem(`bg-known-backend-${activeConversation.id}`)
+        localStorage.removeItem(`bg-override-${convId}`)
+        localStorage.removeItem(`bg-known-backend-${convId}`)
+        setBgOverrideByConvId((prev) => {
+          if (!(convId in prev)) return prev
+          const next = { ...prev }
+          delete next[convId]
+          return next
+        })
       } else if (savedOverride !== null) {
-        activeConversation = { ...activeConversation, backgroundImage: savedOverride === 'null' ? null : savedOverride }
+        const nextBg = savedOverride === 'null' ? null : savedOverride
+        setBgOverrideByConvId((prev) => (prev[convId] === nextBg ? prev : { ...prev, [convId]: nextBg }))
       }
-    } catch (e) { }
-  }
+    } catch {}
+  }, [rawActiveConversation?.id, rawActiveConversation?.backgroundImage])
+
+  const activeConversation = useMemo(() => {
+    if (!rawActiveConversation) return undefined
+    if (Object.prototype.hasOwnProperty.call(bgOverrideByConvId, rawActiveConversation.id)) {
+      return {
+        ...rawActiveConversation,
+        backgroundImage: bgOverrideByConvId[rawActiveConversation.id] ?? null,
+      }
+    }
+    return rawActiveConversation
+  }, [rawActiveConversation, bgOverrideByConvId])
+
   const messages = activeId ? messagesByConversation[activeId] ?? [] : []
   const activeMessagePagination = activeId ? messagePaginationByConversation[activeId] : undefined
   const hasOlderMessages = Boolean(activeMessagePagination?.hasMore)
   const isLoadingOlderMessages = Boolean(activeMessagePagination?.isLoadingOlder)
-  const pinnedMessages = messages.filter((message) => message.isPinned)
+  const pinnedMessages = useMemo(
+    () => messages.filter((message) => message.isPinned),
+    [messages],
+  )
   const activeMembers = activeId ? membersByConversation[activeId] ?? [] : []
   const activeGroupInviteToken = activeId ? groupInviteTokensByConversation[activeId] || '' : ''
   const activeGroupJoinRequests = activeId ? groupJoinRequestsByConversation[activeId] ?? [] : []
@@ -1192,8 +1276,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
   }, [activeId, activeView, markConversationReadDeduped])
 
+  const deferredQuery = useDeferredValue(query)
   const filteredConversations = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase('vi-VN')
+    const keyword = deferredQuery.trim().toLocaleLowerCase('vi-VN')
     const sourceConversations =
       conversationFilter === 'archived' ? archivedConversations : conversations
     const filteredByType = sourceConversations.filter((conversation) => {
@@ -1234,9 +1319,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         .toLocaleLowerCase('vi-VN')
         .includes(keyword),
     )
-  }, [archivedConversations, conversationFilter, conversations, query])
+  }, [archivedConversations, conversationFilter, conversations, deferredQuery])
 
-  const notificationBadgeCount = notifications.filter((notification) => !notification.readAt).length
+  const notificationBadgeCount = useMemo(
+    () => notifications.filter((notification) => !notification.readAt).length,
+    [notifications],
+  )
 
   async function handleAcceptedFriend(conversationId: string) {
     try {
