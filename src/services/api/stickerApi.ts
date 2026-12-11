@@ -36,9 +36,5 @@ export const STICKER_PACKS: StickerPack[] = [
 ]
 
 export async function fetchStickerPacks(): Promise<StickerPack[]> {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve(STICKER_PACKS)
-    }, 300)
-  })
+  return STICKER_PACKS
 }

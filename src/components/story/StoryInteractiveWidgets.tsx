@@ -281,6 +281,7 @@ export function InteractiveCountdownWidget({
   })
 
   useEffect(() => {
+    let intervalId: number | null = null
     const calculateTime = () => {
       const target = new Date(countdownData.targetDate).getTime()
       const now = Date.now()
@@ -288,7 +289,11 @@ export function InteractiveCountdownWidget({
 
       if (Number.isNaN(target) || diff <= 0) {
         setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0, isPast: true })
-        return
+        if (intervalId !== null) {
+          clearInterval(intervalId)
+          intervalId = null
+        }
+        return false
       }
 
       const days = Math.floor(diff / (1000 * 60 * 60 * 24))
@@ -297,11 +302,15 @@ export function InteractiveCountdownWidget({
       const seconds = Math.floor((diff / 1000) % 60)
 
       setTimeLeft({ days, hours, minutes, seconds, isPast: false })
+      return true
     }
 
-    calculateTime()
-    const interval = setInterval(calculateTime, 1000)
-    return () => clearInterval(interval)
+    if (calculateTime()) {
+      intervalId = window.setInterval(calculateTime, 1000)
+    }
+    return () => {
+      if (intervalId !== null) clearInterval(intervalId)
+    }
   }, [countdownData.targetDate])
 
   const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`)

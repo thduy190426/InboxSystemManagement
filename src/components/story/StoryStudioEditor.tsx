@@ -98,30 +98,32 @@ export function StoryStudioEditor({
   const dragStartPosRef = useRef<{ clientX: number; clientY: number; itemX: number; itemY: number } | null>(null)
   const dragMovedRef = useRef(false)
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null)
-  const selectedMusicUrlRef = useRef<string | null>(null)
+  const createdBlobUrlsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     setPrivacy(initialPrivacy)
   }, [initialPrivacy])
 
   useEffect(() => {
-    const prevUrl = selectedMusicUrlRef.current
-    const nextUrl = selectedMusic?.url || null
-    if (prevUrl && prevUrl !== nextUrl && prevUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(prevUrl)
+    const url = selectedMusic?.url
+    if (url && url.startsWith('blob:')) {
+      createdBlobUrlsRef.current.add(url)
     }
-    selectedMusicUrlRef.current = nextUrl
   }, [selectedMusic?.url])
+
+  useEffect(() => {
+    const blobSet = createdBlobUrlsRef.current
+    return () => {
+      blobSet.forEach((u) => URL.revokeObjectURL(u))
+      blobSet.clear()
+    }
+  }, [])
 
   useEffect(() => {
     const url = URL.createObjectURL(mediaFile)
     setMediaUrl(url)
     return () => {
       URL.revokeObjectURL(url)
-      if (selectedMusicUrlRef.current?.startsWith('blob:')) {
-        URL.revokeObjectURL(selectedMusicUrlRef.current)
-        selectedMusicUrlRef.current = null
-      }
       if (audioPreviewRef.current) {
         audioPreviewRef.current.pause()
         audioPreviewRef.current.src = ''
@@ -430,6 +432,7 @@ export function StoryStudioEditor({
               src={mediaUrl}
               alt="Story draft"
               className={`story-studio-media ${currentFilterClass}`}
+              decoding="async"
             />
           )}
 

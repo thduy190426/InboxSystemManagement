@@ -45,18 +45,18 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer {
 
 export class E2EEEngine {
   private static instance = new E2EEEngine()
-  private sessionLocks = new Map<string, Promise<void>>()
+  private sessionLocks = new Map<string, Promise<unknown>>()
 
   static getInstance() {
     return this.instance
   }
 
-  private async withSessionLock(key: string, fn: () => Promise<void>): Promise<void> {
+  private async withSessionLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const previous = this.sessionLocks.get(key) || Promise.resolve()
     const current = previous.catch(() => undefined).then(fn)
     this.sessionLocks.set(key, current)
     try {
-      await current
+      return await current
     } finally {
       if (this.sessionLocks.get(key) === current) {
         this.sessionLocks.delete(key)
@@ -69,44 +69,47 @@ export class E2EEEngine {
     const remoteId = String(remoteUserId)
     const address = new SignalProtocolAddress(remoteId, 1)
 
-    await this.withSessionLock(remoteId, async () => {
-      const probeCipher = new SessionCipher(store, address)
-      const hasSession = await probeCipher.hasOpenSession()
+    return this.withSessionLock(remoteId, async () => {
+      const cipher = new SessionCipher(store, address)
+      const hasSession = await cipher.hasOpenSession()
       if (!hasSession) {
         await this.establishSession(address, remoteId)
       }
+
+      const encoded = new TextEncoder().encode(plaintext)
+      const exactBuffer = encoded.buffer.slice(
+        encoded.byteOffset,
+        encoded.byteOffset + encoded.byteLength,
+      )
+      const ciphertext = await cipher.encrypt(exactBuffer)
+
+      return {
+        ...ciphertext,
+        body: ciphertext.body ? binaryStringToBase64(ciphertext.body) : '',
+      }
     })
-
-    const cipher = new SessionCipher(store, address)
-    const encoded = new TextEncoder().encode(plaintext)
-    const exactBuffer = encoded.buffer.slice(
-      encoded.byteOffset,
-      encoded.byteOffset + encoded.byteLength,
-    )
-    const ciphertext = await cipher.encrypt(exactBuffer)
-
-    return {
-      ...ciphertext,
-      body: ciphertext.body ? binaryStringToBase64(ciphertext.body) : '',
-    }
   }
 
   async decryptMessage(remoteUserId: string | number, type: number, ciphertextBody: string) {
     const store = await keyManager.getStore()
-    const address = new SignalProtocolAddress(String(remoteUserId), 1)
-    const cipher = new SessionCipher(store, address)
-    const binaryPayload = base64ToBinaryString(ciphertextBody)
+    const remoteId = String(remoteUserId)
+    const address = new SignalProtocolAddress(remoteId, 1)
 
-    let plaintextBuffer: ArrayBuffer
-    if (type === 3) {
-      plaintextBuffer = await cipher.decryptPreKeyWhisperMessage(binaryPayload, 'binary')
-    } else if (type === 1) {
-      plaintextBuffer = await cipher.decryptWhisperMessage(binaryPayload, 'binary')
-    } else {
-      throw new Error('Unknown message type: ' + type)
-    }
+    return this.withSessionLock(remoteId, async () => {
+      const cipher = new SessionCipher(store, address)
+      const binaryPayload = base64ToBinaryString(ciphertextBody)
 
-    return new TextDecoder().decode(plaintextBuffer)
+      let plaintextBuffer: ArrayBuffer
+      if (type === 3) {
+        plaintextBuffer = await cipher.decryptPreKeyWhisperMessage(binaryPayload, 'binary')
+      } else if (type === 1) {
+        plaintextBuffer = await cipher.decryptWhisperMessage(binaryPayload, 'binary')
+      } else {
+        throw new Error('Unknown message type: ' + type)
+      }
+
+      return new TextDecoder().decode(plaintextBuffer)
+    })
   }
 
   async resetPeerSession(remoteUserId: string | number): Promise<void> {

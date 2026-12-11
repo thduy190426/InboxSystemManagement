@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Archive, Loader2, Play, Sparkles, Eye, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -33,7 +33,19 @@ export function StoryArchiveModal({
   const [pendingDeleteStory, setPendingDeleteStory] = useState<Story | null>(null)
   const [isDeletingStory, setIsDeletingStory] = useState(false)
 
+  const loadSeqRef = useRef(0)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+      loadSeqRef.current += 1
+    }
+  }, [])
+
   const loadArchive = useCallback(async (offset = 0, append = false) => {
+    const seq = ++loadSeqRef.current
     if (append) setIsLoadingMore(true)
     else setIsLoading(true)
     setErrorMsg(null)
@@ -43,20 +55,27 @@ export function StoryArchiveModal({
         offset,
         privacy: privacyFilter,
       })
+      if (!isMountedRef.current || seq !== loadSeqRef.current) return
       if (res.success && Array.isArray(res.data)) {
         setStories(prev => (append ? [...prev, ...res.data] : res.data))
         setTotal(typeof res.total === 'number' ? res.total : res.data.length)
       }
     } catch (err: any) {
+      if (!isMountedRef.current || seq !== loadSeqRef.current) return
       setErrorMsg(err?.message || t('loadArchiveError', { defaultValue: 'Không thể tải kho lưu trữ story.' }))
     } finally {
-      setIsLoading(false)
-      setIsLoadingMore(false)
+      if (isMountedRef.current && seq === loadSeqRef.current) {
+        setIsLoading(false)
+        setIsLoadingMore(false)
+      }
     }
   }, [privacyFilter, t])
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen) {
+      loadSeqRef.current += 1
+      return
+    }
     loadArchive(0, false)
   }, [isOpen, loadArchive])
 
@@ -201,6 +220,7 @@ export function StoryArchiveModal({
                             className="story-archive-thumb"
                             muted
                             playsInline
+                            preload="metadata"
                           />
                           <span
                             style={{
@@ -225,6 +245,7 @@ export function StoryArchiveModal({
                           src={story.media_url}
                           alt="Archived story"
                           className="story-archive-thumb"
+                          decoding="async"
                           loading="lazy"
                         />
                       )}

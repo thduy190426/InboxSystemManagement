@@ -25,7 +25,13 @@ export function getCachedE2eePlaintextSync(
   userId: string | undefined,
   messageId: string,
 ): string | undefined {
-  return memoryCache.get(makeMemoryKey(userId, messageId))
+  const memKey = makeMemoryKey(userId, messageId)
+  const value = memoryCache.get(memKey)
+  if (value !== undefined) {
+    memoryCache.delete(memKey)
+    memoryCache.set(memKey, value)
+  }
+  return value
 }
 
 export async function getCachedE2eePlaintext(
@@ -33,7 +39,7 @@ export async function getCachedE2eePlaintext(
   messageId: string,
 ): Promise<string | undefined> {
   const memKey = makeMemoryKey(userId, messageId)
-  const memHit = memoryCache.get(memKey)
+  const memHit = getCachedE2eePlaintextSync(userId, messageId)
   if (memHit !== undefined) return memHit
 
   if (!userId || !messageId) return undefined
@@ -50,7 +56,9 @@ export async function getCachedE2eePlaintext(
 }
 
 function setMemoryPlaintext(memKey: string, plaintext: string) {
-  if (!memoryCache.has(memKey) && memoryCache.size >= MAX_MEMORY_ENTRIES) {
+  if (memoryCache.has(memKey)) {
+    memoryCache.delete(memKey)
+  } else if (memoryCache.size >= MAX_MEMORY_ENTRIES) {
     const oldest = memoryCache.keys().next().value
     if (oldest !== undefined) memoryCache.delete(oldest)
   }

@@ -26,12 +26,16 @@ export function useMediaRecording() {
     }
   }, [recordingKind])
 
+  const isUnmountedRef = useRef(false)
+
   useEffect(() => {
+    isUnmountedRef.current = false
     return () => {
+      isUnmountedRef.current = true
       if (recordingTimerRef.current) {
         window.clearInterval(recordingTimerRef.current)
       }
-      if (mediaRecorderRef.current?.state === 'recording') {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.onstop = null
         mediaRecorderRef.current.stop()
       }
@@ -91,13 +95,18 @@ export function useMediaRecording() {
       return
     }
 
+    let stream: MediaStream | null = null
     try {
       clearRecordedMedia()
       setRecordingError('')
 
-      const stream = await navigator.mediaDevices.getUserMedia(
+      stream = await navigator.mediaDevices.getUserMedia(
         kind === 'audio' ? { audio: true } : { audio: allowMic, video: true },
       )
+      if (isUnmountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
       const mimeType = kind === 'audio' ? getSupportedAudioMimeType() : getSupportedVideoMimeType()
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
 
@@ -122,9 +131,13 @@ export function useMediaRecording() {
         const file = new File([blob], `${kind}-message-${Date.now()}.${extension}`, { type })
         const url = URL.createObjectURL(blob)
 
-        setRecordedMediaFile(file)
-        setRecordedMediaUrl(url)
-        setRecordedMediaKind(kind)
+        if (!isUnmountedRef.current) {
+          setRecordedMediaFile(file)
+          setRecordedMediaUrl(url)
+          setRecordedMediaKind(kind)
+        } else {
+          URL.revokeObjectURL(url)
+        }
         recordingChunksRef.current = []
         recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
         recordingStreamRef.current = null
@@ -138,7 +151,10 @@ export function useMediaRecording() {
         setRecordingDuration((current) => current + 1)
       }, 1000)
     } catch {
-      setRecordingError('Không thể truy cập micro/camera!')
+      stream?.getTracks().forEach((track) => track.stop())
+      if (!isUnmountedRef.current) {
+        setRecordingError('Không thể truy cập micro/camera!')
+      }
     }
   }, [clearRecordedMedia, getSupportedAudioMimeType, getSupportedVideoMimeType, getMediaFileExtension])
 

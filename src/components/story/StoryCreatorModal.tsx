@@ -201,7 +201,7 @@ export function StoryCreatorModal({
             fileToUpload = await imageCompression(fileToUpload as File, {
               maxSizeMB: 1,
               maxWidthOrHeight: 1920,
-              useWebWorker: false,
+              useWebWorker: true,
             })
           } catch (compErr) {
             console.warn('Image compression fallback to original:', compErr)

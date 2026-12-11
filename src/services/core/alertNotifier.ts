@@ -5,13 +5,18 @@ let incomingRingAudio: HTMLAudioElement | null = null
 let activeBaseTitle = typeof document !== 'undefined' ? document.title || 'TDuyyMessage' : 'TDuyyMessage'
 let cleanupFlashListeners: (() => void) | null = null
 
+let sharedAlertAudio: HTMLAudioElement | null = null
+
 export function playAlertSound() {
   const prefs = getNotificationPrefs()
   if (prefs.doNotDisturb || !prefs.soundEnabled) {
     return
   }
-  const audio = new Audio('/audio/TDuy_Message.mp3')
-  audio.play().catch(() => {
+  if (!sharedAlertAudio) {
+    sharedAlertAudio = new Audio('/audio/TDuy_Message.mp3')
+  }
+  sharedAlertAudio.currentTime = 0
+  sharedAlertAudio.play().catch(() => {
     // Autoplay blocked by browser policy
   })
 }

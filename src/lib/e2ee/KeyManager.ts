@@ -117,11 +117,11 @@ export class E2EEKeyManager {
     const signedPreKey = await KeyHelper.generateSignedPreKey(identityKeyPair, signedPreKeyId)
     const signedPreKeySigB64 = bufferToBase64(signedPreKey.signature)
 
-    await this.store.putLocalRegistrationId(registrationId)
-    await this.store.putIdentityKeyPair(identityKeyPair)
-    for (const preKey of preKeys) {
-      await this.store.storePreKey(preKey.keyId, preKey.keyPair)
-    }
+    await Promise.all([
+      this.store.putLocalRegistrationId(registrationId),
+      this.store.putIdentityKeyPair(identityKeyPair),
+      ...preKeys.map((preKey) => this.store.storePreKey(preKey.keyId, preKey.keyPair)),
+    ])
     await this.store.storeSignedPreKey(signedPreKeyId, signedPreKey.keyPair)
     await this.store.setMeta('signedPreKeySignature_1', signedPreKeySigB64)
     await this.store.setMeta('nextPreKeyId', preKeyIdStart + INITIAL_PREKEY_COUNT)
@@ -164,9 +164,9 @@ export class E2EEKeyManager {
           KeyHelper.generatePreKey(nextIdStart + i),
         ),
       )
-      for (const preKey of freshPreKeys) {
-        await this.store.storePreKey(preKey.keyId, preKey.keyPair)
-      }
+      await Promise.all(
+        freshPreKeys.map((preKey) => this.store.storePreKey(preKey.keyId, preKey.keyPair)),
+      )
       await this.store.setMeta('nextPreKeyId', nextIdStart + REPLENISH_PREKEY_BATCH)
       await requestJson('/e2ee/keys/prekeys', {
         method: 'POST',

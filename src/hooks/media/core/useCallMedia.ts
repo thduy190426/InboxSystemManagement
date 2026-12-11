@@ -354,13 +354,20 @@ export function useCallMedia(
     try {
       const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true })
       const screenTrack = screenStream.getVideoTracks()[0]
-      if (!screenTrack) return
+      if (!screenTrack || isStoppedRef.current) {
+        screenStream.getTracks().forEach((track) => track.stop())
+        return
+      }
 
       screenTrack.onended = () => {
         void stopScreenShare()
       }
 
       const stream = localStreamRef.current || (await ensureLocalStream())
+      if (isStoppedRef.current) {
+        screenStream.getTracks().forEach((track) => track.stop())
+        return
+      }
       const oldVideo = stream.getVideoTracks()[0]
       if (oldVideo) {
         stream.removeTrack(oldVideo)

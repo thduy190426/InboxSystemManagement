@@ -109,10 +109,11 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
   setPendingTour: (key: TourKey | null) => set({ pendingTourKey: key }),
 
   initForUser: (userId) => {
-    if (get().userId === userId) return
-    const loaded = loadStateFromStorage(userId)
+    const normalizedId = userId !== null && userId !== undefined ? String(userId) : null
+    if (get().userId === normalizedId) return
+    const loaded = loadStateFromStorage(normalizedId)
     set({
-      userId,
+      userId: normalizedId,
       completedTours: loaded.completedTours,
       interactedFeatures: loaded.interactedFeatures,
       isRunningTour: false,

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { startIncomingRingLoop, stopIncomingRingLoop } from '../../../services/core/alertNotifier'
 
 type RingbackTone = {
@@ -21,6 +21,29 @@ export function useCallTones() {
   const customRingtoneRef = useRef<HTMLAudioElement | null>(null)
   const hasPlayedFinishToneRef = useRef(false)
   const hasPlayedConnectedToneRef = useRef(false)
+  const activeContextsRef = useRef<Set<AudioContext>>(new Set())
+  const pendingTimersRef = useRef<Set<number>>(new Set())
+
+  useEffect(() => {
+    return () => {
+      stopIncomingRingLoop()
+      if (customRingtoneRef.current) {
+        customRingtoneRef.current.pause()
+        customRingtoneRef.current.src = ''
+        customRingtoneRef.current = null
+      }
+      if (ringbackToneRef.current) {
+        window.clearInterval(ringbackToneRef.current.timerId)
+        ringbackToneRef.current = null
+      }
+      pendingTimersRef.current.forEach((timerId) => window.clearTimeout(timerId))
+      pendingTimersRef.current.clear()
+      activeContextsRef.current.forEach((ctx) => {
+        ctx.close().catch(() => undefined)
+      })
+      activeContextsRef.current.clear()
+    }
+  }, [])
 
   function startRingbackTone(direction: 'incoming' | 'outgoing', callerName: string) {
     if (direction === 'incoming') {
@@ -49,6 +72,7 @@ export function useCallTones() {
     }
 
     const context = new AudioContextConstructor()
+    activeContextsRef.current.add(context)
     const gain = context.createGain()
     const oscillators = [context.createOscillator(), context.createOscillator()]
     const setAudible = (isAudible: boolean) => {
@@ -84,6 +108,7 @@ export function useCallTones() {
     if (customRingtoneRef.current) {
       customRingtoneRef.current.pause()
       customRingtoneRef.current.currentTime = 0
+      customRingtoneRef.current.src = ''
       customRingtoneRef.current = null
     }
 
@@ -97,9 +122,12 @@ export function useCallTones() {
     ringbackTone.oscillators.forEach((oscillator) => {
       oscillator.stop(ringbackTone.context.currentTime + 0.04)
     })
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      pendingTimersRef.current.delete(timerId)
+      activeContextsRef.current.delete(ringbackTone.context)
       ringbackTone.context.close().catch(() => undefined)
     }, 80)
+    pendingTimersRef.current.add(timerId)
     ringbackToneRef.current = null
   }
 
@@ -111,6 +139,7 @@ export function useCallTones() {
     }
 
     const context = new AudioContextConstructor()
+    activeContextsRef.current.add(context)
     const gain = context.createGain()
     gain.gain.value = 0.0001
     gain.connect(context.destination)
@@ -128,9 +157,12 @@ export function useCallTones() {
     })
 
     context.resume().catch(() => undefined)
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      pendingTimersRef.current.delete(timerId)
+      activeContextsRef.current.delete(context)
       context.close().catch(() => undefined)
     }, notes.length * noteDuration * 1000 + 160)
+    pendingTimersRef.current.add(timerId)
   }
 
   function playFinishTone(source: 'local' | 'remote') {

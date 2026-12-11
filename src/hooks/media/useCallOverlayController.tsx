@@ -508,11 +508,27 @@ export function useCallOverlayController(props: CallOverlayProps) {
     return () => window.removeEventListener(eventName, handleCallSignal)
   }, [call.callId, call.participants, currentUserNumericId])
 
+  function clearPeerHandlers(entry: PeerEntry) {
+    entry.peer.onnegotiationneeded = null
+    entry.peer.ontrack = null
+    entry.peer.onicecandidate = null
+    entry.peer.oniceconnectionstatechange = null
+    entry.peer.onconnectionstatechange = null
+    entry.stream.getTracks().forEach((track) => {
+      track.onmute = null
+      track.onunmute = null
+      track.onended = null
+      track.stop()
+    })
+  }
+
   function removePeer(participantUserId: number) {
     const entry = peersRef.current.get(participantUserId)
-    if (entry?.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer)
-    entry?.peer.close()
-    entry?.stream.getTracks().forEach((track) => track.stop())
+    if (entry) {
+      if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer)
+      clearPeerHandlers(entry)
+      entry.peer.close()
+    }
     peersRef.current.delete(participantUserId)
     setRemotePeers((current) => {
       const next = { ...current }
@@ -524,8 +540,8 @@ export function useCallOverlayController(props: CallOverlayProps) {
   function stopAllMedia() {
     peersRef.current.forEach((entry) => {
       if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer)
+      clearPeerHandlers(entry)
       entry.peer.close()
-      entry.stream.getTracks().forEach((track) => track.stop())
     })
     peersRef.current.clear()
     mediaHooks.stopMedia()

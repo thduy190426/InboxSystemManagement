@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Music, Plus, Star } from 'lucide-react'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { storyApi } from '../../services/api/storyApi'
@@ -33,8 +33,12 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
   const [viewingNote, setViewingNote] = useState<UserNoteItem | null>(null)
   const [showCloseFriendsModal, setShowCloseFriendsModal] = useState(false)
   const { t } = useTranslation('story')
+  const isMountedRef = useRef(true)
+  const notesSeqRef = useRef(0)
+  const storiesSeqRef = useRef(0)
 
   useEffect(() => {
+    isMountedRef.current = true
     loadStories()
     loadNotes()
     const handleRefresh = () => {
@@ -56,6 +60,9 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
     }, 60_000)
     window.addEventListener('story:refresh', handleRefresh)
     return () => {
+      isMountedRef.current = false
+      notesSeqRef.current += 1
+      storiesSeqRef.current += 1
       window.clearInterval(pruneExpiredTimer)
       window.removeEventListener('story:refresh', handleRefresh)
     }
@@ -106,8 +113,10 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
   }, [user?.id, t, pushToast])
 
   async function loadNotes() {
+    const seq = ++notesSeqRef.current
     try {
       const res = await noteApi.getActiveNotes()
+      if (!isMountedRef.current || seq !== notesSeqRef.current) return
       if (res?.success && res.data) {
         const now = Date.now()
         const nextMyNote = res.data.myNote && new Date(res.data.myNote.expires_at).getTime() > now
@@ -120,13 +129,17 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
         setFriendsNotes(nextFriends)
       }
     } catch (err) {
-      console.error('Failed to load notes', err)
+      if (isMountedRef.current) {
+        console.error('Failed to load notes', err)
+      }
     }
   }
 
   async function loadStories() {
+    const seq = ++storiesSeqRef.current
     try {
       const res = await storyApi.getActiveStories()
+      if (!isMountedRef.current || seq !== storiesSeqRef.current) return
       if (res?.success && Array.isArray(res.data)) {
         const now = Date.now()
         const activeGroups = res.data
@@ -138,7 +151,9 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
         setStoryGroups(activeGroups)
       }
     } catch (err) {
-      console.error('Failed to load stories', err)
+      if (isMountedRef.current) {
+        console.error('Failed to load stories', err)
+      }
     }
   }
 

@@ -160,11 +160,12 @@ export class IndexedDBSignalProtocolStore implements StorageType {
 
   async removeAllSessions(identifier: string): Promise<void> {
     const keys = await this.store.keys()
-    for (const key of keys) {
-      if (key.startsWith('session' + identifier)) {
-        await this.store.removeItem(key)
-      }
-    }
+    const prefix = 'session' + identifier
+    await Promise.all(
+      keys
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => this.store.removeItem(key)),
+    )
   }
 
   private arrayBufferToString(b: ArrayBuffer): string {

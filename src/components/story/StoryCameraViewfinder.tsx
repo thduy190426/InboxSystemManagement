@@ -103,6 +103,10 @@ export function StoryCameraViewfinder({
     startCamera(facingMode)
     return () => {
       cameraSessionRef.current += 1
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.onstop = null
+        mediaRecorderRef.current.stop()
+      }
       stopStream()
       if (recordingTimerRef.current) {
         clearInterval(recordingTimerRef.current)

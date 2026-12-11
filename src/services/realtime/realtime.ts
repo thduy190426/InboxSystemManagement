@@ -13,8 +13,11 @@ export function getRealtimeSocket() {
     return null
   }
 
-  if (socket?.connected || socket?.active) {
-    return socket
+  if (socket) {
+    socket.auth = { token }
+    if (socket.connected || socket.active) {
+      return socket
+    }
   }
 
   socket = io(SOCKET_URL, {

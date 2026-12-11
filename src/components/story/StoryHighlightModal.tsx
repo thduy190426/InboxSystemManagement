@@ -205,6 +205,7 @@ export function StoryHighlightModal({
                     src={selectedCoverUrl}
                     muted
                     playsInline
+                    preload="metadata"
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : !selectedCoverUrl ? (
@@ -267,6 +268,7 @@ export function StoryHighlightModal({
                               className="story-archive-thumb"
                               muted
                               playsInline
+                              preload="metadata"
                             />
                             <span
                               style={{
@@ -291,6 +293,7 @@ export function StoryHighlightModal({
                             src={thumb}
                             alt="Story thumbnail"
                             className="story-archive-thumb"
+                            decoding="async"
                             loading="lazy"
                           />
                         ) : (

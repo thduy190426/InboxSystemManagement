@@ -126,7 +126,11 @@ export async function removePendingMessagesForConversation(conversationId: strin
 export async function removePendingMessage(messageId: string, userId?: string) {
   if (!messageId) return
   if (userId) {
-    await pendingMessagesStore.removeItem(makePendingKey(userId, messageId))
+    const removed = await pendingMessagesStore.getItem(makePendingKey(userId, messageId))
+    if (removed) {
+      await pendingMessagesStore.removeItem(makePendingKey(userId, messageId))
+      return
+    }
   }
   const keysToRemove: string[] = []
   let legacyQueue: QueuedMessage[] | null = null

@@ -189,12 +189,14 @@ export function StoryHighlightBar({
                         className="story-highlight-cover"
                         muted
                         playsInline
+                        preload="metadata"
                       />
                     ) : (
                       <img
                         src={hl.cover_url}
                         alt={hl.title}
                         className="story-highlight-cover"
+                        decoding="async"
                         loading="lazy"
                       />
                     )

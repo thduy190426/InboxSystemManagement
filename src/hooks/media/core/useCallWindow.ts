@@ -62,20 +62,24 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
     }
   }
 
+  const dragPositionRef = useRef(dragPosition)
+  dragPositionRef.current = dragPosition
+
   useEffect(() => {
     function keepOverlayInsideViewport() {
-      if (!dragPosition || !callShellRef.current) {
+      const currentPos = dragPositionRef.current
+      if (!currentPos || !callShellRef.current) {
         return
       }
 
       const { width, height } = callShellRef.current.getBoundingClientRect()
-      setDragPosition(clampOverlayPosition(dragPosition.x, dragPosition.y, width, height))
+      setDragPosition(clampOverlayPosition(currentPos.x, currentPos.y, width, height))
       setOverlaySize((current) => (current ? clampOverlaySize(current.width, current.height, canShowVideo) : current))
     }
 
     window.addEventListener('resize', keepOverlayInsideViewport)
     return () => window.removeEventListener('resize', keepOverlayInsideViewport)
-  }, [canShowVideo, dragPosition, callShellRef])
+  }, [canShowVideo, callShellRef])
 
   function startDraggingOverlay(event: React.PointerEvent<HTMLElement>) {
     if (!isDesktopDragAvailable() || event.button !== 0 || !callShellRef.current) {
