@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { FormEvent } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Ban,
   BookUser,
@@ -49,7 +49,8 @@ import { getRealtimeSocket } from '../../services/realtime/realtime'
 import type { CallType, ContactUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import type { AuthUser } from '../../services/api/authApi'
-import { UserQrModal, type UserQrModalMode } from '../modals/UserQrModal'
+import type { UserQrModalMode } from '../modals/UserQrModal'
+const UserQrModal = lazy(() => import('../modals/UserQrModal').then((m) => ({ default: m.UserQrModal })))
 import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import { MutualFriendsBadge } from '../ui/MutualFriendsBadge'
 import { MutualFriendsModal, clearMutualFriendsCache } from '../ui/MutualFriendsModal'
@@ -162,6 +163,7 @@ export function ContactProfile({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
       if (event.key === 'Escape') {
         onClose()
       }
@@ -364,6 +366,7 @@ function ContactCard({
     }
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        event.preventDefault()
         setIsMenuOpen(false)
       }
     }
@@ -632,9 +635,11 @@ export function ContactsPanel({
   const { t, i18n } = useTranslation('panels')
   const [activeTab, setActiveTab] = useState<ContactsTab>('friends')
   const [qrModalMode, setQrModalMode] = useState<UserQrModalMode | null>(null)
+  const [hasOpenedQrModal, setHasOpenedQrModal] = useState(false)
   const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'recent'>('all')
   const [sortOrder, setSortOrder] = useState<'default' | 'az' | 'za'>('default')
   const [query, setQuery] = useState(readContactsQuery)
+  const deferredQuery = useDeferredValue(query)
   const [results, setResults] = useState<ContactUser[]>([])
   const [friends, setFriends] = useState<ContactUser[]>([])
   const [requests, setRequests] = useState<ContactUser[]>([])
@@ -653,6 +658,23 @@ export function ContactsPanel({
   const pendingContactActionsRef = useRef(new Set<string>())
   const queryRef = useRef(query)
   const searchRequestIdRef = useRef(0)
+  const closeTimerRef = useRef<number | null>(null)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    if (qrModalMode) setHasOpenedQrModal(true)
+  }, [qrModalMode])
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+    }
+  }, [])
 
   const sortLocale = i18n.language?.startsWith('en') ? 'en' : 'vi'
 
@@ -674,7 +696,7 @@ export function ContactsPanel({
 
   const filteredFriends = useMemo(() => {
     let list = friends.slice()
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     if (q) {
       list = list.filter((friend) => matchesQuery(friend, q))
     }
@@ -700,37 +722,37 @@ export function ContactsPanel({
     }
 
     return list
-  }, [friends, query, statusFilter, sortOrder, sortLocale])
+  }, [friends, deferredQuery, statusFilter, sortOrder, sortLocale])
 
   const filteredSuggestions = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     if (!q) return suggestions
     return suggestions.filter((user) => matchesQuery(user, q))
-  }, [suggestions, query])
+  }, [suggestions, deferredQuery])
 
   const filteredRequests = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     if (!q) return requests
     return requests.filter((req) => matchesQuery(req, q))
-  }, [requests, query])
+  }, [requests, deferredQuery])
 
   const filteredSentRequests = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     if (!q) return sentRequests
     return sentRequests.filter((req) => matchesQuery(req, q))
-  }, [sentRequests, query])
+  }, [sentRequests, deferredQuery])
 
   const filteredBlockedUsers = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     if (!q) return blockedUsers
     return blockedUsers.filter((user) => matchesQuery(user, q))
-  }, [blockedUsers, query])
+  }, [blockedUsers, deferredQuery])
 
   const filteredRestrictedUsers = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = deferredQuery.trim().toLowerCase()
     if (!q) return restrictedUsers
     return restrictedUsers.filter((user) => matchesQuery(user, q))
-  }, [restrictedUsers, query])
+  }, [restrictedUsers, deferredQuery])
 
   function handleViewFullProfile(user: ContactUser) {
     setSelectedUser(null)
@@ -783,9 +805,14 @@ export function ContactsPanel({
     setIsDirectoryLoading(true)
     loadDirectoryAndCurrentSearch()
       .catch((err) => {
+        if (!isMountedRef.current) return
         pushToast(err instanceof Error ? err.message : t('contactsLoadErr'), 'error')
       })
-      .finally(() => setIsDirectoryLoading(false))
+      .finally(() => {
+        if (isMountedRef.current) {
+          setIsDirectoryLoading(false)
+        }
+      })
   }, [])
 
   useEffect(() => {
@@ -1104,13 +1131,22 @@ export function ContactsPanel({
   }
 
   function openContactProfile(user: ContactUser) {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
     setIsProfileClosing(false)
     setSelectedUser(resolveKnownUser(user))
   }
 
   function closeContactProfile() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+    }
     setIsProfileClosing(true)
-    window.setTimeout(() => {
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      if (!isMountedRef.current) return
       setSelectedUser(null)
       setIsProfileClosing(false)
     }, 140)
@@ -1712,17 +1748,21 @@ export function ContactsPanel({
         onConfirm={() => void handleConfirmDialog()}
       />
 
-      <UserQrModal
-        currentUser={currentUser}
-        initialMode={qrModalMode || 'scan'}
-        isOpen={Boolean(qrModalMode)}
-        onClose={() => setQrModalMode(null)}
-        onFriendUpdated={() => void loadDirectory()}
-        onOpenProfile={(user) => handleViewFullProfile(user as ContactUser)}
-        onSendMessage={(user) => void handleMessageUser(user as ContactUser)}
-        pushToast={pushToast}
-        targetUser={currentUser}
-      />
+      {(qrModalMode || hasOpenedQrModal) && (
+        <Suspense fallback={null}>
+          <UserQrModal
+            currentUser={currentUser}
+            initialMode={qrModalMode || 'scan'}
+            isOpen={Boolean(qrModalMode)}
+            onClose={() => setQrModalMode(null)}
+            onFriendUpdated={() => void loadDirectory()}
+            onOpenProfile={(user) => handleViewFullProfile(user as ContactUser)}
+            onSendMessage={(user) => void handleMessageUser(user as ContactUser)}
+            pushToast={pushToast}
+            targetUser={currentUser}
+          />
+        </Suspense>
+      )}
     </section>
   )
 }

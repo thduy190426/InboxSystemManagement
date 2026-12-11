@@ -93,6 +93,32 @@ function NotificationSection({ icon, title, count, emptyText, children }: Notifi
   )
 }
 
+const notificationTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
+const notificationDateTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
+
+function getCachedTimeFormatter(locale: string) {
+  let formatter = notificationTimeFormatCache.get(locale)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
+    notificationTimeFormatCache.set(locale, formatter)
+  }
+  return formatter
+}
+
+function getCachedDateTimeFormatter(locale: string) {
+  let formatter = notificationDateTimeFormatCache.get(locale)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    notificationDateTimeFormatCache.set(locale, formatter)
+  }
+  return formatter
+}
+
 function formatNotificationTimestamp(createdAt: string | undefined, fallbackTime: string, language: string) {
   if (!createdAt) return fallbackTime || ''
   const date = new Date(createdAt)
@@ -104,14 +130,9 @@ function formatNotificationTimestamp(createdAt: string | undefined, fallbackTime
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate()
   if (sameDay) {
-    return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(date)
+    return getCachedTimeFormatter(locale).format(date)
   }
-  return new Intl.DateTimeFormat(locale, {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date)
+  return getCachedDateTimeFormatter(locale).format(date)
 }
 
 function formatNotificationDisplay(
@@ -625,6 +646,11 @@ export function NotificationsPanel({
     (activeTab === 'messages' && unreadConversations.length === 0 && mentionNotifications.length === 0) ||
     (activeTab === 'requests' && uniquePendingFriendRequests.length === 0 && contactRequestNotifications.length === 0)
 
+  const friendRequestByActorId = useMemo(
+    () => new Map(friendRequests.map((f) => [f.id, f])),
+    [friendRequests],
+  )
+
   function handleNotificationClick(notification: AppNotification) {
     onOpenNotification(notification)
   }
@@ -634,7 +660,7 @@ export function NotificationsPanel({
     const timeText = formatNotificationTimestamp(notification.createdAt, notification.time, i18n.language)
     const matchingFriendReq =
       notification.type === 'contact_request' && notification.actor?.id
-        ? friendRequests.find((f) => f.id === notification.actor?.id)
+        ? friendRequestByActorId.get(notification.actor.id) ?? null
         : null
     const canInlineFriendAction = Boolean(
       matchingFriendReq?.contactId && onAcceptFriendRequest && onDeclineFriendRequest,

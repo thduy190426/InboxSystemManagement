@@ -11,12 +11,13 @@ import { ChatPanel } from '../panels/ChatPanel'
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
 const UserQrModal = lazy(() => import('../modals/UserQrModal').then(m => ({ default: m.UserQrModal })))
 const ForbiddenPage = lazy(() => import('../../pages/errors/ForbiddenPage').then(m => ({ default: m.ForbiddenPage })))
-import { ContactsPanel, ContactProfile } from '../panels/ContactsPanel'
+const ContactsPanel = lazy(() => import('../panels/ContactsPanel').then(m => ({ default: m.ContactsPanel })))
+const ContactProfile = lazy(() => import('../panels/ContactsPanel').then(m => ({ default: m.ContactProfile })))
 import { DetailPanel } from '../panels/DetailPanel'
 import { InboxPanel } from '../panels/InboxPanel'
 import { InboxSkeleton, ChatSkeleton } from '../ui/AppSkeleton'
 import { NavRail } from '../layout/NavRail'
-import { NotificationsPanel } from '../panels/NotificationsPanel'
+const NotificationsPanel = lazy(() => import('../panels/NotificationsPanel').then(m => ({ default: m.NotificationsPanel })))
 const ProfilePage = lazy(() => import('./ProfilePage').then(m => ({ default: m.ProfilePage })))
 const SettingsPage = lazy(() => import('./SettingsPage').then(m => ({ default: m.SettingsPage })))
 
@@ -210,19 +211,21 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} contacts-shell`} style={shellStyle}>
           {renderNavRail()}
-          <ContactsPanel
-            currentUser={props.currentUser}
-            onAccepted={ctrl.handleAcceptedFriend}
-            onCallContact={ctrl.handleStartDirectCall}
-            onMessage={ctrl.handleStartDirectMessage}
-            onStartSecretChat={ctrl.handleStartSecretChat}
-            onToggleRestricted={(targetId) => ctrl.handleToggleRestricted(targetId)}
-            onViewFullProfile={(user) => {
-              openFullUserProfile(user)
-            }}
-            pushToast={ctrl.pushToast}
-            restrictedUsers={ctrl.restrictedContacts}
-          />
+          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+            <ContactsPanel
+              currentUser={props.currentUser}
+              onAccepted={ctrl.handleAcceptedFriend}
+              onCallContact={ctrl.handleStartDirectCall}
+              onMessage={ctrl.handleStartDirectMessage}
+              onStartSecretChat={ctrl.handleStartSecretChat}
+              onToggleRestricted={(targetId) => ctrl.handleToggleRestricted(targetId)}
+              onViewFullProfile={(user) => {
+                openFullUserProfile(user)
+              }}
+              pushToast={ctrl.pushToast}
+              restrictedUsers={ctrl.restrictedContacts}
+            />
+          </Suspense>
         </main>
       )
     }
@@ -326,8 +329,9 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} notifications-shell`} style={shellStyle}>
           {renderNavRail()}
-          <NotificationsPanel
-            browserNotificationPermission={ctrl.browserNotificationPermission}
+          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+            <NotificationsPanel
+              browserNotificationPermission={ctrl.browserNotificationPermission}
             conversations={ctrl.conversations}
             friendRequests={ctrl.friendRequests}
             hasMore={ctrl.notificationsHasMore}
@@ -345,9 +349,10 @@ export function ChatApp(props: ChatAppProps) {
             onMarkSingleAsRead={ctrl.handleMarkSingleNotificationRead}
             onOpenContacts={ctrl.handleOpenContacts}
             onOpenConversation={ctrl.handleSelectConversation}
-            onOpenNotification={ctrl.handleOpenNotification}
-            onRetry={ctrl.refetchNotifications}
-          />
+              onOpenNotification={ctrl.handleOpenNotification}
+              onRetry={ctrl.refetchNotifications}
+            />
+          </Suspense>
         </main>
       )
     }
@@ -601,18 +606,20 @@ export function ChatApp(props: ChatAppProps) {
           onClose={() => ctrl.setIsDetailOpen(false)}
         />
         {ctrl.profileContactToOpen && (
-          <ContactProfile
-            isClosing={ctrl.isProfileClosing}
-            onClose={ctrl.closeContactProfile}
-            onCallContact={ctrl.handleStartDirectCall}
-            onOpenMutualModal={(targetId, targetName) => {
-              setChatMutualModalUser({ id: targetId, name: targetName })
-            }}
-            onViewFullProfile={(user) => {
-              openFullUserProfile(user)
-            }}
-            user={ctrl.profileContactToOpen}
-          />
+          <Suspense fallback={null}>
+            <ContactProfile
+              isClosing={ctrl.isProfileClosing}
+              onClose={ctrl.closeContactProfile}
+              onCallContact={ctrl.handleStartDirectCall}
+              onOpenMutualModal={(targetId, targetName) => {
+                setChatMutualModalUser({ id: targetId, name: targetName })
+              }}
+              onViewFullProfile={(user) => {
+                openFullUserProfile(user)
+              }}
+              user={ctrl.profileContactToOpen}
+            />
+          </Suspense>
         )}
         {chatMutualModalUser && (
           <MutualFriendsModal

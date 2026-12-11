@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -48,6 +48,8 @@ export function GroupJoinLandingPage({
   pushToast,
 }: GroupJoinLandingPageProps) {
   const { t } = useTranslation('auth')
+  const tRef = useRef(t)
+  tRef.current = t
   const [preview, setPreview] = useState<GroupInvitePreview | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -66,17 +68,18 @@ export function GroupJoinLandingPage({
       })
       .catch((err) => {
         if (!cancelled) {
+          const translate = tRef.current
           const rawMessage = err instanceof Error ? err.message : ''
           const isNetworkError =
             err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(rawMessage)
           setPreview({
             status: 'invalid',
             message: isNetworkError
-              ? t('groupJoin.networkError', {
+              ? translate('groupJoin.networkError', {
                   defaultValue: 'Không thể kết nối tới máy chủ để kiểm tra liên kết mời. Vui lòng thử lại sau.',
                 })
               : rawMessage ||
-                t('groupJoin.invalidDesc', {
+                translate('groupJoin.invalidDesc', {
                   defaultValue: 'Link mời đã hết hạn, bị thu hồi hoặc không tồn tại.',
                 }),
           })
@@ -91,7 +94,7 @@ export function GroupJoinLandingPage({
     return () => {
       cancelled = true
     }
-  }, [token, isAuthenticated, t])
+  }, [token, isAuthenticated])
 
   async function handleJoinGroup() {
     if (isSubmitting) return
@@ -210,6 +213,7 @@ export function GroupJoinLandingPage({
                   src={invite.avatarUrl}
                   alt={invite.title}
                   className="group-join-avatar-img"
+                  decoding="async"
                 />
               ) : (
                 <div className="group-join-avatar-fallback" aria-hidden="true">

@@ -54,17 +54,14 @@ import {
   type SavedAccount,
   type StoredAuthSession,
 } from './services/storage/authStorage'
+import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
 import { unregisterWebPushSubscription } from './services/core/browserNotifications'
-import { disconnectRealtimeSocket } from './services/realtime/realtime'
 import { clearAllUserCaches } from './services/core/queryClient'
-import { keyManager } from './lib/e2ee/KeyManager'
 import { stopActiveTour } from './services/tutorial/tourService'
 import { useTutorialStore } from './stores/tutorialStore'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import type { AuthScreen } from './types'
-
-const ROUTE_TRANSITION_EVENT = 'app:route-transition'
-const ROUTE_TRANSITION_DURATION = 520
 
 function getInitialAuthScreen(): AuthScreen {
   return readAuthScreenFromLocation()
@@ -74,159 +71,24 @@ function getInitialRouteKnown() {
   return isKnownRoute()
 }
 
-function isChatRoute(pathname: string) {
-  return pathname === '/chat' || pathname.startsWith('/chat/')
+/**
+ * Tears down tour, E2EE session state, and realtime socket lazily so
+ * unauthenticated entry routes do not eagerly load realtime/crypto modules.
+ */
+function resetClientSessionResources(clearedUserId?: string) {
+  stopActiveTour()
+  useTutorialStore.getState().clearUserSession(clearedUserId)
+  void import('./lib/e2ee/KeyManager')
+    .then(({ keyManager }) => keyManager.resetSession())
+    .catch(() => undefined)
+  void import('./services/realtime/realtime')
+    .then(({ disconnectRealtimeSocket }) => disconnectRealtimeSocket())
+    .catch(() => undefined)
 }
-
-function isLoaderDisabledRoute(pathname: string, hash = '') {
-  const legacyHash = hash.replace(/^#\/?/, '').trim()
-
-  return (
-    isChatRoute(pathname) ||
-    pathname === '/contacts' ||
-    pathname === '/notifications' ||
-    legacyHash === 'chat' ||
-    legacyHash === 'contacts' ||
-    legacyHash === 'notifications'
-  )
-}
-
-function shouldShowRouteTransitionLoader(
-  previousPathname: string,
-  currentPathname: string,
-  currentHash = window.location.hash,
-) {
-  if (isLoaderDisabledRoute(previousPathname) || isLoaderDisabledRoute(currentPathname, currentHash)) {
-    return false
-  }
-
-  return false
-}
-
-function useRouteTransitionLoading() {
-  const [isLoading, setIsLoading] = useState(false)
-  const timerRef = useRef<number | null>(null)
-
-
-  useEffect(() => {
-    type RouteTransitionDetail = { previousPathname: string }
-    type HistoryStateArgs = [data: unknown, unused: string, url?: string | URL | null]
-    const originalPushState = window.history.pushState
-    const originalReplaceState = window.history.replaceState
-
-    window.history.pushState = function pushState(...args: HistoryStateArgs) {
-      const previousHref = window.location.href
-      const previousPathname = window.location.pathname
-      const result = originalPushState.apply(window.history, args)
-
-      if (window.location.href !== previousHref) {
-        window.dispatchEvent(
-          new CustomEvent<RouteTransitionDetail>(ROUTE_TRANSITION_EVENT, {
-            detail: { previousPathname },
-          }),
-        )
-      }
-
-      return result
-    } as History['pushState']
-
-    window.history.replaceState = function replaceState(...args: HistoryStateArgs) {
-      const previousHref = window.location.href
-      const previousPathname = window.location.pathname
-      const result = originalReplaceState.apply(window.history, args)
-
-      if (window.location.href !== previousHref) {
-        window.dispatchEvent(
-          new CustomEvent<RouteTransitionDetail>(ROUTE_TRANSITION_EVENT, {
-            detail: { previousPathname },
-          }),
-        )
-      }
-
-      return result
-    } as History['replaceState']
-
-    function startLoading(event: Event) {
-      const previousPathname =
-        event instanceof CustomEvent
-          ? (event as CustomEvent<RouteTransitionDetail>).detail.previousPathname
-          : window.location.pathname
-
-      if (!shouldShowRouteTransitionLoader(previousPathname, window.location.pathname)) {
-        if (timerRef.current) {
-          window.clearTimeout(timerRef.current)
-          timerRef.current = null
-        }
-
-        setIsLoading(false)
-        return
-      }
-
-      if (timerRef.current) {
-        window.clearTimeout(timerRef.current)
-      }
-
-      setIsLoading(true)
-      timerRef.current = window.setTimeout(() => {
-        setIsLoading(false)
-        timerRef.current = null
-      }, ROUTE_TRANSITION_DURATION)
-    }
-
-    window.addEventListener(ROUTE_TRANSITION_EVENT, startLoading)
-    window.addEventListener('popstate', startLoading)
-    window.addEventListener('hashchange', startLoading)
-
-    return () => {
-      if (timerRef.current) {
-        window.clearTimeout(timerRef.current)
-      }
-
-      window.history.pushState = originalPushState
-      window.history.replaceState = originalReplaceState
-      window.removeEventListener(ROUTE_TRANSITION_EVENT, startLoading)
-      window.removeEventListener('popstate', startLoading)
-      window.removeEventListener('hashchange', startLoading)
-    }
-  }, [])
-
-  return isLoading
-}
-
-function RouteTransitionLoader({ isVisible }: { isVisible: boolean }) {
-  const { t } = useTranslation('app')
-
-  return (
-    <div
-      aria-hidden={!isVisible}
-      aria-live="polite"
-      className={isVisible ? 'route-loader is-visible' : 'route-loader'}
-      role="status"
-    >
-      <div className="route-loader-panel">
-        <div className="route-loader-mark">
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="route-loader-copy">
-          <strong>{t('loadingTitle')}</strong>
-          <span>{t('loadingSubtitle')}</span>
-        </div>
-      </div>
-      <div className="route-loader-bar" />
-    </div>
-  )
-}
-
-import { toast } from 'sonner'
-import { useTranslation } from 'react-i18next'
 
 export function App() {
   const { t } = useTranslation('app')
   const storedAuthSession = getStoredAuthSession()
-  const isRouteTransitioning = useRouteTransitionLoading()
-  const isRouteLoaderDisabled = isLoaderDisabledRoute(window.location.pathname, window.location.hash)
   const [authScreen, setAuthScreen] = useState<AuthScreen>(getInitialAuthScreen)
   const [isRouteKnown, setIsRouteKnown] = useState(getInitialRouteKnown)
   const [, setRouteKey] = useState(() => `${window.location.pathname}${window.location.hash}`)
@@ -256,16 +118,22 @@ export function App() {
   const [maintenanceMessage, setMaintenanceMessage] = useState<string>('')
 
   useEffect(() => {
+    let cancelled = false
+
     fetchPublicSystemStatus()
       .then((res) => {
-        if (res?.settings) {
+        if (!cancelled && res?.settings) {
           setSystemStatus(res.settings)
         }
       })
       .catch(() => undefined)
 
     fetchAuthConfig()
-      .then((cfg) => setAuthConfig(cfg))
+      .then((cfg) => {
+        if (!cancelled) {
+          setAuthConfig(cfg)
+        }
+      })
       .catch(() => undefined)
 
     const offMaintenance = onMaintenanceMode((detail) => {
@@ -303,6 +171,7 @@ export function App() {
     window.addEventListener('auth:role-updated', handleRoleUpdatedEvent)
 
     return () => {
+      cancelled = true
       offMaintenance()
       window.removeEventListener('system:settings-updated', handleSystemSettingsEvent)
       window.removeEventListener('auth:role-updated', handleRoleUpdatedEvent)
@@ -376,10 +245,7 @@ export function App() {
 
   useEffect(() => {
     return onSessionExpired(() => {
-      stopActiveTour()
-      useTutorialStore.getState().clearUserSession()
-      keyManager.resetSession()
-      disconnectRealtimeSocket()
+      resetClientSessionResources()
       void clearAllUserCaches({ preservePendingQueue: true })
       window.history.replaceState(null, '', toAuthPath('login'))
       setIsRouteKnown(true)
@@ -465,10 +331,7 @@ export function App() {
     await unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     await logout().catch(() => undefined)
     setPausedUnrememberedSession(null)
-    stopActiveTour()
-    useTutorialStore.getState().clearUserSession()
-    keyManager.resetSession()
-    disconnectRealtimeSocket()
+    resetClientSessionResources()
     await clearStoredAuthSession()
     void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
     window.history.replaceState(null, '', toAuthPath('login'))
@@ -485,10 +348,7 @@ export function App() {
       invalidateSavedAccountToken(currentUser.id)
     }
     setPausedUnrememberedSession(null)
-    stopActiveTour()
-    useTutorialStore.getState().clearUserSession()
-    keyManager.resetSession()
-    disconnectRealtimeSocket()
+    resetClientSessionResources()
     void clearStoredAuthSession()
     void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
     window.history.replaceState(null, '', toAuthPath('login'))
@@ -506,10 +366,7 @@ export function App() {
       invalidateSavedAccountToken(deletedUserId)
     }
     setPausedUnrememberedSession(null)
-    stopActiveTour()
-    useTutorialStore.getState().clearUserSession(deletedUserId)
-    keyManager.resetSession()
-    disconnectRealtimeSocket()
+    resetClientSessionResources(deletedUserId)
     void clearStoredAuthSession()
     void clearAllUserCaches({ clearE2eeForUserId: deletedUserId, clearPendingForUserId: deletedUserId })
     window.history.replaceState(null, '', toAuthPath('login'))
@@ -526,10 +383,7 @@ export function App() {
       invalidateSavedAccountToken(currentUser.id)
     }
     setPausedUnrememberedSession(null)
-    stopActiveTour()
-    useTutorialStore.getState().clearUserSession()
-    keyManager.resetSession()
-    disconnectRealtimeSocket()
+    resetClientSessionResources()
     void clearStoredAuthSession()
     void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
     window.history.replaceState(null, '', toAuthPath('login'))
@@ -604,10 +458,7 @@ export function App() {
     }
     setPausedUnrememberedSession(null)
 
-    stopActiveTour()
-    useTutorialStore.getState().clearUserSession()
-    keyManager.resetSession()
-    disconnectRealtimeSocket()
+    resetClientSessionResources()
     await clearAllUserCaches({ preservePendingQueue: true })
     updateStoredAuthUser(verifiedUser)
     setCurrentUser(verifiedUser)
@@ -631,10 +482,7 @@ export function App() {
     } else {
       setPausedUnrememberedSession(null)
     }
-    stopActiveTour()
-    useTutorialStore.getState().clearUserSession()
-    keyManager.resetSession()
-    disconnectRealtimeSocket()
+    resetClientSessionResources()
     await clearStoredAuthSession()
     void clearAllUserCaches({ preservePendingQueue: true })
     setIsAuthenticated(false)
@@ -1016,12 +864,5 @@ export function App() {
     )
   })()
 
-  return (
-    <>
-      <Suspense fallback={<GlobalLoader />}>
-        {content}
-      </Suspense>
-      {isRouteLoaderDisabled ? null : <RouteTransitionLoader isVisible={isRouteTransitioning} />}
-    </>
-  )
+  return <Suspense fallback={<GlobalLoader />}>{content}</Suspense>
 }

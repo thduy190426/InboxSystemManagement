@@ -842,6 +842,8 @@ export function SettingsPage(props: SettingsPageProps) {
                           <img
                             src={account.user.avatarUrl}
                             alt=""
+                            decoding="async"
+                            loading="lazy"
                             style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
                           />
                         ) : (

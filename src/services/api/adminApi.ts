@@ -173,7 +173,7 @@ export type DeleteAdminUserResponse = {
   deletedUserId: string
 }
 
-export async function fetchAdminStats(timeFilter?: string) {
+export async function fetchAdminStats(timeFilter?: string, options?: { signal?: AbortSignal }) {
   const query = new URLSearchParams()
   if (timeFilter) {
     query.set('timeFilter', timeFilter)
@@ -181,14 +181,14 @@ export async function fetchAdminStats(timeFilter?: string) {
   const queryString = query.toString() ? '?' + query.toString() : ''
   const response = await requestJson<{ stats: AdminStats }>(
     '/admin/stats' + queryString,
-    {},
+    { signal: options?.signal },
     i18n.t('api.error', { defaultValue: 'Không thể tải thống kê quản trị!' }),
   )
 
   return response.stats
 }
 
-export function fetchAdminUsers(params: FetchAdminUsersParams = {}) {
+export function fetchAdminUsers(params: FetchAdminUsersParams = {}, options?: { signal?: AbortSignal }) {
   const query = new URLSearchParams()
 
   if (params.page) {
@@ -227,7 +227,7 @@ export function fetchAdminUsers(params: FetchAdminUsersParams = {}) {
 
   return requestJson<FetchAdminUsersResponse>(
     `/admin/users${suffix}`,
-    {},
+    { signal: options?.signal },
     i18n.t('api.error', { defaultValue: 'Không thể tải danh sách người dùng!' }),
   )
 }

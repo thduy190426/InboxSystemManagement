@@ -1,11 +1,19 @@
 import { USER_ROLES, USER_STATUSES, USER_GENDERS, type UserGenderFilter, formatNumber, getErrorMessage, getStatusLabel, getGenderLabel } from './admin/AdminUtils';
 import { AdminUsersTab, type UserSortField } from './admin/AdminUsersTab';
-import { TrendLineChart, DistributionChart, getTimeSubtitle } from './admin/AdminCharts';
-import { AdminUserDrawer } from './admin/AdminUserDrawer';
-import { AdminAuditLogsTab } from './admin/AdminAuditLogsTab';
-import { AdminReportsSection } from './admin/AdminReportsSection';
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ModerationPanel } from '../panels/ModerationPanel'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+
+const TrendLineChart = lazy(() => import('./admin/AdminCharts').then((m) => ({ default: m.TrendLineChart })))
+const DistributionChart = lazy(() => import('./admin/AdminCharts').then((m) => ({ default: m.DistributionChart })))
+const AdminUserDrawer = lazy(() => import('./admin/AdminUserDrawer').then((m) => ({ default: m.AdminUserDrawer })))
+const AdminAuditLogsTab = lazy(() => import('./admin/AdminAuditLogsTab').then((m) => ({ default: m.AdminAuditLogsTab })))
+const AdminReportsSection = lazy(() => import('./admin/AdminReportsSection').then((m) => ({ default: m.AdminReportsSection })))
+const ModerationPanel = lazy(() => import('../panels/ModerationPanel').then((m) => ({ default: m.ModerationPanel })))
+
+function getTimeSubtitle(timeFilter: string, t: any) {
+  if (timeFilter === '7days') return t('last7DaysLabel', { defaultValue: '7 ngày gần nhất' })
+  if (timeFilter === '30days') return t('last30DaysLabel', { defaultValue: '30 ngày gần nhất' })
+  return t('allTimeLabel', { defaultValue: '90 ngày gần nhất' })
+}
 import {
 
   AlertCircle,
@@ -395,6 +403,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || confirmDialog) return
       if (event.key !== 'Escape') return
       if (createUser && !isCreatingUser) {
         setCreateUser(null)
@@ -406,7 +415,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [createUser, editUser, isCreatingUser, isEditExiting, isSavingUser])
+  }, [confirmDialog, createUser, editUser, isCreatingUser, isEditExiting, isSavingUser])
 
   useEffect(() => {
     if (!hasMountedSearchEffectRef.current) {
@@ -444,18 +453,20 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   }, [debouncedSearch, genderFilter, page, roleFilter, statusFilter])
 
   useEffect(() => {
+    const controller = new AbortController()
     let isMounted = true
 
     async function loadStats() {
       setIsStatsLoading(true)
 
       try {
-        const nextStats = await fetchAdminStats(timeFilter)
+        const nextStats = await fetchAdminStats(timeFilter, { signal: controller.signal })
 
-        if (isMounted) {
+        if (isMounted && !controller.signal.aborted) {
           setStats(nextStats)
         }
       } catch (error) {
+        if (controller.signal.aborted) return
         const message = getErrorMessage(error, t('statsLoadErr'))
 
         if (isMounted) {
@@ -463,7 +474,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           pushErrorToastDeduped(message)
         }
       } finally {
-        if (isMounted) {
+        if (isMounted && !controller.signal.aborted) {
           setIsStatsLoading(false)
         }
       }
@@ -473,33 +484,40 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
     return () => {
       isMounted = false
+      controller.abort()
     }
   }, [pushToast, timeFilter])
 
   useEffect(() => {
+    if (activeTab !== 'users') return
+    const controller = new AbortController()
     let isMounted = true
 
     async function loadUsers() {
       setIsUsersLoading(true)
 
       try {
-        const response = await fetchAdminUsers({
-          page,
-          limit: USER_PAGE_SIZE,
-          search: debouncedSearch,
-          role: roleFilter,
-          status: statusFilter,
-          gender: genderFilter,
-          sortBy,
-          sortDir,
-        })
+        const response = await fetchAdminUsers(
+          {
+            page,
+            limit: USER_PAGE_SIZE,
+            search: debouncedSearch,
+            role: roleFilter,
+            status: statusFilter,
+            gender: genderFilter,
+            sortBy,
+            sortDir,
+          },
+          { signal: controller.signal },
+        )
 
-        if (isMounted) {
+        if (isMounted && !controller.signal.aborted) {
           setUsers(response.users)
           setPagination(response.pagination)
           setPageError(null)
         }
       } catch (error) {
+        if (controller.signal.aborted) return
         const message = getErrorMessage(error, t('usersLoadErr'))
 
         if (isMounted) {
@@ -508,7 +526,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           pushErrorToastDeduped(message)
         }
       } finally {
-        if (isMounted) {
+        if (isMounted && !controller.signal.aborted) {
           setIsUsersLoading(false)
         }
       }
@@ -518,8 +536,9 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
     return () => {
       isMounted = false
+      controller.abort()
     }
-  }, [debouncedSearch, genderFilter, page, pushToast, roleFilter, sortBy, sortDir, statusFilter])
+  }, [activeTab, debouncedSearch, genderFilter, page, pushToast, roleFilter, sortBy, sortDir, statusFilter])
 
   async function refreshStats() {
     try {
@@ -1042,74 +1061,76 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             </div>
           </div>
 
-          <div className="admin-chart-grid">
-            <section className="admin-chart-panel admin-chart-panel-wide">
-              <div className="admin-chart-header">
-                <div>
-                  <h2>
-                    <BarChart3 size={18} />
-                    {t('newUsersLabel')}
-                  </h2>
-                  <p>{getTimeSubtitle(timeFilter, t)}</p>
+          <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+            <div className="admin-chart-grid">
+              <section className="admin-chart-panel admin-chart-panel-wide">
+                <div className="admin-chart-header">
+                  <div>
+                    <h2>
+                      <BarChart3 size={18} />
+                      {t('newUsersLabel')}
+                    </h2>
+                    <p>{getTimeSubtitle(timeFilter, t)}</p>
+                  </div>
+                  <strong>{formatNumber(stats.userGrowth.reduce((sum, point) => sum + point.value, 0))}</strong>
                 </div>
-                <strong>{formatNumber(stats.userGrowth.reduce((sum, point) => sum + point.value, 0))}</strong>
-              </div>
-              <TrendLineChart t={t} data={stats.userGrowth} isLoading={isStatsLoading} tone="primary" />
-            </section>
+                <TrendLineChart t={t} data={stats.userGrowth} isLoading={isStatsLoading} tone="primary" />
+              </section>
 
-            <section className="admin-chart-panel admin-chart-panel-wide">
-              <div className="admin-chart-header">
-                <div>
-                  <h2>
-                    <MessageSquare size={18} />
-                    {t('messageVolumeLabel')}
-                  </h2>
-                  <p>{getTimeSubtitle(timeFilter, t)}</p>
+              <section className="admin-chart-panel admin-chart-panel-wide">
+                <div className="admin-chart-header">
+                  <div>
+                    <h2>
+                      <MessageSquare size={18} />
+                      {t('messageVolumeLabel')}
+                    </h2>
+                    <p>{getTimeSubtitle(timeFilter, t)}</p>
+                  </div>
+                  <strong>{formatNumber(stats.messageVolume.reduce((sum, point) => sum + point.value, 0))}</strong>
                 </div>
-                <strong>{formatNumber(stats.messageVolume.reduce((sum, point) => sum + point.value, 0))}</strong>
-              </div>
-              <TrendLineChart t={t} data={stats.messageVolume} isLoading={isStatsLoading} tone="blue" />
-            </section>
+                <TrendLineChart t={t} data={stats.messageVolume} isLoading={isStatsLoading} tone="blue" />
+              </section>
 
-            <section className="admin-chart-panel">
-              <div className="admin-chart-header">
-                <div>
-                  <h2>
-                    <PieChart size={18} />
-                    {t('roleDistributionTitle')}
-                  </h2>
-                  <p>{t('userDistributionLabel')}</p>
+              <section className="admin-chart-panel">
+                <div className="admin-chart-header">
+                  <div>
+                    <h2>
+                      <PieChart size={18} />
+                      {t('roleDistributionTitle')}
+                    </h2>
+                    <p>{t('userDistributionLabel')}</p>
+                  </div>
                 </div>
-              </div>
-              <DistributionChart t={t} data={stats.roleDistribution} isLoading={isStatsLoading} tone="primary" />
-            </section>
+                <DistributionChart t={t} data={stats.roleDistribution} isLoading={isStatsLoading} tone="primary" />
+              </section>
 
-            <section className="admin-chart-panel">
-              <div className="admin-chart-header">
-                <div>
-                  <h2>
-                    <AlertCircle size={18} />
-                    {t('reportStatusTitle')}
-                  </h2>
-                  <p>{t('allReportsLabel')}</p>
+              <section className="admin-chart-panel">
+                <div className="admin-chart-header">
+                  <div>
+                    <h2>
+                      <AlertCircle size={18} />
+                      {t('reportStatusTitle')}
+                    </h2>
+                    <p>{t('allReportsLabel')}</p>
+                  </div>
                 </div>
-              </div>
-              <DistributionChart t={t} data={stats.reportStatusDistribution} isLoading={isStatsLoading} tone="orange" />
-            </section>
+                <DistributionChart t={t} data={stats.reportStatusDistribution} isLoading={isStatsLoading} tone="orange" />
+              </section>
 
-            <section className="admin-chart-panel">
-              <div className="admin-chart-header">
-                <div>
-                  <h2>
-                    <Users size={18} />
-                    {t('conversationTypesTitle')}
-                  </h2>
-                  <p>{t('conversationTypesLabel')}</p>
+              <section className="admin-chart-panel">
+                <div className="admin-chart-header">
+                  <div>
+                    <h2>
+                      <Users size={18} />
+                      {t('conversationTypesTitle')}
+                    </h2>
+                    <p>{t('conversationTypesLabel')}</p>
+                  </div>
                 </div>
-              </div>
-              <DistributionChart t={t} data={stats.conversationDistribution} isLoading={isStatsLoading} tone="blue" />
-            </section>
-          </div>
+                <DistributionChart t={t} data={stats.conversationDistribution} isLoading={isStatsLoading} tone="blue" />
+              </section>
+            </div>
+          </Suspense>
         </div>
       )}
 
@@ -1173,33 +1194,39 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
       {/* Tab 3: Moderation & Message/User Reports */}
       {activeTab === 'moderation' && (
-        <div className="admin-tab-pane admin-tab-moderation">
-          <ModerationPanel pushToast={pushToast} />
+        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+          <div className="admin-tab-pane admin-tab-moderation">
+            <ModerationPanel pushToast={pushToast} />
 
-          <AdminReportsSection
-            reportStatus={reportStatus}
-            onChangeReportStatus={setReportStatus}
-            pendingMessageReports={stats.pendingMessageReports}
-            pendingUserReports={stats.pendingUserReports}
-            currentUserId={currentUser?.id}
-            onStatsRefresh={() => void refreshStats()}
-            onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
-            onUserLocked={() => void refreshUsers(false)}
-            pushToast={pushToast}
-          />
-        </div>
+            <AdminReportsSection
+              reportStatus={reportStatus}
+              onChangeReportStatus={setReportStatus}
+              pendingMessageReports={stats.pendingMessageReports}
+              pendingUserReports={stats.pendingUserReports}
+              currentUserId={currentUser?.id}
+              onStatsRefresh={() => void refreshStats()}
+              onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
+              onUserLocked={() => void refreshUsers(false)}
+              pushToast={pushToast}
+            />
+          </div>
+        </Suspense>
       )}
 
       {/* Tab 4: Audit Logs & Settings */}
       {activeTab === 'audit' && (
-        <div className="admin-tab-pane admin-tab-audit">
-          <AdminAuditLogsTab pushToast={pushToast} />
-        </div>
+        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+          <div className="admin-tab-pane admin-tab-audit">
+            <AdminAuditLogsTab pushToast={pushToast} />
+          </div>
+        </Suspense>
       )}
 
       {/* User Detail Drawer */}
-      <AdminUserDrawer
-        isOpen={isDrawerOpen}
+      {isDrawerOpen && (
+        <Suspense fallback={null}>
+          <AdminUserDrawer
+            isOpen={isDrawerOpen}
         user={selectedDetailUser}
         currentUserId={currentUser?.id}
         currentUserRole={currentUser?.role}
@@ -1217,10 +1244,12 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         onDeleteUser={(u) => {
           openDeleteDialog(u)
         }}
-        onSessionsRevoked={() => void refreshUsers(false)}
-        pushToast={pushToast}
-        isLockBusy={busyLockUserId === selectedDetailUser?.id}
-      />
+            onSessionsRevoked={() => void refreshUsers(false)}
+            pushToast={pushToast}
+            isLockBusy={busyLockUserId === selectedDetailUser?.id}
+          />
+        </Suspense>
+      )}
 
 
       {createUser ? (

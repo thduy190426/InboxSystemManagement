@@ -248,6 +248,8 @@ export function LoginPage({
                         src={account.user.avatarUrl}
                         alt=""
                         className="recent-account-avatar"
+                        decoding="async"
+                        loading="lazy"
                       />
                     ) : (
                       <div className="recent-account-avatar-fallback">
@@ -393,6 +395,7 @@ export function LoginPage({
                   <img
                     src={selectedAccount.user.avatarUrl}
                     alt=""
+                    decoding="async"
                     style={{ width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover' }}
                   />
                 ) : (
