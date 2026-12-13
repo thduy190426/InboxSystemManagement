@@ -85,7 +85,25 @@ async function capture(rawConnection, database, mediaRoot) {
 
 function compareManifests(source, restored) {
   if (source.format !== 1) throw new Error('Unsupported backup manifest')
-  if (JSON.stringify(source.database) !== JSON.stringify(restored.database)) throw new Error('Restored schema/row counts/content checksums differ')
+  if (JSON.stringify(source.database) !== JSON.stringify(restored.database)) {
+    const reasons = []
+    if (source.database.schemaHash !== restored.database.schemaHash) reasons.push('schemaHash')
+    if (source.database.foreignKeysValidated !== restored.database.foreignKeysValidated) {
+      reasons.push(`fk:${source.database.foreignKeysValidated}->${restored.database.foreignKeysValidated}`)
+    }
+    const restoredMap = new Map(restored.database.tables.map((item) => [item.table, item]))
+    const changed = source.database.tables
+      .filter((item) => {
+        const other = restoredMap.get(item.table)
+        return !other || other.rows !== item.rows || other.sha256 !== item.sha256
+      })
+      .map((item) => {
+        const other = restoredMap.get(item.table)
+        return !other ? `${item.table}:missing` : `${item.table}:rows(${item.rows}->${other.rows}):hash(${item.sha256 === other.sha256 ? 'ok' : 'diff'})`
+      })
+    if (changed.length) reasons.push(`tables=[${changed.slice(0, 5).join(',')}]`)
+    throw new Error(`Restored schema/row counts/content checksums differ (${reasons.join('; ')})`)
+  }
   if (JSON.stringify(source.media) !== JSON.stringify(restored.media)) throw new Error('Restored media paths/sizes/checksums differ')
   return { schema: 'match', rows: 'match', media: 'match' }
 }
