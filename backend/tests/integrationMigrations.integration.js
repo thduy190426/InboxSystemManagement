@@ -26,7 +26,7 @@ async function runClient(binary, args, env, input, output) {
   child.stderr.resume()
   const exit = new Promise((resolve, reject) => {
     child.once('error', reject)
-    child.once('close', (code) => code === 0 ? resolve() : reject(new Error('Database backup/restore client failed; private stderr suppressed')))
+    child.once('close', (code) => code === 0 ? resolve() : reject(new Error(`Database backup/restore client (${path.basename(binary)}) exited with code ${code}; private stderr suppressed`)))
   })
   const transfers = []
   if (input) transfers.push(pipeline(fs.createReadStream(input), child.stdin))
@@ -134,6 +134,14 @@ test('MySQL disposable fresh/legacy/replay/drift/concurrency/checkpoint/least-pr
       assert.deepEqual(compareManifests(sourceManifest, restored), { schema: 'match', rows: 'match', media: 'match' })
       await fsp.writeFile(path.join(artifactRoot, 'restore-evidence.json'), JSON.stringify({ source: names.fresh, target: restore, syntheticOnly: true, result: 'match', drillDurationMs: Math.round(performance.now() - started), measuredRpo: 'zero committed synthetic writes lost; source quiesced', tableCounts: restored.database.tables.map(({ table, rows }) => ({ table, rows })), mediaFiles: restored.media.length }, null, 2), { flag: 'wx' })
     })
+  } catch (error) {
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'ERR'
+      const causeMsg = error && typeof error === 'object' && 'cause' in error && error.cause && typeof error.cause === 'object' && 'message' in error.cause ? ` (cause: ${String(error.cause.message)})` : ''
+      const message = `${error instanceof Error ? error.message : String(error)}${causeMsg}`.replace(/[\r\n]+/g, ' ').slice(0, 300)
+      console.log(`::error::MySQL integration gate failed [${code}]: ${message}`)
+    }
+    throw error
   } finally {
     await Promise.all(connections.map((connection) => connection.end()))
     await admin.end()
