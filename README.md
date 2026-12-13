@@ -15,12 +15,12 @@
 
 ## Core Highlights
 
-- **Realtime Chat & Actor-Aware Group Governance:** Live messaging, receipts, typing indicators, polls, reactions, group roles (`Owner` > `Admin` > `Deputy` > `Member`), group system notices attributed with the performing actor, isolated per-message audio players, and full workspace **Chat Theme Color** (`--chat-theme-color`) synchronization.
-- **End-to-End Encryption (Secret Chat):** Signal-style Double Ratchet sessions serialized via per-session async locks (`withSessionLock`), persistent LRU plaintext cache, 60-digit Safety Numbers, and automated one-time prekey replenishment.
-- **WebRTC Calls & 24h Stories / Notes:** Floating P2P audio/video call overlay with screen sharing, camera/mic device permission enforcement, GPU-composited Story viewer, Web Worker image compression, instant author deletion, and 24h Messenger-style Notes.
-- **Profiles, Contacts & Social Timeline:** Concise `/profile/:slug` routes, multipart post creation & editing, bookmark saves (`profile_post_saves`) with a Saved Posts tab, deep-link sharing (`?post=`), personal User QR codes, mutual-friend previews, and non-friend admin visibility controls.
-- **PWA, Offline Sync & Performance Optimization:** Route/panel/modal code splitting (`React.lazy`), `AbortController` request guards, `react-virtuoso` virtualization, Workbox/Web Locks offline message queue, hardened VAPID web push, MySQL composite indexes, and CSS rendering optimizations (`content-visibility: auto`, scoped `will-change`).
-- **Administration, Testing & i18n:** English/Vietnamese `i18next` resources, Recharts analytics, dynamic banned-word/attachment moderation, audit logs, and automated `node --test` suites for frontend (`tests/`) and backend (`backend/tests/`).
+- **Realtime Chat, Inline Notices & Visual Polls:** Live messaging, receipts, typing indicators, semantic actor-aware system event pills (grouped before `react-virtuoso` to prevent zero-height rows), interactive polls with SVG donut/bar charts and multi-perspective voter filters, group roles (`Owner` > `Admin` > `Deputy` > `Member`), left-edge drag-to-close `DetailPanel`, and workspace-wide **Chat Theme Color** (`--chat-theme-color`) synchronization.
+- **End-to-End Encryption & Local Encrypted Vault:** Signal-style Double Ratchet sessions serialized via per-session async locks (`withSessionLock`), encrypted local vault (`VaultPanel` with Secret-Chat-only hide/collapse controls), persistent secret outbox/storage (`secretOutbox.ts`, `secretPersistence.ts`), 60-digit Safety Numbers, and automated one-time prekey replenishment.
+- **WebRTC Calls, 24h Stories, Real Music & Notes:** Floating P2P audio/video call overlay with screen sharing, camera/mic permission enforcement, GPU-composited Story viewer, live music catalog search (`/api/music/*`), interactive **audio segment trimmer** (`StoryMusicTrimmer`), instant author deletion, and 24h Messenger-style Notes.
+- **Profiles, Protected Media & Social Timeline:** Concise `/profile/:slug` routes, multipart post creation & editing, bookmark saves (`profile_post_saves`), authenticated private timeline media delivery (`TimelineProtectedMedia`), in-app **Share Post Modal** (copy link + send to conversations), personal User QR codes, mutual-friend previews, and non-friend admin visibility controls.
+- **Schema Migrations, Hardened CI & Offline PWA:** Explicit MySQL migration runner & schema readiness gate (`database/migrations/`, `backup-restore.js`), route-based SEO metadata + `robots.txt`, Workbox/Web Locks offline queue, hardened VAPID web push privacy, and 3-job GitHub Actions CI (`Frontend`, `Backend`, `Isolated MySQL Migration & Restore`).
+- **Administration, Testing & i18n:** English/Vietnamese `i18next` resources, Recharts analytics, dynamic banned-word/attachment moderation, audit logs, and automated `node --test` suites for i18n parity, frontend (`tests/`), and backend (`backend/tests/`).
 
 ---
 
@@ -45,19 +45,19 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 - Public `/join/:token` invite preview, bilingual `/help` ticket center (`/api/support/tickets`), `/terms`, `/privacy`, and standardized error views (`/404`, `/403`, `/500`, maintenance, offline fallback).
 
 ### Realtime Chat & Group Controls
-- Virtualized thread (`react-virtuoso`) with older-message pagination, scroll-to-first & scroll-to-latest controls, unread separator, reconnect resync banner, and unified focus styling.
-- **Isolated Media & Composer:** [`AudioAttachmentPlayer`](src/components/panels/AudioAttachmentPlayer.tsx) isolates per-message playback/seek/`1x–2x` speed; composer supports drag-and-drop/`Ctrl+V` uploads, image cropping (`1:1`, `4:3`, `16:9`), SSRF-hardened `/api/link-preview`, Jumbo Emoji, `@all`/`@mention`, multi-select forward/delete, and interactive polls.
-- **Group Governance & Theme Sync:** `Owner` > `Admin` > `Deputy` > `Member` hierarchy, join-approval & admin-only switches, video-only group calls, localized [`systemMessageFormatters.ts`](src/utils/systemMessageFormatters.ts) appending the performing actor's name in thread & inbox previews (`lastMessageSenderName`), and full `--chat-theme-color` sync across all panels including Detail Panel group actions.
-- **Secret Chat & Offline Queue:** Serialized `E2EEEngine` Double Ratchet operations, LRU plaintext cache (`e2eePlaintextCache`), Web Locks offline queue synchronization, and `client_message_id` idempotent deduplication.
+- Virtualized thread (`react-virtuoso`) with older-message pagination, pre-render system message grouping (`messageGrouping.ts`), scroll-to-first & scroll-to-latest controls, unread separator, reconnect resync banner, unified single-ring focus styling, and drag-from-left-edge-to-close `DetailPanel` (`detailPanelDrag.ts`).
+- **Isolated Media, Polls & Composer:** [`AudioAttachmentPlayer`](src/components/panels/AudioAttachmentPlayer.tsx) isolates per-message playback/seek/`1x–2x` speed; composer supports drag-and-drop/`Ctrl+V` uploads, image cropping (`1:1`, `4:3`, `16:9`), SSRF-hardened `/api/link-preview`, Jumbo Emoji, `@all`/`@mention`, multi-select forward/delete, and interactive [`PollMessage`](src/components/panels/PollMessage.tsx) with SVG Donut/bar charts and voter/unvoted perspectives.
+- **Group Governance & Theme Sync:** `Owner` > `Admin` > `Deputy` > `Member` hierarchy, join-approval & admin-only switches, video-only group calls, localized [`systemMessageFormatters.ts`](src/utils/systemMessageFormatters.ts) with semantic icons/tones and actor attribution in thread & inbox previews, and full `--chat-theme-color` sync across all panels.
+- **Secret Chat, Vault & Offline Queue:** Serialized `E2EEEngine` Double Ratchet operations, local encrypted `VaultPanel` (collapsible floating control scoped to Secret Chat), `secretOutbox.ts` / `secretPersistence.ts` persistence, LRU plaintext cache, Web Locks offline queue synchronization, and `client_message_id` idempotent deduplication.
 
 ### Voice/Video Calls, Stories & Messenger Notes
 - P2P WebRTC audio/video calling overlay with screen sharing, camera switching, live video-note recording preview, and clean unmount release for `MediaStream`, `MediaRecorder`, `RTCPeerConnection`, and `AudioContext`.
-- 24-hour Stories & Messenger Notes (`NoteCreatorModal`, `NoteViewerModal`, `/api/notes`) with filters, music/custom audio, stickers, polls/sliders/countdowns, GPU `scaleX` progress bars, archive & highlights, Web Worker compression, and instant deletion.
+- 24-hour Stories & Messenger Notes (`NoteCreatorModal`, `NoteViewerModal`, `/api/notes`) with filters, live music catalog search (`/api/music/*`), interactive **audio segment trimmer** (`StoryMusicTrimmer` + `audioTrimmer.ts`), stickers, polls/sliders/countdowns, GPU `scaleX` progress bars, archive & highlights, Web Worker compression, and instant deletion.
 
 ### Contacts, Profiles & Social Timeline
 - Directory tabs (**Friends**, **Requests**, **Sent**, **Suggestions**, **Blocked & Restricted**) with `useDeferredValue` live search, **User QR Code** modal (`qrcode` + `jsqr`), mutual friends modal (`/api/contacts/:userId/mutual-friends`), and `adminAccessPolicy.js` enforcement hiding non-friend privileged accounts.
 - Public `/profile/:slug` profiles with `URL.createObjectURL` 512x512 avatar cropper, persistent cover photos, validation-gated editing, and 8 granular `show_*` privacy settings.
-- Social Timeline (`profile_posts`): create, edit (with multipart media add/remove), delete, save/bookmark (`profile_post_saves` + Saved Posts tab), share (`?post=` deep link), reactions, and full comment CRUD with lazy-loaded `AboutTab`, `FriendsTab`, `FollowersTab`, and `PostMediaLightbox`.
+- Social Timeline (`profile_posts`): create, edit (with multipart media add/remove), delete, save/bookmark (`profile_post_saves` + Saved Posts tab), authenticated private media streaming (`TimelineProtectedMedia`), in-app **Share Post Modal** (`SharePostModal` — copy link with fallback + direct share to non-secret conversations), reactions, and full comment CRUD with lazy-loaded `AboutTab`, `FriendsTab`, `FollowersTab`, and `PostMediaLightbox`.
 
 ### Notifications, Settings & Administration
 - Paginated Notification Center (`All`, `Unread`, `Messages & Mentions`, `Friend Requests`) with `O(1)` actor mapping, cached `Intl.DateTimeFormat`, swipe-to-delete, DND/multi-tab deduplication, and VAPID push via `src/push-service-worker.js`.
@@ -80,35 +80,37 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 
 ```text
 InboxSystemManagement/
-├── .github/workflows/ci.yml        # Typecheck, build, i18n/frontend/backend tests
+├── .github/workflows/ci.yml        # Frontend, backend & isolated MySQL migration/restore CI
 ├── backend/
-│   ├── scripts/check-syntax.js     # Recursive JS/MJS syntax check
+│   ├── scripts/                    # check-syntax.js, migrations.js, migrations-lib.js, backup-restore.js
 │   ├── src/
 │   │   ├── config/                 # MySQL pool, uploads, Cloudinary
-│   │   ├── controllers/            # communications/, core/, system/
+│   │   ├── controllers/            # communications/, core/ (incl. music), system/
 │   │   ├── middleware/             # Auth, rate limits, logging, errors
 │   │   ├── realtime/               # Socket.IO & WebRTC signaling
 │   │   ├── routes/                 # API domain routers
-│   │   ├── services/               # Mail, web push, platform settings
-│   │   ├── utils/                  # Validation, groupRoles, adminAccessPolicy, mutualFriends
-│   │   ├── app.js & server.js      # Express app & MySQL bootstrap/indexes
-│   └── tests/                      # Backend unit test suites (node --test)
-├── database/schema.sql             # Base MySQL schema
-├── public/                         # _headers (CSP), _redirects, Favicon
+│   │   ├── services/               # Mail, push, musicSearch, schemaReadiness, timelineMediaDelivery
+│   │   ├── utils/                  # Validation, groupRoles, adminAccessPolicy, timelineMediaAccess
+│   │   ├── app.js & server.js      # Express app & MySQL readiness bootstrap
+│   └── tests/                      # Backend unit & MySQL integration test suites (node --test)
+├── database/
+│   ├── schema.sql                  # Base MySQL schema
+│   └── migrations/                 # Versioned SQL migrations, contract.json & README.md
+├── public/                         # _headers (CSP), _redirects, robots.txt, Favicon
 ├── src/
 │   ├── components/
-│   │   ├── auth/, layout/, media/, modals/, profile/, providers/, story/, ui/, views/
-│   │   └── panels/                 # Inbox, Chat, AudioAttachmentPlayer, Detail, Contacts, Notifications, modals/
+│   │   ├── auth/, layout/, media/, modals/, profile/, providers/, story/, ui/, vault/, views/
+│   │   └── panels/                 # Inbox, Chat, PollMessage, AudioAttachmentPlayer, Detail, Contacts, Notifications
 │   ├── features/                   # Guided tour steps
-│   ├── hooks/                      # chat/, views/, media/, tutorial/
-│   ├── lib/e2ee/                   # E2EEEngine, KeyManager, SignalProtocolStore, LRU cache
+│   ├── hooks/                      # chat/ (incl. vault), views/, media/, tutorial/, useMusicCatalogSearch
+│   ├── lib/e2ee/                   # E2EEEngine, KeyManager, SignalProtocolStore, vault*, secretOutbox/Persistence
 │   ├── locales/                    # en.json & vi.json
 │   ├── pages/                      # Auth, GroupJoinLandingPage, HelpSupportPage, legal, errors/
-│   ├── services/                   # api/, core/ (routing, IndexedDB, offline queue), realtime/, storage/
+│   ├── services/                   # api/ (incl. musicApi, timelineMediaClient), core/ (SEO, IndexedDB, queue), realtime/, storage/
 │   ├── stores/ & styles/           # Zustand stores, Story/Tour CSS
-│   ├── utils/                      # urlExtract, profileSlug, userQr, systemMessageFormatters, presence
+│   ├── utils/                      # audioTrimmer, detailPanelDrag, messageGrouping, pollAnalytics, postShare, systemMessageFormatters
 │   ├── App.tsx, main.tsx, style.css, types.ts & push-service-worker.js
-├── tests/                          # i18nParity, appRoutes, systemMessageFormatters, urlExtract, userQr
+├── tests/                          # i18n, routes, audioTrimmer, detailPanelDrag, messageGrouping, pollAnalytics, postShare, SEO, vault & push tests
 ├── docker-compose.yml & Dockerfile
 └── package.json
 ```
@@ -130,6 +132,10 @@ cp backend/.env.example backend/.env
 # Import initial schema (PowerShell: Get-Content database/schema.sql -Raw | mysql -u root -p inbox_system_management)
 mysql -u root -p inbox_system_management < database/schema.sql
 
+# Run schema migrations explicitly before starting in strict mode
+npm --prefix backend run db:plan
+npm --prefix backend run db:migrate
+
 npm install
 npm --prefix backend install
 
@@ -146,6 +152,8 @@ npm run typecheck
 npm --prefix backend run lint:syntax
 npm test
 npm run build
+# Optional: isolated MySQL migration/restore integration gate
+npm --prefix backend run test:integration
 ```
 
 ### Docker Compose
@@ -204,7 +212,7 @@ Launches MySQL, backend (`:4000`), and non-root Nginx frontend (`:8080`, proxyin
 | `/api/auth`, `/api/admin` | Login, OTP verification, OAuth, 2FA, session revocation, admin stats/users/reports/moderation/audit logs |
 | `/api/contacts`, `/api/users`, `/api/search` | Friends, suggestions, mutual friends, blocks, nicknames, profiles, avatar/cover uploads, timeline posts/saves/comments, unified search |
 | `/api/conversations`, `/api/e2ee`, `/api/link-preview` | Messaging, secret chats, group invites/join requests, role hierarchy, files, polls, Signal key bundles, SSRF-hardened previews |
-| `/api/stories`, `/api/notes`, `/api/notifications`, `/api/push` | 24h Stories, archives, highlights, Messenger Notes, Notification Center, VAPID Web Push subscriptions |
+| `/api/stories`, `/api/notes`, `/api/music`, `/api/notifications`, `/api/push` | 24h Stories, archives, highlights, Messenger Notes, music search & trimmed audio metadata, Notification Center, VAPID Web Push subscriptions |
 | **Socket.IO & WebRTC** | Presence, typing indicators, receipts, reactions, Story/Note/notification broadcasts, forced session logout, and P2P call signaling |
 
 ---
