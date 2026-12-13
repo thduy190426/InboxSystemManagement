@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import {
   closePoll,
   fetchConversations,
@@ -28,6 +29,7 @@ import {
   upsertQueuedMessage,
   removeQueuedMessage,
   isQueueItemFlushing,
+  markQueueItemFlushing,
   prependOlderMessages,
   mergeLatestMessages,
   MESSAGE_PAGE_LIMIT,
@@ -36,7 +38,13 @@ import {
 import type { AuthUser } from '../../services/api/authApi'
 import type { GifSearchResult } from '../../services/api/gifApi'
 import { emitTypingStop } from '../../services/realtime/realtime'
-import { saveE2eePlaintext } from '../../lib/e2ee/e2eePlaintextCache'
+import { vault } from '../../lib/e2ee/vault'
+import {
+  deliverSecretOutbox,
+  discardSecretOutbox,
+  getSecretOutboxEntry,
+  type SecretOutboxSnapshot,
+} from '../../lib/e2ee/secretOutbox'
 
 function getAttachmentPreview(message: Message | undefined, t: any) {
   const attachment = message?.attachments?.[0]
@@ -122,6 +130,8 @@ export function useChatMessageActions({
   setReplyingTo,
   setShouldAutoScrollToLatest,
 }: UseChatMessageActionsProps) {
+  const { i18n } = useTranslation('chatapp')
+
   function getErrorMessage(error: unknown, fallbackMessage: string) {
     return error instanceof Error ? error.message : fallbackMessage
   }
@@ -263,25 +273,73 @@ export function useChatMessageActions({
         reactions: [],
         attachments: [],
       }
+    const accountId = currentUser?.id
+    if (!accountId || currentUserIdRef.current !== accountId) return
+    const isSecret = activeConversation.type === 'secret'
+    let secretSnapshot: SecretOutboxSnapshot | undefined
+    let secretPrepared = false
+    const isCurrentOperation = () => {
+      if (currentUserIdRef.current !== accountId) return false
+      if (!isSecret) return true
+      if (!secretSnapshot) return false
+      try {
+        vault.assertSnapshot(secretSnapshot)
+        return true
+      } catch {
+        return false
+      }
+    }
+    const updateOperationMessages = (updater: (current: any) => any) => {
+      setMessagesByConversation((current: any) => isCurrentOperation() ? updater(current) : current)
+    }
     const queuedMessage: QueuedMessage = {
       conversationId: activeConversation.id,
       conversationType: activeConversation.type,
       message: temporaryMessage,
       parentMessageId,
-      userId: currentUserIdRef.current,
+      userId: accountId,
     }
 
     try {
+      if (isSecret) {
+        secretSnapshot = vault.snapshot()
+        if (secretSnapshot.accountId !== accountId) throw new Error('Vault account changed')
+      }
       setIsSending(true)
-      await upsertQueuedMessage(
-        {
-          ...queuedMessage,
-          message: { ...temporaryMessage, state: 'sending' },
-        },
-        { scheduleBackgroundSync: false },
-      )
+      if (isSecret) {
+        markQueueItemFlushing(temporaryMessage.id, true)
+        if (retryMessage) {
+          const pending = await getSecretOutboxEntry(vault, secretSnapshot!, temporaryMessage.id)
+          if (!pending || pending.conversationId !== activeConversation.id) {
+            throw new Error('Encrypted outbox record is missing')
+          }
+        } else {
+          let activeMembers = membersByConversation[activeConversation.id] || []
+          if (activeMembers.length === 0) {
+            activeMembers = await fetchConversationMembers(activeConversation.id)
+          }
+          vault.assertSnapshot(secretSnapshot!)
+          const remoteUser = activeMembers.find((member: any) => String(member.id ?? '') !== accountId)
+          if (!remoteUser?.userId) throw new Error('Secret conversation peer is missing')
+          const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
+          vault.assertSnapshot(secretSnapshot!)
+          await e2eeEngine.encryptMessage(remoteUser.userId, text, {
+            clientMessageId: temporaryMessage.id,
+            conversationId: activeConversation.id,
+            outbox: { ...queuedMessage, createdAt: temporaryMessage.createdAt },
+          })
+        }
+        vault.assertSnapshot(secretSnapshot!)
+        secretPrepared = true
+      } else {
+        await upsertQueuedMessage(
+          { ...queuedMessage, message: { ...temporaryMessage, state: 'sending' } },
+          { scheduleBackgroundSync: false },
+        )
+      }
+      if (!isCurrentOperation()) return
 
-      setMessagesByConversation((current: any) => ({
+      updateOperationMessages((current: any) => ({
         ...current,
         [activeConversation.id]: retryMessage
           ? (current[activeConversation.id] ?? []).map((message: Message) =>
@@ -294,12 +352,12 @@ export function useChatMessageActions({
       setShouldAutoScrollToLatest(true)
 
       setConversations((current: Conversation[] = []) =>
-        current.map((conversation) =>
+        isCurrentOperation() ? current.map((conversation) =>
           conversation.id === activeConversation.id
             ? {
               ...conversation,
               lastMessage:
-                activeConversation.type === 'secret'
+                isSecret
                   ? t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' })
                   : text,
               lastMessageByMe: true,
@@ -308,7 +366,7 @@ export function useChatMessageActions({
               lastTime: t('now'),
             }
             : conversation,
-        ),
+        ) : current,
       )
 
       if (clearDraft) {
@@ -316,52 +374,14 @@ export function useChatMessageActions({
       }
       setReplyingTo(null)
 
-      let sendText = text
-      let isE2ee = false
-      let e2eeType: number | undefined = undefined
-
-      if (activeConversation.type === 'secret') {
-        let activeMembers = membersByConversation[activeConversation.id] || []
-        if (activeMembers.length === 0) {
-          try {
-            activeMembers = await fetchConversationMembers(activeConversation.id)
-          } catch {
-            activeMembers = []
-          }
-        }
-        const remoteUser = activeMembers.find(
-          (m: any) => String(m.id ?? '') !== String(currentUser?.id ?? ''),
+      const createdMessage = isSecret
+        ? await deliverSecretOutbox(vault, secretSnapshot!, temporaryMessage.id, (entry) =>
+          sendMessage(entry.conversationId, entry.ciphertext, entry.parentMessageId, true, entry.type, entry.clientMessageId),
         )
-        const remoteNumericId = remoteUser?.userId
-        if (!remoteNumericId) {
-          throw new Error(
-            t('secretChatNoPeer', { defaultValue: 'Không tìm thấy khóa người nhận trong hội thoại bí mật!' }),
-          )
-        }
-        const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
-        const cipherResult = await e2eeEngine.encryptMessage(remoteNumericId, text)
-        if (!cipherResult?.body) {
-          throw new Error(
-            t('secretChatEncryptErr', { defaultValue: 'Không thể mã hóa tin nhắn đầu cuối!' }),
-          )
-        }
-        sendText = cipherResult.body
-        isE2ee = true
-        e2eeType = cipherResult.type
-      }
-
-      const createdMessage = await sendMessage(
-        activeConversation.id,
-        sendText,
-        parentMessageId,
-        isE2ee,
-        e2eeType,
-        temporaryMessage.id,
-      )
-      if (isE2ee && createdMessage?.id) {
-        await saveE2eePlaintext(currentUser?.id, createdMessage.id, text)
-      }
-      await removeQueuedMessage(temporaryMessage.id, currentUserIdRef.current)
+        : await sendMessage(activeConversation.id, text, parentMessageId, false, undefined, temporaryMessage.id)
+      if (!isCurrentOperation()) return
+      if (!isSecret) await removeQueuedMessage(temporaryMessage.id, accountId)
+      if (!isCurrentOperation()) return
       emitTypingStop(activeConversation.id)
       updateTypingStatus(activeConversation.id, false).catch(() => undefined)
       lastSentTypingRef.current = {
@@ -374,7 +394,7 @@ export function useChatMessageActions({
         typingStopTimerRef.current = null
       }
 
-      setMessagesByConversation((current: any) => ({
+      updateOperationMessages((current: any) => ({
         ...current,
         [activeConversation.id]: dedupeMessagesById(
           (current[activeConversation.id] ?? []).map((message: Message) =>
@@ -383,6 +403,29 @@ export function useChatMessageActions({
         ),
       }))
     } catch (error) {
+      if (isSecret) {
+        if (!secretSnapshot && currentUserIdRef.current === accountId) {
+          const isEnglish = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en')
+          pushToast(t('vaultUnlockRequired', {
+            defaultValue: isEnglish
+              ? 'Unlock your encrypted vault to send secret messages.'
+              : 'Mở khóa kho mã hóa để gửi tin nhắn bí mật.',
+          }), 'error')
+          return
+        }
+        if (!isCurrentOperation()) return
+        if (secretPrepared) {
+          setMessagesByConversation((current: any) => isCurrentOperation() ? ({
+            ...current,
+            [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
+              message.id === temporaryMessage.id ? { ...message, state: 'failed' } : message,
+            ),
+          }) : current)
+        }
+        pushToast(t(secretPrepared ? 'sendRetainedErr' : 'secretChatEncryptErr'), 'error')
+        return
+      }
+      if (!isCurrentOperation()) return
       const isPermanentError =
         error instanceof ApiRequestError &&
         error.status >= 400 &&
@@ -391,7 +434,7 @@ export function useChatMessageActions({
         error.status !== 408 &&
         error.status !== 429
 
-      setMessagesByConversation((current: any) => ({
+      updateOperationMessages((current: any) => ({
         ...current,
         [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
           message.id === temporaryMessage.id ? { ...message, state: 'failed' } : message,
@@ -399,7 +442,7 @@ export function useChatMessageActions({
       }))
 
       if (isPermanentError) {
-        await removeQueuedMessage(temporaryMessage.id, currentUserIdRef.current).catch(() => undefined)
+        await removeQueuedMessage(temporaryMessage.id, accountId).catch(() => undefined)
         pushToast(error.message || t('sendRetainedErr'), 'error')
       } else {
         await upsertQueuedMessage(
@@ -416,7 +459,8 @@ export function useChatMessageActions({
         )
       }
     } finally {
-      setIsSending(false)
+      if (isSecret) markQueueItemFlushing(temporaryMessage.id, false)
+      if (currentUserIdRef.current === accountId) setIsSending(false)
     }
   }
 
@@ -575,14 +619,35 @@ export function useChatMessageActions({
   }
 
   async function handleDiscardFailedMessage(messageId: string) {
-    if (!activeConversation) return
-    await removeQueuedMessage(messageId, currentUserIdRef.current).catch(() => undefined)
-    setMessagesByConversation((current: any) => ({
-      ...current,
-      [activeConversation.id]: (current[activeConversation.id] ?? []).filter(
-        (msg: Message) => msg.id !== messageId,
-      ),
-    }))
+    if (!activeConversation || isQueueItemFlushing(messageId)) return
+    const accountId = currentUserIdRef.current
+    const isSecret = activeConversation.type === 'secret'
+    let snapshot: SecretOutboxSnapshot | undefined
+    try {
+      if (isSecret) {
+        snapshot = vault.snapshot()
+        if (snapshot.accountId !== accountId) return
+        await discardSecretOutbox(vault, snapshot, messageId)
+        vault.assertSnapshot(snapshot)
+      } else {
+        await removeQueuedMessage(messageId, accountId)
+      }
+      if (currentUserIdRef.current !== accountId) return
+      setMessagesByConversation((current: any) => {
+        if (currentUserIdRef.current !== accountId) return current
+        if (snapshot) {
+          try { vault.assertSnapshot(snapshot) } catch { return current }
+        }
+        return {
+          ...current,
+          [activeConversation.id]: (current[activeConversation.id] ?? []).filter(
+            (msg: Message) => msg.id !== messageId,
+          ),
+        }
+      })
+    } catch {
+      if (currentUserIdRef.current === accountId) pushToast(t('sendRetainedErr'), 'error')
+    }
   }
 
   async function handleUploadAttachment(

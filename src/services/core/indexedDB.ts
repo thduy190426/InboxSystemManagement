@@ -1,6 +1,10 @@
 import localforage from 'localforage'
 import type { Conversation, Message } from '../../types'
 import type { QueuedMessage } from './offlineQueue'
+import {
+  OFFLINE_CACHE_VERSION, isNormalConversationType, isNormalPendingMessage, isRecord,
+  sanitizeConversationsForPersistence, sanitizeMessageForPersistence,
+} from '../../lib/e2ee/secretPersistence'
 
 export const conversationsStore = localforage.createInstance({
   name: 'inbox_offline_db',
@@ -22,30 +26,61 @@ export const authStore = localforage.createInstance({
   storeName: 'auth'
 })
 
-export async function cacheConversations(conversations: Conversation[]) {
-  await conversationsStore.setItem('all', conversations)
+function cacheKey(userId: string, recordId: string) {
+  return `safe-v2:${encodeURIComponent(userId)}:${encodeURIComponent(recordId)}`
 }
 
-export async function getCachedConversations(): Promise<Conversation[]> {
-  const data = await conversationsStore.getItem<Conversation[]>('all')
-  return data || []
+export async function cacheConversations(conversations: Conversation[], userId?: string) {
+  if (!userId) return
+  await conversationsStore.setItem(cacheKey(userId, 'all'), {
+    version: OFFLINE_CACHE_VERSION, userId, data: sanitizeConversationsForPersistence(conversations),
+  })
 }
 
-export async function cacheMessages(conversationId: string, messages: Message[]) {
-  await messagesStore.setItem(conversationId, messages)
+export async function getCachedConversations(userId?: string): Promise<Conversation[]> {
+  if (!userId) return []
+  const record = await conversationsStore.getItem<unknown>(cacheKey(userId, 'all'))
+  if (!isRecord(record) || record.version !== OFFLINE_CACHE_VERSION || record.userId !== userId) return []
+  return sanitizeConversationsForPersistence(record.data)
 }
 
-export async function getCachedMessages(conversationId: string): Promise<Message[]> {
-  const data = await messagesStore.getItem<Message[]>(conversationId)
-  return data || []
+export async function cacheMessages(
+  conversationId: string, messages: Message[], userId?: string, conversationType?: Conversation['type'],
+) {
+  if (!userId || !isNormalConversationType(conversationType)) return
+  const data = messages.flatMap((message) => sanitizeMessageForPersistence(message, conversationType) ?? [])
+  await messagesStore.setItem(cacheKey(userId, conversationId), {
+    version: OFFLINE_CACHE_VERSION, userId, conversationId, conversationType, data,
+  })
+}
+
+export async function getCachedMessages(conversationId: string, userId?: string): Promise<Message[]> {
+  if (!userId) return []
+  const record = await messagesStore.getItem<unknown>(cacheKey(userId, conversationId))
+  if (!isRecord(record) || record.version !== OFFLINE_CACHE_VERSION || record.userId !== userId ||
+    record.conversationId !== conversationId || !Array.isArray(record.data) ||
+    !isNormalConversationType(record.conversationType)) return []
+  return record.data.flatMap((message) => sanitizeMessageForPersistence(message, record.conversationType) ?? [])
 }
 
 function makePendingKey(userId: string | undefined, messageId: string) {
   return `${userId ? String(userId) : 'anon'}:${messageId}`
 }
 
+function normalPendingRow(value: unknown): QueuedMessage | null {
+  if (!isNormalPendingMessage(value)) return null
+  const item = value as QueuedMessage
+  const message = sanitizeMessageForPersistence(item.message, item.conversationType)
+  if (!message) return null
+  return { conversationId: item.conversationId, conversationType: item.conversationType,
+    userId: item.userId, message,
+    ...(typeof item.parentMessageId === 'string' ? { parentMessageId: item.parentMessageId } : {}) }
+}
+
 export async function savePendingMessage(item: QueuedMessage) {
-  await pendingMessagesStore.setItem(makePendingKey(item.userId, item.message.id), item)
+  const safe = normalPendingRow(item)
+  if (!safe) throw new Error('Secret or unclassified pending messages require the unlocked vault')
+  await pendingMessagesStore.setItem(makePendingKey(safe.userId, safe.message.id), safe)
 }
 
 export async function getPendingMessages(): Promise<QueuedMessage[]> {
@@ -53,14 +88,13 @@ export async function getPendingMessages(): Promise<QueuedMessage[]> {
   await pendingMessagesStore.iterate<unknown, void>((value, key) => {
     if (key === 'queue' && Array.isArray(value)) {
       for (const entry of value) {
-        if (entry?.message?.id) items.push(entry as QueuedMessage)
+        const safe = normalPendingRow(entry)
+        if (safe) items.push(safe)
       }
       return
     }
-    const candidate = value as QueuedMessage | null
-    if (candidate?.message?.id) {
-      items.push(candidate)
-    }
+    const safe = normalPendingRow(value)
+    if (safe) items.push(safe)
   })
 
   return items.sort((a, b) => {
@@ -71,88 +105,41 @@ export async function getPendingMessages(): Promise<QueuedMessage[]> {
   })
 }
 
+async function removeNormalPendingMatching(predicate: (item: QueuedMessage) => boolean) {
+  const changes: { key: string; remaining?: unknown[] }[] = []
+  await pendingMessagesStore.iterate<unknown, void>((value, key) => {
+    if (key === 'queue' && Array.isArray(value)) {
+      const remaining = value.filter((entry) => {
+        const safe = normalPendingRow(entry)
+        return !safe || !predicate(safe)
+      })
+      if (remaining.length !== value.length) changes.push({ key, remaining })
+    } else {
+      const safe = normalPendingRow(value)
+      if (safe && predicate(safe)) changes.push({ key })
+    }
+  })
+  await Promise.all(changes.map(({ key, remaining }) => remaining?.length
+    ? pendingMessagesStore.setItem(key, remaining) : pendingMessagesStore.removeItem(key)))
+}
+
+// Unknown/secret legacy rows are quarantined for explicit migration, never cleared on logout.
 export async function clearPendingMessages() {
-  await pendingMessagesStore.clear()
+  await removeNormalPendingMatching(() => true)
 }
 
 export async function clearPendingMessagesForUser(userId: string) {
-  if (!userId) return
-  const keysToRemove: string[] = []
-  await pendingMessagesStore.iterate<unknown, void>((value, key) => {
-    if (key === 'queue') return
-    const item = value as QueuedMessage | null
-    if (key.startsWith(`${userId}:`) || (item && String(item.userId) === String(userId))) {
-      keysToRemove.push(key)
-    }
-  })
-  await Promise.all(keysToRemove.map((k) => pendingMessagesStore.removeItem(k)))
+  if (userId) await removeNormalPendingMatching((item) => item.userId === userId)
 }
 
 export async function removePendingMessagesForConversation(conversationId: string, userId?: string) {
-  if (!conversationId) return
-  const keysToRemove: string[] = []
-  let legacyQueue: QueuedMessage[] | null = null
-  await pendingMessagesStore.iterate<unknown, void>((value, key) => {
-    if (key === 'queue' && Array.isArray(value)) {
-      legacyQueue = value as QueuedMessage[]
-      return
-    }
-    const item = value as QueuedMessage | null
-    if (
-      item &&
-      String(item.conversationId) === String(conversationId) &&
-      (!userId || String(item.userId) === String(userId))
-    ) {
-      keysToRemove.push(key)
-    }
-  })
-  await Promise.all(keysToRemove.map((k) => pendingMessagesStore.removeItem(k)))
-  if (legacyQueue) {
-    const filtered = (legacyQueue as QueuedMessage[]).filter(
-      (item) =>
-        !(
-          String(item?.conversationId) === String(conversationId) &&
-          (!userId || String(item?.userId) === String(userId))
-        ),
-    )
-    if (filtered.length === 0) {
-      await pendingMessagesStore.removeItem('queue')
-    } else if (filtered.length !== (legacyQueue as QueuedMessage[]).length) {
-      await pendingMessagesStore.setItem('queue', filtered)
-    }
-  }
+  if (conversationId) await removeNormalPendingMatching((item) => item.conversationId === conversationId &&
+    (!userId || item.userId === userId))
 }
 
 export async function removePendingMessage(messageId: string, userId?: string) {
-  if (!messageId) return
-  if (userId) {
-    const removed = await pendingMessagesStore.getItem(makePendingKey(userId, messageId))
-    if (removed) {
-      await pendingMessagesStore.removeItem(makePendingKey(userId, messageId))
-      return
-    }
-  }
-  const keysToRemove: string[] = []
-  let legacyQueue: QueuedMessage[] | null = null
-  await pendingMessagesStore.iterate<unknown, void>((value, key) => {
-    if (key === 'queue' && Array.isArray(value)) {
-      legacyQueue = value as QueuedMessage[]
-      return
-    }
-    const item = value as QueuedMessage | null
-    if (item?.message?.id === messageId && (!userId || String(item.userId) === String(userId))) {
-      keysToRemove.push(key)
-    }
-  })
-  await Promise.all(keysToRemove.map((k) => pendingMessagesStore.removeItem(k)))
-  if (legacyQueue) {
-    const filtered = (legacyQueue as QueuedMessage[]).filter((m) => m?.message?.id !== messageId)
-    if (filtered.length === 0) {
-      await pendingMessagesStore.removeItem('queue')
-    } else if (filtered.length !== (legacyQueue as QueuedMessage[]).length) {
-      await pendingMessagesStore.setItem('queue', filtered)
-    }
-  }
+  if (messageId) await removeNormalPendingMatching((item) => item.message.id === messageId &&
+    (!userId || item.userId === userId))
 }
 
 export async function cacheAuthToken(token: string, userId?: string | number) {
@@ -180,14 +167,20 @@ export async function clearOfflineUserCaches(options?: {
   preservePendingQueue?: boolean
   clearPendingForUserId?: string
 }) {
-  const tasks: Promise<unknown>[] = [
-    conversationsStore.clear(),
-    messagesStore.clear(),
-  ]
+  const clearSafeRecords = async (store: LocalForage) => {
+    const keys: string[] = []
+    await store.iterate<unknown, void>((value, key) => {
+      if (key.startsWith('safe-v2:') && isRecord(value) && value.version === OFFLINE_CACHE_VERSION &&
+        typeof value.userId === 'string') keys.push(key)
+    })
+    await Promise.all(keys.map((key) => store.removeItem(key)))
+  }
+  // Unscoped legacy caches may contain plaintext awaiting consented migration.
+  const tasks: Promise<unknown>[] = [clearSafeRecords(conversationsStore), clearSafeRecords(messagesStore)]
   if (options?.clearPendingForUserId) {
     tasks.push(clearPendingMessagesForUser(options.clearPendingForUserId))
   } else if (!options?.preservePendingQueue) {
-    tasks.push(pendingMessagesStore.clear())
+    tasks.push(clearPendingMessages())
   }
   await Promise.allSettled(tasks)
 }

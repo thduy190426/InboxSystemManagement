@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react'
+import { useEffect, useRef, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   dedupeMessagesById,
@@ -6,11 +6,13 @@ import {
   removeQueuedMessage,
   mergeQueuedMessages,
   markQueueItemFlushing,
+  isQueueItemFlushing,
   type QueuedMessage,
 } from '../../services/core/offlineQueue'
 import { ApiRequestError } from '../../services/api/apiClient'
-import { sendMessage, fetchConversationMembers } from '../../services/api/chatApi'
-import { saveE2eePlaintext } from '../../lib/e2ee/e2eePlaintextCache'
+import { sendMessage } from '../../services/api/chatApi'
+import { vault } from '../../lib/e2ee/vault'
+import { deliverSecretOutbox, listSecretOutbox, type SecretOutboxSnapshot } from '../../lib/e2ee/secretOutbox'
 import type { Conversation, ConversationMember, Message } from '../../types'
 
 type UseOfflineQueueProps = {
@@ -23,217 +25,219 @@ type UseOfflineQueueProps = {
 }
 
 function isPermanentQueueError(error: unknown): boolean {
-  if (!(error instanceof ApiRequestError)) return false
-  return (
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 401 &&
-    error.status !== 408 &&
-    error.status !== 429
-  )
+  return error instanceof ApiRequestError && error.status >= 400 && error.status < 500 &&
+    error.status !== 401 && error.status !== 408 && error.status !== 429
 }
 
 export function useOfflineQueue({
   currentUserId,
   socketStatus,
   conversationsRef,
-  membersByConversationRef,
   setMessagesByConversation,
   pushToast,
 }: UseOfflineQueueProps) {
   const { t } = useTranslation('chatapp')
-  const isFlushingOfflineQueueRef = useRef(false)
+  const flushingContexts = useRef(new Set<string>())
   const prevSocketStatusRef = useRef(socketStatus)
+  const accountContext = useRef({ accountId: currentUserId, generation: 0 })
+  if (accountContext.current.accountId !== currentUserId) {
+    accountContext.current = { accountId: currentUserId, generation: accountContext.current.generation + 1 }
+  }
+  const [vaultRevision, setVaultRevision] = useState(0)
+  useEffect(() => vault.subscribe(() => setVaultRevision((revision) => revision + 1)), [])
+
+  const isNormalQueueItem = useCallback((item: QueuedMessage) =>
+    item.conversationType !== 'secret' && !item.message.isE2ee &&
+    conversationsRef?.current.find((conversation) => conversation.id === item.conversationId)?.type !== 'secret',
+  [conversationsRef])
 
   useEffect(() => {
     if (!currentUserId) return
-
-    getQueuedMessagesForUser(currentUserId).then((queuedMessages) => {
-      if (queuedMessages.length === 0) return
-
-      setMessagesByConversation((current) => {
-        const nextMessagesByConversation = { ...current }
-        queuedMessages.forEach((queuedItem: QueuedMessage) => {
-          nextMessagesByConversation[queuedItem.conversationId] = mergeQueuedMessages(
-            nextMessagesByConversation[queuedItem.conversationId] ?? [],
-            [{ ...queuedItem.message, state: 'failed' }],
-          )
-        })
-        return nextMessagesByConversation
+    const context = accountContext.current
+    let cancelled = false
+    const current = () => !cancelled && accountContext.current === context
+    getQueuedMessagesForUser(currentUserId).then((items) => {
+      if (!current()) return
+      const queued = items.filter(isNormalQueueItem)
+      setMessagesByConversation((messages) => {
+        if (!current()) return messages
+        const next = { ...messages }
+        for (const item of queued) {
+          next[item.conversationId] = mergeQueuedMessages(next[item.conversationId] ?? [], [
+            { ...item.message, state: isQueueItemFlushing(item.message.id) ? 'sending' : 'failed' },
+          ])
+        }
+        return next
       })
     }).catch(() => undefined)
-  }, [currentUserId, setMessagesByConversation])
+    if (vault.isUnlocked()) {
+      const snapshot = vault.snapshot()
+      if (snapshot.accountId === currentUserId) {
+        listSecretOutbox(vault, snapshot).then((entries) => {
+          if (!current()) return
+          vault.assertSnapshot(snapshot)
+          setMessagesByConversation((messages) => {
+            if (!current()) return messages
+            try { vault.assertSnapshot(snapshot) } catch { return messages }
+            const next = { ...messages }
+            for (const entry of entries) {
+              next[entry.conversationId] = mergeQueuedMessages(next[entry.conversationId] ?? [], [
+                { ...entry.message, state: isQueueItemFlushing(entry.clientMessageId) ? 'sending' : 'failed' },
+              ])
+            }
+            return next
+          })
+        }).catch(() => undefined)
+      }
+    }
+    return () => { cancelled = true }
+  }, [currentUserId, vaultRevision, isNormalQueueItem, setMessagesByConversation])
 
   useEffect(() => {
     if (!currentUserId || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
-
+    const context = accountContext.current
     function handleSwMessage(event: MessageEvent) {
+      if (accountContext.current !== context) return
       const data = event.data
-      if (!data || data.type !== 'MESSAGES_SYNCED') return
-      if (data.userId && String(data.userId) !== String(currentUserId)) return
-
-      const syncedList = Array.isArray(data.synced) ? data.synced : []
-      const failedList = Array.isArray(data.failedIds) ? data.failedIds : []
-      if (syncedList.length === 0 && failedList.length === 0) return
-
-      setMessagesByConversation((current) => {
-        const next = { ...current }
-        for (const entry of syncedList) {
-          if (!entry?.conversationId || !entry?.tempId || !entry?.message) continue
+      if (!data || data.type !== 'MESSAGES_SYNCED' || String(data.userId ?? '') !== currentUserId) return
+      const synced = Array.isArray(data.synced) ? data.synced : []
+      const failed = Array.isArray(data.failedIds) ? data.failedIds : []
+      setMessagesByConversation((messages) => {
+        if (accountContext.current !== context) return messages
+        const next = { ...messages }
+        for (const entry of synced) {
+          if (!entry?.conversationId || !entry?.tempId || !entry?.message || entry.message.isE2ee) continue
+          if (conversationsRef?.current.find((c) => c.id === entry.conversationId)?.type === 'secret') continue
           const existing = next[entry.conversationId]
           if (!existing) continue
-          next[entry.conversationId] = dedupeMessagesById(
-            existing.map((msg) => (msg.id === entry.tempId ? entry.message : msg)),
-          )
+          next[entry.conversationId] = dedupeMessagesById(existing.map((message) =>
+            message.id === entry.tempId && !message.isE2ee ? entry.message : message,
+          ))
         }
-        for (const failed of failedList) {
-          if (!failed?.conversationId || !failed?.tempId) continue
-          const existing = next[failed.conversationId]
+        for (const entry of failed) {
+          if (!entry?.conversationId || !entry?.tempId) continue
+          const existing = next[entry.conversationId]
           if (!existing) continue
-          next[failed.conversationId] = existing.map((msg) =>
-            msg.id === failed.tempId ? { ...msg, state: 'failed' } : msg,
+          next[entry.conversationId] = existing.map((message) =>
+            message.id === entry.tempId && !message.isE2ee ? { ...message, state: 'failed' } : message,
           )
         }
         return next
       })
     }
-
     navigator.serviceWorker.addEventListener('message', handleSwMessage)
     return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage)
-  }, [currentUserId, setMessagesByConversation])
+  }, [currentUserId, conversationsRef, setMessagesByConversation])
 
   const flushOfflineMessageQueue = useCallback(async () => {
-    if (!currentUserId) return
-    if (isFlushingOfflineQueueRef.current || !navigator.onLine) {
-      return
+    if (!currentUserId || typeof navigator === 'undefined' || !navigator.onLine) return
+    const context = accountContext.current
+    const current = () => accountContext.current === context
+    let snapshot: SecretOutboxSnapshot | undefined
+    if (vault.isUnlocked()) {
+      const candidate = vault.snapshot()
+      if (candidate.accountId === currentUserId) snapshot = candidate
     }
-
-    isFlushingOfflineQueueRef.current = true
-
+    const flushKey = `${currentUserId}:${context.generation}:${snapshot?.epoch ?? 'locked'}`
+    if (flushingContexts.current.has(flushKey)) return
+    flushingContexts.current.add(flushKey)
+    const updateMessage = (conversationId: string, tempId: string, replace: (message: Message) => Message, secret = false) => {
+      setMessagesByConversation((messages) => {
+        if (!current()) return messages
+        if (secret) {
+          try { vault.assertSnapshot(snapshot!) } catch { return messages }
+        }
+        return {
+          ...messages,
+          [conversationId]: dedupeMessagesById((messages[conversationId] ?? []).map((message) =>
+            message.id === tempId ? replace(message) : message,
+          )),
+        }
+      })
+    }
     const runFlush = async () => {
-      const queuedMessages = await getQueuedMessagesForUser(currentUserId)
-      if (queuedMessages.length === 0) return
-
-      for (const queuedItem of queuedMessages) {
-        markQueueItemFlushing(queuedItem.message.id, true)
+      const queued = await getQueuedMessagesForUser(currentUserId)
+      if (!current()) return
+      for (const item of queued.filter(isNormalQueueItem)) {
+        if (!current()) return
+        if (isQueueItemFlushing(item.message.id)) continue
+        markQueueItemFlushing(item.message.id, true)
         try {
-          setMessagesByConversation((current) => ({
-            ...current,
-            [queuedItem.conversationId]: (current[queuedItem.conversationId] ?? []).map((message) =>
-              message.id === queuedItem.message.id ? { ...message, state: 'sending' } : message,
-            ),
-          }))
-
-          let sendText = queuedItem.message.text
-          let isE2ee = false
-          let e2eeType: number | undefined
-
-          const conv = conversationsRef?.current.find((c) => c.id === queuedItem.conversationId)
-          const isSecret = conv?.type === 'secret' || queuedItem.conversationType === 'secret'
-          if (isSecret) {
-            let members = membersByConversationRef?.current[queuedItem.conversationId] || []
-            if (members.length === 0) {
-              members = await fetchConversationMembers(queuedItem.conversationId).catch(() => [])
-            }
-            const remoteUser = members.find((m) => String(m.id) !== String(currentUserId))
-            if (!remoteUser) {
-              throw new Error('Missing peer for secret message')
-            }
-            const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
-            const cipherResult = await e2eeEngine.encryptMessage(remoteUser.userId, sendText)
-            sendText = cipherResult.body ?? ''
-            isE2ee = true
-            e2eeType = cipherResult.type
-          }
-
-          const createdMessage = await sendMessage(
-            queuedItem.conversationId,
-            sendText,
-            queuedItem.parentMessageId,
-            isE2ee,
-            e2eeType,
-            queuedItem.message.id,
-          )
-
-          if (isE2ee && createdMessage.id) {
-            await saveE2eePlaintext(currentUserId, createdMessage.id, queuedItem.message.text)
-          }
-
-          await removeQueuedMessage(queuedItem.message.id, currentUserId)
-          setMessagesByConversation((current) => ({
-            ...current,
-            [queuedItem.conversationId]: dedupeMessagesById(
-              (current[queuedItem.conversationId] ?? []).map((message) =>
-                message.id === queuedItem.message.id ? createdMessage : message,
-              ),
-            ),
-          }))
+          updateMessage(item.conversationId, item.message.id, (message) => ({ ...message, state: 'sending' }))
+          const created = await sendMessage(item.conversationId, item.message.text, item.parentMessageId, false, undefined, item.message.id)
+          if (!current()) return
+          await removeQueuedMessage(item.message.id, currentUserId)
+          updateMessage(item.conversationId, item.message.id, () => created)
         } catch (error) {
+          if (!current()) return
           const permanent = isPermanentQueueError(error)
-          if (permanent) {
-            await removeQueuedMessage(queuedItem.message.id, currentUserId).catch(() => undefined)
-          }
-          setMessagesByConversation((current) => ({
-            ...current,
-            [queuedItem.conversationId]: (current[queuedItem.conversationId] ?? []).map((message) =>
-              message.id === queuedItem.message.id ? { ...message, state: 'failed' } : message,
-            ),
-          }))
-          if (!permanent) {
-            break
-          }
+          if (permanent) await removeQueuedMessage(item.message.id, currentUserId)
+          updateMessage(item.conversationId, item.message.id, (message) => ({ ...message, state: 'failed' }))
+          if (!permanent) break
         } finally {
-          markQueueItemFlushing(queuedItem.message.id, false)
+          markQueueItemFlushing(item.message.id, false)
+        }
+      }
+      if (!snapshot || !current()) return
+      const entries = await listSecretOutbox(vault, snapshot)
+      for (const entry of entries) {
+        if (!current()) return
+        vault.assertSnapshot(snapshot)
+        if (isQueueItemFlushing(entry.clientMessageId)) continue
+        markQueueItemFlushing(entry.clientMessageId, true)
+        try {
+          updateMessage(entry.conversationId, entry.clientMessageId, (message) => ({ ...message, state: 'sending' }), true)
+          const created = await deliverSecretOutbox(vault, snapshot, entry.clientMessageId, (pending) =>
+            sendMessage(pending.conversationId, pending.ciphertext, pending.parentMessageId, true, pending.type, pending.clientMessageId),
+          )
+          if (!current()) return
+          vault.assertSnapshot(snapshot)
+          updateMessage(entry.conversationId, entry.clientMessageId, () => created, true)
+        } catch {
+          if (!current()) return
+          try { vault.assertSnapshot(snapshot) } catch { return }
+          updateMessage(entry.conversationId, entry.clientMessageId, (message) => ({ ...message, state: 'failed' }), true)
+          // Even permanent HTTP failures retain the committed envelope until explicit discard.
+          break
+        } finally {
+          markQueueItemFlushing(entry.clientMessageId, false)
         }
       }
     }
-
     try {
-      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-        await navigator.locks.request(
-          'inbox_offline_queue_sync',
-          { ifAvailable: true },
-          async (lock) => {
-            if (!lock) return
-            await runFlush()
-          },
-        )
+      if (navigator.locks?.request) {
+        await navigator.locks.request('inbox_offline_queue_sync', { ifAvailable: true }, async (lock) => {
+          if (lock && current()) await runFlush()
+        })
       } else {
+        // Secret work is still gated by the vault's origin-wide owner lock.
         await runFlush()
       }
     } finally {
-      isFlushingOfflineQueueRef.current = false
+      flushingContexts.current.delete(flushKey)
     }
-  }, [currentUserId, conversationsRef, membersByConversationRef, setMessagesByConversation])
+  }, [currentUserId, vaultRevision, isNormalQueueItem, setMessagesByConversation])
 
   useEffect(() => {
     if (!currentUserId) return
-
     flushOfflineMessageQueue().catch(() => undefined)
-
+    const context = accountContext.current
     function handleOnline() {
-      getQueuedMessagesForUser(currentUserId as string)
-        .then(async (queuedBefore) => {
-          if (queuedBefore.length === 0) return
-          await flushOfflineMessageQueue()
-          const remaining = await getQueuedMessagesForUser(currentUserId as string)
-          if (remaining.length < queuedBefore.length) {
-            pushToast(t('offlineMessagesSent'), 'info')
-          }
-        })
-        .catch(() => undefined)
+      getQueuedMessagesForUser(currentUserId!).then(async (before) => {
+        if (accountContext.current !== context) return
+        await flushOfflineMessageQueue()
+        const remaining = await getQueuedMessagesForUser(currentUserId!)
+        if (accountContext.current === context && remaining.length < before.length) pushToast(t('offlineMessagesSent'), 'info')
+      }).catch(() => undefined)
     }
-
     window.addEventListener('online', handleOnline)
-    return () => {
-      window.removeEventListener('online', handleOnline)
-    }
+    return () => window.removeEventListener('online', handleOnline)
   }, [currentUserId, flushOfflineMessageQueue, pushToast, t])
 
   useEffect(() => {
-    const prevStatus = prevSocketStatusRef.current
+    const previous = prevSocketStatusRef.current
     prevSocketStatusRef.current = socketStatus
-    if (currentUserId && prevStatus && prevStatus !== 'connected' && socketStatus === 'connected') {
+    if (currentUserId && previous && previous !== 'connected' && socketStatus === 'connected') {
       flushOfflineMessageQueue().catch(() => undefined)
     }
   }, [currentUserId, socketStatus, flushOfflineMessageQueue])

@@ -1,4 +1,5 @@
 import type { Message } from '../../types'
+import { isNormalPendingMessage } from '../../lib/e2ee/secretPersistence'
 import {
   savePendingMessage,
   getPendingMessages,
@@ -107,6 +108,9 @@ export async function upsertQueuedMessage(
   item: QueuedMessage,
   options?: { scheduleBackgroundSync?: boolean },
 ) {
+  if (!isNormalPendingMessage(item)) {
+    throw new Error('Secret or unclassified pending messages require the unlocked vault')
+  }
   await savePendingMessage(item)
   if (options?.scheduleBackgroundSync) {
     void registerBackgroundSync()

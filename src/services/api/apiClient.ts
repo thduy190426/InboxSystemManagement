@@ -1,6 +1,7 @@
 import { clearStoredAuthSession, getStoredRefreshToken } from '../storage/authStorage'
 import { disconnectRealtimeSocket } from '../realtime/realtime'
 import i18n from '../../i18n'
+import { captureAuthSnapshot, assertAuthSnapshot, invalidateVaultSessionBoundary } from '../../lib/e2ee/vaultSession'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4000/api'
 export const SESSION_EXPIRED_EVENT = 'auth:session-expired'
@@ -42,6 +43,7 @@ export class ApiRequestError extends Error {
 let lastExpireTimestamp = 0
 
 export function expireSession() {
+  invalidateVaultSessionBoundary()
   const now = Date.now()
   if (now - lastExpireTimestamp < 3000) {
     return
@@ -72,6 +74,7 @@ export function onMaintenanceMode(listener: (detail: { active: boolean; message?
 
 export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
   const { auth = true, headers, ...requestOptions } = options
+  const session = auth ? captureAuthSnapshot() : null
   const token = auth ? getStoredRefreshToken() : null
 
   if (auth && !token) {
@@ -79,6 +82,7 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
     throw new ApiRequestError(i18n.t('app.sessionExpired'), 401)
   }
 
+  if (session) assertAuthSnapshot(session)
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...requestOptions,
     headers: {
@@ -87,6 +91,7 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
     },
   })
 
+  if (session) assertAuthSnapshot(session)
   if (auth && response.status === 401) {
     expireSession()
   }
@@ -115,6 +120,7 @@ export async function requestJson<T>(
   options: ApiFetchOptions = {},
   defaultErrorMessage = i18n.t('api.genericError', { defaultValue: 'Không thể xử lý yêu cầu!' }),
 ) {
+  const session = options.auth === false ? null : captureAuthSnapshot()
   const response = await apiFetch(path, {
     ...options,
     headers: {
@@ -123,6 +129,7 @@ export async function requestJson<T>(
     },
   })
   const body = (await response.json().catch(() => ({}))) as ApiErrorBody | T
+  if (session) assertAuthSnapshot(session)
 
   if (!response.ok) {
     const errorBody = body as ApiErrorBody

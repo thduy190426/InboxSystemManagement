@@ -1,6 +1,8 @@
 import { KeyHelper } from '@privacyresearch/libsignal-protocol-typescript'
 import { IndexedDBSignalProtocolStore, uint8ArrayToString } from './SignalProtocolStore'
 import { requestJson } from '../../services/api/apiClient'
+import { vault } from './vault'
+import { hasLegacySignalRecords } from './legacyVaultMigration'
 
 const INITIAL_PREKEY_COUNT = 50
 const LOW_PREKEY_THRESHOLD = 15
@@ -12,179 +14,130 @@ function bufferToBase64(buffer: ArrayBuffer): string {
 }
 
 export class E2EEKeyManager {
-  private store: IndexedDBSignalProtocolStore
-  private activeUserId: string = 'default'
-  private initializedUserId: string | null = null
+  private activeUserId: string | null = null
+  private initializedEpoch: number | null = null
   private inFlightInit = new Map<string, Promise<void>>()
 
-  constructor() {
-    this.store = new IndexedDBSignalProtocolStore()
-  }
-
   setActiveUser(userId?: string) {
-    const nextUserId = userId ? String(userId) : 'default'
-    if (this.activeUserId === nextUserId) {
-      return
-    }
+    const nextUserId = userId ? String(userId) : null
+    if (this.activeUserId === nextUserId) return
     this.activeUserId = nextUserId
-    this.store = new IndexedDBSignalProtocolStore(userId)
-    this.initializedUserId = null
+    this.initializedEpoch = null
+    vault.setAccount(nextUserId)
   }
 
   resetSession() {
-    this.setActiveUser(undefined)
+    this.initializedEpoch = null
+    this.activeUserId = null
+    vault.setAccount(null)
   }
 
   async getStore() {
-    return this.store
+    const snapshot = vault.snapshot()
+    if (snapshot.accountId !== this.activeUserId) throw new Error('E2EE account mismatch')
+    return new IndexedDBSignalProtocolStore(snapshot.accountId, snapshot)
   }
 
   async initializeKeysIfNeeded(userId?: string): Promise<void> {
-    if (userId) {
-      this.setActiveUser(userId)
-    }
-    const targetUserKey = this.activeUserId
-    const existingTask = this.inFlightInit.get(targetUserKey)
-    if (existingTask) {
-      return existingTask
-    }
-
-    const task = this._initializeForCurrentUser(targetUserKey).finally(() => {
-      if (this.inFlightInit.get(targetUserKey) === task) {
-        this.inFlightInit.delete(targetUserKey)
-      }
+    if (userId) this.setActiveUser(userId)
+    const snapshot = vault.snapshot()
+    const store = await this.getStore()
+    store.assertCurrent()
+    const target = `${snapshot.accountId}:${snapshot.epoch}`
+    const existing = this.inFlightInit.get(target)
+    if (existing) return existing
+    const task = this.initialize(store, snapshot.epoch).finally(() => {
+      if (this.inFlightInit.get(target) === task) this.inFlightInit.delete(target)
     })
-    this.inFlightInit.set(targetUserKey, task)
+    this.inFlightInit.set(target, task)
     return task
   }
 
-  private async _initializeForCurrentUser(targetUserKey: string): Promise<void> {
-    const existingRegistrationId = await this.store.getLocalRegistrationId()
-    const existingIdentity = await this.store.getIdentityKeyPair()
-    const keysSynced = await this.store.getMeta<boolean>('keysSyncedWithServer')
-
-    if (existingRegistrationId !== undefined && existingIdentity && keysSynced) {
-      this.initializedUserId = targetUserKey
-      await this.replenishPreKeysIfLow().catch(() => undefined)
+  private async initialize(store: IndexedDBSignalProtocolStore, epoch: number): Promise<void> {
+    const registrationId = await store.getLocalRegistrationId()
+    const identity = await store.getIdentityKeyPair()
+    const synced = await store.getMeta<boolean>('keysSyncedWithServer')
+    if ((registrationId === undefined) !== (identity === undefined)) throw new Error('Incomplete Signal identity; recovery or migration is required')
+    if (identity && (!(identity.pubKey instanceof ArrayBuffer) || !(identity.privKey instanceof ArrayBuffer))) throw new Error('Invalid Signal identity')
+    if (identity && registrationId !== undefined) {
+      if (!synced) await this.uploadExisting(store, registrationId, identity)
+      store.assertCurrent()
+      this.initializedEpoch = epoch
+      await this.replenishPreKeys(store).catch(() => { store.assertCurrent() })
       return
     }
+    if (await hasLegacySignalRecords(store.userId)) throw new Error('Legacy Signal records require explicit ownership and migration consent')
+    store.assertCurrent()
+    const newRegistrationId = KeyHelper.generateRegistrationId()
+    const newIdentity = await KeyHelper.generateIdentityKeyPair()
+    const preKeys = await Promise.all(Array.from({ length: INITIAL_PREKEY_COUNT }, (_, i) => KeyHelper.generatePreKey(i + 1)))
+    const signed = await KeyHelper.generateSignedPreKey(newIdentity, 1)
+    await store.atomic(async (atomicStore) => {
+      if (await atomicStore.getIdentityKeyPair()) throw new Error('Signal identity initialization conflict')
+      await atomicStore.putLocalRegistrationId(newRegistrationId)
+      await atomicStore.putIdentityKeyPair(newIdentity)
+      for (const key of preKeys) await atomicStore.storePreKey(key.keyId, key.keyPair)
+      await atomicStore.storeSignedPreKey(1, signed.keyPair)
+      await atomicStore.setMeta('signedPreKeySignature_1', bufferToBase64(signed.signature))
+      await atomicStore.setMeta('nextPreKeyId', INITIAL_PREKEY_COUNT + 1)
+      await atomicStore.setMeta('keysSyncedWithServer', false)
+    })
+    await this.uploadExisting(store, newRegistrationId, newIdentity)
+    store.assertCurrent()
+    this.initializedEpoch = epoch
+  }
 
-    if (existingRegistrationId !== undefined && existingIdentity && !keysSynced) {
-      // Retry upload using already-persisted local identity/prekeys so peers aren't churned
-      const signedPreKey = await this.store.loadSignedPreKey(1)
-      const existingPreKeyIds = await this.store.listPreKeyIds()
-      if (signedPreKey) {
-        const preKeysPayload: { keyId: number; publicKey: string }[] = []
-        for (const id of existingPreKeyIds.slice(0, 100)) {
-          const kp = await this.store.loadPreKey(id)
-          if (kp) {
-            preKeysPayload.push({ keyId: id, publicKey: bufferToBase64(kp.pubKey) })
-          }
-        }
-        const savedSignature = await this.store.getMeta<string>('signedPreKeySignature_1')
-        if (savedSignature) {
-          await requestJson('/e2ee/keys', {
-            method: 'POST',
-            body: JSON.stringify({
-              deviceId: DEVICE_ID,
-              registrationId: existingRegistrationId,
-              identityKey: bufferToBase64(existingIdentity.pubKey),
-              signedPreKey: {
-                keyId: 1,
-                publicKey: bufferToBase64(signedPreKey.pubKey),
-                signature: savedSignature,
-              },
-              oneTimePreKeys: preKeysPayload,
-              replacePreKeys: true,
-            }),
-          })
-          await this.store.setMeta('keysSyncedWithServer', true)
-          this.initializedUserId = targetUserKey
-          return
-        }
-      }
+  private async uploadExisting(store: IndexedDBSignalProtocolStore, registrationId: number, identity: { pubKey: ArrayBuffer }): Promise<void> {
+    const signed = await store.loadSignedPreKey(1)
+    const signature = await store.getMeta<string>('signedPreKeySignature_1')
+    if (!signed || !signature) throw new Error('Incomplete Signal prekeys; recovery or migration is required')
+    const preKeys: { keyId: number; publicKey: string }[] = []
+    for (const keyId of (await store.listPreKeyIds()).slice(0, 100)) {
+      const key = await store.loadPreKey(keyId)
+      if (!key) throw new Error('Missing Signal prekey')
+      preKeys.push({ keyId, publicKey: bufferToBase64(key.pubKey) })
     }
-
-    const registrationId = KeyHelper.generateRegistrationId()
-    const identityKeyPair = await KeyHelper.generateIdentityKeyPair()
-    const preKeyIdStart = 1
-    const preKeys = await Promise.all(
-      Array.from({ length: INITIAL_PREKEY_COUNT }, (_, i) =>
-        KeyHelper.generatePreKey(preKeyIdStart + i),
-      ),
-    )
-    const signedPreKeyId = 1
-    const signedPreKey = await KeyHelper.generateSignedPreKey(identityKeyPair, signedPreKeyId)
-    const signedPreKeySigB64 = bufferToBase64(signedPreKey.signature)
-
-    await Promise.all([
-      this.store.putLocalRegistrationId(registrationId),
-      this.store.putIdentityKeyPair(identityKeyPair),
-      ...preKeys.map((preKey) => this.store.storePreKey(preKey.keyId, preKey.keyPair)),
-    ])
-    await this.store.storeSignedPreKey(signedPreKeyId, signedPreKey.keyPair)
-    await this.store.setMeta('signedPreKeySignature_1', signedPreKeySigB64)
-    await this.store.setMeta('nextPreKeyId', preKeyIdStart + INITIAL_PREKEY_COUNT)
-    await this.store.setMeta('keysSyncedWithServer', false)
-
+    store.assertCurrent()
     await requestJson('/e2ee/keys', {
       method: 'POST',
       body: JSON.stringify({
-        deviceId: DEVICE_ID,
-        registrationId,
-        identityKey: bufferToBase64(identityKeyPair.pubKey),
-        signedPreKey: {
-          keyId: signedPreKey.keyId,
-          publicKey: bufferToBase64(signedPreKey.keyPair.pubKey),
-          signature: signedPreKeySigB64,
-        },
-        oneTimePreKeys: preKeys.map((pk) => ({
-          keyId: pk.keyId,
-          publicKey: bufferToBase64(pk.keyPair.pubKey),
-        })),
-        replacePreKeys: true,
+        deviceId: DEVICE_ID, registrationId, identityKey: bufferToBase64(identity.pubKey),
+        signedPreKey: { keyId: 1, publicKey: bufferToBase64(signed.pubKey), signature },
+        oneTimePreKeys: preKeys, replacePreKeys: true,
       }),
     })
-
-    await this.store.setMeta('keysSyncedWithServer', true)
-    this.initializedUserId = targetUserKey
+    store.assertCurrent()
+    await store.setMeta('keysSyncedWithServer', true)
   }
 
   async replenishPreKeysIfLow(): Promise<void> {
-    try {
-      const res = await requestJson<{ count: number; deviceId: number }>(
-        `/e2ee/keys/count?deviceId=${DEVICE_ID}`,
-      )
-      if (typeof res.count !== 'number' || res.count >= LOW_PREKEY_THRESHOLD) {
-        return
-      }
-      const nextIdStart = (await this.store.getMeta<number>('nextPreKeyId')) || 1000
-      const freshPreKeys = await Promise.all(
-        Array.from({ length: REPLENISH_PREKEY_BATCH }, (_, i) =>
-          KeyHelper.generatePreKey(nextIdStart + i),
-        ),
-      )
-      await Promise.all(
-        freshPreKeys.map((preKey) => this.store.storePreKey(preKey.keyId, preKey.keyPair)),
-      )
-      await this.store.setMeta('nextPreKeyId', nextIdStart + REPLENISH_PREKEY_BATCH)
-      await requestJson('/e2ee/keys/prekeys', {
-        method: 'POST',
-        body: JSON.stringify({
-          deviceId: DEVICE_ID,
-          oneTimePreKeys: freshPreKeys.map((pk) => ({
-            keyId: pk.keyId,
-            publicKey: bufferToBase64(pk.keyPair.pubKey),
-          })),
-        }),
-      })
-    } catch {
-      // silent retry next session init
-    }
+    return this.replenishPreKeys(await this.getStore())
+  }
+
+  private async replenishPreKeys(store: IndexedDBSignalProtocolStore): Promise<void> {
+    store.assertCurrent()
+    const res = await requestJson<{ count: number; deviceId: number }>(`/e2ee/keys/count?deviceId=${DEVICE_ID}`)
+    store.assertCurrent()
+    if (typeof res.count !== 'number' || res.count >= LOW_PREKEY_THRESHOLD) return
+    const keys = await store.atomic(async (atomicStore) => {
+      const nextId = (await atomicStore.getMeta<number>('nextPreKeyId')) || 1000
+      const fresh = await Promise.all(Array.from({ length: REPLENISH_PREKEY_BATCH }, (_, i) => KeyHelper.generatePreKey(nextId + i)))
+      for (const key of fresh) await atomicStore.storePreKey(key.keyId, key.keyPair)
+      await atomicStore.setMeta('nextPreKeyId', nextId + REPLENISH_PREKEY_BATCH)
+      return fresh
+    })
+    store.assertCurrent()
+    await requestJson('/e2ee/keys/prekeys', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId: DEVICE_ID, oneTimePreKeys: keys.map((key) => ({ keyId: key.keyId, publicKey: bufferToBase64(key.keyPair.pubKey) })) }),
+    })
+    store.assertCurrent()
   }
 
   isInitialized() {
-    return this.initializedUserId === this.activeUserId
+    if (!vault.isUnlocked()) return false
+    const snapshot = vault.snapshot()
+    return snapshot.accountId === this.activeUserId && this.initializedEpoch === snapshot.epoch
   }
 }
 

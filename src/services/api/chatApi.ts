@@ -1,6 +1,10 @@
 import type { CallHistoryItem, Conversation, ConversationLink, ConversationMember, GroupJoinRequest, Message } from '../../types'
 import { API_BASE_URL, ApiRequestError, apiFetch, expireSession } from './apiClient'
 import { getStoredRefreshToken } from '../storage/authStorage'
+import { captureAuthSnapshot, assertAuthSnapshot } from '../../lib/e2ee/vaultSession'
+import { vault } from '../../lib/e2ee/vault'
+
+const conversationTypes = new Map<string, Conversation['type']>()
 import i18n from '../../i18n'
 import { cacheConversations, getCachedConversations, cacheMessages, getCachedMessages } from '../core/indexedDB'
 
@@ -86,6 +90,7 @@ type ConversationCallsResponse = {
 }
 
 async function request<T>(path: string, options: RequestInit = {}) {
+  const session = captureAuthSnapshot()
   const response = await apiFetch(path, {
     ...options,
     headers: {
@@ -95,6 +100,7 @@ async function request<T>(path: string, options: RequestInit = {}) {
   })
 
   const body = await response.json().catch(() => ({}))
+  assertAuthSnapshot(session)
 
   if (!response.ok) {
     throw new ApiRequestError(
@@ -110,6 +116,7 @@ async function request<T>(path: string, options: RequestInit = {}) {
 }
 
 export async function fetchConversations(options: { archived?: boolean } = {}) {
+  const session = captureAuthSnapshot()
   const qs = new URLSearchParams()
   if (options.archived) {
     qs.set('archived', 'true')
@@ -120,16 +127,21 @@ export async function fetchConversations(options: { archived?: boolean } = {}) {
   
   if (!navigator.onLine) {
     if (!options.archived) {
-      return await getCachedConversations()
+      return await getCachedConversations(session.accountId ?? undefined)
     }
     return []
   }
 
   const response = await request<ConversationsResponse>(path)
 
-  if (!options.archived) {
-    await cacheConversations(response.conversations)
+  assertAuthSnapshot(session)
+  for (const conversation of response.conversations) {
+    conversationTypes.set(`${session.accountId}:${conversation.id}`, conversation.type)
   }
+  if (!options.archived) {
+    await cacheConversations(response.conversations, session.accountId ?? undefined)
+  }
+  assertAuthSnapshot(session)
 
   return response.conversations
 }
@@ -144,6 +156,7 @@ export async function fetchMessagesPage(
   conversationId: string,
   options: { around?: string | null; before?: string | null; limit?: number } = {},
 ) {
+  const session = captureAuthSnapshot()
   const params = new URLSearchParams()
 
   if (options.around) {
@@ -162,7 +175,8 @@ export async function fetchMessagesPage(
   
   if (!navigator.onLine) {
     if (!options.before && !options.around) {
-      const cached = await getCachedMessages(conversationId)
+      const cached = await getCachedMessages(conversationId, session.accountId ?? undefined)
+      assertAuthSnapshot(session)
       return {
         messages: cached,
         hasMore: false,
@@ -181,9 +195,12 @@ export async function fetchMessagesPage(
   )
 
   if (!options.before && !options.around) {
-    await cacheMessages(conversationId, response.messages)
+    assertAuthSnapshot(session)
+    await cacheMessages(conversationId, response.messages, session.accountId ?? undefined,
+      conversationTypes.get(`${session.accountId}:${conversationId}`))
   }
 
+  assertAuthSnapshot(session)
   return {
     messages: response.messages,
     hasMore: Boolean(response.hasMore),
@@ -243,6 +260,11 @@ export async function sendMessage(
   e2eeType?: number,
   clientMessageId?: string,
 ) {
+  const secretSnapshot = isE2ee ? vault.snapshot() : null
+  if (secretSnapshot) {
+    vault.assertSnapshot(secretSnapshot)
+    if (!clientMessageId || (e2eeType !== 1 && e2eeType !== 3)) throw new Error('Invalid secret message envelope.')
+  }
   const safeParentMessageId =
     parentMessageId && !String(parentMessageId).startsWith('temp-') ? parentMessageId : undefined
 
@@ -260,6 +282,7 @@ export async function sendMessage(
     },
   )
 
+  if (secretSnapshot) vault.assertSnapshot(secretSnapshot)
   return response.message
 }
 

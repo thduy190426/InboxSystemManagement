@@ -1,4 +1,5 @@
-import localforage from 'localforage'
+import { vault } from './vault'
+import type { VaultSnapshot, VaultTransaction } from './vault'
 import type {
   StorageType,
   Direction,
@@ -8,15 +9,79 @@ import type {
 import { SignalProtocolAddress } from '@privacyresearch/libsignal-protocol-typescript'
 
 export class IndexedDBSignalProtocolStore implements StorageType {
-  private store: LocalForage
   readonly userId: string
+  private readonly snapshot: VaultSnapshot
+  private readonly transaction?: VaultTransaction
 
-  constructor(userId?: string) {
-    this.userId = userId ? String(userId) : 'default'
-    this.store = localforage.createInstance({
-      name: 'InboxSystemE2EE',
-      storeName: userId ? `signal_store_${this.userId}` : 'signal_store',
+  constructor(userId?: string, snapshot = vault.snapshot(), transaction?: VaultTransaction) {
+    this.userId = userId ? String(userId) : snapshot.accountId
+    this.snapshot = snapshot
+    this.transaction = transaction
+    this.assertCurrent()
+  }
+
+  assertCurrent(): void {
+    vault.assertSnapshot(this.snapshot)
+    if (this.userId !== this.snapshot.accountId) throw new Error('E2EE account mismatch')
+  }
+
+  async atomic<T>(operation: (store: IndexedDBSignalProtocolStore, tx: VaultTransaction) => Promise<T>): Promise<T> {
+    this.assertCurrent()
+    if (this.transaction) return operation(this, this.transaction)
+    const result = await vault.transaction(async (tx) => {
+      this.assertCurrent()
+      await this.assertMigrationReady(tx)
+      const pending = new Set<Promise<void>>()
+      const failures: unknown[] = []
+      const target = new IndexedDBSignalProtocolStore(this.userId, this.snapshot, tx)
+      // The installed Signal SDK does not await every saveIdentity/trust call.
+      // Keep its async adapter work inside this transaction, including errors.
+      const tracked = new Proxy(target, {
+        get(object, property, receiver) {
+          const member = Reflect.get(object, property, receiver)
+          if (typeof member !== 'function') return member
+          return (...args: unknown[]) => {
+            const result = Reflect.apply(member, receiver, args)
+            if (result && typeof result.then === 'function') {
+              let settled: Promise<void>
+              settled = Promise.resolve(result).then((value) => {
+                if (property === 'isTrustedIdentity' && value !== true) failures.push(new Error('Signal identity is not trusted'))
+              }, (error) => { failures.push(error) }).then(() => { pending.delete(settled) })
+              pending.add(settled)
+            }
+            return result
+          }
+        },
+      })
+      let result: T
+      try {
+        result = await operation(tracked, tx)
+      } catch (error) {
+        failures.push(error)
+      }
+      while (pending.size) await Promise.all([...pending])
+      this.assertCurrent()
+      if (failures.length) throw failures[0]
+      return result!
     })
+    this.assertCurrent()
+    return result
+  }
+
+  private async assertMigrationReady(tx?: VaultTransaction): Promise<void> {
+    const checkpoint = await (tx || vault).get<{ accountId: string; status: string }>('migration', 'legacy-v1')
+    this.assertCurrent()
+    if (checkpoint && (checkpoint.accountId !== this.userId || !['verified', 'cleaned'].includes(checkpoint.status))) {
+      throw new Error('Legacy Signal migration must finish before secret operations')
+    }
+  }
+
+  private async keys(): Promise<string[]> {
+    this.assertCurrent()
+    if (!this.transaction) await this.assertMigrationReady()
+    const entries = await (this.transaction || vault).list('signal')
+    this.assertCurrent()
+    return entries.map(({ key }) => key)
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {
@@ -28,17 +93,25 @@ export class IndexedDBSignalProtocolStore implements StorageType {
   }
 
   private async get<T>(key: string): Promise<T | undefined> {
-    const value = await this.store.getItem<T>(key)
-    if (value === null) return undefined
+    this.assertCurrent()
+    if (!this.transaction) await this.assertMigrationReady()
+    const value = await (this.transaction || vault).get<T>('signal', key)
+    this.assertCurrent()
     return value
   }
 
   private async put<T>(key: string, value: T): Promise<void> {
-    await this.store.setItem(key, value)
+    this.assertCurrent()
+    if (!this.transaction) await this.assertMigrationReady()
+    await (this.transaction || vault).set('signal', key, value)
+    this.assertCurrent()
   }
 
   private async remove(key: string): Promise<void> {
-    await this.store.removeItem(key)
+    this.assertCurrent()
+    if (!this.transaction) await this.assertMigrationReady()
+    await (this.transaction || vault).remove('signal', key)
+    this.assertCurrent()
   }
 
   async getIdentityKeyPair(): Promise<any> {
@@ -123,7 +196,7 @@ export class IndexedDBSignalProtocolStore implements StorageType {
   }
 
   async listPreKeyIds(): Promise<number[]> {
-    const keys = await this.store.keys()
+    const keys = await this.keys()
     return keys
       .filter((k) => k.startsWith('25519KeypreKey'))
       .map((k) => Number(k.slice('25519KeypreKey'.length)))
@@ -159,12 +232,12 @@ export class IndexedDBSignalProtocolStore implements StorageType {
   }
 
   async removeAllSessions(identifier: string): Promise<void> {
-    const keys = await this.store.keys()
-    const prefix = 'session' + identifier
+    const keys = await this.keys()
+    const prefix = 'session' + identifier + '.'
     await Promise.all(
       keys
         .filter((key) => key.startsWith(prefix))
-        .map((key) => this.store.removeItem(key)),
+        .map((key) => this.remove(key)),
     )
   }
 

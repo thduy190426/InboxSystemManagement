@@ -1,5 +1,8 @@
 import { useModerationSettings } from '../../hooks/useModerationSettings'
 import { keyManager } from '../../lib/e2ee/KeyManager'
+import { vault } from '../../lib/e2ee/vault'
+import { useVaultState } from './useVaultState'
+import { useVaultDrafts } from './useVaultDrafts'
 import type { FormEvent } from 'react'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
@@ -80,6 +83,7 @@ function appendChatQueryParams(path: string, params: { query: string; filter: Co
 }
 
 export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
+  const vaultState = useVaultState()
   const initialRoute = readAppRouteFromLocation()
   const initialChatQueryParams = readChatQueryParams()
   const { applyModerationToText, isFileBlocked } = useModerationSettings()
@@ -90,74 +94,8 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>(
     initialRoute.view === 'chat' ? initialChatQueryParams.filter : 'all',
   )
-  const draftsStorageKey = currentUser?.id
-    ? `chat_drafts_by_conversation_${currentUser.id}`
-    : 'chat_drafts_by_conversation'
-  const [draftsByConversation, setDraftsByConversation] = useState<Record<string, string>>(() => {
-    try {
-      const saved = localStorage.getItem(draftsStorageKey)
-      return saved ? JSON.parse(saved) : {}
-    } catch {
-      return {}
-    }
-  })
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(draftsStorageKey)
-      setDraftsByConversation(saved ? JSON.parse(saved) : {})
-    } catch {
-      setDraftsByConversation({})
-    }
-  }, [draftsStorageKey])
   const [replyingByConversation, setReplyingByConversation] = useState<Record<string, Message | null>>({})
   const [unreadAnchorByConversation, setUnreadAnchorByConversation] = useState<Record<string, string>>({})
-  const draft = activeId ? draftsByConversation[activeId] ?? '' : ''
-  const draftSaveTimerRef = useRef<number | null>(null)
-  const latestDraftsRef = useRef(draftsByConversation)
-  latestDraftsRef.current = draftsByConversation
-
-  useEffect(() => {
-    return () => {
-      if (draftSaveTimerRef.current !== null) {
-        window.clearTimeout(draftSaveTimerRef.current)
-        draftSaveTimerRef.current = null
-        try {
-          localStorage.setItem(draftsStorageKey, JSON.stringify(latestDraftsRef.current))
-        } catch {}
-      }
-    }
-  }, [draftsStorageKey])
-
-  const setDraft = useCallback(
-    (next: string | ((prev: string) => string)) => {
-      const targetId = activeIdRef.current
-      if (!targetId) return
-      setDraftsByConversation((current) => {
-        const prev = current[targetId] ?? ''
-        const value = typeof next === 'function' ? next(prev) : next
-        if (value === prev) return current
-        const updated = { ...current }
-        if (value) {
-          updated[targetId] = value
-        } else {
-          delete updated[targetId]
-        }
-        latestDraftsRef.current = updated
-        if (draftSaveTimerRef.current !== null) {
-          window.clearTimeout(draftSaveTimerRef.current)
-        }
-        draftSaveTimerRef.current = window.setTimeout(() => {
-          draftSaveTimerRef.current = null
-          try {
-            localStorage.setItem(draftsStorageKey, JSON.stringify(latestDraftsRef.current))
-          } catch {}
-        }, 350)
-        return updated
-      })
-    },
-    [draftsStorageKey],
-  )
-  const replyingTo = activeId ? replyingByConversation[activeId] ?? null : null
   const setReplyingTo = useCallback(
     (next: Message | null | ((prev: Message | null) => Message | null)) => {
       const targetId = activeIdRef.current
@@ -173,8 +111,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [focusedMessageId, setFocusedMessageId] = useState('')
 
   useEffect(() => {
-    keyManager.initializeKeysIfNeeded(currentUser?.id).catch(console.error)
-  }, [currentUser?.id])
+    if (vaultState.status !== 'unlocked') return
+    void keyManager.initializeKeysIfNeeded(currentUser?.id).catch(() => {
+      toast.error('Secret keys are unavailable. Open the vault panel to check migration.')
+    })
+  }, [currentUser?.id, vaultState.status])
   const [isSidebarOpen, setIsSidebarOpen] = useState(getInitialSidebarState)
   const [inboxWidth, setInboxWidth] = useState(getInitialInboxWidth)
   const [isResizing, setIsResizing] = useState(false)
@@ -206,6 +147,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     setNotifications,
     setNotificationsHasMore,
   } = useChatData()
+  const replyingTo = activeId && (vaultState.status === 'unlocked' ||
+    conversations.find(c => c.id === activeId)?.type !== 'secret') ? replyingByConversation[activeId] ?? null : null
+  const { draft, setDraft, error: draftError } = useVaultDrafts(currentUser?.id, [...conversations, ...archivedConversations], activeId)
+  useEffect(() => { if (draftError) toast.error(draftError) }, [draftError])
 
   const isLoading = isConversationsLoading
 
@@ -217,6 +162,16 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [groupInviteTokensByConversation, setGroupInviteTokensByConversation] = useState<Record<string, string>>({})
   const [groupJoinRequestsByConversation, setGroupJoinRequestsByConversation] = useState<Record<string, GroupJoinRequest[]>>({})
   const [messagesByConversation, setMessagesByConversation] = useState<Record<string, Message[]>>({})
+  useEffect(() => vault.subscribe(() => {
+    if (vault.isUnlocked()) return
+    const secretIds = new Set(conversationsRef.current.filter(c => c.type === 'secret').map(c => c.id))
+    setReplyingByConversation({})
+    setMessagesByConversation(current => Object.fromEntries(Object.entries(current).filter(([id, items]) =>
+      !secretIds.has(id) && !items.some(m => m.isE2ee),
+    )))
+    setMessagePaginationByConversation(current => Object.fromEntries(Object.entries(current).filter(([id]) => !secretIds.has(id))))
+    setIsSending(false)
+  }), [])
   const typingStopTimerRef = useRef<number | null>(null)
   const lastSentTypingRef = useRef<{ conversationId: string; isTyping: boolean } | null>(null)
   const lastAutoScrolledConversationIdRef = useRef('')
