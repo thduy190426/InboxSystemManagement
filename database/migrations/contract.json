@@ -1,0 +1,15 @@
+{
+  "engine": "MySQL 8.0+",
+  "migrations": [
+    {
+      "version": 1,
+      "file": "001_baseline.sql",
+      "checksum": "203a2b7c951f6a36708f1fee77e35a81ba9d4395d279a10bde42309ccf513423"
+    },
+    {
+      "version": 2,
+      "file": "002_runtime_foundations.sql",
+      "checksum": "62a8c5539913cff290ba92c5e27c500a9e969c9a66e58e4977ffc87b4166a41b"
+    }
+  ]
+}

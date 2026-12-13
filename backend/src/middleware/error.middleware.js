@@ -1,64 +1,38 @@
-const { sanitizeValue } = require('./requestLogger.middleware')
 const logger = require('../utils/logger')
 
-function getUserContext(request) {
-  if (!request.user) {
-    return null
-  }
+const LOGGED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
+const ERROR_CATEGORIES = new Set(['Error', 'TypeError', 'RangeError', 'MulterError'])
 
+function errorMetadata(request, statusCode, error) {
   return {
-    id: request.user.public_id || request.user.id,
-    email: request.user.email,
-    role: request.user.role,
-  }
-}
-
-function logRequestError(error, request, statusCode) {
-  logger.error('[BE][ERROR][DETAIL]', {
     requestId: request.requestId,
-    method: request.method,
-    url: request.originalUrl,
+    method: LOGGED_METHODS.has(request.method) ? request.method : 'OTHER',
     statusCode,
-    user: getUserContext(request),
-    message: error.message,
-    name: error.name,
-    code: error.code,
-    details: sanitizeValue(error.details),
-    stack: error.stack,
-  })
+    category: ERROR_CATEGORIES.has(error?.name) ? error.name : 'Error',
+  }
 }
 
 function notFoundHandler(request, response) {
-  logger.warn('[BE][ERROR][NOT_FOUND]', {
-    requestId: request.requestId,
-    method: request.method,
-    url: request.originalUrl,
-    user: getUserContext(request),
-  })
-
-  response.status(404).json({
-    message: `Tuyến đường ${request.method} ${request.originalUrl} không tìm thấy!`,
-  })
+  logger.warn('[BE][ERROR][NOT_FOUND]', errorMetadata(request, 404))
+  response.status(404).json({ message: 'Không tìm thấy tuyến đường được yêu cầu!' })
 }
 
 function errorHandler(error, request, response, _next) {
+  if (response.headersSent) return _next(error)
   if (error.name === 'MulterError') {
-    const isFileSizeError = error.code === 'LIMIT_FILE_SIZE'
-    logRequestError(error, request, 422)
-
+    logger.error('[BE][ERROR][DETAIL]', errorMetadata(request, 422, error))
     return response.status(422).json({
-      message: isFileSizeError
+      message: error.code === 'LIMIT_FILE_SIZE'
         ? 'File tải lên vượt quá dung lượng cho phép!'
         : 'Không thể xử lý file tải lên!',
     })
   }
-
-  const statusCode = error.statusCode || 500
-  logRequestError(error, request, statusCode)
-
+  const statusCode = Number.isInteger(error.statusCode) && error.statusCode >= 400 && error.statusCode <= 599
+    ? error.statusCode : 500
+  // Error messages/stacks can contain driver SQL, form fields or signed URLs.
+  logger.error('[BE][ERROR][DETAIL]', errorMetadata(request, statusCode, error))
   const isProd = process.env.NODE_ENV === 'production'
   const isServerError = statusCode >= 500
-
   response.status(statusCode).json({
     message: isProd && isServerError
       ? 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau!'
@@ -67,7 +41,4 @@ function errorHandler(error, request, response, _next) {
   })
 }
 
-module.exports = {
-  notFoundHandler,
-  errorHandler,
-}
+module.exports = { notFoundHandler, errorHandler }

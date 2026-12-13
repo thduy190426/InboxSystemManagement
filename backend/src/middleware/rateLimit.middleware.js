@@ -311,6 +311,14 @@ const linkPreviewRateLimit = createRateLimiter({
   message: 'Tải trước liên kết quá nhanh. Vui lòng thử lại sau!',
 })
 
+const musicSearchRateLimit = createRateLimiter({
+  keyPrefix: 'music:search',
+  keyGenerator: userRateLimitKey,
+  limit: 45,
+  windowMs: 60 * 1000,
+  message: 'Tìm kiếm nhạc quá nhanh. Vui lòng thử lại sau!',
+})
+
 const e2eeUploadKeysRateLimit = createRateLimiter({
   keyPrefix: 'e2ee:upload-keys',
   keyGenerator: userRateLimitKey,
@@ -371,6 +379,7 @@ module.exports = {
   uploadAvatarRateLimit,
   updateProfileRateLimit,
   linkPreviewRateLimit,
+  musicSearchRateLimit,
   e2eeUploadKeysRateLimit,
   e2eeFetchKeysRateLimit,
   globalRateLimit,

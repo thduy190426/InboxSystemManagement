@@ -35,3 +35,48 @@ jobs:
       - run: npm --prefix backend ci
       - run: npm --prefix backend run lint:syntax
       - run: npm --prefix backend test
+
+  mysql-integration:
+    name: Isolated MySQL Migration and Restore Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: synthetic-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      RUN_MYSQL_INTEGRATION: 'true'
+      MIGRATION_DB_HOST: 127.0.0.1
+      MIGRATION_DB_PORT: '3306'
+      MIGRATION_DB_USER: root
+      MIGRATION_DB_PASSWORD: synthetic-ci-only
+      INTEGRATION_ARTIFACT_DIR: ${{ github.workspace }}/integration-evidence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm --prefix backend ci
+      - name: Verify required backup clients
+        run: |
+          mysql --version
+          mysqldump --version
+      - run: npm --prefix backend run test:integration
+      - name: Keep synthetic restore evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysql-synthetic-restore-evidence
+          path: integration-evidence/**/restore-evidence.json
+          if-no-files-found: warn

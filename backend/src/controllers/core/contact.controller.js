@@ -14,22 +14,10 @@ const {
   isPrivilegedAccountRole,
 } = require('../../utils/adminAccessPolicy')
 const logger = require('../../utils/logger')
+const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 
-let messageRequestColReady = null
 async function ensureMessageRequestStatusColumn() {
-  if (!messageRequestColReady) {
-    messageRequestColReady = pool
-      .execute(
-        `ALTER TABLE conversation_participants
-         ADD COLUMN message_request_status ENUM('none', 'pending') NOT NULL DEFAULT 'none'`,
-      )
-      .catch((error) => {
-        if (error && error.code === 'ER_DUP_FIELDNAME') return
-        messageRequestColReady = null
-        throw error
-      })
-  }
-  await messageRequestColReady
+  await assertSchemaReady()
 }
 
 function escapeLikePattern(value) {

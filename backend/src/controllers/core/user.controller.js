@@ -13,7 +13,7 @@ const { validateChangePasswordPayload } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { sendSecurityAlertEmail } = require('../../services/mail.service')
-const { deletePushSubscriptionsByUser } = require('../../services/push.service')
+const { deletePushSubscriptionsByUser, deleteInactivePushSubscriptionsByUser } = require('../../services/push.service')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util')
 const { assertTargetUserAccess, isPrivilegedAccountRole } = require('../../utils/adminAccessPolicy')
@@ -1055,6 +1055,8 @@ async function changePassword(request, response, next) {
           AND revoked_at IS NULL`,
         [request.user.id, refreshTokenHash],
       )
+      invalidateUserSessionCache(request.user.id)
+      await deleteInactivePushSubscriptionsByUser(request.user.id)
       await disconnectUserSessions(request.user.id, {
         excludeSessionId: request.user.session_id,
         reason: 'password_changed',
@@ -1162,6 +1164,9 @@ async function revokeSession(request, response, next) {
         [sessionId, request.user.id],
       )
       invalidateUserSessionCache(request.user.id)
+    }
+    await deletePushSubscriptionsByUser(request.user.id, sessionId)
+    if (!session.revoked_at) {
       await disconnectUserSessions(request.user.id, {
         targetSessionIds: [Number(session.id)],
         reason: 'session_revoked',
@@ -1203,6 +1208,7 @@ async function revokeOtherSessions(request, response, next) {
     )
 
     invalidateUserSessionCache(request.user.id)
+    await deleteInactivePushSubscriptionsByUser(request.user.id)
     await disconnectUserSessions(request.user.id, {
       excludeSessionId: request.user.session_id,
       reason: 'session_revoked',

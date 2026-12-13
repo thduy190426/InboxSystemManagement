@@ -1,5 +1,6 @@
 const path = require('path')
 const { pool } = require('../config/db')
+const { assertSchemaReady } = require('./schemaReadiness.service')
 
 const DEFAULT_MODERATION_SETTINGS = {
   bannedWords: ['spam', 'scam', 'lừa đảo'],
@@ -16,28 +17,11 @@ const DEFAULT_SYSTEM_SETTINGS = {
 
 const CACHE_TTL_MS = 5000
 
-let platformSettingsTablePromise = null
 let moderationCache = { value: null, expiresAt: 0 }
 let systemCache = { value: null, expiresAt: 0 }
 
 async function ensurePlatformSettingsTable() {
-  if (!platformSettingsTablePromise) {
-    platformSettingsTablePromise = pool
-      .execute(
-        `CREATE TABLE IF NOT EXISTS admin_platform_settings (
-          setting_key VARCHAR(64) NOT NULL PRIMARY KEY,
-          setting_value JSON NOT NULL,
-          updated_by BIGINT UNSIGNED NULL,
-          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-      )
-      .catch((error) => {
-        platformSettingsTablePromise = null
-        throw error
-      })
-  }
-
-  await platformSettingsTablePromise
+  await assertSchemaReady()
 }
 
 function normalizeModerationSettings(raw = {}, fallback = DEFAULT_MODERATION_SETTINGS) {

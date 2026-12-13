@@ -7,9 +7,10 @@ const { invalidateUserSessionCache } = require('../../middleware/auth.middleware
 const { disconnectUserSockets, emitBroadcast, emitToConversation, emitToUsers } = require('../../realtime/socket')
 const {
   getModerationSettings: loadModerationSettings,
-  saveModerationSettings: persistModerationSettings,
   getSystemSettings: loadSystemSettings,
-  saveSystemSettings: persistSystemSettings,
+  DEFAULT_MODERATION_SETTINGS,
+  DEFAULT_SYSTEM_SETTINGS,
+  ensurePlatformSettingsTable,
 } = require('../../services/platformSettings.service')
 const logger = require('../../utils/logger')
 
@@ -538,52 +539,47 @@ async function createAdminUser(request, response, next) {
     const passwordHash = await bcrypt.hash(password, saltRounds)
     const publicId = randomUUID()
 
-    await pool.execute(
-      `INSERT INTO users (
-        public_id,
-        full_name,
-        display_name,
-        email,
-        phone,
-        gender,
-        password_hash,
-        presence,
-        role,
-        is_email_verified,
-        is_active
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'offline', ?, 1, 1)`,
-      [publicId, fullName, displayName || fullName, email, phone, gender, passwordHash, role],
-    )
+    const rows = await runAdminTransaction(async (connection) => {
+      await connection.execute(
+        `INSERT INTO users (
+          public_id,
+          full_name,
+          display_name,
+          email,
+          phone,
+          gender,
+          password_hash,
+          presence,
+          role,
+          is_email_verified,
+          is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'offline', ?, 1, 1)`,
+        [publicId, fullName, displayName || fullName, email, phone, gender, passwordHash, role],
+      )
 
-    const [rows] = await pool.execute(
-      `SELECT
-        public_id,
-        full_name,
-        display_name,
-        email,
-        phone,
-        gender,
-        avatar_url,
-        role,
-        presence,
-        is_active,
-        last_seen_at,
-        created_at,
-        updated_at
-      FROM users
-      WHERE public_id = ?
-      LIMIT 1`,
-      [publicId],
-    )
-
-    await logAdminAction(
-      request.user,
-      'create_user',
-      'user',
-      publicId,
-      `Quản trị viên đã tạo tài khoản ${rows[0]?.email || publicId} (vai trò: ${rows[0]?.role || 'user'})`,
-      request,
-    )
+      const [createdRows] = await connection.execute(
+        `SELECT
+          public_id,
+          full_name,
+          display_name,
+          email,
+          phone,
+          gender,
+          avatar_url,
+          role,
+          presence,
+          is_active,
+          last_seen_at,
+          created_at,
+          updated_at
+        FROM users
+        WHERE public_id = ?
+        LIMIT 1`,
+        [publicId],
+      )
+      await logAdminAction(connection, request.user, 'create_user', 'user', publicId, { role })
+      return createdRows
+    })
 
     response.status(201).json({
       message: 'Tạo người dùng thành công!',
@@ -736,6 +732,7 @@ async function updateMessageReport(request, response, next) {
 
     const actionTaken = status === 'reviewed' && requestedAction !== 'none' ? requestedAction : null
 
+    await ensureAdminAuditLogsTable()
     await connection.beginTransaction()
     const [existingRows] = await connection.execute(
       `SELECT id, message_id, conversation_id, reported_user_id
@@ -812,6 +809,9 @@ async function updateMessageReport(request, response, next) {
       [status, request.user.id, resolutionNote, actionTaken, reportId],
     )
 
+    await logAdminAction(
+      connection, request.user, 'resolve_report', 'report', reportId, { status, actionTaken },
+    )
     await connection.commit()
 
     if (lockedInternalUserId) {
@@ -871,15 +871,6 @@ async function updateMessageReport(request, response, next) {
       WHERE message_reports.public_id = ?
       LIMIT 1`,
       [reportId],
-    )
-
-    await logAdminAction(
-      request.user,
-      'resolve_report',
-      'report',
-      reportId,
-      `Cập nhật báo cáo tin nhắn thành: ${status}${actionTaken ? ` (${actionTaken})` : ''}${resolutionNote ? ` — ${resolutionNote}` : ''}`,
-      request,
     )
 
     response.json({
@@ -1013,6 +1004,7 @@ async function updateUserReport(request, response, next) {
 
     const actionTaken = status === 'reviewed' && requestedAction === 'lock_user' ? 'lock_user' : null
 
+    await ensureAdminAuditLogsTable()
     await connection.beginTransaction()
     const [existingRows] = await connection.execute(
       `SELECT id, reported_user_id FROM user_reports WHERE id = ? LIMIT 1`,
@@ -1068,6 +1060,9 @@ async function updateUserReport(request, response, next) {
       [status, request.user.id, resolutionNote, actionTaken, reportId],
     )
 
+    await logAdminAction(
+      connection, request.user, 'resolve_user_report', 'user_report', String(reportId), { status, actionTaken },
+    )
     await connection.commit()
 
     if (lockedInternalUserId) {
@@ -1105,15 +1100,6 @@ async function updateUserReport(request, response, next) {
       WHERE user_reports.id = ?
       LIMIT 1`,
       [reportId],
-    )
-
-    await logAdminAction(
-      request.user,
-      'resolve_user_report',
-      'user_report',
-      String(reportId),
-      `Cập nhật báo cáo người dùng thành: ${status}${actionTaken ? ` (${actionTaken})` : ''}${resolutionNote ? ` — ${resolutionNote}` : ''}`,
-      request,
     )
 
     response.json({
@@ -1290,40 +1276,44 @@ async function updateAdminUser(request, response, next) {
 
     assignments.push('updated_at = CURRENT_TIMESTAMP')
 
-    const [result] = await pool.execute(
-      `UPDATE users
-      SET ${assignments.join(', ')}
-      WHERE id = ?
-        AND deleted_at IS NULL`,
-      [...params, targetUser.id],
-    )
+    const rows = await runAdminTransaction(async (connection) => {
+      const [result] = await connection.execute(
+        `UPDATE users
+        SET ${assignments.join(', ')}
+        WHERE id = ?
+          AND deleted_at IS NULL`,
+        [...params, targetUser.id],
+      )
+      if (!result.affectedRows) return null
 
-    if (!result.affectedRows) {
-      return response.status(404).json({
-        message: 'Không tìm thấy người dùng!',
-      })
+      const [updatedRows] = await connection.execute(
+        `SELECT
+          public_id,
+          full_name,
+          display_name,
+          email,
+          phone,
+          gender,
+          avatar_url,
+          role,
+          presence,
+          is_active,
+          last_seen_at,
+          created_at,
+          updated_at
+        FROM users
+        WHERE id = ?
+        LIMIT 1`,
+        [targetUser.id],
+      )
+      const changedFields = ['role', 'fullName', 'displayName', 'email', 'phone', 'gender']
+        .filter((field) => payload[field] !== undefined)
+      await logAdminAction(connection, request.user, 'update_user', 'user', userId, { changedFields })
+      return updatedRows
+    })
+    if (!rows) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
     }
-
-    const [rows] = await pool.execute(
-      `SELECT
-        public_id,
-        full_name,
-        display_name,
-        email,
-        phone,
-        gender,
-        avatar_url,
-        role,
-        presence,
-        is_active,
-        last_seen_at,
-        created_at,
-        updated_at
-      FROM users
-      WHERE id = ?
-      LIMIT 1`,
-      [targetUser.id],
-    )
 
     invalidateUserSessionCache(targetUser.id)
     if (role !== undefined && role !== targetUser.role) {
@@ -1333,15 +1323,6 @@ async function updateAdminUser(request, response, next) {
         emitToUsers([targetUser.id], 'auth:role-updated', { role })
       }
     }
-
-    await logAdminAction(
-      request.user,
-      'update_user',
-      'user',
-      userId,
-      `Quản trị viên cập nhật thông tin người dùng ${rows[0]?.email || userId}`,
-      request,
-    )
 
     response.json({
       message: 'Cập nhật người dùng thành công!',
@@ -1385,6 +1366,7 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
       })
     }
 
+    await ensureAdminAuditLogsTable()
     await connection.beginTransaction()
     await connection.execute(
       `UPDATE users
@@ -1406,6 +1388,9 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
       )
     }
 
+    await logAdminAction(
+      connection, request.user, shouldLock ? 'lock_user' : 'unlock_user', 'user', userId,
+    )
     await connection.commit()
 
     const [updatedRows] = await pool.execute(
@@ -1436,15 +1421,6 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
         message: 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
       })
     }
-
-    await logAdminAction(
-      request.user,
-      shouldLock ? 'lock_user' : 'unlock_user',
-      'user',
-      userId,
-      `Quản trị viên ${shouldLock ? 'khóa' : 'mở khóa'} tài khoản ${updatedRows[0]?.email || userId}`,
-      request,
-    )
 
     response.json({
       message: shouldLock ? 'Đã khóa tài khoản thành công!' : 'Đã mở khóa tài khoản thành công!',
@@ -1501,6 +1477,7 @@ async function deleteAdminUser(request, response, next) {
 
     const deletedMarker = `admin-deleted-${user.id}-${Date.now()}`
 
+    await ensureAdminAuditLogsTable()
     await connection.beginTransaction()
     await connection.execute(
       `UPDATE users
@@ -1527,21 +1504,13 @@ async function deleteAdminUser(request, response, next) {
       WHERE user_id = ? AND revoked_at IS NULL`,
       [user.id],
     )
+    await logAdminAction(connection, request.user, 'delete_user', 'user', userId)
     await connection.commit()
     invalidateUserSessionCache(user.id)
     void disconnectUserSockets([user.id], {
       reason: 'account_deleted',
       message: 'Tài khoản của bạn đã bị xóa bởi Quản trị viên.',
     })
-
-    await logAdminAction(
-      request.user,
-      'delete_user',
-      'user',
-      userId,
-      `Quản trị viên đã xóa tài khoản ${user?.email || userId}`,
-      request,
-    )
 
     response.json({
       message: 'Đã xóa người dùng khỏi hệ thống!',
@@ -1582,22 +1551,35 @@ async function ensureAdminAuditLogsTable() {
   }
 }
 
-async function logAdminAction(adminUser, action, targetType, targetId, details, req) {
+async function runAdminTransaction(mutate) {
+  // Keep initializer DDL outside the transaction: MySQL DDL can implicitly commit.
+  await ensureAdminAuditLogsTable()
+  const connection = await pool.getConnection()
   try {
-    await ensureAdminAuditLogsTable()
-    const adminId = adminUser?.public_id || String(adminUser?.id || 'admin')
-    const adminName = adminUser?.displayName || adminUser?.fullName || adminUser?.full_name || 'Admin'
-    const rawIp = req?.ip || req?.headers?.['x-forwarded-for'] || null
-    const ipAddress = rawIp ? String(rawIp).split(',')[0].trim().slice(0, 45) : null
-
-    await pool.execute(
-      `INSERT INTO admin_audit_logs (admin_id, admin_name, action, target_type, target_id, details, ip_address)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [adminId, adminName, action, targetType, targetId ? String(targetId) : null, typeof details === 'object' ? JSON.stringify(details) : String(details || ''), ipAddress],
-    )
-  } catch (err) {
-    console.error('Failed to log admin action:', err)
+    await connection.beginTransaction()
+    const result = await mutate(connection)
+    await connection.commit()
+    return result
+  } catch (error) {
+    await connection.rollback().catch(() => undefined)
+    throw error
+  } finally {
+    connection.release()
   }
+}
+
+async function logAdminAction(connection, adminUser, action, targetType, targetId, details = {}) {
+  const adminId = adminUser?.public_id || String(adminUser?.id || 'admin')
+  // Actor/target IDs provide attribution without copying names, email, notes or IPs.
+  const metadata = {}
+  for (const key of ['role', 'status', 'actionTaken', 'sessionId', 'revokedCount', 'scope', 'changedFields']) {
+    if (details[key] !== undefined) metadata[key] = details[key]
+  }
+  await connection.execute(
+    `INSERT INTO admin_audit_logs (admin_id, admin_name, action, target_type, target_id, details, ip_address)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [adminId, 'Admin', action, targetType, targetId ? String(targetId) : null, JSON.stringify(metadata), null],
+  )
 }
 
 async function getAdminAuditLogs(request, response, next) {
@@ -1841,26 +1823,23 @@ async function revokeAdminUserSession(request, response, next) {
       })
     }
 
-    const [result] = await pool.execute(
-      `UPDATE user_sessions
-       SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
-      [sessionId, user.id],
-    )
+    const result = await runAdminTransaction(async (connection) => {
+      const [updated] = await connection.execute(
+        `UPDATE user_sessions
+         SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+        [sessionId, user.id],
+      )
+      if (updated.affectedRows) {
+        await logAdminAction(connection, request.user, 'revoke_sessions', 'user', user.public_id, { sessionId })
+      }
+      return updated
+    })
     if (!result.affectedRows) {
       return response.status(404).json({ message: 'Phiên đăng nhập không tồn tại hoặc đã bị thu hồi!' })
     }
 
     invalidateUserSessionCache(user.id)
-    await logAdminAction(
-      request.user,
-      'revoke_sessions',
-      'user',
-      user.public_id,
-      `Thu hồi phiên đăng nhập #${sessionId} của ${user.email}`,
-      request,
-    )
-
     response.json({ message: 'Đã thu hồi phiên đăng nhập!' })
   } catch (error) {
     next(error)
@@ -1896,31 +1875,28 @@ async function revokeAllAdminUserSessions(request, response, next) {
       })
     }
 
-    const [result] = await pool.execute(
-      `UPDATE user_sessions
-       SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-       WHERE user_id = ? AND revoked_at IS NULL`,
-      [user.id],
-    )
-    await pool.execute(
-      `UPDATE users SET presence = 'offline', online_since = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [user.id],
-    )
+    const result = await runAdminTransaction(async (connection) => {
+      const [updated] = await connection.execute(
+        `UPDATE user_sessions
+         SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = ? AND revoked_at IS NULL`,
+        [user.id],
+      )
+      await connection.execute(
+        `UPDATE users SET presence = 'offline', online_since = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        [user.id],
+      )
+      await logAdminAction(connection, request.user, 'revoke_sessions', 'user', user.public_id, {
+        scope: 'all', revokedCount: Number(updated.affectedRows || 0),
+      })
+      return updated
+    })
 
     invalidateUserSessionCache(user.id)
     void disconnectUserSockets([user.id], {
       reason: 'session_revoked',
       message: 'Tất cả phiên đăng nhập của bạn đã bị Quản trị viên thu hồi.',
     })
-    await logAdminAction(
-      request.user,
-      'revoke_sessions',
-      'user',
-      user.public_id,
-      `Đăng xuất toàn bộ thiết bị (${result.affectedRows || 0} phiên) của ${user.email}`,
-      request,
-    )
-
     response.json({
       message: 'Đã đăng xuất toàn bộ phiên đăng nhập của người dùng!',
       revokedCount: Number(result.affectedRows || 0),
@@ -1947,15 +1923,68 @@ async function getModerationSettings(_request, response, next) {
   }
 }
 
+// The shared save helpers publish their cache before returning. Keep these
+// writes transaction-local, and refresh that cache only after the audit commits.
+// Normalization must stay compatible with platformSettings.service.
+function normalizeAdminSettings(settingKey, raw, fallback) {
+  const source = raw && typeof raw === 'object' ? raw : {}
+  if (settingKey === 'system') {
+    return {
+      maintenanceMode: source.maintenanceMode === undefined ? fallback.maintenanceMode : Boolean(source.maintenanceMode),
+      allowRegistration: source.allowRegistration === undefined ? fallback.allowRegistration : Boolean(source.allowRegistration),
+      autoModeration: source.autoModeration === undefined ? fallback.autoModeration : Boolean(source.autoModeration),
+    }
+  }
+  const parsedSize = Number(source.maxAttachmentSizeMB)
+  return {
+    bannedWords: Array.isArray(source.bannedWords)
+      ? [...new Set(source.bannedWords.map((word) => String(word || '').trim().toLowerCase()).filter(Boolean))].slice(0, 200)
+      : [...fallback.bannedWords],
+    bannedWordAction: source.bannedWordAction === 'block' || source.bannedWordAction === 'mask'
+      ? source.bannedWordAction : fallback.bannedWordAction,
+    maxAttachmentSizeMB: Number.isFinite(parsedSize) && parsedSize > 0
+      ? Math.min(100, Math.max(1, Math.round(parsedSize))) : fallback.maxAttachmentSizeMB,
+    blockedExtensions: Array.isArray(source.blockedExtensions)
+      ? [...new Set(source.blockedExtensions.map((extension) => String(extension || '').trim().toLowerCase().replace(/^\./, '')).filter(Boolean))].slice(0, 100)
+      : [...fallback.blockedExtensions],
+  }
+}
+
+async function saveAuditedAdminSettings(request, settingKey) {
+  await ensurePlatformSettingsTable()
+  return runAdminTransaction(async (connection) => {
+    const [rows] = await connection.execute(
+      'SELECT setting_value FROM admin_platform_settings WHERE setting_key = ? LIMIT 1 FOR UPDATE',
+      [settingKey],
+    )
+    const raw = rows[0]?.setting_value
+    const parsed = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null
+    const defaults = settingKey === 'system' ? DEFAULT_SYSTEM_SETTINGS : DEFAULT_MODERATION_SETTINGS
+    const current = normalizeAdminSettings(settingKey, parsed, defaults)
+    const settings = normalizeAdminSettings(settingKey, request.body, current)
+    await connection.execute(
+      `INSERT INTO admin_platform_settings (setting_key, setting_value, updated_by)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by)`,
+      [settingKey, JSON.stringify(settings), request.user.id],
+    )
+    await logAdminAction(
+      connection, request.user, settingKey === 'system' ? 'update_settings' : 'update_moderation',
+      'system', settingKey, { changedFields: Object.keys(settings) },
+    )
+    return settings
+  })
+}
+
 async function updateModerationSettings(request, response, next) {
   try {
-    const nextSettings = await persistModerationSettings(request.body || {}, request.user.id)
+    await saveAuditedAdminSettings(request, 'moderation')
+    const nextSettings = await loadModerationSettings({ bypassCache: true })
     const systemSettings = await loadSystemSettings()
     const payloadSettings = {
       ...nextSettings,
       autoModeration: systemSettings.autoModeration,
     }
-    await logAdminAction(request.user, 'update_moderation', 'system', 'moderation', nextSettings, request)
     emitBroadcast('moderation:settings-updated', { settings: payloadSettings })
     response.json({ message: 'Đã lưu cấu hình kiểm duyệt!', settings: payloadSettings })
   } catch (error) {
@@ -1974,9 +2003,9 @@ async function getAdminSystemSettings(_request, response, next) {
 
 async function updateAdminSystemSettings(request, response, next) {
   try {
-    const nextSettings = await persistSystemSettings(request.body || {}, request.user.id)
+    await saveAuditedAdminSettings(request, 'system')
+    const nextSettings = await loadSystemSettings({ bypassCache: true })
     const moderationSettings = await loadModerationSettings()
-    await logAdminAction(request.user, 'update_settings', 'system', 'system', nextSettings, request)
     emitBroadcast('system:settings-updated', { settings: nextSettings })
     emitBroadcast('moderation:settings-updated', {
       settings: {

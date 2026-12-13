@@ -788,14 +788,21 @@ async function forgotPassword(request, response, next) {
 }
 
 async function resetPassword(request, response, next) {
+  let connection = null
+  let transactionOpen = false
   try {
     await ensureOtpAttemptColumnsOnce()
     const email = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : ''
     const token = typeof request.body?.token === 'string' ? request.body.token.trim() : ''
     const tokenHash = email && token ? hashPasswordResetCode(email, token) : ''
 
+    connection = await pool.getConnection()
+    await connection.beginTransaction()
+    transactionOpen = true
+
+    // Lock the OTP and joined user until consumption or the failed count commits.
     const [rows] = email
-      ? await pool.execute(
+      ? await connection.execute(
         `SELECT
             password_reset_tokens.id,
             password_reset_tokens.user_id,
@@ -812,7 +819,7 @@ async function resetPassword(request, response, next) {
             AND users.deleted_at IS NULL
             AND password_reset_tokens.used_at IS NULL
           ORDER BY password_reset_tokens.id DESC
-          LIMIT 1`,
+          LIMIT 1 FOR UPDATE`,
         [email],
       )
       : [[]]
@@ -823,6 +830,8 @@ async function resetPassword(request, response, next) {
     })
 
     if (!validation.isValid) {
+      await connection.rollback()
+      transactionOpen = false
       return response.status(422).json({
         message: 'Dữ liệu đặt lại mật khẩu không hợp lệ!',
         errors: validation.errors,
@@ -835,13 +844,17 @@ async function resetPassword(request, response, next) {
       resetToken.used_at ||
       new Date(resetToken.expires_at).getTime() <= Date.now()
     ) {
+      await connection.rollback()
+      transactionOpen = false
       return response.status(400).json({
         message: 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn!',
       })
     }
 
     if (Number(resetToken.failed_attempts || 0) >= MAX_OTP_ATTEMPTS) {
-      await pool.execute('UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?', [resetToken.id])
+      await connection.execute('UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?', [resetToken.id])
+      await connection.commit()
+      transactionOpen = false
       return response.status(429).json({
         message: 'Bạn đã nhập sai mã đặt lại mật khẩu quá nhiều lần. Vui lòng yêu cầu gửi lại mã mới!',
       })
@@ -850,18 +863,22 @@ async function resetPassword(request, response, next) {
     if (resetToken.token_hash !== tokenHash) {
       const nextAttempts = Number(resetToken.failed_attempts || 0) + 1
       if (nextAttempts >= MAX_OTP_ATTEMPTS) {
-        await pool.execute(
+        await connection.execute(
           'UPDATE password_reset_tokens SET failed_attempts = ?, used_at = CURRENT_TIMESTAMP WHERE id = ?',
           [nextAttempts, resetToken.id],
         )
+        await connection.commit()
+        transactionOpen = false
         return response.status(429).json({
           message: 'Bạn đã nhập sai mã đặt lại mật khẩu quá 5 lần. Vui lòng yêu cầu mã mới!',
         })
       }
-      await pool.execute(
+      await connection.execute(
         'UPDATE password_reset_tokens SET failed_attempts = ? WHERE id = ?',
         [nextAttempts, resetToken.id],
       )
+      await connection.commit()
+      transactionOpen = false
       return response.status(400).json({
         message: 'Mã đặt lại mật khẩu không đúng!',
       })
@@ -870,7 +887,7 @@ async function resetPassword(request, response, next) {
     const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10)
     const passwordHash = await bcrypt.hash(validation.data.password, saltRounds)
 
-    await pool.execute(
+    await connection.execute(
       `UPDATE users
       SET password_hash = ?,
         updated_at = CURRENT_TIMESTAMP
@@ -878,19 +895,25 @@ async function resetPassword(request, response, next) {
       [passwordHash, resetToken.user_id],
     )
 
-    await pool.execute(
+    // Older outstanding codes must not become usable after the newest is consumed.
+    await connection.execute(
       `UPDATE password_reset_tokens
       SET used_at = CURRENT_TIMESTAMP
-      WHERE id = ?`,
-      [resetToken.id],
+      WHERE user_id = ? AND used_at IS NULL`,
+      [resetToken.user_id],
     )
 
-    await pool.execute(
+    await connection.execute(
       `UPDATE user_sessions
       SET revoked_at = CURRENT_TIMESTAMP
       WHERE user_id = ? AND revoked_at IS NULL`,
       [resetToken.user_id],
     )
+
+    await connection.commit()
+    transactionOpen = false
+    connection.release()
+    connection = null
 
     invalidateUserSessionCache(resetToken.user_id)
     await deletePushSubscriptionsByUser(resetToken.user_id).catch(() => undefined)
@@ -908,7 +931,18 @@ async function resetPassword(request, response, next) {
       message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới!',
     })
   } catch (error) {
+    if (connection && transactionOpen) {
+      try {
+        await connection.rollback()
+      } catch {
+        // A failed rollback must not return an open transaction to the pool.
+        connection.destroy()
+        connection = null
+      }
+    }
     next(error)
+  } finally {
+    if (connection) connection.release()
   }
 }
 

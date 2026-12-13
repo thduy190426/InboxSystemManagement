@@ -15,6 +15,7 @@ const storyRoutes = require('./routes/core/story.routes')
 const noteRoutes = require('./routes/core/note.routes')
 const e2eeRoutes = require('./routes/core/e2ee.routes')
 const linkRoutes = require('./routes/link.routes')
+const musicRoutes = require('./routes/core/music.routes')
 const { authenticate, optionalAuthenticate, requireAdmin } = require('./middleware/auth.middleware')
 const { previewGroupInvite } = require('./controllers/core/conversation.controller')
 const { createSupportTicket } = require('./controllers/system/support.controller')
@@ -23,6 +24,7 @@ const { globalRateLimit, groupInviteRateLimit } = require('./middleware/rateLimi
 const { logRequest } = require('./middleware/requestLogger.middleware')
 const { getAllowedOrigins, normalizeOrigin } = require('./utils/allowedOrigins')
 const { LOCAL_UPLOADS_DIR } = require('./config/upload')
+const { denyTimelineStatic } = require('./utils/timelineMediaAccess')
 const { getSystemSettings } = require('./services/platformSettings.service')
 const { pool } = require('./config/db')
 
@@ -50,7 +52,8 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Range'],
+  exposedHeaders: ['Content-Range', 'Accept-Ranges'],
 }
 
 app.use(
@@ -68,6 +71,7 @@ app.use(express.json({ limit: '1mb' }))
 app.use(logRequest)
 app.use(
   '/uploads',
+  denyTimelineStatic,
   express.static(LOCAL_UPLOADS_DIR, {
     dotfiles: 'deny',
     index: false,
@@ -126,6 +130,7 @@ app.use('/api/search', authenticate, searchRoutes)
 app.use('/api/users', authenticate, userRoutes)
 app.use('/api/stories', authenticate, storyRoutes)
 app.use('/api/notes', authenticate, noteRoutes)
+app.use('/api/music', authenticate, musicRoutes)
 app.use('/api/e2ee', authenticate, e2eeRoutes)
 app.use('/api/link-preview', authenticate, linkRoutes)
 

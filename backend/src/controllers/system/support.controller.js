@@ -1,5 +1,6 @@
 const { randomBytes } = require('crypto')
 const { pool } = require('../../config/db')
+const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 
 const ALLOWED_CATEGORIES = new Set([
   '2fa_recovery',
@@ -9,33 +10,8 @@ const ALLOWED_CATEGORIES = new Set([
   'other',
 ])
 
-let ensureSupportTablePromise = null
-
 async function ensureSupportTicketsTable() {
-  if (!ensureSupportTablePromise) {
-    ensureSupportTablePromise = pool
-      .execute(
-        `CREATE TABLE IF NOT EXISTS support_tickets (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          ticket_code VARCHAR(24) NOT NULL UNIQUE,
-          user_id INT NULL,
-          name VARCHAR(120) NOT NULL,
-          email VARCHAR(190) NOT NULL,
-          category VARCHAR(40) NOT NULL DEFAULT 'other',
-          subject VARCHAR(180) NOT NULL,
-          message TEXT NOT NULL,
-          status ENUM('open', 'in_progress', 'resolved') NOT NULL DEFAULT 'open',
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-          INDEX idx_support_tickets_email (email),
-          INDEX idx_support_tickets_user (user_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-      )
-      .catch((error) => {
-        ensureSupportTablePromise = null
-        throw error
-      })
-  }
-  return ensureSupportTablePromise
+  await assertSchemaReady()
 }
 
 function generateTicketCode() {
