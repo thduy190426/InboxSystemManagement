@@ -53,7 +53,9 @@ const AvatarCropper = lazy(() => import('../ui/AvatarCropper').then((m) => ({ de
 const AboutTab = lazy(() => import('../profile/AboutTab').then((m) => ({ default: m.AboutTab })))
 const FriendsTab = lazy(() => import('../profile/FriendsTab').then((m) => ({ default: m.FriendsTab })))
 const FollowersTab = lazy(() => import('../profile/FollowersTab').then((m) => ({ default: m.FollowersTab })))
+const SharePostModal = lazy(() => import('../profile/SharePostModal').then((m) => ({ default: m.SharePostModal })))
 import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
+import { buildPostShareUrl, copyTextWithFallback } from '../../utils/postShare'
 import { toAppPath } from '../../services/core/appRoutes'
 
 export type ProfilePageProps = {
@@ -154,6 +156,8 @@ export function ProfilePage({
   const [hasOpenedReportModal, setHasOpenedReportModal] = useState(false)
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
   const [hasOpenedQrModal, setHasOpenedQrModal] = useState(false)
+  const [sharingPost, setSharingPost] = useState<TimelinePost | null>(null)
+  const [hasOpenedShareModal, setHasOpenedShareModal] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirmWorking, setIsConfirmWorking] = useState(false)
 
@@ -591,39 +595,10 @@ export function ProfilePage({
     }
   }
 
-  async function handleSharePost(post: TimelinePost) {
-    const basePath = displayUser
-      ? `/profile/${encodeURIComponent(buildProfileSlug(displayUser))}`
-      : `/profile/${encodeURIComponent(post.authorHandle || post.userId)}`
-    const shareUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}${basePath}?post=${encodeURIComponent(post.id)}`
-        : `${basePath}?post=${encodeURIComponent(post.id)}`
-
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-        await navigator.share({
-          title: post.authorName,
-          text: post.content ? post.content.slice(0, 140) : post.authorName,
-          url: shareUrl,
-        })
-        return
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
-    }
-
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl)
-        pushToast(t('postLinkCopied', { defaultValue: 'Đã sao chép liên kết bài viết!' }), 'info')
-        return
-      }
-    } catch {
-      // Fallback below
-    }
-
-    pushToast(shareUrl, 'info')
+  function handleSharePost(post: TimelinePost): boolean {
+    setHasOpenedShareModal(true)
+    setSharingPost(post)
+    return false
   }
 
   async function handleToggleReaction(postId: string, type: PostReactionType) {
@@ -811,18 +786,13 @@ export function ProfilePage({
     if (!displayUser) return
     const slug = buildProfileSlug(displayUser)
     const link = `${window.location.origin}/profile/${encodeURIComponent(slug)}`
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(link)
-        .then(() => {
-          pushToast(t('copyLinkSuccess', { defaultValue: 'Đã sao chép liên kết trang cá nhân!' }), 'info')
-        })
-        .catch(() => {
-          pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
-        })
-    } else {
-      pushToast(t('copyLinkFailed', { defaultValue: 'Trình duyệt không hỗ trợ sao chép tự động!' }), 'error')
-    }
+    void copyTextWithFallback(link).then((copied) => {
+      if (copied) {
+        pushToast(t('copyLinkSuccess', { defaultValue: 'Đã sao chép liên kết trang cá nhân!' }), 'info')
+      } else {
+        pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
+      }
+    })
   }
 
   function handleBlockUser() {
@@ -1257,6 +1227,29 @@ export function ProfilePage({
               onSendMessage={onSendMessage}
               pushToast={pushToast}
               targetUser={displayUser}
+            />
+          </Suspense>
+        )}
+
+        {(Boolean(sharingPost) || hasOpenedShareModal) && (
+          <Suspense fallback={null}>
+            <SharePostModal
+              isAuthenticated={Boolean(currentUser)}
+              isOpen={Boolean(sharingPost)}
+              onClose={() => setSharingPost(null)}
+              post={sharingPost}
+              pushToast={pushToast}
+              shareUrl={
+                sharingPost
+                  ? buildPostShareUrl(
+                      typeof window !== 'undefined' ? window.location.origin : '',
+                      displayUser
+                        ? buildProfileSlug(displayUser)
+                        : sharingPost.authorHandle || sharingPost.userId,
+                      sharingPost.id,
+                    )
+                  : ''
+              }
             />
           </Suspense>
         )}

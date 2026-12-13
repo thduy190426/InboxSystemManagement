@@ -1,36 +1,68 @@
-import { useState, useMemo, useEffect } from 'react'
-import { Check, Clock, Users, PieChart, AlertCircle, CheckSquare, EyeOff, Lock } from 'lucide-react'
+import { useState, useMemo, useEffect, type CSSProperties } from 'react'
+import {
+  AlertCircle,
+  BarChart3,
+  Check,
+  CheckSquare,
+  Clock,
+  EyeOff,
+  ListChecks,
+  Lock,
+  PieChart,
+  Trophy,
+  Users,
+  Vote,
+} from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { useTranslation } from 'react-i18next'
+import {
+  buildPollDonutSegments,
+  computePollAnalytics,
+  type PollMemberInput,
+} from '../../utils/pollAnalytics'
 
 type PollMessageProps = {
   message: Message
   currentUserId: string
-  members: { id: string; userId: number; fullName: string; avatarUrl: string | null }[]
+  members: PollMemberInput[]
   canClosePoll?: boolean
   onVote: (messageId: string, optionIds: string[]) => void
   onClosePoll?: (messageId: string) => void
 }
 
-export function PollMessage({ message, currentUserId, members, canClosePoll, onVote, onClosePoll }: PollMessageProps) {
+type PollViewTab = 'vote' | 'chart' | 'voters'
+
+const DONUT_RADIUS = 38
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS
+
+export function PollMessage({
+  message,
+  currentUserId,
+  members,
+  canClosePoll,
+  onVote,
+  onClosePoll,
+}: PollMessageProps) {
   const { t, i18n } = useTranslation('panels')
   const poll = message.poll
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([])
+  const [activeTab, setActiveTab] = useState<PollViewTab>('vote')
+  const [voterFilter, setVoterFilter] = useState<string>('all')
+  const [focusedChartOptionId, setFocusedChartOptionId] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
-  const currentUserIdStr = currentUserId
   const pollOptions = poll?.options ?? []
 
   const userPreviousVotes = useMemo(() => {
     const votes: string[] = []
-    pollOptions.forEach(opt => {
-      if (opt.voterIds.includes(currentUserIdStr)) {
+    for (const opt of pollOptions) {
+      if (opt.voterIds.some((vid) => String(vid) === String(currentUserId))) {
         votes.push(opt.id)
       }
-    })
+    }
     return votes
-  }, [pollOptions, currentUserIdStr])
+  }, [pollOptions, currentUserId])
 
   useEffect(() => {
     setSelectedOptionIds(userPreviousVotes)
@@ -53,27 +85,33 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
     return false
   }, [poll, nowMs])
 
-  const totalVotes = useMemo(() => {
-    const uniqueVoters = new Set<string>()
-    pollOptions.forEach(opt => {
-      opt.voterIds.forEach(vid => uniqueVoters.add(vid))
-    })
-    return uniqueVoters.size
-  }, [pollOptions])
+  const analytics = useMemo(() => {
+    if (!poll) return null
+    return computePollAnalytics(
+      poll,
+      members,
+      currentUserId,
+      t('pollUnknownVoter', { defaultValue: 'Thành viên' }),
+    )
+  }, [poll, members, currentUserId, t])
 
-  if (!poll) return null
+  const donutSegments = useMemo(() => {
+    if (!analytics) return []
+    return buildPollDonutSegments(analytics.options, DONUT_CIRCUMFERENCE)
+  }, [analytics])
+
+  if (!poll || !analytics) return null
 
   const hasVoted = userPreviousVotes.length > 0
-  const canViewResults = isPollEnded || (!poll.hideResultsUntilEnd && hasVoted)
+  const canViewResults = isPollEnded || !poll.hideResultsUntilEnd
+  const totalVotes = analytics.uniqueVoterCount
 
   const handleToggleOption = (optionId: string) => {
     if (isPollEnded) return
 
     if (poll.allowMultipleAnswers) {
-      setSelectedOptionIds(prev => 
-        prev.includes(optionId) 
-          ? prev.filter(id => id !== optionId)
-          : [...prev, optionId]
+      setSelectedOptionIds((prev) =>
+        prev.includes(optionId) ? prev.filter((id) => id !== optionId) : [...prev, optionId],
       )
     } else {
       setSelectedOptionIds([optionId])
@@ -91,251 +129,560 @@ export function PollMessage({ message, currentUserId, members, canClosePoll, onV
     setSelectedOptionIds([])
   }
 
-  const renderVoters = (voterIds: string[]) => {
-    if (poll.isAnonymous) return null
-    if (voterIds.length === 0) return null
-
-    const voters = voterIds
-      .map((vid) => members.find((m) => m.id === vid || String(m.userId) === String(vid)))
-      .filter(Boolean)
-    
-    return (
-      <div className="poll-voters-list" style={{ display: 'flex', gap: '4px', marginTop: '6px', paddingLeft: '28px', flexWrap: 'wrap' }}>
-        {voters.slice(0, 5).map(voter => (
-          <div key={voter!.id} title={voter!.fullName} style={{ width: '20px', height: '20px', borderRadius: '50%', overflow: 'hidden', border: '1px solid var(--background-color)', display: 'flex' }}>
-            <div style={{ transform: 'scale(0.5)', transformOrigin: 'top left', width: '40px', height: '40px' }}>
-              <AvatarFallback name={voter!.fullName} src={voter!.avatarUrl} />
-            </div>
-          </div>
-        ))}
-        {voters.length > 5 && (
-          <div style={{ width: '20px', height: '20px', borderRadius: '50%', backgroundColor: 'var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: 'var(--text-color)' }}>
-            +{voters.length - 5}
-          </div>
-        )}
-      </div>
-    )
+  const openVotersForOption = (optionId: string) => {
+    setVoterFilter(optionId)
+    setActiveTab('voters')
   }
 
   const isVoteUnchanged =
     selectedOptionIds.length === 0 ||
     JSON.stringify([...selectedOptionIds].sort()) === JSON.stringify([...userPreviousVotes].sort())
 
+  const focusedSegment =
+    donutSegments.find((seg) => seg.optionId === focusedChartOptionId) ?? null
+
+  const locale = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en')
+    ? 'en-US'
+    : 'vi-VN'
+
   return (
-    <div className="poll-message-card" style={{ 
-      background: 'var(--surface)', 
-      border: '1px solid var(--line)', 
-      borderRadius: '16px', 
-      padding: '20px',
-      minWidth: 'min(300px, 100%)',
-      maxWidth: '380px',
-      boxShadow: 'var(--shadow)',
-      overflow: 'hidden',
-      position: 'relative',
-      color: 'var(--text)'
-    }}>
-      <div className="poll-header" style={{ marginBottom: '20px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 16%, transparent)', color: 'var(--primary-strong, var(--chat-theme-color, #9333ea))', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', fontWeight: 600 }}>
-            <PieChart size={14} />
+    <div className={`poll-message-card${isPollEnded ? ' is-ended' : ''}`}>
+      <div className="poll-header">
+        <div className="poll-header-badges">
+          <span className="poll-type-badge">
+            <PieChart size={13} />
             <span>{t('pollTitle')}</span>
+          </span>
+          <span className={`poll-status-badge ${isPollEnded ? 'is-ended' : 'is-live'}`}>
+            {isPollEnded ? <AlertCircle size={11} /> : <span className="poll-live-dot" aria-hidden="true" />}
+            <span>
+              {isPollEnded
+                ? t('pollEnded')
+                : t('pollActiveStatus', { defaultValue: 'Đang mở' })}
+            </span>
+          </span>
+        </div>
+
+        <h3 className="poll-question">{poll.question}</h3>
+
+        {(poll.allowMultipleAnswers || poll.isAnonymous || (poll.endTime && !isPollEnded)) && (
+          <div className="poll-meta-chips">
+            {poll.allowMultipleAnswers && (
+              <span className="poll-meta-chip">
+                <CheckSquare size={11} />
+                <span>{t('multipleChoiceLabel')}</span>
+              </span>
+            )}
+            {poll.isAnonymous && (
+              <span className="poll-meta-chip">
+                <Users size={11} />
+                <span>{t('anonymousLabel')}</span>
+              </span>
+            )}
+            {poll.endTime && !isPollEnded && (
+              <span className="poll-meta-chip">
+                <Clock size={11} />
+                <span>
+                  {t('pollEndsAt', {
+                    time: new Date(poll.endTime).toLocaleTimeString(locale, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                  })}
+                </span>
+              </span>
+            )}
           </div>
-          {isPollEnded && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(239, 68, 68, 0.14)', color: 'var(--sp-danger, #dc2626)', padding: '4px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 600 }}>
-              <AlertCircle size={12} />
-              {t('pollEnded')}
+        )}
+
+        <div className="poll-view-tabs" role="tablist" aria-label={t('pollTitle')}>
+          <button
+            aria-selected={activeTab === 'vote'}
+            className={`poll-view-tab${activeTab === 'vote' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('vote')}
+            role="tab"
+            type="button"
+          >
+            <ListChecks size={13} />
+            <span>{t('pollTabVote', { defaultValue: 'Bình chọn' })}</span>
+          </button>
+          <button
+            aria-selected={activeTab === 'chart'}
+            className={`poll-view-tab${activeTab === 'chart' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('chart')}
+            role="tab"
+            type="button"
+          >
+            <BarChart3 size={13} />
+            <span>{t('pollTabChart', { defaultValue: 'Biểu đồ' })}</span>
+          </button>
+          <button
+            aria-selected={activeTab === 'voters'}
+            className={`poll-view-tab${activeTab === 'voters' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('voters')}
+            role="tab"
+            type="button"
+          >
+            <Users size={13} />
+            <span>{t('pollTabVoters', { defaultValue: 'Góc nhìn' })}</span>
+            {canViewResults && totalVotes > 0 && (
+              <span className="poll-tab-badge">{totalVotes}</span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'vote' && (
+        <div className="poll-options" role="tabpanel">
+          {analytics.options.map((option) => {
+            const isSelected = selectedOptionIds.includes(option.id)
+            const isWinner = isPollEnded && option.isLeading
+            const isLeadingLive = !isPollEnded && option.isLeading && totalVotes > 0
+
+            return (
+              <div
+                key={option.id}
+                className="poll-option-item"
+                style={{ '--poll-opt-color': option.color } as CSSProperties}
+              >
+                <button
+                  type="button"
+                  disabled={isPollEnded}
+                  onClick={() => handleToggleOption(option.id)}
+                  className={[
+                    'poll-option-btn',
+                    isSelected ? 'is-selected' : '',
+                    option.isVotedByMe ? 'is-voted-by-me' : '',
+                    isWinner ? 'is-winner' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  {canViewResults && (
+                    <div
+                      aria-hidden="true"
+                      className="poll-option-fill"
+                      style={{ width: `${option.voterSharePct}%` }}
+                    />
+                  )}
+
+                  <div className="poll-option-content">
+                    <span
+                      aria-hidden="true"
+                      className={`poll-option-check${poll.allowMultipleAnswers ? ' is-multi' : ''}${
+                        isSelected ? ' is-checked' : ''
+                      }`}
+                    >
+                      {(isSelected || (!isSelected && isWinner)) && (
+                        <Check size={12} strokeWidth={3} />
+                      )}
+                    </span>
+
+                    <div className="poll-option-label-group">
+                      <span className="poll-option-dot" aria-hidden="true" />
+                      <span className="poll-option-text">{option.text}</span>
+                      {(isWinner || isLeadingLive) && canViewResults && (
+                        <span className="poll-leading-pill" title={t('pollLeadingLabel', { defaultValue: 'Dẫn đầu' })}>
+                          <Trophy size={10} />
+                        </span>
+                      )}
+                    </div>
+
+                    {canViewResults && (
+                      <div className="poll-option-stats">
+                        <strong className="poll-option-pct">{option.voterSharePct}%</strong>
+                        <span className="poll-option-votes">
+                          {t('pollVotes', { count: option.voteCount })}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </button>
+
+                {canViewResults && !poll.isAnonymous && option.voters.length > 0 && (
+                  <button
+                    className="poll-voters-strip"
+                    onClick={() => openVotersForOption(option.id)}
+                    title={t('pollViewOptionVoters', {
+                      defaultValue: 'Xem danh sách người chọn phương án này',
+                    })}
+                    type="button"
+                  >
+                    <div className="poll-voters-avatars">
+                      {option.voters.slice(0, 5).map((voter, idx) => (
+                        <span
+                          key={`${option.id}-${voter.id}-${idx}`}
+                          className="poll-voter-avatar"
+                          title={voter.displayName}
+                        >
+                          <AvatarFallback name={voter.displayName} src={voter.avatarUrl} />
+                        </span>
+                      ))}
+                      {option.voters.length > 5 && (
+                        <span className="poll-voter-more">+{option.voters.length - 5}</span>
+                      )}
+                    </div>
+                    <span className="poll-voters-names">
+                      {option.voters
+                        .slice(0, 2)
+                        .map((v) =>
+                          v.isCurrentUser ? t('pollYouLabel', { defaultValue: 'Bạn' }) : v.displayName,
+                        )
+                        .join(', ')}
+                      {option.voters.length > 2 ? ` +${option.voters.length - 2}` : ''}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {activeTab === 'chart' && (
+        <div className="poll-chart-panel" role="tabpanel">
+          {!canViewResults ? (
+            <div className="poll-locked-state">
+              <EyeOff size={20} />
+              <span>{t('pollResultsHidden')}</span>
             </div>
+          ) : (
+            <>
+              <div className="poll-donut-section">
+                <div className="poll-donut-wrap">
+                  <svg className="poll-donut-svg" viewBox="0 0 100 100" role="img" aria-label={t('pollTabChart', { defaultValue: 'Biểu đồ' })}>
+                    <g transform="rotate(-90 50 50)">
+                      <circle
+                        className="poll-donut-track"
+                        cx="50"
+                        cy="50"
+                        fill="none"
+                        r={DONUT_RADIUS}
+                        strokeWidth="10"
+                      />
+                      {donutSegments.map((segment) => {
+                        const isFocused = focusedChartOptionId === segment.optionId
+                        const isDimmed =
+                          Boolean(focusedChartOptionId) && focusedChartOptionId !== segment.optionId
+                        return (
+                          <circle
+                            key={segment.optionId}
+                            className="poll-donut-segment"
+                            cx="50"
+                            cy="50"
+                            fill="none"
+                            r={DONUT_RADIUS}
+                            stroke={segment.color}
+                            strokeDasharray={segment.dashArray}
+                            strokeDashoffset={segment.dashOffset}
+                            strokeLinecap="round"
+                            strokeWidth={isFocused ? 12.5 : 10}
+                            style={{ opacity: isDimmed ? 0.3 : 1 }}
+                            onMouseEnter={() => setFocusedChartOptionId(segment.optionId)}
+                            onMouseLeave={() => setFocusedChartOptionId(null)}
+                            onClick={() =>
+                              setFocusedChartOptionId((prev) =>
+                                prev === segment.optionId ? null : segment.optionId,
+                              )
+                            }
+                          />
+                        )
+                      })}
+                    </g>
+                  </svg>
+                  <div className="poll-donut-center">
+                    <strong>
+                      {focusedSegment
+                        ? `${focusedSegment.ballotSharePct}%`
+                        : analytics.totalBallots > 0
+                          ? totalVotes
+                          : '0%'}
+                    </strong>
+                    <span>
+                      {focusedSegment
+                        ? t('pollVotes', { count: focusedSegment.voteCount })
+                        : analytics.totalBallots > 0
+                          ? t('pollParticipantsShort', { defaultValue: 'người bầu' })
+                          : t('pollNoVotesShort', { defaultValue: 'Chưa có' })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="poll-chart-legend">
+                  {analytics.options.map((option) => {
+                    const isFocused = focusedChartOptionId === option.id
+                    return (
+                      <button
+                        key={option.id}
+                        className={`poll-legend-row${isFocused ? ' is-active' : ''}`}
+                        onClick={() =>
+                          setFocusedChartOptionId((prev) => (prev === option.id ? null : option.id))
+                        }
+                        onMouseEnter={() => setFocusedChartOptionId(option.id)}
+                        onMouseLeave={() => setFocusedChartOptionId(null)}
+                        type="button"
+                      >
+                        <span
+                          className="poll-legend-dot"
+                          style={{ backgroundColor: option.color }}
+                        />
+                        <span className="poll-legend-label">{option.text}</span>
+                        <span className="poll-legend-value">
+                          {option.voterSharePct}% ({option.voteCount})
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="poll-bars-breakdown">
+                {analytics.options.map((option) => (
+                  <div key={option.id} className="poll-bar-metric-row">
+                    <div className="poll-bar-metric-head">
+                      <span>{option.text}</span>
+                      <strong>
+                        {t('pollVotes', { count: option.voteCount })} · {option.voterSharePct}%
+                      </strong>
+                    </div>
+                    <div className="poll-bar-track">
+                      <div
+                        className="poll-bar-fill"
+                        style={{
+                          width: `${option.voterSharePct}%`,
+                          backgroundColor: option.color,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {analytics.participantCount > 0 && (
+                <div className="poll-participation-card">
+                  <div className="poll-participation-head">
+                    <span>
+                      {t('pollParticipationLabel', { defaultValue: 'Tỷ lệ tham gia nhóm' })}
+                    </span>
+                    <strong>
+                      {analytics.uniqueVoterCount}/{analytics.participantCount} ({analytics.participationRate ?? 0}%)
+                    </strong>
+                  </div>
+                  <div className="poll-bar-track is-participation">
+                    <div
+                      className="poll-bar-fill is-theme"
+                      style={{ width: `${analytics.participationRate ?? 0}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
-        <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 600, lineHeight: 1.4, color: 'var(--text)' }}>{poll.question}</h3>
-        <div style={{ display: 'flex', gap: '12px', marginTop: '10px', fontSize: '12px', color: 'var(--muted)' }}>
-          {poll.allowMultipleAnswers && <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><CheckSquare size={12} /> {t('multipleChoiceLabel')}</span>}
-          {poll.isAnonymous && <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Users size={12} /> {t('anonymousLabel')}</span>}
-        </div>
-      </div>
+      )}
 
-      <div className="poll-options" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {poll.options.map((option) => {
-          const isSelected = selectedOptionIds.includes(option.id)
-          const isVotedByMe = userPreviousVotes.includes(option.id)
-          const voteCount = option.voterIds.length
-          const percentage = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0
-          
-          let isWinner = false
-          if (isPollEnded && totalVotes > 0) {
-            const maxVotes = Math.max(...poll.options.map(o => o.voterIds.length))
-            isWinner = voteCount === maxVotes && maxVotes > 0
-          }
-
-          return (
-            <div key={option.id} className="poll-option-item">
-              <button
-                type="button"
-                disabled={isPollEnded}
-                onClick={() => handleToggleOption(option.id)}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  padding: '12px 14px',
-                  borderRadius: '12px',
-                  border: isSelected ? '2px solid var(--chat-theme-color, var(--primary, #9333ea))' : isWinner ? '2px solid #d97706' : '1.5px solid var(--line)',
-                  background: isSelected ? 'color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 14%, transparent)' : 'var(--surface-soft)',
-                  boxShadow: isSelected ? '0 4px 12px color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 22%, transparent)' : 'none',
-                  cursor: isPollEnded ? 'default' : 'pointer',
-                  position: 'relative',
-                  overflow: 'hidden',
-                  transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                  textAlign: 'left',
-                  color: 'var(--text)'
-                }}
-                onMouseOver={(e) => {
-                  if (!isPollEnded && !isSelected) {
-                    e.currentTarget.style.borderColor = 'var(--chat-theme-color, var(--primary, #a855f7))';
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                  }
-                }}
-                onMouseOut={(e) => {
-                  if (!isPollEnded && !isSelected) {
-                    e.currentTarget.style.borderColor = isWinner ? '#d97706' : 'var(--line)';
-                    e.currentTarget.style.transform = 'translateY(0)';
-                  }
-                }}
-              >
-                {canViewResults && (
-                  <div 
-                    style={{
-                      position: 'absolute',
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      width: `${percentage}%`,
-                      background: isWinner ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.08) 100%)' : isVotedByMe ? 'linear-gradient(90deg, color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 24%, transparent) 0%, color-mix(in srgb, var(--chat-theme-color, var(--primary, #9333ea)) 7%, transparent) 100%)' : 'rgba(148, 163, 184, 0.16)',
-                      transition: 'width 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)'
-                    }} 
-                  />
-                )}
-                
-                <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', width: '100%', gap: '12px' }}>
-                  <div style={{ 
-                    width: '20px', 
-                    height: '20px', 
-                    borderRadius: poll.allowMultipleAnswers ? '6px' : '50%', 
-                    border: isSelected ? 'none' : isWinner ? '2px solid #d97706' : '2px solid var(--muted)',
-                    backgroundColor: isSelected ? 'var(--chat-theme-color, var(--primary, #9333ea))' : isWinner ? '#d97706' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    transition: 'all 0.2s'
-                  }}>
-                    {isSelected && <Check size={14} color="white" strokeWidth={3} />}
-                    {!isSelected && isWinner && <Check size={14} color="white" strokeWidth={3} />}
-                  </div>
-                  
-                  <span style={{ flex: 1, fontSize: '14px', fontWeight: isSelected || isWinner ? 600 : 400, color: isWinner ? '#d97706' : 'var(--text)' }}>{option.text}</span>
-                  
-                  {canViewResults && (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', minWidth: '40px' }}>
-                      <span style={{ fontSize: '14px', fontWeight: 700, color: isWinner ? '#d97706' : 'var(--text)' }}>{percentage}%</span>
-                      <span style={{ fontSize: '11px', color: 'var(--muted)' }}>{voteCount} {t('pollVotes', { count: voteCount }).split(' ')[1] || 'votes'}</span>
-                    </div>
-                  )}
-                </div>
-              </button>
-              
-              {canViewResults && renderVoters(option.voterIds)}
+      {activeTab === 'voters' && (
+        <div className="poll-voters-panel" role="tabpanel">
+          {!canViewResults ? (
+            <div className="poll-locked-state">
+              <EyeOff size={20} />
+              <span>{t('pollResultsHidden')}</span>
             </div>
-          )
-        })}
-      </div>
+          ) : poll.isAnonymous ? (
+            <div className="poll-anonymous-summary">
+              <div className="poll-locked-state is-compact">
+                <Users size={18} />
+                <span>
+                  {t('pollAnonymousBreakdownHint', {
+                    defaultValue: 'Bình chọn ẩn danh — danh tính người bầu được giữ bí mật.',
+                  })}
+                </span>
+              </div>
+              <div className="poll-anonymous-counts">
+                {analytics.options.map((option) => (
+                  <div key={option.id} className="poll-anon-row">
+                    <span className="poll-legend-dot" style={{ backgroundColor: option.color }} />
+                    <span className="poll-anon-label">{option.text}</span>
+                    <strong>{t('pollVotes', { count: option.voteCount })}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="poll-perspective-filters">
+                <button
+                  className={`poll-filter-chip${voterFilter === 'all' ? ' is-active' : ''}`}
+                  onClick={() => setVoterFilter('all')}
+                  type="button"
+                >
+                  {t('pollFilterAll', { defaultValue: 'Tất cả' })} ({totalVotes})
+                </button>
+                {analytics.options.map((option) => (
+                  <button
+                    key={option.id}
+                    className={`poll-filter-chip${voterFilter === option.id ? ' is-active' : ''}`}
+                    onClick={() => setVoterFilter(option.id)}
+                    type="button"
+                  >
+                    <span
+                      className="poll-legend-dot"
+                      style={{ backgroundColor: option.color }}
+                    />
+                    <span className="poll-filter-chip-text">{option.text}</span>
+                    <span>({option.voteCount})</span>
+                  </button>
+                ))}
+                {analytics.participantCount > 0 && (
+                  <button
+                    className={`poll-filter-chip${voterFilter === 'unvoted' ? ' is-active' : ''}`}
+                    onClick={() => setVoterFilter('unvoted')}
+                    type="button"
+                  >
+                    {t('pollFilterUnvoted', { defaultValue: 'Chưa bầu' })} (
+                    {analytics.unvotedMembers.length})
+                  </button>
+                )}
+              </div>
 
-      <div className="poll-footer" style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px dashed var(--line)' }}>
-        {!isPollEnded ? (
-          <div style={{ display: 'flex', gap: '10px' }}>
+              <div className="poll-perspective-list">
+                {voterFilter === 'unvoted' ? (
+                  analytics.unvotedMembers.length === 0 ? (
+                    <div className="poll-empty-perspective">
+                      {t('pollEveryoneVoted', {
+                        defaultValue: 'Tất cả thành viên đã tham gia bình chọn.',
+                      })}
+                    </div>
+                  ) : (
+                    <div className="poll-perspective-group">
+                      <div className="poll-perspective-group-head">
+                        <span>
+                          {t('pollUnvotedMembersTitle', {
+                            defaultValue: 'Thành viên chưa bình chọn',
+                          })}
+                        </span>
+                        <strong>{analytics.unvotedMembers.length}</strong>
+                      </div>
+                      <div className="poll-voter-chips">
+                        {analytics.unvotedMembers.map((member) => (
+                          <span key={`unvoted-${member.id}`} className="poll-voter-chip is-muted">
+                            <span className="poll-voter-chip-avatar">
+                              <AvatarFallback name={member.displayName} src={member.avatarUrl} />
+                            </span>
+                            <span>
+                              {member.isCurrentUser
+                                ? t('pollYouLabel', { defaultValue: 'Bạn' })
+                                : member.displayName}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                ) : totalVotes === 0 && voterFilter === 'all' ? (
+                  <div className="poll-empty-perspective">
+                    <Vote size={18} />
+                    <span>
+                      {t('pollNoVotesYet', {
+                        defaultValue: 'Chưa có thành viên nào bình chọn cho khảo sát này.',
+                      })}
+                    </span>
+                  </div>
+                ) : (
+                  analytics.options
+                    .filter((opt) => voterFilter === 'all' || opt.id === voterFilter)
+                    .map((option) => (
+                      <div key={option.id} className="poll-perspective-group">
+                        <div className="poll-perspective-group-head">
+                          <div className="poll-perspective-group-title">
+                            <span
+                              className="poll-legend-dot"
+                              style={{ backgroundColor: option.color }}
+                            />
+                            <span>{option.text}</span>
+                          </div>
+                          <strong>
+                            {option.voterSharePct}% · {t('pollVotes', { count: option.voteCount })}
+                          </strong>
+                        </div>
+                        {option.voters.length === 0 ? (
+                          <span className="poll-perspective-empty-opt">
+                            {t('pollNoVotesOption', { defaultValue: 'Chưa có lượt chọn' })}
+                          </span>
+                        ) : (
+                          <div className="poll-voter-chips">
+                            {option.voters.map((voter, idx) => (
+                              <span
+                                key={`${option.id}-${voter.id}-${idx}`}
+                                className={`poll-voter-chip${voter.isCurrentUser ? ' is-self' : ''}`}
+                              >
+                                <span className="poll-voter-chip-avatar">
+                                  <AvatarFallback
+                                    name={voter.displayName}
+                                    src={voter.avatarUrl}
+                                  />
+                                </span>
+                                <span>
+                                  {voter.isCurrentUser
+                                    ? t('pollYouLabel', { defaultValue: 'Bạn' })
+                                    : voter.displayName}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="poll-footer">
+        {!isPollEnded && activeTab === 'vote' && (
+          <div className="poll-actions-row">
             <button
-              type="button"
-              onClick={handleSubmitVote}
+              className="poll-submit-btn"
               disabled={isVoteUnchanged}
-              style={{
-                flex: 1,
-                padding: '10px 16px',
-                borderRadius: '10px',
-                background: isVoteUnchanged ? 'var(--surface-soft)' : 'linear-gradient(135deg, var(--chat-theme-color, var(--primary, #9333ea)) 0%, color-mix(in srgb, var(--chat-theme-color, var(--primary, #a855f7)) 75%, #0f172a) 100%)',
-                color: isVoteUnchanged ? 'var(--muted)' : '#ffffff',
-                border: isVoteUnchanged ? '1px solid var(--line)' : 'none',
-                fontWeight: 600,
-                fontSize: '14px',
-                cursor: isVoteUnchanged ? 'default' : 'pointer',
-                transition: 'all 0.2s',
-                boxShadow: isVoteUnchanged ? 'none' : '0 4px 12px rgba(147, 51, 234, 0.32)'
-              }}
+              onClick={handleSubmitVote}
+              type="button"
             >
               {hasVoted ? t('changeVoteBtn') : t('voteBtn')}
             </button>
             {hasVoted && (
               <button
-                type="button"
+                className="poll-cancel-btn"
                 onClick={handleCancelVote}
-                style={{
-                  padding: '10px 16px',
-                  borderRadius: '10px',
-                  background: 'rgba(239, 68, 68, 0.12)',
-                  color: 'var(--sp-danger, #dc2626)',
-                  border: '1px solid rgba(239, 68, 68, 0.35)',
-                  fontWeight: 600,
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s'
-                }}
-                onMouseOver={(e) => { e.currentTarget.style.background = 'rgba(239, 68, 68, 0.2)'; e.currentTarget.style.border = '1px solid #ef4444'; }}
-                onMouseOut={(e) => { e.currentTarget.style.background = 'rgba(239, 68, 68, 0.12)'; e.currentTarget.style.border = '1px solid rgba(239, 68, 68, 0.35)'; }}
+                type="button"
               >
                 {t('cancelVoteBtn')}
               </button>
             )}
           </div>
-        ) : null}
-        
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: !isPollEnded ? '16px' : '0', fontSize: '13px', color: 'var(--muted)', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 500 }}>{t('totalVoters', { count: totalVotes })}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {!isPollEnded && canClosePoll && onClosePoll && (
-              <button
-                type="button"
-                onClick={() => onClosePoll(message.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '4px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--line)',
-                  background: 'var(--surface-soft)',
-                  color: 'var(--text)',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                <Lock size={12} />
-                <span>{t('closePollBtn', { defaultValue: 'Đóng bình chọn' })}</span>
-              </button>
-            )}
-            {poll.endTime && !isPollEnded && (
-              <span style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--surface-soft)', border: '1px solid var(--line)', padding: '4px 8px', borderRadius: '6px', color: 'var(--text)' }}>
-                <Clock size={12} />
-                {new Date(poll.endTime).toLocaleTimeString(i18n.language === 'vi' ? 'vi-VN' : 'en-US', { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            )}
-          </div>
-        </div>
-        {poll.hideResultsUntilEnd && !isPollEnded && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '12px', fontSize: '12px', color: '#b45309', justifyContent: 'center', background: 'rgba(245, 158, 11, 0.14)', padding: '8px', borderRadius: '8px' }}>
-            <EyeOff size={14} />
-            <span style={{ fontWeight: 500 }}>{t('pollResultsHidden')}</span>
-          </div>
         )}
+
+        <div className="poll-footer-summary">
+          <div className="poll-footer-count">
+            <Users size={13} />
+            <span>
+              {t('totalVoters', { count: totalVotes })}
+              {analytics.participantCount > 0 && ` / ${analytics.participantCount}`}
+            </span>
+          </div>
+
+          {!isPollEnded && canClosePoll && onClosePoll && (
+            <button
+              className="poll-close-btn"
+              onClick={() => onClosePoll(message.id)}
+              type="button"
+            >
+              <Lock size={12} />
+              <span>{t('closePollBtn', { defaultValue: 'Đóng bình chọn' })}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

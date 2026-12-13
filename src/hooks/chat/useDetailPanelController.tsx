@@ -1,10 +1,15 @@
 import { useTranslation } from 'react-i18next'
-import type { ChangeEvent, FormEvent } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import type { ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { ConversationLink, ConversationMember, Message } from '../../types'
 import { fetchConversationLinks } from '../../services/api/chatApi'
 import { getCachedE2eePlaintextSync } from '../../lib/e2ee/e2eePlaintextCache'
+import {
+  computeDetailDragProgress,
+  isWithinLeftDragEdge,
+  shouldDismissDetailPanel,
+} from '../../utils/detailPanelDrag'
 
 
 
@@ -27,58 +32,172 @@ export function useDetailPanelController(props: DetailPanelProps) {
   const [groupTitle, setGroupTitle] = useState(activeConversation.name)
   const [groupAvatar, setGroupAvatar] = useState<File | null>(null)
 
-  const [touchStartX, setTouchStartX] = useState<number | null>(null)
-  const [touchStartY, setTouchStartY] = useState<number | null>(null)
-  const [touchCurrentX, setTouchCurrentX] = useState<number | null>(null)
+  const panelRef = useRef<HTMLElement | null>(null)
+  const dragSessionRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    currentX: number
+    startTime: number
+    panelWidth: number
+    active: boolean
+  } | null>(null)
+  const [dragOffset, setDragOffset] = useState(0)
   const [isSwiping, setIsSwiping] = useState(false)
 
-  function handleTouchStart(e: React.TouchEvent) {
-    if (window.innerWidth <= 1180) {
-      setTouchStartX(e.targetTouches[0].clientX)
-      setTouchStartY(e.targetTouches[0].clientY)
-      setTouchCurrentX(e.targetTouches[0].clientX)
-      setIsSwiping(false)
+  const clearExternalDragStyles = useCallback(() => {
+    if (typeof document === 'undefined') return
+    const appShell = document.querySelector('.app-shell') as HTMLElement | null
+    if (appShell) {
+      appShell.classList.remove('is-detail-dragging')
+      appShell.style.removeProperty('--detail-width')
+    }
+    const backdrop = document.querySelector('.detail-backdrop') as HTMLElement | null
+    if (backdrop) {
+      backdrop.style.removeProperty('opacity')
+      backdrop.style.removeProperty('transition')
+    }
+  }, [])
+
+  const resetDragState = useCallback(() => {
+    dragSessionRef.current = null
+    setDragOffset(0)
+    setIsSwiping(false)
+    clearExternalDragStyles()
+  }, [clearExternalDragStyles])
+
+  useEffect(() => {
+    if (!props.isOpen) {
+      resetDragState()
+    }
+  }, [props.isOpen, resetDragState])
+
+  useEffect(() => {
+    return () => {
+      clearExternalDragStyles()
+    }
+  }, [clearExternalDragStyles])
+
+  function handlePointerDown(e: ReactPointerEvent<HTMLElement>) {
+    if (!props.isOpen || !onClose) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+
+    const panel = panelRef.current
+    if (!panel) return
+    const rect = panel.getBoundingClientRect()
+    const targetEl = e.target as HTMLElement | null
+    const isFromEdgeHandle = Boolean(targetEl?.closest('.detail-drag-edge'))
+    const inEdgeZone = isFromEdgeHandle || isWithinLeftDragEdge(e.clientX, rect.left)
+
+    // Preserve text selection and interactive controls inside the panel body unless dragging from the left edge or touch-swiping in overlay mode
+    if (!inEdgeZone) {
+      if (e.pointerType !== 'touch' || window.innerWidth > 1180) return
+      if (targetEl?.closest('input, textarea, select, button, a, [role="button"]')) return
+    }
+
+    dragSessionRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      currentX: e.clientX,
+      startTime: performance.now(),
+      panelWidth: rect.width || 400,
+      active: false,
     }
   }
 
-  function handleTouchMove(e: React.TouchEvent) {
-    if (touchStartX !== null && touchStartY !== null) {
-      const currentX = e.targetTouches[0].clientX
-      const currentY = e.targetTouches[0].clientY
-      const diffX = currentX - touchStartX
-      const diffY = currentY - touchStartY
+  function handlePointerMove(e: ReactPointerEvent<HTMLElement>) {
+    const session = dragSessionRef.current
+    if (!session || session.pointerId !== e.pointerId) return
 
-      if (!isSwiping) {
-        if (Math.abs(diffX) > 10 && Math.abs(diffX) > Math.abs(diffY)) {
-          setIsSwiping(true)
-          setTouchCurrentX(currentX)
-        } else if (Math.abs(diffY) > 10) {
-          setTouchStartX(null)
-          setTouchStartY(null)
+    const diffX = e.clientX - session.startX
+    const diffY = e.clientY - session.startY
+
+    if (!session.active) {
+      if (Math.abs(diffY) > 10 && Math.abs(diffY) > Math.abs(diffX)) {
+        dragSessionRef.current = null
+        return
+      }
+      if (diffX > 6 && Math.abs(diffX) >= Math.abs(diffY)) {
+        session.active = true
+        setIsSwiping(true)
+        try {
+          if (panelRef.current && !panelRef.current.hasPointerCapture(e.pointerId)) {
+            panelRef.current.setPointerCapture(e.pointerId)
+          }
+        } catch {
+          // Ignore pointer capture errors on synthetic events
         }
       } else {
-        setTouchCurrentX(currentX)
+        return
+      }
+    }
+
+    session.currentX = e.clientX
+    const { clampedOffset, progress } = computeDetailDragProgress(diffX, session.panelWidth)
+    setDragOffset(clampedOffset)
+
+    if (window.innerWidth > 1180) {
+      const appShell = document.querySelector('.app-shell') as HTMLElement | null
+      if (appShell) {
+        appShell.classList.add('is-detail-dragging')
+        appShell.style.setProperty(
+          '--detail-width',
+          `${Math.max(0, Math.round(session.panelWidth - clampedOffset))}px`,
+        )
+      }
+    } else {
+      const backdrop = document.querySelector('.detail-backdrop') as HTMLElement | null
+      if (backdrop) {
+        backdrop.style.transition = 'none'
+        backdrop.style.opacity = String(Math.max(0, 1 - progress * 0.95))
       }
     }
   }
 
-  function handleTouchEnd() {
-    if (isSwiping && touchStartX !== null && touchCurrentX !== null) {
-      const diffX = touchCurrentX - touchStartX
-      if (diffX > 60) {
-        onClose?.()
+  function finishPointerDrag(e?: ReactPointerEvent<HTMLElement>) {
+    const session = dragSessionRef.current
+    if (!session) return
+    if (e && session.pointerId !== e.pointerId) return
+
+    try {
+      if (e && panelRef.current?.hasPointerCapture(e.pointerId)) {
+        panelRef.current.releasePointerCapture(e.pointerId)
       }
+    } catch {
+      // Ignore release errors
     }
-    setTouchStartX(null)
-    setTouchStartY(null)
-    setTouchCurrentX(null)
-    setIsSwiping(false)
+
+    const wasActive = session.active
+    const finalX = e ? e.clientX : session.currentX
+    const diffX = finalX - session.startX
+    const elapsedMs = performance.now() - session.startTime
+    const panelWidth = session.panelWidth
+
+    resetDragState()
+
+    if (wasActive && shouldDismissDetailPanel(diffX, panelWidth, elapsedMs)) {
+      onClose?.()
+    }
   }
 
-  const swipeOffset = isSwiping && touchStartX !== null && touchCurrentX !== null ? Math.max(0, touchCurrentX - touchStartX) : 0
-  const swipeStyle = isSwiping && window.innerWidth <= 1180
-    ? { transform: `translateX(${swipeOffset}px)`, transition: 'none' }
-    : undefined
+  const swipeStyle = useMemo(() => {
+    if (!isSwiping) return undefined
+    const panelWidth = dragSessionRef.current?.panelWidth || panelRef.current?.getBoundingClientRect().width || 400
+    const { clampedOffset, progress } = computeDetailDragProgress(dragOffset, panelWidth)
+    if (typeof window !== 'undefined' && window.innerWidth <= 1180) {
+      return {
+        transform: `translateX(${clampedOffset}px)`,
+        opacity: Math.max(0.32, 1 - progress * 0.65),
+        transition: 'none',
+      }
+    }
+    return {
+      transform: `translateX(${Math.min(clampedOffset * 0.22, 44)}px)`,
+      opacity: Math.max(0.28, 1 - progress * 0.72),
+      transition: 'none',
+    }
+  }, [dragOffset, isSwiping])
   const [directNickname, setDirectNickname] = useState(activeConversation.nickname || '')
   const [memberNicknames, setMemberNicknames] = useState<Record<string, string>>({})
   const [selectedFriendId, setSelectedFriendId] = useState('')
@@ -476,9 +595,10 @@ export function useDetailPanelController(props: DetailPanelProps) {
     handleDirectNicknameSubmit,
     handleGroupSubmit,
     handleMemberNicknameSubmit,
-    handleTouchEnd,
-    handleTouchMove,
-    handleTouchStart,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerUp: finishPointerDrag,
+    handlePointerCancel: finishPointerDrag,
     imageAttachments,
     isAddMemberModalClosing,
     isAddMemberModalOpen,
@@ -499,6 +619,7 @@ export function useDetailPanelController(props: DetailPanelProps) {
     openEditGroupModal,
     openMembersModal,
     openRestrictedModal,
+    panelRef,
     selectedFriendId,
     setActionMenuMemberId,
     setAttachmentTab,
@@ -515,18 +636,10 @@ export function useDetailPanelController(props: DetailPanelProps) {
     setIsMembersModalOpen,
     setIsRestrictedModalClosing,
     setIsRestrictedModalOpen,
-    setIsSwiping,
     setMemberNicknames,
     setSelectedFriendId,
-    setTouchCurrentX,
-    setTouchStartX,
-    setTouchStartY,
-    swipeOffset,
     swipeStyle,
     t,
-    touchCurrentX,
-    touchStartX,
-    touchStartY,
     validAttachments
   }
 }

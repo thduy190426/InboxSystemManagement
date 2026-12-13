@@ -145,9 +145,10 @@ export function DetailPanel(props: DetailPanelProps) {
     handleDirectNicknameSubmit,
     handleGroupSubmit,
     handleMemberNicknameSubmit,
-    handleTouchEnd,
-    handleTouchMove,
-    handleTouchStart,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerUp,
+    handlePointerCancel,
     imageAttachments,
     isAddMemberModalClosing,
     isAddMemberModalOpen,
@@ -160,12 +161,14 @@ export function DetailPanel(props: DetailPanelProps) {
     isMembersModalOpen,
     isRestrictedModalClosing,
     isRestrictedModalOpen,
+    isSwiping,
     linkAttachments,
     memberNicknames,
     openAddMemberModal,
     openEditGroupModal,
     openMembersModal,
     openRestrictedModal,
+    panelRef,
     selectedFriendId,
     setActionMenuMemberId,
     setAttachmentTab,
@@ -231,14 +234,31 @@ export function DetailPanel(props: DetailPanelProps) {
 
   return (
     <aside
-      className={isOpen ? 'detail-panel is-open' : 'detail-panel'}
+      ref={panelRef}
+      className={[
+        'detail-panel',
+        isOpen ? 'is-open' : '',
+        isSwiping ? 'is-dragging' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       aria-hidden={!isOpen}
       aria-label={t('detailHeader')}
       style={swipeStyle}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
     >
+      {onClose && isOpen ? (
+        <div
+          className="detail-drag-edge"
+          aria-hidden="true"
+          title={t('closeBtn', { defaultValue: 'Đóng' })}
+        >
+          <span className="detail-drag-pill" />
+        </div>
+      ) : null}
       <div className="detail-header">
         <span className="detail-header-title">{t('detailHeader')}</span>
         {onClose ? (

@@ -19,6 +19,7 @@ import { AudioAttachmentPlayer } from '../../components/panels/AudioAttachmentPl
 import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
 import { splitTextWithUrls } from '../../utils/urlExtract'
 import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
+import { collapseConsecutiveSystemMessages } from '../../utils/messageGrouping'
 import type { Message, MessageAttachment } from '../../types'
 import { useModerationSettings } from '../useModerationSettings'
 import type { MessageSearchType } from '../../services/api/chatApi'
@@ -382,11 +383,16 @@ export function useChatPanelController(props: ChatPanelProps) {
     })
   }, [activeConversation.id])
 
-  const displayMessages = useMemo(() => {
-    if (optimisticHiddenMessageIds.size === 0) {
-      return messages
-    }
-    return messages.filter((m) => !optimisticHiddenMessageIds.has(m.id))
+  const {
+    messages: displayMessages,
+    groupCountById: systemGroupCountById,
+    collapsedToLeaderId,
+  } = useMemo(() => {
+    const filtered =
+      optimisticHiddenMessageIds.size === 0
+        ? messages
+        : messages.filter((m) => !optimisticHiddenMessageIds.has(m.id))
+    return collapseConsecutiveSystemMessages(filtered)
   }, [messages, optimisticHiddenMessageIds])
 
   useEffect(() => {
@@ -413,7 +419,8 @@ export function useChatPanelController(props: ChatPanelProps) {
 
   const scrollToMessageById = useCallback(
     (targetId: string) => {
-      const index = displayMessages.findIndex((m) => m.id === targetId)
+      const resolvedId = collapsedToLeaderId[targetId] ?? targetId
+      const index = displayMessages.findIndex((m) => m.id === resolvedId)
       if (index >= 0 && virtuosoRef.current) {
         virtuosoRef.current.scrollToIndex({
           index,
@@ -422,8 +429,8 @@ export function useChatPanelController(props: ChatPanelProps) {
         })
         return true
       }
-      if (messageRefs.current[targetId]) {
-        messageRefs.current[targetId]?.scrollIntoView({
+      if (messageRefs.current[resolvedId]) {
+        messageRefs.current[resolvedId]?.scrollIntoView({
           behavior: 'smooth',
           block: 'center',
         })
@@ -431,7 +438,7 @@ export function useChatPanelController(props: ChatPanelProps) {
       }
       return false
     },
-    [displayMessages],
+    [collapsedToLeaderId, displayMessages],
   )
 
   useEffect(() => {
@@ -1103,10 +1110,10 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     if (normalized === 'Đã ghim một tin nhắn' || normalized === 'Pinned a message') {
-      return `📌 ${t('msgPinned')}`
+      return t('msgPinned')
     }
     if (normalized === 'Đã bỏ ghim một tin nhắn' || normalized === 'Unpinned a message') {
-      return `📌 ${t('msgUnpinned')}`
+      return t('msgUnpinned')
     }
     if (/^Đã từ chối!?$/i.test(normalized) || /^Declined!?$/i.test(normalized)) {
       return t('inboxDeclined')
@@ -1618,7 +1625,9 @@ export function useChatPanelController(props: ChatPanelProps) {
     cancelEditing,
     closeForwardDialog,
     confirmDialog,
+    collapsedToLeaderId,
     displayMessages,
+    systemGroupCountById,
     editingMessageId,
     editingText,
     floatingReactions,

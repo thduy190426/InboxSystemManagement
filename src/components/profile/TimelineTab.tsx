@@ -23,6 +23,8 @@ import { AvatarFallback } from '../ui/AvatarFallback'
 import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 const PostMediaLightbox = lazy(() => import('./PostMediaLightbox').then((m) => ({ default: m.PostMediaLightbox })))
 import { timelineApi } from '../../services/api/timelineApi'
+import { isTimelineVideo } from '../../services/api/timelineMediaClient'
+import { TimelineProtectedMedia } from './TimelineProtectedMedia'
 import type { AuthUser } from '../../services/api/authApi'
 import type {
   TimelinePost,
@@ -38,10 +40,6 @@ import {
 
 const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
 const MAX_VIDEO_SIZE_BYTES = 25 * 1024 * 1024
-
-function isVideoUrl(url: string): boolean {
-  return /\.(mp4|webm|mov)(\?|$)/i.test(url) || url.startsWith('data:video/')
-}
 
 type PendingMediaItem = {
   file: File
@@ -197,7 +195,7 @@ type TimelineTabProps = {
   ) => Promise<void>
   onToggleReaction: (postId: string, type: PostReactionType) => Promise<void>
   onToggleSavePost?: (postId: string) => Promise<void>
-  onSharePost?: (post: TimelinePost) => Promise<void> | void
+  onSharePost?: (post: TimelinePost) => Promise<boolean | void> | boolean | void
   onAddComment: (postId: string, content: string) => Promise<void>
   onUpdateComment?: (postId: string, commentId: string, content: string) => Promise<void>
   onDeleteComment?: (postId: string, commentId: string) => Promise<void>
@@ -472,13 +470,13 @@ export function TimelineTab({
   }
 
   async function handleShareClick(post: TimelinePost) {
-    if (onSharePost) {
-      await onSharePost(post)
+    const result = onSharePost ? await onSharePost(post) : false
+    if (result === true) {
+      setCopiedPostId(post.id)
+      window.setTimeout(() => {
+        setCopiedPostId((prev) => (prev === post.id ? null : prev))
+      }, 1800)
     }
-    setCopiedPostId(post.id)
-    window.setTimeout(() => {
-      setCopiedPostId((prev) => (prev === post.id ? null : prev))
-    }, 1800)
   }
 
   function handleMediaSelect(event: ChangeEvent<HTMLInputElement>) {
@@ -935,15 +933,15 @@ export function TimelineTab({
                         }
                         type="button"
                       >
-                        {isVideoUrl(mediaUrl) ? (
+                        {isTimelineVideo(mediaUrl) ? (
                           <div className="post-media-video-thumb">
-                            <video muted playsInline preload="metadata" src={mediaUrl} />
+                            <TimelineProtectedMedia mediaUrl={mediaUrl} />
                             <span className="post-media-video-badge" aria-hidden="true">
                               <Film size={14} />
                             </span>
                           </div>
                         ) : (
-                          <img alt="" decoding="async" loading="lazy" src={mediaUrl} />
+                          <TimelineProtectedMedia mediaUrl={mediaUrl} />
                         )}
                       </button>
                     ))}
@@ -1264,11 +1262,7 @@ export function TimelineTab({
                 <div className="composer-media-previews">
                   {editMediaUrls.map((url, idx) => (
                     <div className="composer-media-item" key={`existing-${url}-${idx}`}>
-                      {isVideoUrl(url) ? (
-                        <video muted playsInline preload="metadata" src={url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <img alt="" decoding="async" src={url} />
-                      )}
+                      <TimelineProtectedMedia mediaUrl={url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       <button
                         aria-label={t('close', { defaultValue: 'Xóa tệp' })}
                         className="composer-media-remove"

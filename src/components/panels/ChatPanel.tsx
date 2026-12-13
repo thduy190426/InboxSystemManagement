@@ -259,7 +259,9 @@ export function ChatPanel(props: ChatPanelProps) {
     cancelEditing,
     closeForwardDialog,
     confirmDialog,
+    collapsedToLeaderId,
     displayMessages,
+    systemGroupCountById,
     editingMessageId,
     editingText,
     floatingReactions,
@@ -458,17 +460,22 @@ export function ChatPanel(props: ChatPanelProps) {
     }
   }
 
+  const resolvedUnreadAnchorId =
+    unreadAnchorMessageId ? (collapsedToLeaderId[unreadAnchorMessageId] ?? unreadAnchorMessageId) : ''
+
   const chatStateValue = useMemo(() => ({
     activeConversation, currentUserId, members: members as any, searchMatches,
     activeSearchMessageId: activeSearchMessageId as string, focusedMessageId: focusedMessageId as string,
     editingMessageId: editingMessageId as string, busyMessageId: busyMessageId as string,
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
-    unreadAnchorMessageId, isMultiSelectMode, selectedMessageIds, canManageGroup,
+    unreadAnchorMessageId: resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
+    systemGroupCountById,
   }), [
     activeConversation, currentUserId, members, searchMatches,
     activeSearchMessageId, focusedMessageId, editingMessageId, busyMessageId,
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
-    unreadAnchorMessageId, isMultiSelectMode, selectedMessageIds, canManageGroup,
+    resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
+    systemGroupCountById,
   ])
 
   const boundFormatMessageTime = useCallback(

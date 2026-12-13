@@ -221,3 +221,87 @@ export function translateSystemMessageText(
 
   return null
 }
+
+export type SystemMessageTone = 'neutral' | 'accent' | 'positive' | 'warning' | 'danger'
+
+export type SystemMessageKind =
+  | 'group-create'
+  | 'member-add'
+  | 'member-remove'
+  | 'role-promote'
+  | 'role-demote'
+  | 'pin'
+  | 'edit'
+  | 'poll'
+  | 'security'
+  | 'declined'
+  | 'info'
+
+export type SystemMessageVisual = {
+  kind: SystemMessageKind
+  tone: SystemMessageTone
+}
+
+const SYSTEM_VISUAL_RULES: Array<{
+  pattern: RegExp
+  visual: SystemMessageVisual
+}> = [
+  {
+    pattern: /(đã tạo nhóm|created group)/i,
+    visual: { kind: 'group-create', tone: 'accent' },
+  },
+  {
+    pattern:
+      /(nâng lên admin|promoted to admin|bổ nhiệm làm phó nhóm|appointed as deputy|chuyển quyền chủ nhóm|trở thành owner|became the group owner|transferred group ownership)/i,
+    visual: { kind: 'role-promote', tone: 'positive' },
+  },
+  {
+    pattern:
+      /(thu hồi quyền phó nhóm|deputy role was revoked|hạ xuống thành viên|demoted to member)/i,
+    visual: { kind: 'role-demote', tone: 'warning' },
+  },
+  {
+    pattern:
+      /(xóa khỏi nhóm|removed from the group|rời nhóm|left the group|giải tán|disbanded)/i,
+    visual: { kind: 'member-remove', tone: 'danger' },
+  },
+  {
+    pattern: /(tham gia nhóm|joined the group|added .+ to the group|đã thêm .+ vào nhóm)/i,
+    visual: { kind: 'member-add', tone: 'accent' },
+  },
+  {
+    pattern: /(ghim một tin nhắn|pinned a message|unpinned a message)/i,
+    visual: { kind: 'pin', tone: 'accent' },
+  },
+  {
+    pattern:
+      /(đổi tên nhóm|renamed the group|avatar nhóm|group avatar|biệt danh|nickname|chủ đề|theme color)/i,
+    visual: { kind: 'edit', tone: 'neutral' },
+  },
+  {
+    pattern: /(khảo sát|bình chọn|created a poll|\bpoll\b)/i,
+    visual: { kind: 'poll', tone: 'accent' },
+  },
+  {
+    pattern: /(mã hóa|e2ee|secret chat|cuộc trò chuyện bí mật)/i,
+    visual: { kind: 'security', tone: 'accent' },
+  },
+  {
+    pattern: /^(đã từ chối|declined)!?$/i,
+    visual: { kind: 'declined', tone: 'warning' },
+  },
+]
+
+/** Classifies a chat system event string into a semantic icon kind and subtle color tone. */
+export function classifySystemMessageVisual(rawText: string): SystemMessageVisual {
+  const normalized = (rawText || '').replace(/^\s*(?:📌|📍)\s*/u, '').trim()
+  if (!normalized) {
+    return { kind: 'info', tone: 'neutral' }
+  }
+  for (const rule of SYSTEM_VISUAL_RULES) {
+    if (rule.pattern.test(normalized)) {
+      return rule.visual
+    }
+  }
+  return { kind: 'info', tone: 'neutral' }
+}

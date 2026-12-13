@@ -404,12 +404,17 @@ export type SliderStats = {
   total: number
 }
 
+export type MusicProviderSource = 'itunes' | 'deezer' | 'custom' | 'curated'
+
 export type NoteMusicMeta = {
   id?: string
   title: string
   artist: string
   emoji?: string
   previewUrl?: string
+  artworkUrl?: string | null
+  durationSeconds?: number | null
+  source?: MusicProviderSource
 }
 
 export type UserNoteItem = {

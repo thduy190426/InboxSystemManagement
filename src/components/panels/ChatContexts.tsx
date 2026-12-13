@@ -41,6 +41,7 @@ export type ChatStateContextType = {
   isMultiSelectMode?: boolean
   selectedMessageIds?: Set<string>
   canManageGroup?: boolean
+  systemGroupCountById?: Record<string, number>
 }
 
 export type ChatUIContextType = {

@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { translateSystemMessageText } from '../src/utils/systemMessageFormatters.ts'
+import {
+  translateSystemMessageText,
+  classifySystemMessageVisual,
+} from '../src/utils/systemMessageFormatters.ts'
 
 const require = createRequire(import.meta.url)
 const viLocale = require('../src/locales/vi.json') as { panels: Record<string, string> }
@@ -86,6 +89,55 @@ describe('translateSystemMessageText with actor attribution', () => {
     assert.equal(
       translateSystemMessageText('Nhóm Test đã bị giải tán bởi Duy!', tEn, 'Duy'),
       'Nhóm Test was disbanded by Duy!',
+    )
+  })
+})
+
+describe('classifySystemMessageVisual', () => {
+  it('assigns semantic kinds and tones for group lifecycle and role events', () => {
+    assert.deepEqual(classifySystemMessageVisual('Đã tạo nhóm Test!'), {
+      kind: 'group-create',
+      tone: 'accent',
+    })
+    assert.deepEqual(
+      classifySystemMessageVisual('Quản Trị Viên Test created group Test!'),
+      { kind: 'group-create', tone: 'accent' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('Trần Hoàng Duy đã được bổ nhiệm làm Phó nhóm'),
+      { kind: 'role-promote', tone: 'positive' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('Trần Hoàng Duy was appointed as Deputy by Quản Trị Viên Test'),
+      { kind: 'role-promote', tone: 'positive' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('Trần Hoàng Duy was demoted to Member by Quản Trị Viên Test'),
+      { kind: 'role-demote', tone: 'warning' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual("An's Deputy role was revoked by Admin User"),
+      { kind: 'role-demote', tone: 'warning' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('An đã bị xóa khỏi nhóm!'),
+      { kind: 'member-remove', tone: 'danger' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('Duy added An to the group'),
+      { kind: 'member-add', tone: 'accent' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('📌 Pinned a message'),
+      { kind: 'pin', tone: 'accent' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('Đã đổi tên nhóm thành Nhóm Mới'),
+      { kind: 'edit', tone: 'neutral' },
+    )
+    assert.deepEqual(
+      classifySystemMessageVisual('Trạng thái khác của hệ thống'),
+      { kind: 'info', tone: 'neutral' },
     )
   })
 })

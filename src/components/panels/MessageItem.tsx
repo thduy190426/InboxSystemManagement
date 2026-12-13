@@ -2,7 +2,11 @@ import { useChatState, useMessageActions, useChatUI } from './ChatContexts'
 
 import { Suspense, lazy, memo, useState, useEffect } from 'react'
 import { useTheme } from '../providers/ThemeProvider'
-import { MoreHorizontal, RefreshCw, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock, PinOff, Calendar, X, SendHorizontal, Smile, Download, Flag, CheckSquare, Plus } from 'lucide-react'
+import {
+  MoreHorizontal, RefreshCw, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock,
+  PinOff, Calendar, X, SendHorizontal, Smile, Download, Flag, CheckSquare, Plus,
+  Users, UserPlus, UserMinus, ShieldCheck, ShieldAlert, Info, Lock, BarChart3,
+} from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
@@ -12,12 +16,14 @@ import { LinkPreview } from '../ui/LinkPreview'
 import { StoryReplyCard } from '../chat/StoryReplyCard'
 import { isCallSystemText } from '../../utils/callFormatters'
 import { extractUrlsFromText } from '../../utils/urlExtract'
+import { classifySystemMessageVisual, type SystemMessageKind } from '../../utils/systemMessageFormatters'
 import {
   clearE2eeMemoryCache,
   getCachedE2eePlaintext,
   getCachedE2eePlaintextSync,
-  saveE2eePlaintext,
 } from '../../lib/e2ee/e2eePlaintextCache'
+import { vault } from '../../lib/e2ee/vault'
+import { useVaultState } from '../../hooks/chat/useVaultState'
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
 export type MessageItemProps = {
@@ -31,6 +37,34 @@ export function clearE2eePlaintextCache() {
 }
 
 const QUICK_REACTIONS = ['❤️', '😆', '😮', '😢', '😠', '👍']
+
+const SYSTEM_ICON_SIZE = 12
+
+function renderSystemMessageIcon(kind: SystemMessageKind) {
+  switch (kind) {
+    case 'group-create':
+      return <Users size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'member-add':
+      return <UserPlus size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'member-remove':
+    case 'declined':
+      return <UserMinus size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'role-promote':
+      return <ShieldCheck size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'role-demote':
+      return <ShieldAlert size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'pin':
+      return <Pin size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'edit':
+      return <Pencil size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'poll':
+      return <BarChart3 size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    case 'security':
+      return <Lock size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+    default:
+      return <Info size={SYSTEM_ICON_SIZE} strokeWidth={2.1} />
+  }
+}
 
 function isJumboEmojiText(text: string): boolean {
   const trimmed = (text || '').trim()
@@ -55,7 +89,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     openActionMenuId, openReactionPickerId, searchMatches, 
     activeSearchMessageId, focusedMessageId, activeConversation, members,
     showReadReceipts = true, unreadAnchorMessageId = '', isMultiSelectMode = false,
-    selectedMessageIds, canManageGroup = false,
+    selectedMessageIds, canManageGroup = false, systemGroupCountById,
   } = useChatState()
 
   const { 
@@ -64,6 +98,10 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     setEditingText, handleEditSubmit, onVotePoll, onClosePoll, onToggleSelectMessage, onStartMultiSelect, onResetE2eeSession
   } = useMessageActions()
 
+  const vaultState = useVaultState()
+  const secretMessage = Boolean(originalMessage.isE2ee || activeConversation?.type === 'secret')
+  const vaultOpen = vaultState.status === 'unlocked' && vaultState.accountId === String(currentUserId)
+  const lockedText = isEnglish ? '[Unlock the local vault to read secret messages]' : '[Mở kho cục bộ để đọc tin nhắn bí mật]'
   const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false)
   const [isDecryptFailed, setIsDecryptFailed] = useState(false)
   const [decryptRetryKey, setDecryptRetryKey] = useState(0)
@@ -75,14 +113,23 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   )
 
   useEffect(() => {
+    if (secretMessage && !vaultOpen) {
+      setIsDecryptFailed(false)
+      setDecryptedText(lockedText)
+      return
+    }
     if (!originalMessage.isE2ee) {
       setIsDecryptFailed(false)
-      setDecryptedText(originalMessage.text)
+      setDecryptedText(secretMessage
+        ? (isEnglish ? '[Unsupported secret message format]' : '[Định dạng tin bí mật chưa được hỗ trợ]')
+        : originalMessage.text)
       return
     }
 
     let cancelled = false
+    const snapshot = vault.snapshot()
     setIsDecryptFailed(false)
+    setDecryptedText(t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
 
     const memHit = getCachedE2eePlaintextSync(currentUserId, originalMessage.id)
     if (memHit !== undefined) {
@@ -93,6 +140,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     void (async () => {
       const persistedHit = await getCachedE2eePlaintext(currentUserId, originalMessage.id)
       if (cancelled) return
+      vault.assertSnapshot(snapshot)
       if (persistedHit !== undefined) {
         setDecryptedText(persistedHit)
         return
@@ -105,15 +153,15 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
             originalMessage.senderId,
             originalMessage.e2eeType,
             originalMessage.text,
+            originalMessage.id,
           )
-          await saveE2eePlaintext(currentUserId, originalMessage.id, plaintext)
+          vault.assertSnapshot(snapshot)
           if (!cancelled) {
             setIsDecryptFailed(false)
             setDecryptedText(plaintext)
           }
         } catch (err) {
-          console.error('Failed to decrypt message:', err)
-          if (!cancelled) {
+          if (!cancelled && vault.isUnlocked()) {
             setIsDecryptFailed(true)
             setDecryptedText(t('e2eeDecryptFailed', { defaultValue: '[Lỗi giải mã: Khóa không khớp]' }))
           }
@@ -121,30 +169,37 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
         return
       }
 
-      if (originalMessage.author === 'me') {
-        if (originalMessage.text && originalMessage.text.length >= 8 && !originalMessage.text.includes(' ')) {
-          setDecryptedText(t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }))
-        } else {
-          setDecryptedText(originalMessage.text)
-        }
+      if (originalMessage.author === 'me' && (originalMessage.state === 'sending' || originalMessage.state === 'failed')) {
+        setDecryptedText(originalMessage.text)
         return
       }
-
-      setDecryptedText(originalMessage.text)
-    })()
+      setDecryptedText(t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }))
+    })().catch(() => {
+      if (!cancelled && vault.isUnlocked()) {
+        setIsDecryptFailed(true)
+        setDecryptedText(t('e2eeDecryptFailed', { defaultValue: '[Không thể đọc kho bí mật]' }))
+      }
+    })
 
     return () => {
       cancelled = true
     }
-  }, [originalMessage, currentUserId, decryptRetryKey, t])
+  }, [originalMessage, currentUserId, decryptRetryKey, t, vaultState, secretMessage, vaultOpen, lockedText])
 
-  const message = { ...originalMessage, text: decryptedText }
+  // Mask synchronously: effect cleanup alone can render one stale plaintext frame.
+  const message = { ...originalMessage,
+    text: secretMessage && !vaultOpen ? lockedText : decryptedText,
+    replyTo: secretMessage ? undefined : originalMessage.replyTo,
+    attachments: secretMessage ? undefined : originalMessage.attachments,
+    metadata: secretMessage ? undefined : originalMessage.metadata,
+    poll: secretMessage ? undefined : originalMessage.poll,
+  }
   const isSecretOrE2ee = Boolean(originalMessage.isE2ee || activeConversation?.type === 'secret')
   const isPlaceholderSecretText =
     originalMessage.isE2ee &&
     (decryptedText === t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }) ||
       decryptedText === t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
-  const canCopyText = Boolean(message.text) && !isDecryptFailed && !isPlaceholderSecretText
+  const canCopyText = Boolean(message.text) && !isDecryptFailed && !isPlaceholderSecretText && (!secretMessage || vaultOpen)
   
   const canShowRead = showReadReceipts && !activeConversation?.restricted
   const seenByMembers = (canShowRead ? (members || []) : []).filter(
@@ -162,7 +217,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage, 
     renderHighlightedText, shouldRenderMessageText, renderReplyPreview, 
     getMessageStateLabel, formatMessageTime, renderAttachments, renderReactions, 
-    isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId 
+    setOpenActionMenuId, setOpenReactionPickerId 
   } = useChatUI()
             const previousMessage = displayMessages[index - 1]
             const nextMessage = displayMessages[index + 1]
@@ -202,41 +257,13 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
             const isNearBottom = index >= displayMessages.length - 4;
 
             const isSystem = effectiveAuthor === 'system'
-            let systemGroupCount = 1
-            let isHiddenSystemMessage = false
+            const systemGroupCount = isSystem ? (systemGroupCountById?.[message.id] ?? 1) : 1
 
-            if (isSystem) {
-              const messageActorKey = message.senderName || ''
-              const isSameAsPrev =
-                prevEffectiveAuthor === 'system' &&
-                previousMessage?.text === message.text &&
-                (previousMessage?.senderName || '') === messageActorKey &&
-                isSameLocalDay(parseMessageDate(message), parseMessageDate(previousMessage))
-
-              if (isSameAsPrev) {
-                isHiddenSystemMessage = true
-              } else {
-                for (let i = index + 1; i < displayMessages.length; i++) {
-                  if (
-                    displayMessages[i].author === 'system' &&
-                    displayMessages[i].text === message.text &&
-                    (displayMessages[i].senderName || '') === messageActorKey &&
-                    isSameLocalDay(parseMessageDate(displayMessages[i]), parseMessageDate(message))
-                  ) {
-                    systemGroupCount++
-                  } else {
-                    break
-                  }
-                }
-              }
-            }
-
-            if (isHiddenSystemMessage) {
-              return <div key={message.id} ref={(node) => { messageRefs.current[message.id] = node }} style={{ display: 'none' }} />
-            }
+            const systemVisual = isSystem ? classifySystemMessageVisual(message.text) : null
+            const isCompactSpacing = isGroupedWithPrevious || (isSystem && prevEffectiveAuthor === 'system')
 
             return (
-              <div key={message.id} style={{ paddingTop: isGroupedWithPrevious ? '4px' : '14px', display: 'flex', flexDirection: 'column' }}>
+              <div key={message.id} style={{ paddingTop: isCompactSpacing ? '6px' : '14px', display: 'flex', flexDirection: 'column' }}>
                 {dateDividerLabel ? (
                   <div className="day-divider message-time-divider">
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -276,20 +303,18 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                   }}
                 >
                   {effectiveAuthor === 'system' ? (
-                      <div className="system-message">
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {renderHighlightedText(message)}
+                      <div className={`system-message is-tone-${systemVisual?.tone ?? 'neutral'} is-kind-${systemVisual?.kind ?? 'info'}`}>
+                        <span className="system-message-inner">
+                          {systemVisual && (
+                            <span className="system-message-icon" aria-hidden="true">
+                              {renderSystemMessageIcon(systemVisual.kind)}
+                            </span>
+                          )}
+                          <span className="system-message-text">
+                            {renderHighlightedText(message)}
+                          </span>
                           {systemGroupCount > 1 && (
-                            <span style={{ 
-                              fontSize: '11px', 
-                              backgroundColor: 'var(--surface-soft)', 
-                              color: 'var(--text)',
-                              border: '1px solid var(--line)',
-                              padding: '2px 6px', 
-                              borderRadius: '10px', 
-                              marginLeft: '4px',
-                              fontWeight: 'bold'
-                            }}>
+                            <span className="system-message-count">
                               x{systemGroupCount}
                             </span>
                           )}
@@ -330,8 +355,8 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         </span>
                       ) : null}
                       <div 
-                        className={`message-bubble ${(!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) ? 'media-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
-                        style={isCallMsg(message) ? { padding: 0, background: 'transparent' } : undefined}
+                        className={`message-bubble ${((!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll))) ? 'media-only' : ''} ${message.type === 'poll' && Boolean(message.poll) ? 'poll-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
+                        style={isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)) ? { padding: 0, background: 'transparent', border: 'none', boxShadow: 'none' } : undefined}
                       >
                         {shouldShowSenderName ? (
                           <span className="message-sender-name">
@@ -382,7 +407,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               <PollMessage 
                                 message={message}
                                 currentUserId={currentUserId || ''}
-                                members={members || []}
+                                members={members?.length ? members : (activeConversation.members || [])}
                                 canClosePoll={message.author === 'me' || Boolean(canManageGroup)}
                                 onVote={onVotePoll || (() => {})}
                                 onClosePoll={onClosePoll}
