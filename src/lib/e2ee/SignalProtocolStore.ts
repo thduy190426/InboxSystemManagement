@@ -42,9 +42,14 @@ export class IndexedDBSignalProtocolStore implements StorageType {
           if (typeof member !== 'function') return member
           return (...args: unknown[]) => {
             const result = Reflect.apply(member, receiver, args)
-            if (result && typeof result.then === 'function') {
+            if (
+              result !== null &&
+              (typeof result === 'object' || typeof result === 'function') &&
+              'then' in result &&
+              typeof (result as { then?: unknown }).then === 'function'
+            ) {
               let settled: Promise<void>
-              settled = Promise.resolve(result).then((value) => {
+              settled = Promise.resolve<unknown>(result).then((value) => {
                 if (property === 'isTrustedIdentity' && value !== true) failures.push(new Error('Signal identity is not trusted'))
               }, (error) => { failures.push(error) }).then(() => { pending.delete(settled) })
               pending.add(settled)
