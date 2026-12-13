@@ -62,8 +62,11 @@ function loadMigrations() {
 }
 
 function normalizeCreate(sql) {
-  // AUTO_INCREMENT is data, not schema. Do not normalize types, defaults, keys, collations or constraints.
-  return sql.replace(/\sAUTO_INCREMENT=\d+\b/g, '').replace(/\r\n/g, '\n')
+  // AUTO_INCREMENT is data, not schema. Also collapse redundant CHARACTER SET when COLLATE already encodes the same charset (MySQL 8.0 mysqldump formatting).
+  return sql
+    .replace(/\sAUTO_INCREMENT=\d+\b/g, '')
+    .replace(/\s+CHARACTER SET\s+(utf8mb4)\s+(COLLATE\s+\1_)/gi, ' $2')
+    .replace(/\r\n/g, '\n')
 }
 
 async function schemaSnapshot(connection) {

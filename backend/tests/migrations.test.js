@@ -88,9 +88,17 @@ test('canonical SQL and version contract are complete, schema-local and immutabl
   assert.throws(() => validateLedger(rows.slice(0, 1), migrations, { complete: true }), /required/)
 })
 
-test('schema fingerprint ignores only auto increment data counters', () => {
+test('schema fingerprint ignores only auto increment data counters and redundant utf8mb4 charset prefix', () => {
   assert.equal(normalizeCreate('CREATE TABLE `x` (...) ENGINE=InnoDB AUTO_INCREMENT=93 DEFAULT CHARSET=utf8mb4'), 'CREATE TABLE `x` (...) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')
+  assert.equal(
+    normalizeCreate('`admin_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,'),
+    normalizeCreate('`admin_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,'),
+  )
   assert.notEqual(normalizeCreate('a VARCHAR(20)'), normalizeCreate('a VARCHAR(21)'))
+  assert.notEqual(
+    normalizeCreate('`x` varchar(64) COLLATE utf8mb4_unicode_ci'),
+    normalizeCreate('`x` varchar(64) COLLATE utf8mb4_0900_ai_ci'),
+  )
 })
 
 test('plan/dry-run takes bounded lock but performs no writes', async () => {
