@@ -1,10 +1,32 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+
+const PUBLIC_SITEMAP_PATHS = ["/", "/login", "/register", "/terms", "/privacy", "/help"];
+
+function optionalSeoSitemapPlugin(): Plugin {
+  const rawSiteUrl = (process.env.VITE_SITE_URL || "").trim().replace(/\/+$/, "");
+  return {
+    name: "tduyy-optional-seo-sitemap",
+    generateBundle() {
+      if (!rawSiteUrl) return;
+      const urls = PUBLIC_SITEMAP_PATHS.map(
+        (routePath) =>
+          `  <url>\n    <loc>${rawSiteUrl}${routePath}</loc>\n    <changefreq>${routePath === "/" ? "weekly" : "monthly"}</changefreq>\n  </url>`,
+      ).join("\n");
+      this.emitFile({
+        type: "asset",
+        fileName: "sitemap.xml",
+        source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,
+      });
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
     react(),
+    optionalSeoSitemapPlugin(),
     VitePWA({
       strategies: 'injectManifest',
       srcDir: 'src',
@@ -22,9 +44,9 @@ export default defineConfig({
         ],
       },
       manifest: {
-        name: 'Inbox System Management',
-        short_name: 'Inbox',
-        description: 'Inbox System Management PWA',
+        name: 'TDuyyMessage',
+        short_name: 'TDuyyMessage',
+        description: 'TDuyyMessage — Nhắn tin thời gian thực, gọi video HD và trò chuyện bảo mật đầu cuối (E2EE)',
         lang: 'vi',
         start_url: '/',
         scope: '/',

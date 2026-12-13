@@ -809,11 +809,7 @@ export function NotificationsPanel({
           {browserNotificationPermission === 'granted' ? (
             <div className="np-push-badge-card is-granted" role="region" aria-label={t('browserGranted')}>
               <div className="np-push-status-wrap">
-                <span className="np-status-dot-wrap" aria-hidden="true">
-                  <span className="np-status-dot-ping" />
-                  <span className="np-status-dot" />
-                </span>
-                <BellRing size={15} className="np-push-icon-active" />
+                <BellRing size={14} className="np-push-icon-active" />
                 <span className="np-push-status-label">{t('browserGranted')}</span>
               </div>
               <div className="np-push-actions">
@@ -824,7 +820,7 @@ export function NotificationsPanel({
                   title={t('resyncTitle')}
                   type="button"
                 >
-                  <RefreshCw size={13} className={isSyncing ? 'np-spin' : ''} />
+                  <RefreshCw size={12} className={isSyncing ? 'np-spin' : ''} />
                   <span>{isSyncing ? t('resyncing') : t('resyncBtn')}</span>
                 </button>
                 <button
@@ -834,7 +830,7 @@ export function NotificationsPanel({
                   title={t('troubleshootTitle')}
                   type="button"
                 >
-                  <HelpCircle size={14} />
+                  <HelpCircle size={13} />
                 </button>
               </div>
             </div>

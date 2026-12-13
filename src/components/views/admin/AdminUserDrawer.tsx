@@ -203,6 +203,7 @@ export function AdminUserDrawer({
             <span className="admin-drawer-user-id">ID: {currentUser.id}</span>
           </div>
           <button
+            aria-label={t('closeBtnTitle')}
             className="admin-drawer-close-btn"
             title={t('closeBtnTitle')}
             type="button"
@@ -239,30 +240,36 @@ export function AdminUserDrawer({
           </div>
         </div>
 
-        <div className="admin-drawer-tabs">
+        <div className="admin-drawer-tabs" role="tablist" aria-label={t('drawerTitle')}>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'overview'}
             className={`admin-drawer-tab ${activeTab === 'overview' ? 'active' : ''}`}
             onClick={() => setActiveTab('overview')}
           >
             <Activity size={15} />
-            {t('sectionOverview')}
+            <span>{t('sectionOverview')}</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'security'}
             className={`admin-drawer-tab ${activeTab === 'security' ? 'active' : ''}`}
             onClick={() => setActiveTab('security')}
           >
             <ShieldCheck size={15} />
-            {t('sectionSecurity')}
+            <span>{t('sectionSecurity')}</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'sessions'}
             className={`admin-drawer-tab ${activeTab === 'sessions' ? 'active' : ''}`}
             onClick={() => setActiveTab('sessions')}
           >
             <Laptop size={15} />
-            {t('sectionSessions')}
+            <span>{t('sectionSessions')}</span>
             {details?.sessions?.length ? (
               <span className="admin-drawer-tab-count">{details.sessions.length}</span>
             ) : null}
@@ -523,8 +530,8 @@ export function AdminUserDrawer({
               onEditUser(currentUser)
             }}
           >
-            <Edit2 size={16} />
-            {t('editUserBtn')}
+            <Edit2 size={15} />
+            <span>{t('editUserBtn')}</span>
           </button>
           <button
             type="button"
@@ -534,8 +541,8 @@ export function AdminUserDrawer({
               onLockUser(currentUser)
             }}
           >
-            {isLockBusy ? <Loader2 size={16} className="animate-spin" /> : isLocked ? <Unlock size={16} /> : <Lock size={16} />}
-            {isLocked ? t('unlockUserBtn') : t('lockUserBtn')}
+            {isLockBusy ? <Loader2 size={15} className="animate-spin" /> : isLocked ? <Unlock size={15} /> : <Lock size={15} />}
+            <span>{isLocked ? t('unlockUserBtn') : t('lockUserBtn')}</span>
           </button>
           <button
             type="button"
@@ -545,8 +552,8 @@ export function AdminUserDrawer({
               onDeleteUser(currentUser)
             }}
           >
-            <Trash2 size={16} />
-            {t('deleteUserBtn')}
+            <Trash2 size={15} />
+            <span>{t('deleteUserBtn')}</span>
           </button>
         </div>
       </aside>

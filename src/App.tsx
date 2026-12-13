@@ -57,11 +57,16 @@ import {
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { unregisterWebPushSubscription } from './services/core/browserNotifications'
-import { clearAllUserCaches } from './services/core/queryClient'
+import { clearAllUserCaches, queryClient } from './services/core/queryClient'
 import { stopActiveTour } from './services/tutorial/tourService'
+import { applyDocumentSeo } from './services/core/seoManager'
 import { useTutorialStore } from './stores/tutorialStore'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import type { AuthScreen } from './types'
+import { vault } from './lib/e2ee/vault'
+import { keyManager } from './lib/e2ee/KeyManager'
+import { disconnectRealtimeSocket } from './services/realtime/realtime'
+import { bindVaultSession, initializeVaultSessionBoundary, invalidateVaultSessionBoundary, withVaultAccountTransition } from './lib/e2ee/vaultSession'
 
 function getInitialAuthScreen(): AuthScreen {
   return readAuthScreenFromLocation()
@@ -71,27 +76,23 @@ function getInitialRouteKnown() {
   return isKnownRoute()
 }
 
-/**
- * Tears down tour, E2EE session state, and realtime socket lazily so
- * unauthenticated entry routes do not eagerly load realtime/crypto modules.
- */
-function resetClientSessionResources(clearedUserId?: string) {
+/** Security teardown is synchronous and precedes credential replacement. */
+function resetClientSessionResources(clearedUserId?: string, invalidateSharedSession = true) {
   stopActiveTour()
   useTutorialStore.getState().clearUserSession(clearedUserId)
-  void import('./lib/e2ee/KeyManager')
-    .then(({ keyManager }) => keyManager.resetSession())
-    .catch(() => undefined)
-  void import('./services/realtime/realtime')
-    .then(({ disconnectRealtimeSocket }) => disconnectRealtimeSocket())
-    .catch(() => undefined)
+  if (invalidateSharedSession) invalidateVaultSessionBoundary()
+  else vault.setAccount(null)
+  queryClient.clear()
+  keyManager.resetSession()
+  disconnectRealtimeSocket()
 }
 
 export function App() {
-  const { t } = useTranslation('app')
+  const { t, i18n } = useTranslation('app')
   const storedAuthSession = getStoredAuthSession()
   const [authScreen, setAuthScreen] = useState<AuthScreen>(getInitialAuthScreen)
   const [isRouteKnown, setIsRouteKnown] = useState(getInitialRouteKnown)
-  const [, setRouteKey] = useState(() => `${window.location.pathname}${window.location.hash}`)
+  const [routeKey, setRouteKey] = useState(() => `${window.location.pathname}${window.location.hash}`)
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(storedAuthSession))
 
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -116,6 +117,34 @@ export function App() {
   })
   const [authConfig, setAuthConfig] = useState<AuthConfig | undefined>(undefined)
   const [maintenanceMessage, setMaintenanceMessage] = useState<string>('')
+
+  useEffect(() => initializeVaultSessionBoundary(), [])
+  useEffect(() => {
+    applyDocumentSeo({
+      isAuthenticated,
+      isRouteKnown,
+      authScreen,
+      language: i18n.resolvedLanguage || i18n.language,
+    })
+  }, [routeKey, isAuthenticated, isRouteKnown, authScreen, i18n.resolvedLanguage, i18n.language])
+  useEffect(() => {
+    bindVaultSession(currentUser?.id ? String(currentUser.id) : null)
+    void vault.inspect().catch(() => undefined)
+  }, [currentUser?.id])
+  useEffect(() => {
+    const syncAccount = (event: StorageEvent) => {
+      if (!['refresh_token', 'auth_user', 'refresh_token_expires_at'].includes(event.key ?? '')) return
+      // Observing a transition must not create another shared auth epoch.
+      resetClientSessionResources(undefined, false)
+      const session = getStoredAuthSession()
+      bindVaultSession(session ? String(session.user.id) : null)
+      setCurrentUser(session?.user ?? null)
+      setIsAuthenticated(Boolean(session))
+      void clearAllUserCaches({ preservePendingQueue: true })
+    }
+    window.addEventListener('storage', syncAccount)
+    return () => window.removeEventListener('storage', syncAccount)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -286,7 +315,7 @@ export function App() {
     }).catch(() => undefined)
   }
 
-  function handleAuthSuccess(
+  async function handleAuthSuccess(
     response: Awaited<ReturnType<typeof login>>,
     rememberLogin: boolean,
     successMessage: string = t('loginSuccess'),
@@ -299,7 +328,10 @@ export function App() {
     }
     setPausedUnrememberedSession(null)
 
-    storeAuthSession(response, rememberLogin)
+    await withVaultAccountTransition(() => {
+      resetClientSessionResources()
+      storeAuthSession(response, rememberLogin)
+    })
     setCurrentUser(response.user)
 
     let pendingJoinToken: string | null = null
@@ -325,6 +357,7 @@ export function App() {
   }
 
   async function handleLogout() {
+    vault.lock('logout')
     if (currentUser?.id) {
       invalidateSavedAccountToken(currentUser.id)
     }
@@ -430,7 +463,10 @@ export function App() {
     if (previousSession && previousSession.user.id !== verifiedUser.id) {
       await unregisterWebPushSubscription({ unsubscribeBrowser: false }).catch(() => undefined)
     }
-    const switched = switchActiveAccount(targetAccount.user.id)
+    const switched = await withVaultAccountTransition(() => {
+      resetClientSessionResources()
+      return switchActiveAccount(targetAccount.user.id)
+    })
     if (!switched) {
       pushToast(
         t('accountSwitcher.switchFailed', {
@@ -458,9 +494,9 @@ export function App() {
     }
     setPausedUnrememberedSession(null)
 
-    resetClientSessionResources()
     await clearAllUserCaches({ preservePendingQueue: true })
     updateStoredAuthUser(verifiedUser)
+    bindVaultSession(String(verifiedUser.id))
     setCurrentUser(verifiedUser)
     setIsAuthenticated(true)
     pushToast(
@@ -493,9 +529,9 @@ export function App() {
     window.history.pushState(null, '', toAuthPath('login'))
   }
 
-  function handleCancelAddAccount() {
+  async function handleCancelAddAccount() {
     if (!pausedUnrememberedSession) return
-    storeAuthSession(
+    await withVaultAccountTransition(() => storeAuthSession(
       {
         message: '',
         user: pausedUnrememberedSession.user,
@@ -505,7 +541,7 @@ export function App() {
         },
       },
       false,
-    )
+    ))
     setCurrentUser(pausedUnrememberedSession.user)
     setPausedUnrememberedSession(null)
     setIsAuthenticated(true)
@@ -529,7 +565,7 @@ export function App() {
         return
       }
 
-      handleAuthSuccess(response, payload.rememberLogin === 'true')
+      await handleAuthSuccess(response, payload.rememberLogin === 'true')
     } catch (error) {
       if (error instanceof ApiError && error.code === 'EMAIL_VERIFICATION_REQUIRED') {
         const emailToVerify = (payload.email || '').trim().toLowerCase()
@@ -555,7 +591,7 @@ export function App() {
     try {
       const response = await login2FA({ tempToken: twoFactorToken, token: code })
       setTwoFactorToken(null)
-      handleAuthSuccess(response, twoFactorRememberRef.current)
+      await handleAuthSuccess(response, twoFactorRememberRef.current)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('loginErr')
       setAuthError(message)
@@ -576,7 +612,7 @@ export function App() {
         setTwoFactorToken(response.tempToken!)
         return
       }
-      handleAuthSuccess(response, rememberLogin)
+      await handleAuthSuccess(response, rememberLogin)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('googleLoginErr')
       setAuthError(message)
@@ -597,7 +633,7 @@ export function App() {
         setTwoFactorToken(response.tempToken!)
         return
       }
-      handleAuthSuccess(response, rememberLogin)
+      await handleAuthSuccess(response, rememberLogin)
     } catch (error) {
       const message = error instanceof ApiError ? error.message : t('facebookLoginErr')
       setAuthError(message)

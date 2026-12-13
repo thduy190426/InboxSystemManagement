@@ -20,6 +20,7 @@ import { NavRail } from '../layout/NavRail'
 const NotificationsPanel = lazy(() => import('../panels/NotificationsPanel').then(m => ({ default: m.NotificationsPanel })))
 const ProfilePage = lazy(() => import('./ProfilePage').then(m => ({ default: m.ProfilePage })))
 const SettingsPage = lazy(() => import('./SettingsPage').then(m => ({ default: m.SettingsPage })))
+const VaultPanel = lazy(() => import('../vault/VaultPanel').then(m => ({ default: m.VaultPanel })))
 
 import { useAutoTour } from '../../hooks/tutorial/useAutoTour'
 
@@ -644,6 +645,11 @@ export function ChatApp(props: ChatAppProps) {
   return (
     <>
       {renderMainShell()}
+      {props.currentUser?.id && ctrl.activeView === 'chat' && ctrl.activeConversation?.type === 'secret' && (
+        <Suspense fallback={null}>
+          <VaultPanel key={`vault-${props.currentUser.id}`} userId={String(props.currentUser.id)} />
+        </Suspense>
+      )}
       {renderCallOverlay()}
       {renderConfirmDialog()}
       {isInboxQrOpen && (

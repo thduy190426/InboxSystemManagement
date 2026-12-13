@@ -11,7 +11,7 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { ThemeProvider } from './components/providers/ThemeProvider'
 import { Toaster } from 'sonner'
-import { queryClient, queryClientPersister } from './services/core/queryClient'
+import { queryClient, queryPersistenceOptions } from './services/core/queryClient'
 
 window.addEventListener('vite:preloadError', () => {
   const isReloading = sessionStorage.getItem('vite-preload-error-reload')
@@ -33,7 +33,7 @@ const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
 const appTree = (
   <ErrorBoundary sectionName="Root">
-    <PersistQueryClientProvider client={queryClient} persistOptions={{ persister: queryClientPersister }}>
+    <PersistQueryClientProvider client={queryClient} persistOptions={queryPersistenceOptions}>
       <ThemeProvider>
         <App />
         <Toaster richColors position="top-right" expand={true} visibleToasts={5} />

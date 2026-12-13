@@ -13,8 +13,6 @@ import {
   Edit3,
   Flag,
   Settings,
-  ToggleLeft,
-  ToggleRight,
   CheckCircle,
   UserPlus,
   LogOut,
@@ -287,68 +285,47 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         </div>
 
         <div className="admin-settings-grid">
-          <div className="admin-setting-card">
-            <div className="setting-info">
-              <h4>{t('maintenanceMode')}</h4>
-              <p>{t('maintenanceModeDesc')}</p>
-            </div>
-            <button
-              type="button"
-              disabled={isSavingSetting}
-              aria-pressed={maintenanceMode}
-              aria-label={t('maintenanceMode')}
-              className={`toggle-btn ${maintenanceMode ? 'active' : ''}`}
-              onClick={() => void handleToggle('maintenanceMode', t('maintenanceMode'))}
-            >
-              {maintenanceMode ? (
-                <ToggleRight size={28} className="text-warning" />
-              ) : (
-                <ToggleLeft size={28} className="text-muted" />
-              )}
-            </button>
-          </div>
-
-          <div className="admin-setting-card">
-            <div className="setting-info">
-              <h4>{t('allowRegistration')}</h4>
-              <p>{t('allowRegistrationDesc')}</p>
-            </div>
-            <button
-              type="button"
-              disabled={isSavingSetting}
-              aria-pressed={allowRegistration}
-              aria-label={t('allowRegistration')}
-              className={`toggle-btn ${allowRegistration ? 'active' : ''}`}
-              onClick={() => void handleToggle('allowRegistration', t('allowRegistration'))}
-            >
-              {allowRegistration ? (
-                <ToggleRight size={28} className="text-success" />
-              ) : (
-                <ToggleLeft size={28} className="text-muted" />
-              )}
-            </button>
-          </div>
-
-          <div className="admin-setting-card">
-            <div className="setting-info">
-              <h4>{t('autoModeration')}</h4>
-              <p>{t('autoModerationDesc')}</p>
-            </div>
-            <button
-              type="button"
-              disabled={isSavingSetting}
-              aria-pressed={autoModeration}
-              aria-label={t('autoModeration')}
-              className={`toggle-btn ${autoModeration ? 'active' : ''}`}
-              onClick={() => void handleToggle('autoModeration', t('autoModeration'))}
-            >
-              {autoModeration ? (
-                <ToggleRight size={28} className="text-primary" />
-              ) : (
-                <ToggleLeft size={28} className="text-muted" />
-              )}
-            </button>
-          </div>
+          {(
+            [
+              {
+                key: 'maintenanceMode' as const,
+                title: t('maintenanceMode'),
+                desc: t('maintenanceModeDesc'),
+                checked: maintenanceMode,
+              },
+              {
+                key: 'allowRegistration' as const,
+                title: t('allowRegistration'),
+                desc: t('allowRegistrationDesc'),
+                checked: allowRegistration,
+              },
+              {
+                key: 'autoModeration' as const,
+                title: t('autoModeration'),
+                desc: t('autoModerationDesc'),
+                checked: autoModeration,
+              },
+            ]
+          ).map((item) => (
+            <label key={item.key} className="admin-setting-card admin-setting-card--toggle">
+              <div className="setting-info">
+                <h4>{item.title}</h4>
+                <p>{item.desc}</p>
+              </div>
+              <div className="sp-toggle-switch">
+                <input
+                  type="checkbox"
+                  checked={item.checked}
+                  disabled={isSavingSetting}
+                  aria-label={item.title}
+                  onChange={() => void handleToggle(item.key, item.title)}
+                />
+                <div className="sp-toggle-track">
+                  <div className="sp-toggle-thumb" />
+                </div>
+              </div>
+            </label>
+          ))}
         </div>
       </div>
 

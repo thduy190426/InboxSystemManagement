@@ -29,6 +29,7 @@ import {
 import {
   getBrowserNotificationPermission,
   registerWebPushSubscription,
+  syncWebPushPreferences,
   requestBrowserNotificationPermission,
   unregisterWebPushSubscription,
 } from '../../services/core/browserNotifications'
@@ -526,7 +527,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
           return
         }
 
-        const result = await registerWebPushSubscription()
+        const result = await registerWebPushSubscription({ ...getNotificationPrefs(), webPushEnabled: true })
         if (result.enabled) {
           updateNotificationPrefs({ webPushEnabled: true })
           pushToast(
@@ -569,8 +570,19 @@ export function useSettingsPageController(props: SettingsPageProps) {
     }
   }
 
-  function handleToggleSound(enabled: boolean) {
-    updateNotificationPrefs({ soundEnabled: enabled })
+  async function syncNotificationPreference(patch: Partial<ReturnType<typeof getNotificationPrefs>>) {
+    const next = updateNotificationPrefs(patch)
+    try {
+      await syncWebPushPreferences(next)
+      return true
+    } catch {
+      pushToast(t('toastWebPushErr', { defaultValue: 'Không thể cập nhật cài đặt thông báo đẩy.' }), 'error')
+      return false
+    }
+  }
+
+  async function handleToggleSound(enabled: boolean) {
+    if (!await syncNotificationPreference({ soundEnabled: enabled })) return
     pushToast(
       enabled
         ? t('toastSoundOn', { defaultValue: 'Đã bật âm thanh thông báo.' })
@@ -579,8 +591,8 @@ export function useSettingsPageController(props: SettingsPageProps) {
     )
   }
 
-  function handleToggleHidePreview(enabled: boolean) {
-    updateNotificationPrefs({ hidePreviewOnLockScreen: enabled })
+  async function handleToggleHidePreview(enabled: boolean) {
+    if (!await syncNotificationPreference({ hidePreviewOnLockScreen: enabled })) return
     pushToast(
       enabled
         ? t('toastHidePreviewOn', { defaultValue: 'Đã ẩn nội dung xem trước khi gửi thông báo.' })
@@ -589,8 +601,8 @@ export function useSettingsPageController(props: SettingsPageProps) {
     )
   }
 
-  function handleToggleDnd(enabled: boolean) {
-    updateNotificationPrefs({ doNotDisturb: enabled })
+  async function handleToggleDnd(enabled: boolean) {
+    if (!await syncNotificationPreference({ doNotDisturb: enabled })) return
     pushToast(
       enabled
         ? t('toastDndOn', { defaultValue: 'Đã bật chế độ Không làm phiền.' })
