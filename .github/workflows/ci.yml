@@ -73,6 +73,12 @@ jobs:
           mysql --version
           mysqldump --version
       - run: npm --prefix backend run test:integration
+      - name: Surface non-secret integration error summary
+        if: failure()
+        run: |
+          if [ -f integration-evidence/error-summary.txt ]; then
+            echo "::error::$(cat integration-evidence/error-summary.txt)"
+          fi
       - name: Keep synthetic restore evidence
         if: always()
         uses: actions/upload-artifact@v4

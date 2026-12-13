@@ -139,7 +139,9 @@ test('MySQL disposable fresh/legacy/replay/drift/concurrency/checkpoint/least-pr
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'ERR'
       const causeMsg = error && typeof error === 'object' && 'cause' in error && error.cause && typeof error.cause === 'object' && 'message' in error.cause ? ` (cause: ${String(error.cause.message)})` : ''
       const message = `${error instanceof Error ? error.message : String(error)}${causeMsg}`.replace(/[\r\n]+/g, ' ').slice(0, 300)
-      console.log(`::error::MySQL integration gate failed [${code}]: ${message}`)
+      const summary = `MySQL integration gate failed [${code}]: ${message}`
+      fs.mkdirSync(env.INTEGRATION_ARTIFACT_DIR, { recursive: true })
+      fs.writeFileSync(path.join(env.INTEGRATION_ARTIFACT_DIR, 'error-summary.txt'), summary, 'utf8')
     }
     throw error
   } finally {
