@@ -72,7 +72,17 @@ jobs:
         run: |
           mysql --version
           mysqldump --version
-      - run: npm --prefix backend run test:integration
+      - name: Run MySQL integration gate
+        run: |
+          set +e
+          npm --prefix backend run test:integration > integration-tap.log 2>&1
+          EXIT_CODE=$?
+          cat integration-tap.log
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo "::error::$(grep -E 'not ok|error:|Error:|code:|actual:|expected:' integration-tap.log | head -n 6 | tr '\n' ' ' | cut -c1-450)"
+          fi
+          rm -f integration-tap.log
+          exit "$EXIT_CODE"
       - name: Surface non-secret integration error summary
         if: failure()
         run: |
