@@ -1,15 +1,20 @@
-import { useEffect, useState, useCallback } from 'react'
-import { X, ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut } from 'lucide-react'
+import { useEffect, useState, useCallback, useRef } from 'react'
+import { X, ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut, Loader2, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { apiFetch } from '../../services/api/apiClient'
+import { getStoredRefreshToken } from '../../services/storage/authStorage'
+import {
+  isTimelineVideo,
+  loadTimelineMediaBlob,
+  TimelineMediaError,
+} from '../../services/api/timelineMediaClient'
+import { resolveTimelineMediaErrorText } from './TimelineProtectedMedia'
+import { useTimelineMediaBlob } from './useTimelineMediaBlob'
 
 export type PostMediaLightboxProps = {
   images: string[]
   initialIndex?: number
   onClose: () => void
-}
-
-function isVideoMediaUrl(url: string): boolean {
-  return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)
 }
 
 export function PostMediaLightbox({
@@ -22,6 +27,13 @@ export function PostMediaLightbox({
     Math.max(0, Math.min(initialIndex, images.length - 1)),
   )
   const [zoomed, setZoomed] = useState(false)
+  const [downloadError, setDownloadError] = useState<string | null>(null)
+  const media = useTimelineMediaBlob(images[currentIndex] || '')
+  const downloadAbort = useRef<AbortController | null>(null)
+  useEffect(() => {
+    setDownloadError(null)
+    return () => { downloadAbort.current?.abort() }
+  }, [images, currentIndex])
 
   useEffect(() => {
     setCurrentIndex(Math.max(0, Math.min(initialIndex, Math.max(0, images.length - 1))))
@@ -64,23 +76,36 @@ export function PostMediaLightbox({
   if (!images || images.length === 0) return null
 
   const currentMedia = images[currentIndex]
-  const isVideo = isVideoMediaUrl(currentMedia)
+  const isVideo = isTimelineVideo(currentMedia)
 
   const handleDownload = async () => {
+    downloadAbort.current?.abort()
+    const abort = new AbortController()
+    downloadAbort.current = abort
+    let blobUrl: string | null = null
     try {
-      const res = await fetch(currentMedia)
-      const blob = await res.blob()
+      setDownloadError(null)
+      const blob = await loadTimelineMediaBlob(currentMedia, {
+        fetchMedia: apiFetch, readSessionToken: getStoredRefreshToken,
+      }, abort.signal)
       const extFromType = blob.type.split('/')[1]?.split('+')[0] || (isVideo ? 'mp4' : 'jpg')
-      const blobUrl = URL.createObjectURL(blob)
+      blobUrl = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = blobUrl
       a.download = `timeline-media-${currentIndex + 1}.${extFromType}`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
-      URL.revokeObjectURL(blobUrl)
-    } catch {
-      window.open(currentMedia, '_blank', 'noopener,noreferrer')
+    } catch (error) {
+      if (!abort.signal.aborted) {
+        if (error instanceof TimelineMediaError) {
+          setDownloadError(resolveTimelineMediaErrorText(t, error.code, error.message))
+        } else {
+          setDownloadError(t('downloadFailed', { defaultValue: 'Không thể tải xuống media!' }))
+        }
+      }
+    } finally {
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
     }
   }
 
@@ -120,6 +145,7 @@ export function PostMediaLightbox({
           <button
             aria-label={t('lightboxDownload', { defaultValue: 'Tải xuống' })}
             className="post-lightbox-btn"
+            disabled={!media?.src}
             onClick={handleDownload}
             title={t('lightboxDownload', { defaultValue: 'Tải xuống' })}
             type="button"
@@ -138,6 +164,7 @@ export function PostMediaLightbox({
         </div>
       </div>
 
+      {downloadError && <div role="alert">{downloadError}</div>}
       <div className="post-lightbox-body">
         {images.length > 1 && (
           <button
@@ -151,14 +178,30 @@ export function PostMediaLightbox({
         )}
 
         <div className="post-lightbox-img-wrapper">
-          {isVideo ? (
+          {!media?.src ? (
+            <div
+              className={`timeline-media-status-box timeline-media-status-box--lightbox${media?.error || media?.errorCode ? ' is-error' : ''}`}
+              role="status"
+            >
+              {media?.error || media?.errorCode ? (
+                <ShieldAlert size={24} className="timeline-media-status-icon" aria-hidden="true" />
+              ) : (
+                <Loader2 size={24} className="animate-spin timeline-media-status-icon" aria-hidden="true" />
+              )}
+              <span className="timeline-media-status-text">
+                {media?.error || media?.errorCode
+                  ? resolveTimelineMediaErrorText(t, media?.errorCode, media?.error)
+                  : t('loadingMedia', { defaultValue: 'Đang tải media…' })}
+              </span>
+            </div>
+          ) : isVideo ? (
             <video
               className="post-lightbox-img"
               controls
               autoPlay
               playsInline
               key={currentMedia}
-              src={currentMedia}
+              src={media.src}
             />
           ) : (
             <img
@@ -167,7 +210,7 @@ export function PostMediaLightbox({
               decoding="async"
               key={currentMedia}
               onClick={() => setZoomed((z) => !z)}
-              src={currentMedia}
+              src={media.src}
               style={{
                 transform: zoomed ? 'scale(1.75)' : 'scale(1)',
                 transition: 'transform 0.2s ease',

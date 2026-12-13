@@ -52,6 +52,10 @@ export function stopIncomingRingLoop() {
   incomingRingAudio = null
 }
 
+export function syncBaseDocumentTitle(title: string) {
+  activeBaseTitle = title || 'TDuyyMessage'
+}
+
 export function flashDocumentTitle(message: string) {
   const prefs = getNotificationPrefs()
   if (prefs.doNotDisturb) {

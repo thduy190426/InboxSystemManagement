@@ -6,11 +6,56 @@ const {
   PRIVILEGED_ACCOUNT_ROLES_SQL,
   isPrivilegedAccountRole,
 } = require('../../utils/adminAccessPolicy');
+const { sanitizeHttpsMediaUrl } = require('../../services/musicSearch.service');
 const logger = require('../../utils/logger');
 
 const NOTE_EXPIRATION_HOURS = 24;
 const NOTE_MAX_LENGTH = 60;
 const VALID_NOTE_PRIVACIES = new Set(['friends', 'close_friends']);
+
+// Reads and replies share audience, reciprocal block and author eligibility checks.
+const NOTE_VISIBILITY_SQL = `n.expires_at > NOW()
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
+         AND (
+           ? = 1
+           OR u.id = ?
+           OR u.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
+           OR EXISTS (
+             SELECT 1 FROM contacts ac
+             WHERE ac.owner_user_id = ? AND ac.contact_user_id = u.id AND ac.status = 'accepted'
+           )
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM contacts blk
+           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = n.user_id)
+               OR (blk.owner_user_id = n.user_id AND blk.contact_user_id = ?))
+             AND blk.status = 'blocked'
+         )
+         AND (
+           n.user_id = ?
+           OR (
+             n.privacy = 'close_friends'
+             AND EXISTS (
+               SELECT 1 FROM story_close_friends scf
+               WHERE scf.user_id = n.user_id AND scf.friend_id = ?
+             )
+           )
+           OR (
+             n.privacy = 'friends'
+             AND EXISTS (
+               SELECT 1 FROM contacts c
+               WHERE ((c.owner_user_id = ? AND c.contact_user_id = n.user_id)
+                   OR (c.owner_user_id = n.user_id AND c.contact_user_id = ?))
+                 AND c.status = 'accepted'
+             )
+           )
+         )`;
+
+function getNoteVisibilityParams(viewer) {
+  const userId = viewer.id;
+  return [isPrivilegedAccountRole(viewer.role) ? 1 : 0, userId, userId, userId, userId, userId, userId, userId, userId];
+}
 
 let noteSchemaReadyPromise = null;
 
@@ -43,17 +88,38 @@ async function ensureNoteSchema() {
   return noteSchemaReadyPromise;
 }
 
+const VALID_MUSIC_SOURCES = new Set(['itunes', 'deezer', 'custom', 'curated']);
+
+function normalizeMusicDuration(rawValue) {
+  const numeric = Number(rawValue);
+  if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+  return Math.max(1, Math.min(3600, Math.round(numeric)));
+}
+
+function normalizeMusicSource(rawSource) {
+  if (typeof rawSource !== 'string') return undefined;
+  const trimmed = rawSource.trim().toLowerCase();
+  return VALID_MUSIC_SOURCES.has(trimmed) ? trimmed : undefined;
+}
+
 function parseMusicJson(raw) {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && parsed.title) {
+      const previewUrl = sanitizeHttpsMediaUrl(parsed.previewUrl) || undefined;
+      const artworkUrl = sanitizeHttpsMediaUrl(parsed.artworkUrl) || undefined;
+      const durationSeconds = normalizeMusicDuration(parsed.durationSeconds);
+      const source = normalizeMusicSource(parsed.source);
       return {
         id: String(parsed.id || ''),
-        title: String(parsed.title || '').slice(0, 80),
-        artist: String(parsed.artist || '').slice(0, 80),
-        emoji: parsed.emoji ? String(parsed.emoji).slice(0, 8) : undefined,
-        previewUrl: parsed.previewUrl ? String(parsed.previewUrl).slice(0, 500) : undefined,
+        title: String(parsed.title || '').slice(0, 120),
+        artist: String(parsed.artist || '').slice(0, 120),
+        ...(parsed.emoji ? { emoji: String(parsed.emoji).slice(0, 8) } : {}),
+        ...(previewUrl ? { previewUrl } : {}),
+        ...(artworkUrl ? { artworkUrl } : {}),
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+        ...(source ? { source } : {}),
       };
     }
   } catch {
@@ -64,14 +130,22 @@ function parseMusicJson(raw) {
 
 function sanitizeMusicInput(music) {
   if (!music || typeof music !== 'object') return null;
-  const title = typeof music.title === 'string' ? music.title.trim().slice(0, 80) : '';
+  const title = typeof music.title === 'string' ? music.title.trim().slice(0, 120) : '';
   if (!title) return null;
+  const previewUrl = sanitizeHttpsMediaUrl(music.previewUrl) || undefined;
+  const artworkUrl = sanitizeHttpsMediaUrl(music.artworkUrl) || undefined;
+  const durationSeconds = normalizeMusicDuration(music.durationSeconds);
+  const source = normalizeMusicSource(music.source);
+  const emoji = typeof music.emoji === 'string' && music.emoji.trim() ? music.emoji.trim().slice(0, 8) : undefined;
   return {
-    id: typeof music.id === 'string' ? music.id.trim().slice(0, 48) : '',
+    id: typeof music.id === 'string' ? music.id.trim().slice(0, 64) : '',
     title,
-    artist: typeof music.artist === 'string' ? music.artist.trim().slice(0, 80) : '',
-    emoji: typeof music.emoji === 'string' ? music.emoji.trim().slice(0, 8) : undefined,
-    previewUrl: typeof music.previewUrl === 'string' ? music.previewUrl.trim().slice(0, 500) : undefined,
+    artist: typeof music.artist === 'string' ? music.artist.trim().slice(0, 120) : '',
+    ...(emoji ? { emoji } : {}),
+    ...(previewUrl ? { previewUrl } : {}),
+    ...(artworkUrl ? { artworkUrl } : {}),
+    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    ...(source ? { source } : {}),
   };
 }
 
@@ -118,52 +192,15 @@ exports.getActiveNotes = async (req, res, next) => {
   try {
     await ensureNoteSchema();
     const userId = req.user.id;
-    const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role);
 
     const [rows] = await pool.query(
       `SELECT n.id, n.user_id, n.content, n.music_json, n.emoji, n.privacy, n.created_at, n.expires_at,
               u.full_name, u.display_name, u.avatar_url, u.public_id
        FROM user_notes n
        JOIN users u ON n.user_id = u.id
-       WHERE n.expires_at > NOW()
-         AND u.is_active = 1
-         AND u.deleted_at IS NULL
-         AND (
-           ? = 1
-           OR u.id = ?
-           OR u.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
-           OR EXISTS (
-             SELECT 1 FROM contacts ac
-             WHERE ac.owner_user_id = ? AND ac.contact_user_id = u.id AND ac.status = 'accepted'
-           )
-         )
-         AND NOT EXISTS (
-           SELECT 1 FROM contacts blk
-           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = n.user_id)
-               OR (blk.owner_user_id = n.user_id AND blk.contact_user_id = ?))
-             AND blk.status = 'blocked'
-         )
-         AND (
-           n.user_id = ?
-           OR (
-             n.privacy = 'close_friends'
-             AND EXISTS (
-               SELECT 1 FROM story_close_friends scf
-               WHERE scf.user_id = n.user_id AND scf.friend_id = ?
-             )
-           )
-           OR (
-             n.privacy = 'friends'
-             AND EXISTS (
-               SELECT 1 FROM contacts c
-               WHERE ((c.owner_user_id = ? AND c.contact_user_id = n.user_id)
-                   OR (c.owner_user_id = n.user_id AND c.contact_user_id = ?))
-                 AND c.status = 'accepted'
-             )
-           )
-         )
+       WHERE ${NOTE_VISIBILITY_SQL}
        ORDER BY n.created_at DESC`,
-      [userId, userId, viewerIsPrivileged ? 1 : 0, userId, userId, userId, userId, userId, userId],
+      getNoteVisibilityParams(req.user),
     );
 
     const mapped = rows.map(mapNoteRow);
@@ -305,11 +342,13 @@ exports.replyToNote = async (req, res, next) => {
     }
 
     const [rows] = await pool.query(
-      `SELECT n.id, n.user_id, n.content, n.expires_at
+      `SELECT n.id, n.user_id, n.content, n.expires_at,
+              (${NOTE_VISIBILITY_SQL}) AS can_access
        FROM user_notes n
+       JOIN users u ON n.user_id = u.id
        WHERE n.id = ? AND n.expires_at > NOW()
        LIMIT 1`,
-      [noteId],
+      [...getNoteVisibilityParams(req.user), noteId],
     );
     const note = rows[0];
     if (!note) {
@@ -318,6 +357,10 @@ exports.replyToNote = async (req, res, next) => {
 
     if (String(note.user_id) === String(senderId)) {
       return res.status(400).json({ success: false, message: 'Không thể tự trả lời ghi chú của chính mình!' });
+    }
+
+    if (Number(note.can_access) !== 1) {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền phản hồi ghi chú này!' });
     }
 
     const mod = await applyTextModeration(rawMessage);
@@ -390,3 +433,5 @@ exports.replyToNote = async (req, res, next) => {
 
 exports.NOTE_EXPIRATION_HOURS = NOTE_EXPIRATION_HOURS;
 exports.NOTE_MAX_LENGTH = NOTE_MAX_LENGTH;
+exports.sanitizeMusicInput = sanitizeMusicInput;
+exports.parseMusicJson = parseMusicJson;

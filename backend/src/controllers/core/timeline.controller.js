@@ -4,7 +4,11 @@ const {
   uploadBufferToCloudinary,
   deleteStoredMedia,
   validateMediaMagicBytes,
+  deliverTimelineMedia,
 } = require('../../config/upload')
+const {
+  timelineMediaUrl, resolveTimelineStorage, createTimelineMediaHandler,
+} = require('../../utils/timelineMediaAccess')
 const {
   applyTextModeration,
   validateUploadFileAgainstModeration,
@@ -182,8 +186,12 @@ async function canViewPost(viewerId, post) {
   if (post.privacy === 'friends') {
     return areAcceptedFriends(viewerId, post.user_id)
   }
-  return true
+  return post.privacy === 'public'
 }
+
+exports.getPostMedia = createTimelineMediaHandler({
+  pool, canViewPost, assertTargetUserAccess, deliverMedia: deliverTimelineMedia,
+})
 
 async function hydratePosts(postRows, viewerId = null) {
   if (!postRows || postRows.length === 0) return []
@@ -197,7 +205,7 @@ async function hydratePosts(postRows, viewerId = null) {
     saveQueryResult,
   ] = await Promise.all([
     pool.query(
-      `SELECT post_id, media_url, media_type, order_index
+      `SELECT id, post_id, media_type, order_index
        FROM profile_post_media
        WHERE post_id IN (${placeholders})
        ORDER BY order_index ASC, id ASC`,
@@ -236,7 +244,7 @@ async function hydratePosts(postRows, viewerId = null) {
   const mediaByPost = new Map()
   for (const m of mediaRows) {
     if (!mediaByPost.has(m.post_id)) mediaByPost.set(m.post_id, [])
-    mediaByPost.get(m.post_id).push(m.media_url)
+    mediaByPost.get(m.post_id).push(timelineMediaUrl(m))
   }
 
   const likesByPost = new Map()
@@ -415,6 +423,7 @@ exports.createPost = async (req, res, next) => {
         const isVideo = String(file.mimetype || '').startsWith('video/')
         const result = await uploadBufferToCloudinary(file, {
           folder: 'posts',
+          privateTimeline: true,
           resourceType: isVideo ? 'video' : 'image',
           request: req,
         })
@@ -507,8 +516,21 @@ exports.updatePost = async (req, res, next) => {
     const requestedKeepList = parseKeepMediaUrls(req.body)
     const keepSet = requestedKeepList !== null ? new Set(requestedKeepList) : null
     const keptMedia = keepSet
-      ? currentMedia.filter((m) => keepSet.has(m.media_url))
+      ? currentMedia.filter((m) => keepSet.has(m.media_url) || keepSet.has(timelineMediaUrl({ ...m, post_id: postId })))
       : currentMedia
+
+    if (requestedKeepList?.some((url) => !currentMedia.some((m) =>
+      m.media_url === url || timelineMediaUrl({ ...m, post_id: postId }) === url))) {
+      return res.status(422).json({ message: 'Danh sách media bài viết không hợp lệ!' })
+    }
+    // Changing a DB visibility flag cannot revoke a legacy public Cloudinary URL.
+    if (nextPrivacy !== 'public' && nextPrivacy !== existing.privacy &&
+        keptMedia.some((media) => !resolveTimelineStorage(media))) {
+      return res.status(409).json({
+        code: 'TIMELINE_MEDIA_ROLLOUT_BLOCKED',
+        message: 'Chưa thể đổi quyền riêng tư: media cũ chưa được xác minh thu hồi URL công khai. Tệp gốc được giữ nguyên.',
+      })
+    }
 
     if (keptMedia.length + files.length > 10) {
       return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết!' })
@@ -534,7 +556,8 @@ exports.updatePost = async (req, res, next) => {
     }
 
     if (keepSet) {
-      const removedMedia = currentMedia.filter((m) => !keepSet.has(m.media_url))
+      const keptIds = new Set(keptMedia.map((m) => m.id))
+      const removedMedia = currentMedia.filter((m) => !keptIds.has(m.id))
       if (removedMedia.length > 0) {
         const removedIds = removedMedia.map((m) => m.id)
         await pool.query('DELETE FROM profile_post_media WHERE id IN (?)', [removedIds])
@@ -550,6 +573,7 @@ exports.updatePost = async (req, res, next) => {
           const isVideo = String(file.mimetype || '').startsWith('video/')
           const result = await uploadBufferToCloudinary(file, {
             folder: 'posts',
+            privateTimeline: true,
             resourceType: isVideo ? 'video' : 'image',
             request: req,
           })

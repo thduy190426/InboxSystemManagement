@@ -54,6 +54,23 @@ async function syncMessagesWithLock() {
   return syncMessages()
 }
 
+function isVersionedSecretEnvelope(value) {
+  // Ordinary legacy queue entries have no version/ciphertext header. Unknown versions fail closed.
+  return Boolean(value && typeof value === 'object' && (
+    'version' in value || 'vaultVersion' in value || 'ciphertext' in value ||
+    value.kind === 'secret-vault' || value.kind === 'secret-outbox'
+  ))
+}
+
+async function readDeviceNotificationPrefs() {
+  try {
+    const store = localforage.createInstance({ name: 'inbox_offline_db', storeName: 'notification_prefs' })
+    return await store.getItem('device')
+  } catch {
+    return null
+  }
+}
+
 async function syncMessages() {
   const pendingMessagesStore = localforage.createInstance({
     name: 'inbox_offline_db',
@@ -74,10 +91,12 @@ async function syncMessages() {
   const entries = []
   let legacyQueue = null
   await pendingMessagesStore.iterate((value, key) => {
+    // Vault envelopes are opaque. Never interpret them as legacy plaintext queue entries.
+    if (isVersionedSecretEnvelope(value)) return
     if (key === 'queue' && Array.isArray(value)) {
       legacyQueue = value
       for (const entry of value) {
-        if (entry?.message?.id) {
+        if (!isVersionedSecretEnvelope(entry) && entry?.message?.id) {
           entries.push({ key: 'queue', item: entry })
         }
       }
@@ -115,7 +134,7 @@ async function syncMessages() {
   let shouldRetry = false
 
   for (const { key, item } of userEntries) {
-    if (item.conversationType === 'secret' || item.message?.isE2ee) {
+    if (isVersionedSecretEnvelope(item) || item.conversationType === 'secret' || item.message?.isE2ee) {
       continue
     }
 
@@ -223,15 +242,12 @@ self.addEventListener('push', (event) => {
     try {
       payload = event.data.json() || {}
     } catch {
-      try {
-        const textBody = event.data.text()
-        payload = textBody ? { title: 'Inbox', body: textBody } : {}
-      } catch {
-        payload = {}
-      }
+      // Legacy unstructured pushes are not permission to reveal arbitrary text.
+      payload = {}
     }
   }
 
+  if (isVersionedSecretEnvelope(payload)) return
   if (payload.type === 'dismiss' && payload.tag) {
     event.waitUntil(
       self.registration
@@ -242,22 +258,25 @@ self.addEventListener('push', (event) => {
     return
   }
 
-  const title = payload.title || 'Inbox'
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body: payload.body || '',
-      icon: payload.icon || '/Favicon.png',
-      badge: payload.badge || '/Favicon.png',
-      tag: payload.tag || 'inbox-notification',
+  event.waitUntil((async () => {
+    const prefs = await readDeviceNotificationPrefs()
+    if (prefs?.webPushEnabled === false || prefs?.doNotDisturb === true) return
+    const hidePreview = payload.previewHidden === true || prefs?.hidePreviewOnLockScreen !== false
+    await self.registration.showNotification(hidePreview ? 'Inbox' : payload.title || 'Inbox', {
+      body: hidePreview ? 'Bạn có thông báo mới' : payload.body || '',
+      icon: hidePreview ? '/Favicon.png' : payload.icon || '/Favicon.png',
+      badge: hidePreview ? '/Favicon.png' : payload.badge || '/Favicon.png',
+      tag: hidePreview ? 'inbox-notification' : payload.tag || 'inbox-notification',
       renotify: typeof payload.renotify === 'boolean' ? payload.renotify : true,
       requireInteraction: Boolean(payload.requireInteraction),
+      silent: prefs?.soundEnabled !== true || payload.silent === true,
       data: {
-        url: payload.url || '/',
-        conversationId: payload.conversationId || null,
-        messageId: payload.messageId || null,
+        url: hidePreview ? '/' : payload.url || '/',
+        conversationId: hidePreview ? null : payload.conversationId || null,
+        messageId: hidePreview ? null : payload.messageId || null,
       },
-    }),
-  )
+    })
+  })())
 })
 
 self.addEventListener('notificationclick', (event) => {
@@ -351,13 +370,14 @@ self.addEventListener('pushsubscriptionchange', (event) => {
             applicationServerKey,
           }))
 
+        const preferences = await readDeviceNotificationPrefs()
         await fetch(`${API_BASE_URL}/push/subscriptions`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ subscription: nextSubscription.toJSON() }),
+          body: JSON.stringify({ subscription: nextSubscription.toJSON(), ...(preferences ? { preferences } : {}) }),
         })
       } catch (err) {
         console.error('pushsubscriptionchange failed:', err)

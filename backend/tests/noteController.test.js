@@ -43,4 +43,38 @@ describe('Messenger Notes controller rules', () => {
       pool.execute = origExecute
     }
   })
+
+  it('sanitizes attached music metadata and strips unsafe URLs', () => {
+    const clean = noteController.sanitizeMusicInput({
+      id: 'itunes:999',
+      title: '  Lac Troi ',
+      artist: 'Son Tung M-TP',
+      previewUrl: 'https://audio-ssl.itunes.apple.com/sample.m4a',
+      artworkUrl: 'https://is1-ssl.mzstatic.com/cover.jpg',
+      durationSeconds: 232,
+      source: 'itunes',
+    })
+    assert.deepEqual(clean, {
+      id: 'itunes:999',
+      title: 'Lac Troi',
+      artist: 'Son Tung M-TP',
+      previewUrl: 'https://audio-ssl.itunes.apple.com/sample.m4a',
+      artworkUrl: 'https://is1-ssl.mzstatic.com/cover.jpg',
+      durationSeconds: 232,
+      source: 'itunes',
+    })
+
+    const unsafe = noteController.sanitizeMusicInput({
+      title: 'Unsafe Track',
+      artist: 'Someone',
+      previewUrl: 'javascript:alert(1)',
+      artworkUrl: 'http://insecure.local/img.png',
+      source: 'unknown_provider',
+    })
+    assert.deepEqual(unsafe, {
+      id: '',
+      title: 'Unsafe Track',
+      artist: 'Someone',
+    })
+  })
 })

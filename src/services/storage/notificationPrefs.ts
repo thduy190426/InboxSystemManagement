@@ -1,3 +1,5 @@
+import localforage from 'localforage'
+
 export type NotificationPreferences = {
   webPushEnabled: boolean
   soundEnabled: boolean
@@ -11,7 +13,7 @@ const PREFS_EVENT = 'inbox:notification-prefs-changed'
 const DEFAULT_PREFS: NotificationPreferences = {
   webPushEnabled: true,
   soundEnabled: true,
-  hidePreviewOnLockScreen: false,
+  hidePreviewOnLockScreen: true,
   doNotDisturb: false,
 }
 
@@ -41,6 +43,17 @@ export function getNotificationPrefs(): NotificationPreferences {
   } catch {
     return { ...DEFAULT_PREFS }
   }
+}
+
+// Only device policy is shared with the worker, never vault records or keys.
+export async function persistWorkerNotificationPrefs(prefs: NotificationPreferences) {
+  const store = localforage.createInstance({ name: 'inbox_offline_db', storeName: 'notification_prefs' })
+  await store.setItem('device', {
+    webPushEnabled: prefs.webPushEnabled,
+    soundEnabled: prefs.soundEnabled,
+    hidePreviewOnLockScreen: prefs.hidePreviewOnLockScreen,
+    doNotDisturb: prefs.doNotDisturb,
+  })
 }
 
 export function updateNotificationPrefs(

@@ -124,6 +124,7 @@ async function ensurePushSubscriptionsTable() {
           p256dh_key TEXT NOT NULL,
           auth_key TEXT NOT NULL,
           user_agent VARCHAR(255) NULL,
+          notification_preferences JSON NULL,
           last_used_at DATETIME NULL,
           failure_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
           created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -136,7 +137,9 @@ async function ensurePushSubscriptionsTable() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
       )
 
+      // Additive device policy; legacy NULL values keep previews hidden.
       const migrations = [
+        'ALTER TABLE push_subscriptions ADD COLUMN notification_preferences JSON NULL AFTER user_agent',
         'ALTER TABLE push_subscriptions ADD COLUMN session_id BIGINT UNSIGNED NULL AFTER user_id',
         'ALTER TABLE push_subscriptions ADD COLUMN last_used_at DATETIME NULL AFTER user_agent',
         'ALTER TABLE push_subscriptions ADD COLUMN failure_count SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER last_used_at',
@@ -170,10 +173,29 @@ function hashEndpoint(endpoint) {
   return createHash('sha256').update(endpoint).digest('hex')
 }
 
-async function savePushSubscription(userId, subscription, userAgent = '', sessionId = null) {
+// Missing/malformed policy never grants permission to transmit previews or play sound.
+function normalizePushPreferences(raw) {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    const prefs = parsed && !Array.isArray(parsed) &&
+      ['webPushEnabled', 'soundEnabled', 'hidePreviewOnLockScreen', 'doNotDisturb']
+        .every((key) => typeof parsed[key] === 'boolean') ? parsed : null
+    return {
+      webPushEnabled: prefs?.webPushEnabled !== false,
+      hidePreviewOnLockScreen: prefs?.hidePreviewOnLockScreen !== false,
+      doNotDisturb: prefs?.doNotDisturb === true,
+      soundEnabled: prefs?.soundEnabled === true,
+    }
+  } catch {
+    return normalizePushPreferences(null)
+  }
+}
+
+async function savePushSubscription(userId, subscription, userAgent = '', sessionId = null, preferences = null) {
+  if (!sessionId) return false
   await ensurePushSubscriptionsTable()
 
-  await pool.execute(
+  const [result] = await pool.execute(
     `INSERT INTO push_subscriptions (
       user_id,
       session_id,
@@ -182,15 +204,21 @@ async function savePushSubscription(userId, subscription, userAgent = '', sessio
       p256dh_key,
       auth_key,
       user_agent,
+      notification_preferences,
       last_used_at,
       failure_count
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 0)
+    ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 0
+      FROM user_sessions s INNER JOIN users u ON u.id = s.user_id
+      WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL
+        AND s.expires_at > CURRENT_TIMESTAMP
+        AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL
     ON DUPLICATE KEY UPDATE
       user_id = VALUES(user_id),
       session_id = VALUES(session_id),
       p256dh_key = VALUES(p256dh_key),
       auth_key = VALUES(auth_key),
       user_agent = VALUES(user_agent),
+      notification_preferences = VALUES(notification_preferences),
       last_used_at = CURRENT_TIMESTAMP,
       failure_count = 0,
       updated_at = CURRENT_TIMESTAMP`,
@@ -202,8 +230,12 @@ async function savePushSubscription(userId, subscription, userAgent = '', sessio
       subscription.keys.p256dh,
       subscription.keys.auth,
       userAgent.slice(0, 255),
+      JSON.stringify(normalizePushPreferences(preferences)),
+      sessionId,
+      userId,
     ],
   )
+  return result.affectedRows > 0
 }
 
 async function deletePushSubscription(userId, endpoint) {
@@ -232,6 +264,17 @@ async function deletePushSubscriptionsByUser(userId, sessionId = null) {
   await pool.execute(
     `DELETE FROM push_subscriptions
      WHERE user_id = ?`,
+    [userId],
+  )
+}
+
+async function deleteInactivePushSubscriptionsByUser(userId) {
+  await ensurePushSubscriptionsTable()
+  await pool.execute(
+    `DELETE p FROM push_subscriptions p
+     LEFT JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
+     WHERE p.user_id = ?
+       AND (s.id IS NULL OR s.revoked_at IS NOT NULL OR s.expires_at <= CURRENT_TIMESTAMP)`,
     [userId],
   )
 }
@@ -272,6 +315,8 @@ function buildCappedPushPayload(rawPayload = {}) {
     url: rawPayload.url ? String(rawPayload.url).slice(0, 300) : '/',
     renotify: rawPayload.renotify !== undefined ? Boolean(rawPayload.renotify) : true,
     requireInteraction: Boolean(rawPayload.requireInteraction),
+    silent: Boolean(rawPayload.silent),
+    previewHidden: Boolean(rawPayload.previewHidden),
     conversationId: rawPayload.conversationId ? String(rawPayload.conversationId) : undefined,
     messageId: rawPayload.messageId ? String(rawPayload.messageId) : undefined,
   }
@@ -298,6 +343,8 @@ function buildCappedPushPayload(rawPayload = {}) {
     body: candidate.body.slice(0, 120),
     tag: candidate.tag,
     url: candidate.url,
+    silent: candidate.silent,
+    previewHidden: candidate.previewHidden,
   })
 }
 
@@ -318,9 +365,13 @@ async function sendWebPushToUsers(userIds, payload, options = {}) {
 
   const placeholders = uniqueUserIds.map(() => '?').join(', ')
   const [subscriptions] = await pool.execute(
-    `SELECT endpoint, endpoint_hash, p256dh_key, auth_key
-    FROM push_subscriptions
-    WHERE user_id IN (${placeholders})`,
+    `SELECT p.endpoint, p.endpoint_hash, p.p256dh_key, p.auth_key, p.user_id, p.session_id
+     FROM push_subscriptions p
+     INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
+     INNER JOIN users u ON u.id = p.user_id
+     WHERE p.user_id IN (${placeholders}) AND s.revoked_at IS NULL
+       AND s.expires_at > CURRENT_TIMESTAMP
+       AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
     uniqueUserIds,
   )
 
@@ -328,8 +379,17 @@ async function sendWebPushToUsers(userIds, payload, options = {}) {
     return
   }
 
-  const serializedPayload = buildCappedPushPayload(payload)
+  // Resolve secret policy server-side; callers need not send a new security flag.
+  const conversationId = payload?.conversationId || /^\/chat\/([^/?#]+)/.exec(payload?.url || '')?.[1]
+  let secretOrUnknownConversation = Boolean(payload?.isE2ee || payload?.conversationType === 'secret')
+  if (conversationId) {
+    const [conversations] = await pool.execute(
+      'SELECT type FROM conversations WHERE id = ? LIMIT 1', [conversationId],
+    )
+    secretOrUnknownConversation ||= !conversations[0] || conversations[0].type === 'secret'
+  }
   const pushOptions = {
+    timeout: 10000,
     TTL: Number.isFinite(Number(options.TTL)) ? Number(options.TTL) : 86400,
     urgency: options.urgency || 'normal',
     ...(options.topic ? { topic: String(options.topic).slice(0, 32) } : {}),
@@ -346,6 +406,31 @@ async function sendWebPushToUsers(userIds, payload, options = {}) {
         }
 
         try {
+          // Recheck after selection/batching: a cached authenticated user is not authority to push.
+          const [active] = await pool.execute(
+            `SELECT p.notification_preferences FROM push_subscriptions p
+             INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
+             INNER JOIN users u ON u.id = p.user_id
+             WHERE p.endpoint_hash = ? AND p.user_id = ? AND p.session_id = ?
+               AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP
+               AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
+            [subscription.endpoint_hash, subscription.user_id, subscription.session_id],
+          )
+          if (!active.length) return
+          const prefs = normalizePushPreferences(active[0].notification_preferences)
+          const isDismiss = payload?.type === 'dismiss'
+          if (!isDismiss && (!prefs.webPushEnabled || prefs.doNotDisturb)) return
+          const hidePreview = prefs.hidePreviewOnLockScreen || secretOrUnknownConversation
+          // Replace, rather than overlay, to keep names/content/URLs out of hidden payloads.
+          const devicePayload = isDismiss
+            ? { type: 'dismiss', tag: payload.tag }
+            : hidePreview
+              ? { title: 'Inbox', body: 'Bạn có thông báo mới', url: '/', tag: 'inbox-notification', previewHidden: true }
+              : payload
+          const serializedPayload = buildCappedPushPayload({
+            ...devicePayload,
+            silent: !prefs.soundEnabled || Boolean(payload?.silent),
+          })
           await webPush.sendNotification(
             {
               endpoint: subscription.endpoint,
@@ -385,6 +470,7 @@ module.exports = {
   configureWebPush,
   deletePushSubscription,
   deletePushSubscriptionsByUser,
+  deleteInactivePushSubscriptionsByUser,
   getVapidConfig,
   isSafePushEndpoint,
   savePushSubscription,

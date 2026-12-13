@@ -1,4 +1,6 @@
 import { requestJson } from '../api/apiClient'
+import { getStoredRefreshToken } from '../storage/authStorage'
+import { getNotificationPrefs, persistWorkerNotificationPrefs, type NotificationPreferences } from '../storage/notificationPrefs'
 
 type BrowserNotificationPayload = {
   body?: string
@@ -49,13 +51,15 @@ export function showBrowserNotification(title: string, payload: BrowserNotificat
     return
   }
 
-  const notification = new Notification(title, {
-    body: payload.body,
+  const prefs = getNotificationPrefs()
+  if (prefs.doNotDisturb) return
+  const notification = new Notification(prefs.hidePreviewOnLockScreen ? 'Inbox' : title, {
+    body: prefs.hidePreviewOnLockScreen ? 'Bạn có thông báo mới' : payload.body,
     icon: '/Favicon.png',
     badge: '/Favicon.png',
     tag: payload.tag,
     requireInteraction: payload.requireInteraction,
-    silent: payload.silent,
+    silent: !prefs.soundEnabled || payload.silent,
   })
 
   notification.onclick = () => {
@@ -92,7 +96,41 @@ function arrayBuffersEqual(a: ArrayBuffer | null | undefined, b: Uint8Array) {
   return true
 }
 
-export async function registerWebPushSubscription() {
+// Keep rapid settings changes/registration/logout ordered within this tab.
+let pushPolicyWrites: Promise<unknown> = Promise.resolve()
+function enqueuePushPolicyWrite<T>(write: () => Promise<T>): Promise<T> {
+  const next = pushPolicyWrites.catch(() => undefined).then(write)
+  pushPolicyWrites = next
+  return next
+}
+
+export function syncWebPushPreferences(preferences = getNotificationPrefs()) {
+  const token = getStoredRefreshToken()
+  return enqueuePushPolicyWrite(() => syncWebPushPreferencesForSession(preferences, token))
+}
+
+async function syncWebPushPreferencesForSession(preferences: NotificationPreferences, token: string | null) {
+  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+  await persistWorkerNotificationPrefs(preferences)
+  if (!token || !('serviceWorker' in navigator) || !('PushManager' in window)) return
+  const registration = await navigator.serviceWorker.getRegistration()
+  const subscription = await registration?.pushManager.getSubscription()
+  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+  if (!subscription) return
+  await requestJson('/push/subscriptions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ subscription: subscription.toJSON(), preferences }),
+  })
+}
+
+export function registerWebPushSubscription(preferences: NotificationPreferences = getNotificationPrefs()) {
+  const token = getStoredRefreshToken()
+  return enqueuePushPolicyWrite(() => registerWebPushSubscriptionForSession(preferences, token))
+}
+
+async function registerWebPushSubscriptionForSession(preferences: NotificationPreferences, token: string | null) {
+  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return {
       enabled: false,
@@ -134,10 +172,17 @@ export async function registerWebPushSubscription() {
     })
   }
 
+  if (!token || getStoredRefreshToken() !== token) {
+    throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+  }
+  await persistWorkerNotificationPrefs(preferences)
+  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
   await requestJson('/push/subscriptions', {
     body: JSON.stringify({
       subscription: subscription.toJSON(),
+      preferences,
     }),
+    headers: { Authorization: `Bearer ${token}` },
     method: 'POST',
   })
 
@@ -147,7 +192,12 @@ export async function registerWebPushSubscription() {
   }
 }
 
-export async function unregisterWebPushSubscription(options?: { unsubscribeBrowser?: boolean }) {
+export function unregisterWebPushSubscription(options?: { unsubscribeBrowser?: boolean }) {
+  const token = getStoredRefreshToken()
+  return enqueuePushPolicyWrite(() => unregisterWebPushSubscriptionForSession(options, token))
+}
+
+async function unregisterWebPushSubscriptionForSession(options: { unsubscribeBrowser?: boolean } | undefined, token: string | null) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return
   }
@@ -158,12 +208,13 @@ export async function unregisterWebPushSubscription(options?: { unsubscribeBrows
       (await navigator.serviceWorker.getRegistration(swUrl)) ||
       (await navigator.serviceWorker.getRegistration())
     const subscription = await registration?.pushManager.getSubscription()
-    if (!subscription?.endpoint) {
+    if (!subscription?.endpoint || !token || getStoredRefreshToken() !== token) {
       return
     }
 
     await requestJson('/push/subscriptions', {
       method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         endpoint: subscription.endpoint,
       }),

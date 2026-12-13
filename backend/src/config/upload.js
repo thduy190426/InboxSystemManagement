@@ -5,6 +5,8 @@ const multer = require('multer')
 const { v2: cloudinary } = require('cloudinary')
 const logger = require('../utils/logger')
 const { validateUploadFileAgainstModeration } = require('../services/platformSettings.service')
+const { PRIVATE_CLOUD_PREFIX, MEDIA_FORMATS } = require('../utils/timelineMediaAccess')
+const { createTimelineMediaDelivery } = require('../services/timelineMediaDelivery')
 
 const LOCAL_UPLOADS_DIR = path.resolve(__dirname, '..', '..', 'uploads')
 const avatarStorage = multer.memoryStorage()
@@ -175,7 +177,10 @@ async function uploadBufferToLocalDisk(file, options = {}) {
 
   await fs.promises.mkdir(targetDir, { recursive: true })
 
-  const ext = resolveSafeExtension(file)
+  const ext = options.privateTimeline
+    ? MIME_EXTENSION_MAP[String(file?.mimetype || '').toLowerCase()]
+    : resolveSafeExtension(file)
+  if (!ext) throw new Error('Unsupported timeline media format')
   const filename = `${Date.now()}-${crypto.randomUUID().slice(0, 12)}${ext}`
   const targetPath = path.join(targetDir, filename)
   const buffer = Buffer.isBuffer(file?.buffer) ? file.buffer : Buffer.from(file?.buffer || [])
@@ -222,6 +227,7 @@ function uploadBufferToCloudinary(file, options = {}) {
         use_filename: true,
         unique_filename: true,
         overwrite: false,
+        ...(options.privateTimeline ? { type: 'authenticated', use_filename: false } : {}),
       },
       (error, result) => {
         if (error) {
@@ -229,11 +235,29 @@ function uploadBufferToCloudinary(file, options = {}) {
           return
         }
 
+        if (options.privateTimeline) {
+          const format = String(result?.format || '').toLowerCase()
+          if (result?.type !== 'authenticated' || !result?.public_id || !MEDIA_FORMATS[format]) {
+            const privateError = new Error('Không thể xác minh lưu trữ media riêng tư!')
+            privateError.statusCode = 503
+            reject(privateError)
+            return
+          }
+          // Persist a storage marker, never the provider's signed delivery capability.
+          resolve({ ...result, secure_url: `${PRIVATE_CLOUD_PREFIX}${format}`, url: undefined })
+          return
+        }
         resolve(result)
       },
     )
 
     uploadStream.end(file.buffer)
+  }).catch((error) => {
+    if (!options.privateTimeline) throw error
+    // Provider exceptions may embed signed request URLs or credentials.
+    const safeError = new Error('Không thể lưu media riêng tư. Vui lòng thử lại sau!')
+    safeError.statusCode = 503
+    throw safeError
   })
 }
 
@@ -455,7 +479,10 @@ async function deleteStoredMedia(mediaUrl, publicId = null, resourceType = 'imag
     }
 
     if (isCloudinaryConfigured() && publicId && !String(publicId).startsWith('local/')) {
-      await cloudinary.uploader.destroy(publicId, { resource_type: resourceType }).catch((err) => {
+      await cloudinary.uploader.destroy(publicId, {
+        resource_type: resourceType,
+        ...(String(mediaUrl || '').startsWith(PRIVATE_CLOUD_PREFIX) ? { type: 'authenticated', invalidate: true } : {}),
+      }).catch((err) => {
         logger.warn('[upload] Failed to destroy Cloudinary media:', err?.message || err)
       })
     }
@@ -466,6 +493,7 @@ async function deleteStoredMedia(mediaUrl, publicId = null, resourceType = 'imag
 
 module.exports = {
   LOCAL_UPLOADS_DIR,
+  deliverTimelineMedia: createTimelineMediaDelivery({ uploadsDir: LOCAL_UPLOADS_DIR, cloudinary }),
   BLOCKED_EXECUTABLE_EXT_PATTERN,
   isCloudinaryConfigured,
   shouldUseLocalUploadFallback,

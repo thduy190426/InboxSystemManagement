@@ -3,30 +3,14 @@ const { randomUUID } = require('crypto')
 const { Server } = require('socket.io')
 const { pool } = require('../config/db')
 const { deletePushSubscriptionsByUser, sendWebPushToUsers } = require('../services/push.service')
-const { sanitizeValue } = require('../middleware/requestLogger.middleware')
 const logger = require('../utils/logger')
+const { assertSchemaReady } = require('../services/schemaReadiness.service')
 
 let io = null
 const activeCallTimers = new Map()
 const CALL_ANSWER_TIMEOUT_MS = 60_000
-let callLogsSchemaPromise = null
-
 async function ensureCallLogsSchemaOnce() {
-  if (!callLogsSchemaPromise) {
-    callLogsSchemaPromise = (async () => {
-      try {
-        await pool.execute('ALTER TABLE call_logs ADD COLUMN answered_at DATETIME NULL AFTER started_at')
-      } catch (err) {
-        if (err.code !== 'ER_DUP_FIELDNAME') {
-          throw err
-        }
-      }
-    })().catch((err) => {
-      callLogsSchemaPromise = null
-      logger.warn('Không thể cập nhật schema call_logs:', err.message || err)
-    })
-  }
-  await callLogsSchemaPromise
+  await assertSchemaReady()
 }
 
 function pushWebNotificationToUsers(userIds, payload) {
@@ -52,20 +36,7 @@ function getSocketUserContext(socket) {
     return null
   }
 
-  return {
-    id: socket.user.public_id || socket.user.id,
-    fullName: socket.user.full_name,
-  }
-}
-
-function sanitizeSocketPayload(payload) {
-  const sanitizedPayload = sanitizeValue(payload)
-
-  if (sanitizedPayload && typeof sanitizedPayload === 'object' && 'data' in sanitizedPayload) {
-    sanitizedPayload.data = '[REDACTED_SIGNAL_DATA]'
-  }
-
-  return sanitizedPayload
+  return { authenticated: true }
 }
 
 function logSocketEvent(socket, eventName, payload, ack) {
@@ -76,8 +47,7 @@ function logSocketEvent(socket, eventName, payload, ack) {
   logger.debug('[BE][SOCKET][START]', {
     socketId: socket.id,
     event: eventName,
-    user: getSocketUserContext(socket),
-    payload: sanitizeSocketPayload(payload),
+    authenticated: Boolean(socket.user),
   })
 
   if (typeof ack !== 'function') {
@@ -96,8 +66,7 @@ function logSocketEvent(socket, eventName, payload, ack) {
         socketId: socket.id,
         event: eventName,
         durationMs: Number(durationMs.toFixed(2)),
-        user: getSocketUserContext(socket),
-        response: sanitizeValue(response),
+        authenticated: Boolean(socket.user),
       })
     }
 

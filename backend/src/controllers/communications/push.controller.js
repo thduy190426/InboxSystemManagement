@@ -47,12 +47,26 @@ async function registerPushSubscription(request, response, next) {
       })
     }
 
-    await savePushSubscription(
+    // Optional for older clients. Unknown policy remains generic and silent.
+    const preferences = request.body?.preferences
+    if (preferences !== undefined && (
+      !preferences || typeof preferences !== 'object' || Array.isArray(preferences) ||
+      ['webPushEnabled', 'soundEnabled', 'hidePreviewOnLockScreen', 'doNotDisturb']
+        .some((key) => typeof preferences[key] !== 'boolean')
+    )) {
+      return response.status(422).json({ message: 'Cài đặt thông báo không hợp lệ!' })
+    }
+
+    const saved = await savePushSubscription(
       request.user.id,
       subscription,
       request.get('user-agent') || '',
       request.user?.session_id || null,
+      preferences,
     )
+    if (!saved) {
+      return response.status(401).json({ message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!' })
+    }
 
     response.status(204).send()
   } catch (error) {

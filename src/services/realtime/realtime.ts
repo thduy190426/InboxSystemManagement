@@ -1,13 +1,18 @@
 import { io, type Socket } from 'socket.io-client'
 import { getStoredRefreshToken } from '../storage/authStorage'
+import { captureAuthSnapshot, assertAuthSnapshot } from '../../lib/e2ee/vaultSession'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4000/api'
 const SOCKET_URL = API_BASE_URL.replace(/\/api\/?$/, '')
 
 let socket: Socket | null = null
+let socketToken: string | null = null
 
 export function getRealtimeSocket() {
+  const session = captureAuthSnapshot()
   const token = getStoredRefreshToken()
+  assertAuthSnapshot(session)
+  if (socket && socketToken !== token) disconnectRealtimeSocket()
 
   if (!token) {
     return null
@@ -20,6 +25,7 @@ export function getRealtimeSocket() {
     }
   }
 
+  socketToken = token
   socket = io(SOCKET_URL, {
     auth: {
       token,
@@ -38,6 +44,7 @@ export function getRealtimeSocket() {
 export function disconnectRealtimeSocket() {
   socket?.disconnect()
   socket = null
+  socketToken = null
 }
 
 export function emitTypingStart(conversationId: string) {

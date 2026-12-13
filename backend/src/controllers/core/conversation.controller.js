@@ -22,13 +22,12 @@ const {
   isPrivilegedAccountRole,
 } = require('../../utils/adminAccessPolicy')
 const logger = require('../../utils/logger')
+const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 
 const accentColors = ['#14b8a6', '#f97316', '#4f46e5', '#db2777', '#2563eb']
 const typingIndicators = new Map()
 const TYPING_TTL_MS = 5000
 const MAX_TYPING_INDICATORS = 10000
-const SCHEMA_LOCK_TIMEOUT_SECONDS = 10
-const RETRYABLE_SCHEMA_ERRORS = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT', 'ER_LOCK_NOWAIT'])
 
 const typingCleanupInterval = setInterval(() => {
   pruneTypingIndicators()
@@ -37,392 +36,41 @@ if (typingCleanupInterval.unref) {
   typingCleanupInterval.unref()
 }
 
-function delay(ms) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms)
-  })
-}
-
-async function executeSchemaChangeWithRetry(connection, sql, retries = 3) {
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
-    try {
-      return await connection.execute(sql)
-    } catch (error) {
-      if (!error || !RETRYABLE_SCHEMA_ERRORS.has(error.code) || attempt === retries) {
-        throw error
-      }
-
-      await delay(250 * (attempt + 1))
-    }
-  }
-}
-
-async function withSchemaLock(lockName, callback) {
-  const connection = await pool.getConnection()
-
-  try {
-    const [rows] = await connection.execute('SELECT GET_LOCK(?, ?) AS acquired', [
-      lockName,
-      SCHEMA_LOCK_TIMEOUT_SECONDS,
-    ])
-
-    if (Number(rows[0]?.acquired || 0) !== 1) {
-      const error = new Error(`Could not acquire schema lock: ${lockName}`)
-      error.code = 'SCHEMA_LOCK_TIMEOUT'
-      throw error
-    }
-
-    try {
-      return await callback(connection)
-    } finally {
-      await connection.execute('SELECT RELEASE_LOCK(?)', [lockName])
-    }
-  } finally {
-    connection.release()
-  }
-}
-
-async function ensureMessageTypeSupportsPoll() {
-  await withSchemaLock('inbox_system_management:messages:type:poll', async (connection) => {
-    const [columns] = await connection.execute(
-      `SELECT COLUMN_TYPE AS columnType
-       FROM INFORMATION_SCHEMA.COLUMNS
-       WHERE TABLE_SCHEMA = DATABASE()
-         AND TABLE_NAME = 'messages'
-         AND COLUMN_NAME = 'type'
-       LIMIT 1`,
-    )
-    const columnType = String(columns[0]?.columnType || '')
-
-    if (columnType.includes("'poll'")) {
-      return
-    }
-
-    await executeSchemaChangeWithRetry(
-      connection,
-      `ALTER TABLE messages
-        MODIFY type ENUM('text', 'image', 'file', 'audio', 'video', 'system', 'poll') NOT NULL DEFAULT 'text'`,
-    )
-  })
-}
-const messagePinsTableReady = pool
-  .execute(
-    `CREATE TABLE IF NOT EXISTS message_pins (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      message_id BIGINT UNSIGNED NOT NULL,
-      user_id BIGINT UNSIGNED NOT NULL,
-      conversation_id BIGINT UNSIGNED NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE KEY unique_message_pin (message_id, user_id),
-      INDEX idx_message_pins_user (user_id, created_at),
-      INDEX idx_message_pins_conversation (conversation_id, created_at)
-    )`,
-  )
-  .then(async () => {
-    await withSchemaLock('inbox_system_management:message_pins:conversation_id', async (connection) => {
-      try {
-        await executeSchemaChangeWithRetry(
-          connection,
-          `ALTER TABLE message_pins
-            ADD COLUMN conversation_id BIGINT UNSIGNED NULL`
-        )
-      } catch (error) {
-        if (error && error.code === 'ER_DUP_FIELDNAME') return
-        throw error
-      }
-    })
-    await withSchemaLock('inbox_system_management:message_pins:idx_conversation', async (connection) => {
-      try {
-        await executeSchemaChangeWithRetry(
-          connection,
-          `ALTER TABLE message_pins
-            ADD INDEX idx_message_pins_conversation (conversation_id, created_at)`
-        )
-      } catch (error) {
-        if (error && error.code === 'ER_DUP_KEYNAME') return
-        throw error
-      }
-    })
-  })
-  .catch((error) => {
-    logger.error('Không thể đảm bảo bảng message_pins:', error)
-    throw error
-  })
-const messageHiddenEntriesTableReady = pool
-  .execute(
-    `CREATE TABLE IF NOT EXISTS message_hidden_entries (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      message_id BIGINT UNSIGNED NOT NULL,
-      user_id BIGINT UNSIGNED NOT NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE KEY unique_message_hidden_entry (message_id, user_id),
-      INDEX idx_message_hidden_entries_user (user_id, created_at)
-    )`,
-  )
-  .catch((error) => {
-    logger.error('Không thể đảm bảo bảng message_hidden_entries:', error)
-    throw error
-  })
-const messagePollsTablesReady = pool
-  .execute(
-    `CREATE TABLE IF NOT EXISTS message_polls (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      message_id BIGINT UNSIGNED NOT NULL,
-      question VARCHAR(255) NOT NULL,
-      allow_multiple TINYINT(1) NOT NULL DEFAULT 0,
-      is_closed TINYINT(1) NOT NULL DEFAULT 0,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      UNIQUE KEY uq_message_polls_message (message_id)
-    )`,
-  )
-  .catch((error) => {
-    logger.error('Không thể đảm bảo loại tin nhắn khảo sát:', error)
-    throw error
-  })
-  .then(async () => {
-    await pool.execute(
-      `CREATE TABLE IF NOT EXISTS message_poll_options (
-        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        poll_id BIGINT UNSIGNED NOT NULL,
-        option_text VARCHAR(120) NOT NULL,
-        position INT UNSIGNED NOT NULL DEFAULT 0,
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        INDEX idx_message_poll_options_poll (poll_id, position)
-      )`,
-    )
-    await pool.execute(
-      `CREATE TABLE IF NOT EXISTS message_poll_votes (
-        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        option_id BIGINT UNSIGNED NOT NULL,
-        user_id BIGINT UNSIGNED NOT NULL,
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_message_poll_votes_option_user (option_id, user_id),
-        INDEX idx_message_poll_votes_user (user_id, created_at)
-      )`,
-    )
-  })
-  .catch((error) => {
-    logger.error('Không thể đảm bảo bảng khảo sát tin nhắn:', error)
-    throw error
-  })
-const conversationParticipantHiddenAtReady = withSchemaLock('inbox:cp:hidden_at', async (connection) => {
-  try {
-    await executeSchemaChangeWithRetry(
-      connection,
-      `ALTER TABLE conversation_participants
-        ADD COLUMN hidden_at TIMESTAMP NULL DEFAULT NULL`
-    )
-  } catch (error) {
-    if (error && error.code === 'ER_DUP_FIELDNAME') return
-    logger.error('Không thể đảm bảo cột hidden_at cho người tham gia cuộc trò chuyện:', error)
-    throw error
-  }
-})
-const messagesE2EEReady = withSchemaLock('inbox_system_management:messages:e2ee', async (connection) => {
-  try {
-    await connection.execute('SET FOREIGN_KEY_CHECKS=0')
-    for (const ddl of [
-      `ALTER TABLE messages ADD COLUMN is_e2ee BOOLEAN NOT NULL DEFAULT FALSE`,
-      `ALTER TABLE messages ADD COLUMN e2ee_type TINYINT NULL`,
-      `ALTER TABLE conversations ADD COLUMN backgroundImage VARCHAR(700) NULL`,
-    ]) {
-      try {
-        await executeSchemaChangeWithRetry(connection, ddl)
-      } catch (err) {
-        if (!err || err.code !== 'ER_DUP_FIELDNAME') {
-          throw err
-        }
-      }
-    }
-  } catch (error) {
-    logger.error('Không thể đảm bảo cột e2ee/background cho tin nhắn:', error)
-    throw error
-  } finally {
-    await connection.execute('SET FOREIGN_KEY_CHECKS=1')
-  }
-})
-const conversationParticipantMessageRequestStatusReady = conversationParticipantHiddenAtReady.then(() => 
-  withSchemaLock('inbox:cp:msg_req_status', async (connection) => {
-    try {
-      await executeSchemaChangeWithRetry(
-        connection,
-        `ALTER TABLE conversation_participants
-          ADD COLUMN message_request_status ENUM('none', 'pending') NOT NULL DEFAULT 'none'`
-      )
-    } catch (error) {
-      if (error && error.code === 'ER_DUP_FIELDNAME') return
-      logger.error('Không thể đảm bảo cột message_request_status cho người tham gia cuộc trò chuyện:', error)
-      throw error
-    }
-  })
-)
-const groupInviteTokensTableReady = pool
-  .execute(
-    `CREATE TABLE IF NOT EXISTS group_invite_tokens (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      conversation_id BIGINT UNSIGNED NOT NULL,
-      token CHAR(36) NOT NULL,
-      created_by BIGINT UNSIGNED NOT NULL,
-      revoked_at DATETIME NULL,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      UNIQUE KEY uq_group_invite_tokens_token (token),
-      INDEX idx_group_invite_tokens_conversation (conversation_id, revoked_at)
-    )`,
-  )
-  .catch((error) => {
-    logger.error('Không thể đảm bảo bảng group_invite_tokens:', error)
-    throw error
-  })
-const groupJoinRequestsTableReady = pool
-  .execute(
-    `CREATE TABLE IF NOT EXISTS group_join_requests (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      public_id CHAR(36) NOT NULL,
-      conversation_id BIGINT UNSIGNED NOT NULL,
-      user_id BIGINT UNSIGNED NOT NULL,
-      invite_token_id BIGINT UNSIGNED NULL,
-      status ENUM('pending', 'approved', 'declined') NOT NULL DEFAULT 'pending',
-      reviewed_by BIGINT UNSIGNED NULL,
-      reviewed_at DATETIME NULL,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      UNIQUE KEY uq_group_join_requests_public_id (public_id),
-      UNIQUE KEY uq_group_join_requests_pending (conversation_id, user_id, status),
-      INDEX idx_group_join_requests_conversation (conversation_id, status, created_at)
-    )`,
-  )
-  .catch((error) => {
-    logger.error('Không thể đảm bảo bảng group_join_requests:', error)
-    throw error
-  })
-
-const messageReportsTableReady = pool
-  .execute(
-    `CREATE TABLE IF NOT EXISTS message_reports (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      public_id CHAR(36) NOT NULL,
-      message_id BIGINT UNSIGNED NOT NULL,
-      conversation_id BIGINT UNSIGNED NOT NULL,
-      reporter_id BIGINT UNSIGNED NOT NULL,
-      reported_user_id BIGINT UNSIGNED NOT NULL,
-      reason VARCHAR(255) NULL,
-      status ENUM('pending', 'reviewed', 'dismissed') NOT NULL DEFAULT 'pending',
-      reviewed_by BIGINT UNSIGNED NULL,
-      reviewed_at DATETIME NULL,
-      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      UNIQUE KEY uq_message_reports_public_id (public_id),
-      UNIQUE KEY uq_message_reports_message_reporter (message_id, reporter_id),
-      INDEX idx_message_reports_status_created (status, created_at),
-      INDEX idx_message_reports_reporter (reporter_id, created_at),
-      INDEX idx_message_reports_reported_user (reported_user_id, created_at)
-    )`,
-  )
-  .catch((error) => {
-    logger.error('Không thể đảm bảo bảng message_reports:', error)
-    throw error
-  })
-
+// Schema changes run only through the versioned migration runner.
 async function ensureMessagePinsTable() {
-  await messagePinsTableReady
+  await assertSchemaReady()
 }
 
 async function ensureMessageHiddenEntriesTable() {
-  await messageHiddenEntriesTableReady
+  await assertSchemaReady()
 }
 
 async function ensureMessagePollsTables() {
-  await ensureMessageTypeSupportsPoll()
-  await messagePollsTablesReady
+  await assertSchemaReady()
 }
 
 async function ensureConversationParticipantHiddenAtColumn() {
-  await conversationParticipantHiddenAtReady
+  await assertSchemaReady()
 }
 
-const conversationQuickEmojiReady = withSchemaLock('inbox_system_management:conversations:quick_emoji', async (connection) => {
-  try {
-    await executeSchemaChangeWithRetry(
-      connection,
-      `ALTER TABLE conversations
-        ADD COLUMN quick_emoji VARCHAR(20) NULL DEFAULT '👍'`
-    )
-  } catch (error) {
-    if (error && error.code === 'ER_DUP_FIELDNAME') return
-    throw error
-  }
-})
-
 async function ensureConversationQuickEmojiColumn() {
-  await conversationQuickEmojiReady
+  await assertSchemaReady()
 }
 
 async function ensureConversationParticipantMessageRequestStatusColumn() {
-  await conversationParticipantMessageRequestStatusReady
+  await assertSchemaReady()
 }
 
-async function ensureSafeColumn(connection, tableName, columnName, columnDef) {
-  try {
-    await executeSchemaChangeWithRetry(
-      connection,
-      `ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`,
-    )
-  } catch (error) {
-    if (error && error.code === 'ER_DUP_FIELDNAME') return
-    throw error
-  }
-}
-
-const messengerEnhancedColumnsReady = withSchemaLock('inbox_system_management:messenger_v2_columns', async (connection) => {
-  await ensureSafeColumn(connection, 'conversation_participants', 'archived_at', 'DATETIME NULL')
-  await ensureSafeColumn(connection, 'conversation_participants', 'cleared_at', 'DATETIME NULL')
-  await ensureSafeColumn(connection, 'conversation_participants', 'muted_until', 'DATETIME NULL')
-  await ensureSafeColumn(connection, 'conversation_participants', 'is_marked_unread', 'TINYINT(1) NOT NULL DEFAULT 0')
-  await ensureSafeColumn(connection, 'conversation_participants', 'is_restricted', 'TINYINT(1) NOT NULL DEFAULT 0')
-  await ensureSafeColumn(connection, 'conversations', 'theme_color', 'VARCHAR(32) NULL')
-  await ensureSafeColumn(connection, 'conversations', 'require_join_approval', 'TINYINT(1) NOT NULL DEFAULT 1')
-  await ensureSafeColumn(connection, 'conversations', 'only_admins_can_send', 'TINYINT(1) NOT NULL DEFAULT 0')
-  await ensureSafeColumn(connection, 'message_attachments', 'view_once', 'TINYINT(1) NOT NULL DEFAULT 0')
-  await ensureSafeColumn(connection, 'message_attachments', 'viewed_at', 'DATETIME NULL')
-  await ensureSafeColumn(connection, 'messages', 'client_message_id', 'VARCHAR(80) NULL')
-  try {
-    await executeSchemaChangeWithRetry(
-      connection,
-      `ALTER TABLE messages
-        ADD UNIQUE KEY uq_messages_conv_sender_client_id (conversation_id, sender_id, client_message_id)`,
-    )
-  } catch (error) {
-    if (!error || (error.code !== 'ER_DUP_KEYNAME' && error.code !== 'ER_MULTIPLE_PRI_KEY')) {
-      throw error
-    }
-  }
-})
-
-let isConversationSchemaEnsured = false
 async function ensureConversationSchemaOnce() {
-  if (isConversationSchemaEnsured) return
-  await Promise.all([
-    ensureMessageHiddenEntriesTable(),
-    ensureConversationParticipantHiddenAtColumn(),
-    ensureConversationParticipantMessageRequestStatusColumn(),
-    ensureConversationQuickEmojiColumn(),
-    messengerEnhancedColumnsReady,
-    messagesE2EEReady,
-  ])
-  isConversationSchemaEnsured = true
+  await assertSchemaReady()
 }
 
 async function ensureGroupInviteTables() {
-  await groupInviteTokensTableReady
-  await groupJoinRequestsTableReady
+  await assertSchemaReady()
 }
 
 async function ensureMessageReportsTable() {
-  await messageReportsTableReady
+  await assertSchemaReady()
 }
 
 function formatOfflineDuration(lastSeenAt) {
