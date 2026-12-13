@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Music, Smile, Trash2, Loader2, Users, Star, Clock } from 'lucide-react'
+import { X, Music, Smile, Trash2, Loader2, Users, Star, Clock, Search, Play, Pause, Check, Disc3, RotateCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { noteApi } from '../../services/api/noteApi'
+import { useMusicCatalogSearch } from '../../hooks/useMusicCatalogSearch'
+import { MUSIC_CATEGORIES, formatMusicDuration } from '../../services/api/musicApi'
 import type { NoteMusicMeta, UserNoteItem } from '../../types'
 import type { AuthUser } from '../../services/api/authApi'
 
@@ -30,14 +32,6 @@ const QUICK_VIBE_TAGS = [
   '🌙 Night owl',
 ]
 
-const CURATED_NOTE_TRACKS: NoteMusicMeta[] = [
-  { id: 'lo-fi-night', title: 'Night Owl Beats', artist: 'Chill Lo-Fi Vibes', emoji: '🎧' },
-  { id: 'coffee-morning', title: 'Morning Espresso', artist: 'Acoustic Breeze', emoji: '☕' },
-  { id: 'cyber-drive', title: 'Midnight Neon', artist: 'Synthwave Pulse', emoji: '🌆' },
-  { id: 'rainy-day', title: 'Soft Rain & Piano', artist: 'Quiet Hours', emoji: '🌧️' },
-  { id: 'sunny-walk', title: 'Golden Hour', artist: 'Indie Sunshine', emoji: '☀️' },
-]
-
 export function NoteCreatorModal({
   isOpen,
   currentUser,
@@ -56,6 +50,25 @@ export function NoteCreatorModal({
   const [isDeleting, setIsDeleting] = useState(false)
   const [isRendered, setIsRendered] = useState(isOpen)
   const [isClosing, setIsClosing] = useState(false)
+
+  const {
+    query: musicQuery,
+    setQuery: setMusicQuery,
+    category: musicCategory,
+    setCategory: setMusicCategory,
+    tracks: remoteMusicTracks,
+    isLoading: isMusicLoading,
+    error: musicLoadError,
+    reload: reloadMusic,
+    playingTrackId,
+    audioError: musicAudioError,
+    setAudioError: setMusicAudioError,
+    togglePreview,
+    stopPreview,
+  } = useMusicCatalogSearch({
+    enabled: isOpen && activeTray === 'music',
+    limit: 15,
+  })
 
   useEffect(() => {
     if (isOpen) {
@@ -79,7 +92,9 @@ export function NoteCreatorModal({
     setMusic(existingNote?.music || null)
     setPrivacy(existingNote?.privacy === 'close_friends' ? 'close_friends' : 'friends')
     setActiveTray('none')
-  }, [isOpen, existingNote])
+    setMusicQuery('')
+    setMusicAudioError(null)
+  }, [isOpen, existingNote, setMusicQuery, setMusicAudioError])
 
   useEffect(() => {
     if (!isOpen) return
@@ -99,6 +114,7 @@ export function NoteCreatorModal({
 
   const handleShare = async () => {
     if (!canShare || isSaving || isDeleting) return
+    stopPreview()
     setIsSaving(true)
     try {
       const res = await noteApi.saveNote({
@@ -120,6 +136,7 @@ export function NoteCreatorModal({
 
   const handleDelete = async () => {
     if (!existingNote || isDeleting || isSaving) return
+    stopPreview()
     setIsDeleting(true)
     try {
       await noteApi.deleteMyNote()
@@ -182,8 +199,12 @@ export function NoteCreatorModal({
             <div className="note-editor-bubble">
               {music && (
                 <div className="note-music-chip">
-                  <Music size={12} />
-                  <span>{music.title} • {music.artist}</span>
+                  {music.artworkUrl ? (
+                    <img src={music.artworkUrl} alt="" className="note-music-chip-art" />
+                  ) : (
+                    <Music size={12} />
+                  )}
+                  <span>{music.title}{music.artist ? ` • ${music.artist}` : ''}</span>
                   <button
                     type="button"
                     className="note-music-clear-btn"
@@ -250,27 +271,160 @@ export function NoteCreatorModal({
           </div>
 
           {activeTray === 'music' && (
-            <div className="note-subpicker-card">
-              {CURATED_NOTE_TRACKS.map((track) => {
-                const isSelected = music?.id === track.id
-                return (
+            <div className="note-subpicker-card note-music-picker">
+              <div className="note-music-search-box">
+                <Search size={14} className="note-music-search-icon" />
+                <input
+                  type="text"
+                  className="note-music-search-input"
+                  value={musicQuery}
+                  onChange={(e) => setMusicQuery(e.target.value)}
+                  placeholder={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ...' })}
+                  aria-label={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ...' })}
+                />
+                {musicQuery && (
                   <button
-                    key={track.id}
                     type="button"
-                    className={`note-track-row${isSelected ? ' is-selected' : ''}`}
-                    onClick={() => {
-                      setMusic(isSelected ? null : track)
-                      setActiveTray('none')
-                    }}
+                    className="note-music-search-clear"
+                    onClick={() => setMusicQuery('')}
+                    aria-label={t('clearSearch', { defaultValue: 'Xóa từ khóa' })}
                   >
-                    <span className="note-track-emoji">{track.emoji || '🎵'}</span>
-                    <div className="note-track-meta">
-                      <strong>{track.title}</strong>
-                      <small>{track.artist}</small>
-                    </div>
+                    <X size={13} />
                   </button>
-                )
-              })}
+                )}
+              </div>
+
+              {!musicQuery.trim() && (
+                <div className="note-music-categories" role="tablist">
+                  {MUSIC_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={musicCategory === cat.id}
+                      className={`note-music-cat-pill${musicCategory === cat.id ? ' is-active' : ''}`}
+                      onClick={() => setMusicCategory(cat.id)}
+                    >
+                      {t(cat.labelKey, { defaultValue: cat.defaultLabel })}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {musicAudioError && (
+                <div className="note-music-error" role="alert">
+                  {musicAudioError}
+                </div>
+              )}
+
+              <div className="note-music-list">
+                {isMusicLoading && remoteMusicTracks.length === 0 ? (
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <div key={idx} className="note-music-skeleton" aria-hidden="true">
+                      <div className="note-music-skeleton-art" />
+                      <div className="note-music-skeleton-text">
+                        <span />
+                        <span />
+                      </div>
+                    </div>
+                  ))
+                ) : musicLoadError && remoteMusicTracks.length === 0 ? (
+                  <div className="note-music-empty">
+                    <p>{t('musicLoadError', { defaultValue: 'Không thể tải danh sách nhạc trực tuyến lúc này.' })}</p>
+                    <button type="button" className="note-music-retry-btn" onClick={reloadMusic}>
+                      <RotateCw size={13} />
+                      <span>{t('retryMusicSearch', { defaultValue: 'Thử lại' })}</span>
+                    </button>
+                  </div>
+                ) : remoteMusicTracks.length === 0 ? (
+                  <div className="note-music-empty">
+                    <p>{t('musicNoResults', { defaultValue: 'Không tìm thấy bài hát phù hợp. Hãy thử từ khóa khác!' })}</p>
+                  </div>
+                ) : (
+                  remoteMusicTracks.map((track) => {
+                    const isSelected = music?.id === track.id
+                    const isPlaying = playingTrackId === track.id
+                    const dur = formatMusicDuration(track.durationSeconds)
+                    return (
+                      <div
+                        key={track.id}
+                        role="button"
+                        tabIndex={0}
+                        className={`note-track-row${isSelected ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          stopPreview()
+                          setMusic(
+                            isSelected
+                              ? null
+                              : {
+                                  id: track.id,
+                                  title: track.title,
+                                  artist: track.artist,
+                                  emoji: '🎵',
+                                  previewUrl: track.previewUrl,
+                                  artworkUrl: track.artworkUrl ?? undefined,
+                                  durationSeconds: track.durationSeconds ?? undefined,
+                                  source: track.source,
+                                },
+                          )
+                          setActiveTray('none')
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            e.currentTarget.click()
+                          }
+                        }}
+                      >
+                        <div className="note-track-cover-wrap">
+                          {track.artworkUrl ? (
+                            <img src={track.artworkUrl} alt="" className="note-track-cover-img" loading="lazy" />
+                          ) : (
+                            <div className="note-track-cover-fallback">
+                              <Disc3 size={15} />
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className={`note-track-preview-btn${isPlaying ? ' is-playing' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              togglePreview(
+                                track.id,
+                                track.previewUrl,
+                                t('audioPreviewError', { defaultValue: 'Không thể phát bản nhạc này. Vui lòng thử bản khác hoặc tải lên từ thiết bị.' }),
+                              )
+                            }}
+                            aria-label={isPlaying ? t('pausePreview', { defaultValue: 'Dừng phát' }) : t('playPreview', { defaultValue: 'Nghe thử' })}
+                            title={isPlaying ? t('pausePreview', { defaultValue: 'Dừng phát' }) : t('playPreview', { defaultValue: 'Nghe thử' })}
+                          >
+                            {isPlaying ? <Pause size={12} /> : <Play size={12} style={{ marginLeft: '1px' }} />}
+                          </button>
+                        </div>
+
+                        <div className="note-track-meta">
+                          <strong>{track.title}</strong>
+                          <small>
+                            {track.artist}
+                            {dur ? ` • ${dur}` : ''}
+                          </small>
+                        </div>
+
+                        <div className="note-track-trailing">
+                          {isPlaying && (
+                            <div className="story-sound-waves" aria-hidden="true">
+                              <span className="story-sound-bar" />
+                              <span className="story-sound-bar" />
+                              <span className="story-sound-bar" />
+                            </div>
+                          )}
+                          {isSelected && <Check size={15} className="note-track-check" />}
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
             </div>
           )}
 

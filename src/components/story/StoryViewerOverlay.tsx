@@ -219,7 +219,17 @@ export function StoryViewerOverlay({
     }
   }, [])
 
-  // Load/change background music track ONLY when item/URL changes (never on mute toggle!)
+  const musicStartTime =
+    typeof storyMetadata?.music?.startTime === 'number' && storyMetadata.music.startTime >= 0
+      ? storyMetadata.music.startTime
+      : 0
+  const musicClipDuration =
+    typeof storyMetadata?.music?.duration === 'number' && storyMetadata.music.duration > 0
+      ? storyMetadata.music.duration
+      : 0
+  const musicEndTime = musicClipDuration > 0 ? musicStartTime + musicClipDuration : 0
+
+  // Load/change background music track ONLY when item/URL/trim changes (never on mute toggle!)
   useEffect(() => {
     const musicUrl = storyMetadata?.music?.url
 
@@ -235,17 +245,65 @@ export function StoryViewerOverlay({
       audioMusicRef.current = new Audio()
     }
 
-    audioMusicRef.current.src = musicUrl
-    audioMusicRef.current.loop = true
-    audioMusicRef.current.muted = isMuted
+    const audio = audioMusicRef.current
+    audio.src = musicUrl
+    audio.loop = musicEndTime <= 0
+    audio.muted = isMuted
 
-    return () => {
-      if (audioMusicRef.current) {
-        audioMusicRef.current.pause()
+    const seekToSegmentStart = () => {
+      if (musicStartTime <= 0) return
+      if (Number.isFinite(audio.duration) && audio.duration > musicStartTime) {
+        try {
+          audio.currentTime = musicStartTime
+        } catch {
+          // Ignore seek errors before ready
+        }
       }
     }
+
+    const handleLoadedMetadata = () => {
+      seekToSegmentStart()
+    }
+
+    const handleTimeUpdate = () => {
+      if (musicEndTime > 0 && audio.currentTime >= musicEndTime - 0.08) {
+        try {
+          audio.currentTime = musicStartTime
+        } catch {
+          // Ignore seek error
+        }
+      }
+    }
+
+    const handleEnded = () => {
+      if (musicEndTime > 0) {
+        try {
+          audio.currentTime = musicStartTime
+          if (!audio.paused) {
+            audio.play().catch(() => {})
+          }
+        } catch {
+          // Ignore seek error
+        }
+      }
+    }
+
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata)
+    audio.addEventListener('timeupdate', handleTimeUpdate)
+    audio.addEventListener('ended', handleEnded)
+
+    if (audio.readyState >= 1) {
+      seekToSegmentStart()
+    }
+
+    return () => {
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata)
+      audio.removeEventListener('timeupdate', handleTimeUpdate)
+      audio.removeEventListener('ended', handleEnded)
+      audio.pause()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentItem?.id, storyMetadata?.music?.url])
+  }, [currentItem?.id, storyMetadata?.music?.url, musicStartTime, musicEndTime])
 
   // Sync mute without restarting audio
   useEffect(() => {
@@ -256,18 +314,31 @@ export function StoryViewerOverlay({
 
   // Sync pause/resume for background music
   useEffect(() => {
-    if (!audioMusicRef.current || !storyMetadata?.music?.url) return
+    const audio = audioMusicRef.current
+    if (!audio || !storyMetadata?.music?.url) return
     if (isClosing || isPaused || isDrawerOpen || showHighlightPicker || isMediaBuffering || mediaError) {
-      audioMusicRef.current.pause()
+      audio.pause()
     } else {
-      audioMusicRef.current.play().catch((err: unknown) => {
+      if (
+        musicStartTime > 0 &&
+        (audio.currentTime < musicStartTime - 0.1 || (musicEndTime > 0 && audio.currentTime >= musicEndTime - 0.08))
+      ) {
+        try {
+          if (Number.isFinite(audio.duration) && audio.duration > musicStartTime) {
+            audio.currentTime = musicStartTime
+          }
+        } catch {
+          // Ignore if metadata not loaded yet
+        }
+      }
+      audio.play().catch((err: unknown) => {
         const name = (err as { name?: string })?.name
         if (name !== 'AbortError') {
           console.warn('Story music playback error:', err)
         }
       })
     }
-  }, [isClosing, isPaused, isDrawerOpen, showHighlightPicker, isMediaBuffering, mediaError, storyMetadata?.music?.url])
+  }, [isClosing, isPaused, isDrawerOpen, showHighlightPicker, isMediaBuffering, mediaError, storyMetadata?.music?.url, musicStartTime, musicEndTime])
 
   // Preload next image story
   useEffect(() => {
@@ -909,7 +980,11 @@ export function StoryViewerOverlay({
 
           {storyMetadata?.music && (
             <div className="story-viewer-music-badge">
-              <div className="story-spinning-disc" />
+              {storyMetadata.music.artworkUrl ? (
+                <img src={storyMetadata.music.artworkUrl} alt="" className="story-music-badge-art" />
+              ) : (
+                <div className="story-spinning-disc" />
+              )}
               <span>
                 {storyMetadata.music.title}
                 {storyMetadata.music.artist ? ` · ${storyMetadata.music.artist}` : ''}

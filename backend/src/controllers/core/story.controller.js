@@ -9,6 +9,7 @@ const { emitToUsers, getIO } = require('../../realtime/socket');
 const { sendWebPushToUsers } = require('../../services/push.service');
 const { attachMutualFriendsSummary } = require('../../utils/mutualFriends.util');
 const { applyTextModeration } = require('../../services/platformSettings.service');
+const { sanitizeHttpsMediaUrl } = require('../../services/musicSearch.service');
 const {
   PRIVILEGED_ACCOUNT_ROLES_SQL,
   assertTargetUserAccess,
@@ -359,6 +360,20 @@ async function emitToStoryAudience(io, authorId, privacy, eventName, payload) {
   }
 }
 
+function normalizeStoryMusicTrim(music) {
+  const rawStart = Number(music?.startTime);
+  const rawClipDur = Number(music?.duration);
+  const startTime =
+    music?.startTime !== undefined && Number.isFinite(rawStart) && rawStart >= 0
+      ? Math.round(Math.min(3600, rawStart) * 100) / 100
+      : undefined;
+  const duration =
+    music?.duration !== undefined && Number.isFinite(rawClipDur) && rawClipDur > 0
+      ? Math.round(Math.max(1, Math.min(300, rawClipDur)) * 100) / 100
+      : undefined;
+  return { startTime, duration };
+}
+
 function isSafeAudioUrl(url) {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
@@ -375,14 +390,20 @@ function isSafeAudioUrl(url) {
   }
 }
 
-async function moderateField(value) {
+async function moderateField(value, moderateTextFn = applyTextModeration) {
   if (typeof value !== 'string' || !value.trim()) {
     return { text: typeof value === 'string' ? value : '', blocked: false };
   }
-  return applyTextModeration(value);
+  return moderateTextFn(value);
 }
 
-async function sanitizeAndModerateStoryContent(rawTextContent, uploadedMusicUrl = null, uploadedMusicPublicId = null) {
+async function sanitizeAndModerateStoryContent(
+  rawTextContent,
+  uploadedMusicUrl = null,
+  uploadedMusicPublicId = null,
+  options = {},
+) {
+  const moderateTextFn = typeof options?.moderateTextFn === 'function' ? options.moderateTextFn : applyTextModeration;
   if (!rawTextContent || typeof rawTextContent !== 'string') {
     return { blocked: false, textContent: '' };
   }
@@ -408,7 +429,7 @@ async function sanitizeAndModerateStoryContent(rawTextContent, uploadedMusicUrl 
   }
 
   if (!parsed) {
-    const mod = await applyTextModeration(rawTextContent);
+    const mod = await moderateTextFn(rawTextContent);
     if (mod.blocked) {
       return { blocked: true, statusCode: 422, errorMessage: mod.errorMessage };
     }
@@ -417,7 +438,7 @@ async function sanitizeAndModerateStoryContent(rawTextContent, uploadedMusicUrl 
 
   // Moderate caption
   if (typeof parsed.caption === 'string') {
-    const capMod = await moderateField(parsed.caption);
+    const capMod = await moderateField(parsed.caption, moderateTextFn);
     if (capMod.blocked) {
       return { blocked: true, statusCode: 422, errorMessage: capMod.errorMessage };
     }
@@ -428,24 +449,36 @@ async function sanitizeAndModerateStoryContent(rawTextContent, uploadedMusicUrl 
 
   // Sanitize & moderate music
   if (parsed.music && typeof parsed.music === 'object') {
-    const titleMod = await moderateField(String(parsed.music.title || '').slice(0, 120));
+    const titleMod = await moderateField(String(parsed.music.title || '').slice(0, 120), moderateTextFn);
     if (titleMod.blocked) {
       return { blocked: true, statusCode: 422, errorMessage: titleMod.errorMessage };
     }
-    const artistMod = await moderateField(String(parsed.music.artist || '').slice(0, 120));
+    const artistMod = await moderateField(String(parsed.music.artist || '').slice(0, 120), moderateTextFn);
     if (artistMod.blocked) {
       return { blocked: true, statusCode: 422, errorMessage: artistMod.errorMessage };
     }
     const resolvedUrl = uploadedMusicUrl || (isSafeAudioUrl(parsed.music.url) ? parsed.music.url : null);
     if (resolvedUrl) {
+      const safeArtworkUrl = sanitizeHttpsMediaUrl(parsed.music.artworkUrl);
+      const rawDurationSec = Number(parsed.music.durationSeconds);
+      const safeDurationSec =
+        Number.isFinite(rawDurationSec) && rawDurationSec > 0
+          ? Math.max(1, Math.min(3600, Math.round(rawDurationSec)))
+          : undefined;
+      const rawSource = typeof parsed.music.source === 'string' ? parsed.music.source.trim().toLowerCase() : '';
+      const safeSource = ['itunes', 'deezer', 'custom', 'curated'].includes(rawSource) ? rawSource : undefined;
+      const { startTime: safeStartTime, duration: safeClipDuration } = normalizeStoryMusicTrim(parsed.music);
       parsed.music = {
         id: String(parsed.music.id || 'custom').slice(0, 64),
         title: titleMod.text,
         artist: artistMod.text,
         url: resolvedUrl,
+        ...(safeArtworkUrl ? { artworkUrl: safeArtworkUrl } : {}),
+        ...(safeDurationSec !== undefined ? { durationSeconds: safeDurationSec } : {}),
+        ...(safeSource ? { source: safeSource } : {}),
         ...(uploadedMusicPublicId ? { publicId: uploadedMusicPublicId } : {}),
-        ...(parsed.music.startTime !== undefined ? { startTime: Number(parsed.music.startTime) || 0 } : {}),
-        ...(parsed.music.duration !== undefined ? { duration: Number(parsed.music.duration) || 0 } : {}),
+        ...(safeStartTime !== undefined ? { startTime: safeStartTime } : {}),
+        ...(safeClipDuration !== undefined ? { duration: safeClipDuration } : {}),
       };
     } else {
       parsed.music = null;
@@ -461,17 +494,17 @@ async function sanitizeAndModerateStoryContent(rawTextContent, uploadedMusicUrl 
       if (!rawItem || typeof rawItem !== 'object') continue;
       const item = { ...rawItem };
       if (typeof item.text === 'string') {
-        const mod = await moderateField(item.text.slice(0, 500));
+        const mod = await moderateField(item.text.slice(0, 500), moderateTextFn);
         if (mod.blocked) {
           return { blocked: true, statusCode: 422, errorMessage: mod.errorMessage };
         }
         item.text = mod.text;
       }
       if (item.pollData && typeof item.pollData === 'object') {
-        const qMod = await moderateField(String(item.pollData.question || '').slice(0, 140));
+        const qMod = await moderateField(String(item.pollData.question || '').slice(0, 140), moderateTextFn);
         const rawOpts = Array.isArray(item.pollData.options) ? item.pollData.options : ['Có', 'Không'];
-        const aMod = await moderateField(String(rawOpts[0] || '').slice(0, 60));
-        const bMod = await moderateField(String(rawOpts[1] || '').slice(0, 60));
+        const aMod = await moderateField(String(rawOpts[0] || '').slice(0, 60), moderateTextFn);
+        const bMod = await moderateField(String(rawOpts[1] || '').slice(0, 60), moderateTextFn);
         if (qMod.blocked || aMod.blocked || bMod.blocked) {
           return {
             blocked: true,
@@ -1651,10 +1684,14 @@ exports.getHighlights = async (req, res, next) => {
 
     if (isOwner) {
       const [highlights] = await pool.query(
-        `SELECT sh.id, sh.user_id, sh.title, sh.cover_url, sh.created_at, sh.updated_at,
-                COUNT(shi.id) AS story_count
+        `SELECT sh.id, sh.user_id, sh.title,
+                COALESCE(MAX(CASE WHEN s.media_url = sh.cover_url THEN s.media_url END),
+                         MIN(NULLIF(s.media_url, ''))) AS cover_url,
+                sh.created_at, sh.updated_at,
+                COUNT(s.id) AS story_count
          FROM story_highlights sh
          LEFT JOIN story_highlight_items shi ON sh.id = shi.highlight_id
+         LEFT JOIN stories s ON shi.story_id = s.id AND s.user_id = sh.user_id
          WHERE sh.user_id = ?
          GROUP BY sh.id
          ORDER BY sh.updated_at DESC`,
@@ -1665,12 +1702,14 @@ exports.getHighlights = async (req, res, next) => {
 
     // Non-owner: only count items visible to requester and hide highlights with 0 visible stories
     const [highlights] = await pool.query(
-      `SELECT sh.id, sh.user_id, sh.title, sh.cover_url, sh.created_at, sh.updated_at,
-              COUNT(s.id) AS story_count,
-              MIN(s.media_url) AS fallback_visible_cover
+      `SELECT sh.id, sh.user_id, sh.title,
+                COALESCE(MAX(CASE WHEN s.media_url = sh.cover_url THEN s.media_url END),
+                         MIN(NULLIF(s.media_url, ''))) AS cover_url,
+                sh.created_at, sh.updated_at,
+              COUNT(s.id) AS story_count
        FROM story_highlights sh
        JOIN story_highlight_items shi ON sh.id = shi.highlight_id
-       JOIN stories s ON shi.story_id = s.id
+       JOIN stories s ON shi.story_id = s.id AND s.user_id = sh.user_id
        WHERE sh.user_id = ?
          AND (
            s.privacy = 'public'
@@ -1694,7 +1733,7 @@ exports.getHighlights = async (req, res, next) => {
       id: hl.id,
       user_id: hl.user_id,
       title: hl.title,
-      cover_url: hl.cover_url || hl.fallback_visible_cover || null,
+      cover_url: hl.cover_url || null,
       story_count: Number(hl.story_count || 0),
       created_at: hl.created_at,
       updated_at: hl.updated_at,
@@ -1953,7 +1992,7 @@ exports.getHighlightById = async (req, res, next) => {
        FROM story_highlight_items shi
        JOIN stories s ON shi.story_id = s.id
        LEFT JOIN story_reactions sr ON s.id = sr.story_id AND sr.user_id = ?
-       WHERE shi.highlight_id = ?
+       WHERE shi.highlight_id = ? AND s.user_id = ?
          AND (
            s.user_id = ?
            OR s.privacy = 'public'
@@ -1968,19 +2007,24 @@ exports.getHighlightById = async (req, res, next) => {
            ))
          )
        ORDER BY shi.order_index ASC`,
-      [currentUserId, highlightId, currentUserId, currentUserId, currentUserId, currentUserId],
+      [currentUserId, highlightId, hl.user_id, currentUserId, currentUserId, currentUserId, currentUserId],
     );
 
     if (String(hl.user_id) !== String(currentUserId) && items.length === 0) {
       return res.status(403).json({ success: false, message: 'Tin nổi bật này không có nội dung khả dụng!' });
     }
 
+    // A saved cover URL is not proof that its source is still visible or in this highlight.
+    const visibleCover = items.find((s) => s.media_url && s.media_url === hl.cover_url)?.media_url
+      || items.find((s) => s.media_url)?.media_url
+      || null;
+    const visibleHighlight = { ...hl, cover_url: visibleCover };
     const userStoryGroup = {
       user_id: hl.user_id,
       public_id: hl.public_id || '',
       full_name: hl.full_name,
       display_name: hl.title,
-      avatar_url: hl.cover_url || hl.avatar_url,
+      avatar_url: visibleCover || hl.avatar_url,
       is_close_friend: false,
       items: items.map((s) => ({
         ...s,
@@ -1993,7 +2037,7 @@ exports.getHighlightById = async (req, res, next) => {
     res.json({
       success: true,
       data: {
-        highlight: hl,
+        highlight: visibleHighlight,
         storyGroup: userStoryGroup,
       },
     });
@@ -2032,3 +2076,5 @@ exports.deleteHighlight = async (req, res, next) => {
 exports.STORY_EXPIRATION_HOURS = STORY_EXPIRATION_HOURS;
 exports.STORY_EXPIRATION_MS = STORY_EXPIRATION_MS;
 exports.computeStoryExpiresAt = computeStoryExpiresAt;
+exports.normalizeStoryMusicTrim = normalizeStoryMusicTrim;
+exports.sanitizeAndModerateStoryContent = sanitizeAndModerateStoryContent;

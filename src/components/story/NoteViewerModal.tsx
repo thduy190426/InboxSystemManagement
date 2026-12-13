@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Music, Send, Loader2, Clock } from 'lucide-react'
+import { X, Music, Send, Loader2, Clock, Play, Pause } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { noteApi } from '../../services/api/noteApi'
@@ -18,6 +18,30 @@ export function NoteViewerModal({ note, onClose, pushToast }: NoteViewerModalPro
   const [isSending, setIsSending] = useState(false)
   const [visibleNote, setVisibleNote] = useState<UserNoteItem | null>(note)
   const [isClosing, setIsClosing] = useState(false)
+  const [isPlayingMusic, setIsPlayingMusic] = useState(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current.onended = null
+      audioRef.current.onerror = null
+    }
+    setIsPlayingMusic(false)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current.src = ''
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    stopAudio()
+  }, [note?.id])
 
   useEffect(() => {
     if (note) {
@@ -96,9 +120,52 @@ export function NoteViewerModal({ note, onClose, pushToast }: NoteViewerModalPro
           <div className="note-editor-bubble-wrap">
             <div className="note-editor-bubble note-viewer-bubble">
               {activeNote.music && (
-                <div className="note-music-chip">
-                  <Music size={12} />
-                  <span>{activeNote.music.title} • {activeNote.music.artist}</span>
+                <div className={`note-music-chip${activeNote.music.previewUrl ? ' is-playable' : ''}`}>
+                  {activeNote.music.artworkUrl ? (
+                    <img src={activeNote.music.artworkUrl} alt="" className="note-music-chip-art" />
+                  ) : (
+                    <Music size={12} />
+                  )}
+                  <span>
+                    {activeNote.music.title}
+                    {activeNote.music.artist ? ` • ${activeNote.music.artist}` : ''}
+                  </span>
+                  {activeNote.music.previewUrl && (
+                    <button
+                      type="button"
+                      className="note-music-play-btn"
+                      onClick={() => {
+                        const previewUrl = activeNote.music?.previewUrl
+                        if (!previewUrl) return
+                        if (isPlayingMusic) {
+                          stopAudio()
+                          return
+                        }
+                        if (!audioRef.current) {
+                          audioRef.current = new Audio()
+                        }
+                        const audio = audioRef.current
+                        audio.pause()
+                        audio.src = previewUrl
+                        audio.onended = () => setIsPlayingMusic(false)
+                        audio.onerror = () => {
+                          setIsPlayingMusic(false)
+                          pushToast?.(
+                            t('audioPreviewError', { defaultValue: 'Không thể phát bản nhạc này. Vui lòng thử bản khác hoặc tải lên từ thiết bị.' }),
+                            'error',
+                          )
+                        }
+                        audio
+                          .play()
+                          .then(() => setIsPlayingMusic(true))
+                          .catch(() => setIsPlayingMusic(false))
+                      }}
+                      aria-label={isPlayingMusic ? t('pausePreview', { defaultValue: 'Dừng phát' }) : t('playPreview', { defaultValue: 'Nghe thử' })}
+                      title={isPlayingMusic ? t('pausePreview', { defaultValue: 'Dừng phát' }) : t('playPreview', { defaultValue: 'Nghe thử' })}
+                    >
+                      {isPlayingMusic ? <Pause size={11} /> : <Play size={11} style={{ marginLeft: '1px' }} />}
+                    </button>
+                  )}
                 </div>
               )}
               {activeNote.content && <p className="note-viewer-text">{activeNote.content}</p>}

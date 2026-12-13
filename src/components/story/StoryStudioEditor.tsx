@@ -85,6 +85,7 @@ export function StoryStudioEditor({
   const [showPrivacyDropdown, setShowPrivacyDropdown] = useState(false)
 
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'text' | 'stickers' | 'music' | 'filters' | 'preview'>('none')
+  const [openTrimmerDirectly, setOpenTrimmerDirectly] = useState(false)
 
   const [textDraft, setTextDraft] = useState('')
   const [textColor, setTextColor] = useState('#ffffff')
@@ -132,15 +133,58 @@ export function StoryStudioEditor({
   }, [mediaFile])
 
   useEffect(() => {
-    if (activeDrawer === 'preview' && selectedMusic) {
-      if (!audioPreviewRef.current) {
-        audioPreviewRef.current = new Audio()
+    const audio = audioPreviewRef.current
+    if (activeDrawer !== 'preview' || !selectedMusic) {
+      if (audio) {
+        audio.pause()
       }
-      audioPreviewRef.current.loop = true
-      audioPreviewRef.current.src = selectedMusic.url
-      audioPreviewRef.current.play().catch(e => console.warn('Preview audio play error:', e))
-    } else if (audioPreviewRef.current) {
-      audioPreviewRef.current.pause()
+      return
+    }
+
+    const activeAudio = audio || new Audio()
+    if (!audioPreviewRef.current) {
+      audioPreviewRef.current = activeAudio
+    }
+
+    const startTime = typeof selectedMusic.startTime === 'number' && selectedMusic.startTime >= 0 ? selectedMusic.startTime : 0
+    const clipDuration = typeof selectedMusic.duration === 'number' && selectedMusic.duration > 0 ? selectedMusic.duration : 0
+    const endTime = clipDuration > 0 ? startTime + clipDuration : 0
+
+    activeAudio.loop = endTime <= 0
+    activeAudio.src = selectedMusic.url
+
+    const seekAndPlay = () => {
+      if (startTime > 0 && Number.isFinite(activeAudio.duration) && activeAudio.duration > startTime) {
+        activeAudio.currentTime = startTime
+      }
+      activeAudio.play().catch(e => console.warn('Preview audio play error:', e))
+    }
+
+    const handleLoadedMetadata = () => {
+      if (startTime > 0 && Number.isFinite(activeAudio.duration) && activeAudio.duration > startTime) {
+        activeAudio.currentTime = startTime
+      }
+    }
+
+    const handleTimeUpdate = () => {
+      if (endTime > 0 && activeAudio.currentTime >= endTime - 0.08) {
+        activeAudio.currentTime = startTime
+      }
+    }
+
+    activeAudio.addEventListener('loadedmetadata', handleLoadedMetadata)
+    activeAudio.addEventListener('timeupdate', handleTimeUpdate)
+
+    if (activeAudio.readyState >= 1) {
+      seekAndPlay()
+    } else {
+      activeAudio.play().catch(e => console.warn('Preview audio play error:', e))
+    }
+
+    return () => {
+      activeAudio.removeEventListener('loadedmetadata', handleLoadedMetadata)
+      activeAudio.removeEventListener('timeupdate', handleTimeUpdate)
+      activeAudio.pause()
     }
   }, [activeDrawer, selectedMusic])
 
@@ -437,13 +481,26 @@ export function StoryStudioEditor({
           )}
 
           {selectedMusic && (
-            <div className="story-viewer-music-badge">
-              <div className="story-spinning-disc" />
+            <button
+              type="button"
+              className="story-viewer-music-badge story-viewer-music-badge--editable"
+              onClick={(e) => {
+                e.stopPropagation()
+                setOpenTrimmerDirectly(true)
+                setActiveDrawer('music')
+              }}
+              title={t('trimMusicAction', { defaultValue: 'Cắt đoạn nhạc' })}
+            >
+              {selectedMusic.artworkUrl ? (
+                <img src={selectedMusic.artworkUrl} alt="" className="story-music-badge-art" />
+              ) : (
+                <div className="story-spinning-disc" />
+              )}
               <span>
                 {selectedMusic.title}
                 {selectedMusic.artist ? ` · ${selectedMusic.artist}` : ''}
               </span>
-            </div>
+            </button>
           )}
 
           {overlays.map(item => {
@@ -586,8 +643,12 @@ export function StoryStudioEditor({
         {activeDrawer === 'music' && (
           <StoryMusicPicker
             selectedMusic={selectedMusic}
+            initialTrimTrack={openTrimmerDirectly ? selectedMusic : null}
             onSelectMusic={track => setSelectedMusic(track)}
-            onClose={() => setActiveDrawer('none')}
+            onClose={() => {
+              setOpenTrimmerDirectly(false)
+              setActiveDrawer('none')
+            }}
           />
         )}
 

@@ -8,6 +8,7 @@ import { StoryCameraViewfinder } from './StoryCameraViewfinder'
 import { StoryStudioEditor } from './StoryStudioEditor'
 import type { StoryStudioMetadata } from './StoryStudioEditor'
 import { STORY_FILTER_CSS_MAP } from './StoryFilterSelector'
+import { trimAudioFileToWav } from '../../utils/audioTrimmer'
 
 const MAX_IMAGE_SIZE_BYTES = 15 * 1024 * 1024
 const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024
@@ -215,7 +216,34 @@ export function StoryCreatorModal({
         isImageMedia ? 'image/jpeg' : file.type || 'video/mp4',
       )
 
-      const customMusicFile = metadata.music?.file || null
+      let customMusicFile: File | null = metadata.music?.file || null
+      let musicStartTime = typeof metadata.music?.startTime === 'number' ? metadata.music.startTime : undefined
+      let musicDuration = typeof metadata.music?.duration === 'number' ? metadata.music.duration : undefined
+
+      if (customMusicFile && metadata.music) {
+        const shouldPhysicalTrim =
+          (typeof musicStartTime === 'number' && musicStartTime > 0) ||
+          (typeof musicDuration === 'number' &&
+            musicDuration > 0 &&
+            (!metadata.music.durationSeconds || musicDuration < metadata.music.durationSeconds - 0.5)) ||
+          customMusicFile.size > 9.5 * 1024 * 1024
+
+        if (shouldPhysicalTrim) {
+          const trimStart = typeof musicStartTime === 'number' ? musicStartTime : 0
+          const trimDur = typeof musicDuration === 'number' && musicDuration > 0 ? musicDuration : 15
+          const trimmedResult = await trimAudioFileToWav(customMusicFile, trimStart, trimDur)
+          customMusicFile = trimmedResult.file
+          musicStartTime = trimmedResult.startTime
+          musicDuration = trimmedResult.duration
+        }
+
+        if (customMusicFile.size > 10 * 1024 * 1024) {
+          pushToast(t('audioTooLarge', { defaultValue: 'Tệp âm thanh vượt quá giới hạn tối đa 10 MB!' }), 'error')
+          setIsUploading(false)
+          return
+        }
+      }
+
       const serializableMetadata: StoryStudioMetadata = {
         ...metadata,
         filter: burnedInFilter ? 'normal' : metadata.filter,
@@ -225,6 +253,11 @@ export function StoryCreatorModal({
               title: metadata.music.title,
               artist: metadata.music.artist,
               url: metadata.music.url,
+              ...(metadata.music.artworkUrl ? { artworkUrl: metadata.music.artworkUrl } : {}),
+              ...(metadata.music.durationSeconds ? { durationSeconds: metadata.music.durationSeconds } : {}),
+              ...(metadata.music.source ? { source: metadata.music.source } : {}),
+              ...(musicStartTime !== undefined ? { startTime: musicStartTime } : {}),
+              ...(musicDuration !== undefined ? { duration: musicDuration } : {}),
             }
           : null,
       }
