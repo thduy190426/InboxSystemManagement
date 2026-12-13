@@ -130,7 +130,23 @@ test('MySQL disposable fresh/legacy/replay/drift/concurrency/checkpoint/least-pr
       await fsp.copyFile(path.join(sourceMedia, 'synthetic.txt'), path.join(restoredMedia, 'synthetic.txt'), fs.constants.COPYFILE_EXCL)
       const restoredRaw = require('mysql2').createConnection({ ...connectionOptions(env, restore), supportBigNumbers: true, bigNumberStrings: true, dateStrings: true, jsonStrings: true })
       let restored
-      try { restored = await capture(restoredRaw, restore, restoredMedia) } finally { await restoredRaw.promise().end() }
+      try {
+        restored = await capture(restoredRaw, restore, restoredMedia)
+        if (sourceManifest.database.schemaHash !== restored.database.schemaHash) {
+          const { schemaSnapshot } = require('../scripts/migrations-lib')
+          const srcSnap = await schemaSnapshot(canonical)
+          const dstSnap = await schemaSnapshot(restoredRaw.promise())
+          for (let i = 0; i < Math.max(srcSnap.tables.length, dstSnap.tables.length); i += 1) {
+            const a = srcSnap.tables[i], b = dstSnap.tables[i]
+            if (JSON.stringify(a) !== JSON.stringify(b)) {
+              const aLines = (a?.[2] || '').split('\n'), bLines = (b?.[2] || '').split('\n')
+              const lineIdx = aLines.findIndex((line, idx) => line !== bLines[idx])
+              console.log(`::error::DDL diff table=${a?.[0]} vs ${b?.[0]} line=${lineIdx + 1} src=[${(aLines[lineIdx] || '').trim()}] dst=[${(bLines[lineIdx] || '').trim()}]`)
+              break
+            }
+          }
+        }
+      } finally { await restoredRaw.promise().end() }
       assert.deepEqual(compareManifests(sourceManifest, restored), { schema: 'match', rows: 'match', media: 'match' })
       await fsp.writeFile(path.join(artifactRoot, 'restore-evidence.json'), JSON.stringify({ source: names.fresh, target: restore, syntheticOnly: true, result: 'match', drillDurationMs: Math.round(performance.now() - started), measuredRpo: 'zero committed synthetic writes lost; source quiesced', tableCounts: restored.database.tables.map(({ table, rows }) => ({ table, rows })), mediaFiles: restored.media.length }, null, 2), { flag: 'wx' })
     })
