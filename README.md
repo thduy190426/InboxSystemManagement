@@ -15,7 +15,8 @@
 
 ## Core Highlights
 
-- **Realtime Chat, Inline Notices & Visual Polls:** Live messaging, receipts, typing indicators, semantic actor-aware system event pills (grouped before `react-virtuoso` to prevent zero-height rows), interactive polls with SVG donut/bar charts and multi-perspective voter filters, group roles (`Owner` > `Admin` > `Deputy` > `Member`), left-edge drag-to-close `DetailPanel`, and workspace-wide **Chat Theme Color** (`--chat-theme-color`) synchronization.
+- **Modular Architecture & Redesigned Workspace UI:** Domain-modularized Express controllers/services/realtime handlers and React components/hooks/APIs backed by layered stylesheets (`src/styles/core/01`–`18`, `src/styles/story/`). Modernized split-panel `Login`/`Register` (`AuthShowcasePanel`), collapsible responsive `NavRail`, frosted `InboxPanel` (`Ctrl+K` quick filter, integrated `StoryFeed`, `FriendStatusStrip`, segmented filters, opaque tablet/mobile drawers), 3-zone `DetailPanel` (`detail-header`, modular section cards + in-flow emoji drawer, fixed `detail-footer`), 3-part `MessageInput` Composer (context head, pill dock with bounded mobile pickers, shortcut/counter tail), and container-query adaptive `ChatHeader` with unified search capsule, single-ring focus styling, and full Dark/Light + `--chat-theme-color` sync.
+- **Realtime Chat, Inline Notices & Visual Polls:** Live messaging, receipts, typing indicators, semantic actor-aware system event pills (grouped before `react-virtuoso` to prevent zero-height rows), interactive polls with SVG donut/bar charts and multi-perspective voter filters, group roles (`Owner` > `Admin` > `Deputy` > `Member`), left-edge drag-to-close `DetailPanel`, and workspace-wide theme synchronization.
 - **End-to-End Encryption & Local Encrypted Vault:** Signal-style Double Ratchet sessions serialized via per-session async locks (`withSessionLock`), encrypted local vault (`VaultPanel` with Secret-Chat-only hide/collapse controls), persistent secret outbox/storage (`secretOutbox.ts`, `secretPersistence.ts`), 60-digit Safety Numbers, and automated one-time prekey replenishment.
 - **WebRTC Calls, 24h Stories, Real Music & Notes:** Floating P2P audio/video call overlay with screen sharing, camera/mic permission enforcement, GPU-composited Story viewer, live music catalog search (`/api/music/*`), interactive **audio segment trimmer** (`StoryMusicTrimmer`), instant author deletion, and 24h Messenger-style Notes.
 - **Profiles, Protected Media & Social Timeline:** Concise `/profile/:slug` routes, multipart post creation & editing, bookmark saves (`profile_post_saves`), authenticated private timeline media delivery (`TimelineProtectedMedia`), in-app **Share Post Modal** (copy link + send to conversations), personal User QR codes, mutual-friend previews, and non-friend admin visibility controls.
@@ -40,13 +41,14 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 ## Feature Modules
 
 ### Authentication, Support & Error Pages
-- Email/password login with mandatory Email OTP verification, Google OAuth, Facebook login, optional reCAPTCHA, TOTP 2FA with backup codes, and local multi-account **Account Switcher**.
+- Redesigned split-panel `LoginPage` and `RegisterPage` (`AuthShowcasePanel`, `13-auth-redesign.css`) with email/password login, mandatory Email OTP verification, Google OAuth, Facebook login, optional reCAPTCHA, TOTP 2FA with backup codes, and local multi-account **Account Switcher**.
 - Active session inspection and remote per-session revocation (with immediate Socket.IO disconnect).
 - Public `/join/:token` invite preview, bilingual `/help` ticket center (`/api/support/tickets`), `/terms`, `/privacy`, and standardized error views (`/404`, `/403`, `/500`, maintenance, offline fallback).
 
 ### Realtime Chat & Group Controls
+- Responsive 4-panel workspace (`NavRail`, `InboxPanel`, `ChatPanel` with `@container`-adaptive `ChatHeader` + unified search/filter capsule, and 3-zone `DetailPanel` with opaque slide-over drawers on Tablet/Mobile).
 - Virtualized thread (`react-virtuoso`) with older-message pagination, pre-render system message grouping (`messageGrouping.ts`), scroll-to-first & scroll-to-latest controls, unread separator, reconnect resync banner, unified single-ring focus styling, and drag-from-left-edge-to-close `DetailPanel` (`detailPanelDrag.ts`).
-- **Isolated Media, Polls & Composer:** [`AudioAttachmentPlayer`](src/components/panels/AudioAttachmentPlayer.tsx) isolates per-message playback/seek/`1x–2x` speed; composer supports drag-and-drop/`Ctrl+V` uploads, image cropping (`1:1`, `4:3`, `16:9`), SSRF-hardened `/api/link-preview`, Jumbo Emoji, `@all`/`@mention`, multi-select forward/delete, and interactive [`PollMessage`](src/components/panels/PollMessage.tsx) with SVG Donut/bar charts and voter/unvoted perspectives.
+- **Isolated Media, Polls & 3-Part Composer:** [`AudioAttachmentPlayer`](src/components/panels/AudioAttachmentPlayer.tsx) isolates per-message playback/seek/`1x–2x` speed; redesigned 3-part [`MessageInput`](src/components/panels/MessageInput.tsx) separates context head, pill dock (single focus halo, bounded emoji/GIF/sticker pickers, drag-and-drop/`Ctrl+V` upload, image crop `1:1`/`4:3`/`16:9`), and footer hint/character-count tail; includes SSRF-hardened `/api/link-preview`, Jumbo Emoji, `@all`/`@mention`, multi-select forward/delete, and interactive [`PollMessage`](src/components/panels/PollMessage.tsx) with SVG Donut/bar charts and voter/unvoted perspectives.
 - **Group Governance & Theme Sync:** `Owner` > `Admin` > `Deputy` > `Member` hierarchy, join-approval & admin-only switches, video-only group calls, localized [`systemMessageFormatters.ts`](src/utils/systemMessageFormatters.ts) with semantic icons/tones and actor attribution in thread & inbox previews, and full `--chat-theme-color` sync across all panels.
 - **Secret Chat, Vault & Offline Queue:** Serialized `E2EEEngine` Double Ratchet operations, local encrypted `VaultPanel` (collapsible floating control scoped to Secret Chat), `secretOutbox.ts` / `secretPersistence.ts` persistence, LRU plaintext cache, Web Locks offline queue synchronization, and `client_message_id` idempotent deduplication.
 
@@ -85,12 +87,12 @@ InboxSystemManagement/
 │   ├── scripts/                    # check-syntax.js, migrations.js, migrations-lib.js, backup-restore.js
 │   ├── src/
 │   │   ├── config/                 # MySQL pool, uploads, Cloudinary
-│   │   ├── controllers/            # communications/, core/ (incl. music), system/
-│   │   ├── middleware/             # Auth, rate limits, logging, errors
-│   │   ├── realtime/               # Socket.IO & WebRTC signaling
-│   │   ├── routes/                 # API domain routers
-│   │   ├── services/               # Mail, push, musicSearch, schemaReadiness, timelineMediaDelivery
-│   │   ├── utils/                  # Validation, groupRoles, adminAccessPolicy, timelineMediaAccess
+│   │   ├── controllers/            # communications/, core/ (messages, groups, music, notes, polls, story, timeline, user), system/
+│   │   ├── middleware/             # Auth, rate limits, upload validation, logging, errors
+│   │   ├── realtime/               # socket.js, socketAuth, socketEmitters, callSignaling.handlers, typing.handlers
+│   │   ├── routes/                 # communications/, core/, system/ API domain routers
+│   │   ├── services/               # admin/, auth/, contact/, conversations/, realtime/, story/, user/, linkPreview, mail, push, musicSearch, schemaReadiness
+│   │   ├── utils/                  # Validation, callFormatters, groupRoles, networkSafety, uploadMagicBytes, userDto, adminAccessPolicy, timelineMediaAccess
 │   │   ├── app.js & server.js      # Express app & MySQL readiness bootstrap
 │   └── tests/                      # Backend unit & MySQL integration test suites (node --test)
 ├── database/
@@ -98,17 +100,20 @@ InboxSystemManagement/
 │   └── migrations/                 # Versioned SQL migrations, contract.json & README.md
 ├── public/                         # _headers (CSP), _redirects, robots.txt, Favicon
 ├── src/
+│   ├── bg-images/                  # Bundled static auth & background imagery
 │   ├── components/
-│   │   ├── auth/, layout/, media/, modals/, profile/, providers/, story/, ui/, vault/, views/
-│   │   └── panels/                 # Inbox, Chat, PollMessage, AudioAttachmentPlayer, Detail, Contacts, Notifications
-│   ├── features/                   # Guided tour steps
-│   ├── hooks/                      # chat/ (incl. vault), views/, media/, tutorial/, useMusicCatalogSearch
+│   │   ├── auth/, chat/, contacts/, inbox/, layout/, media/, modals/, notifications/
+│   │   ├── profile/, providers/, settings/, story/, ui/, vault/
+│   │   ├── panels/                 # Inbox, Chat, Composer, Detail (detail/, modals/), Contacts, Notifications, PollMessage
+│   │   └── views/                  # AppRouter, ChatApp, AdminPage (admin/), ProfilePage, SettingsPage
+│   ├── features/                   # tutorial/ (tourService, tutorialStore, tourSteps, useAutoTour)
+│   ├── hooks/                      # auth/, chat/, media/, story/, views/, useMusicCatalogSearch
 │   ├── lib/e2ee/                   # E2EEEngine, KeyManager, SignalProtocolStore, vault*, secretOutbox/Persistence
 │   ├── locales/                    # en.json & vi.json
-│   ├── pages/                      # Auth, GroupJoinLandingPage, HelpSupportPage, legal, errors/
-│   ├── services/                   # api/ (incl. musicApi, timelineMediaClient), core/ (SEO, IndexedDB, queue), realtime/, storage/
-│   ├── stores/ & styles/           # Zustand stores, Story/Tour CSS
-│   ├── utils/                      # audioTrimmer, detailPanelDrag, messageGrouping, pollAnalytics, postShare, systemMessageFormatters
+│   ├── pages/                      # Auth (LoginPage, RegisterPage), GroupJoinLandingPage, HelpSupportPage, legal, errors/
+│   ├── services/                   # api/ (incl. chat/ domain modules, musicApi, timelineMediaClient), core/, realtime/, storage/
+│   ├── styles/                     # core/ (01–18 layered tokens, views & UI redesigns), story/ & story.css
+│   ├── types/ & utils/             # chat.ts/index.ts domain types, audioTrimmer, detailPanelDrag, messageGrouping, pollAnalytics, postShare, systemMessageFormatters
 │   ├── App.tsx, main.tsx, style.css, types.ts & push-service-worker.js
 ├── tests/                          # i18n, routes, audioTrimmer, detailPanelDrag, messageGrouping, pollAnalytics, postShare, SEO, vault & push tests
 ├── docker-compose.yml & Dockerfile
@@ -151,6 +156,7 @@ npm run dev:all
 npm run typecheck
 npm --prefix backend run lint:syntax
 npm test
+npm run test:frontend:all
 npm run build
 # Optional: isolated MySQL migration/restore integration gate
 npm --prefix backend run test:integration
