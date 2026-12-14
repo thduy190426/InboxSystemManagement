@@ -8,7 +8,7 @@ const { Writable } = require('stream')
 const {
   timelineMediaUrl, resolveTimelineStorage, denyTimelineStatic, createTimelineMediaHandler,
 } = require('../src/utils/timelineMediaAccess')
-const { createTimelineMediaDelivery } = require('../src/services/timelineMediaDelivery')
+const { createTimelineMediaDelivery } = require('../src/services/timelineMediaDelivery.service')
 
 const postId = '10000000-0000-4000-8000-000000000001'
 const local = { id: 7, post_id: postId, media_type: 'image', media_url: 'https://media.invalid/uploads/posts/fixture.jpg', media_public_id: 'local/posts/fixture.jpg' }
@@ -67,7 +67,7 @@ function controllerFixture() {
     },
     '../../utils/timelineMediaAccess': require('../src/utils/timelineMediaAccess'),
     '../../services/platformSettings.service': { applyTextModeration: async (text) => ({ text }), validateUploadFileAgainstModeration: async () => ({ allowed: true }) },
-    '../../utils/mutualFriends.util': {},
+    '../../services/mutualFriends.service': {},
     '../../utils/userProfileColumns': { ensureUserProfileColumns: async () => {} },
     '../../utils/adminAccessPolicy': { assertTargetUserAccess: async () => ({ allowed: state.targetAllowed }) },
     '../../realtime/socket': {}, '../../services/push.service': {},

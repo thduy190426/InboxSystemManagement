@@ -1,69 +1,15 @@
 const express = require('express');
 const router = express.Router();
-const multer = require('multer');
-const { validateMediaMagicBytes } = require('../../config/upload');
-const { storyFileFilter } = require('../../utils/storyUploadFilter');
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  fileFilter: storyFileFilter,
-  limits: {
-    fileSize: 50 * 1024 * 1024,
-  },
-});
-
+const { storyMediaUpload, storyModerationUploadMiddleware } = require('../../middleware/upload.middleware');
 const storyController = require('../../controllers/core/story.controller');
-const { validateUploadFileAgainstModeration } = require('../../services/platformSettings.service');
+const storyInteractionController = require('../../controllers/core/storyInteraction.controller');
+const storyHighlightController = require('../../controllers/core/storyHighlight.controller');
 const { createStoryRateLimit } = require('../../middleware/rateLimit.middleware');
-
-async function storyModerationUploadMiddleware(req, res, next) {
-  try {
-    const mediaFile = req.files?.media?.[0];
-    const musicFile = req.files?.music?.[0];
-
-    if (mediaFile) {
-      if (!validateMediaMagicBytes(mediaFile.buffer, mediaFile.mimetype)) {
-        return res.status(422).json({
-          success: false,
-          message: 'Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story!',
-        });
-      }
-      const isVideo = String(mediaFile.mimetype || '').startsWith('video/');
-      const check = await validateUploadFileAgainstModeration(mediaFile, {
-        enforceSizeLimit: true,
-        ...(isVideo ? { maxSizeMBOverride: 50 } : {}),
-      });
-      if (!check.allowed) {
-        return res.status(check.statusCode || 422).json({ success: false, message: check.message });
-      }
-    }
-
-    if (musicFile) {
-      if (!validateMediaMagicBytes(musicFile.buffer, musicFile.mimetype)) {
-        return res.status(422).json({
-          success: false,
-          message: 'Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)!',
-        });
-      }
-      const check = await validateUploadFileAgainstModeration(musicFile, {
-        enforceSizeLimit: true,
-        maxSizeMBOverride: 10,
-      });
-      if (!check.allowed) {
-        return res.status(check.statusCode || 422).json({ success: false, message: check.message });
-      }
-    }
-
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
 
 router.post(
   '/',
   createStoryRateLimit,
-  upload.fields([
+  storyMediaUpload.fields([
     { name: 'media', maxCount: 1 },
     { name: 'music', maxCount: 1 },
   ]),
@@ -71,26 +17,26 @@ router.post(
   storyController.createStory,
 );
 router.get('/', storyController.getActiveStories);
-router.get('/close-friends', storyController.getCloseFriends);
-router.post('/close-friends/toggle', storyController.toggleCloseFriend);
+router.get('/close-friends', storyInteractionController.getCloseFriends);
+router.post('/close-friends/toggle', storyInteractionController.toggleCloseFriend);
 
-router.get('/archive', storyController.getStoryArchive);
-router.get('/highlights', storyController.getHighlights);
-router.post('/highlights', storyController.createHighlight);
-router.get('/highlights/:id', storyController.getHighlightById);
-router.patch('/highlights/:id', storyController.updateHighlight);
-router.post('/highlights/:id/items', storyController.addStoryToHighlight);
-router.delete('/highlights/:id', storyController.deleteHighlight);
+router.get('/archive', storyHighlightController.getStoryArchive);
+router.get('/highlights', storyHighlightController.getHighlights);
+router.post('/highlights', storyHighlightController.createHighlight);
+router.get('/highlights/:id', storyHighlightController.getHighlightById);
+router.patch('/highlights/:id', storyHighlightController.updateHighlight);
+router.post('/highlights/:id/items', storyHighlightController.addStoryToHighlight);
+router.delete('/highlights/:id', storyHighlightController.deleteHighlight);
 
-router.post('/:id/poll-vote', storyController.votePoll);
-router.get('/:id/poll-stats', storyController.getPollStats);
-router.post('/:id/slider-vote', storyController.voteSlider);
-router.get('/:id/slider-stats', storyController.getSliderStats);
+router.post('/:id/poll-vote', storyInteractionController.votePoll);
+router.get('/:id/poll-stats', storyInteractionController.getPollStats);
+router.post('/:id/slider-vote', storyInteractionController.voteSlider);
+router.get('/:id/slider-stats', storyInteractionController.getSliderStats);
 
-router.post('/:id/view', storyController.recordView);
-router.post('/:id/react', storyController.reactToStory);
-router.post('/:id/reply', storyController.replyToStory);
-router.get('/:id/viewers', storyController.getStoryViewers);
+router.post('/:id/view', storyInteractionController.recordView);
+router.post('/:id/react', storyInteractionController.reactToStory);
+router.post('/:id/reply', storyInteractionController.replyToStory);
+router.get('/:id/viewers', storyInteractionController.getStoryViewers);
 router.delete('/:id', storyController.deleteStory);
 
 module.exports = router;

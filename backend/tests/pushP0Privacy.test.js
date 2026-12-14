@@ -52,8 +52,9 @@ function harness(devices = [subscription(1)], options = {}) {
     },
   }
   const service = loadModule('../src/services/push.service.js', {
-    crypto: require('node:crypto'), net: require('node:net'), '../config/db': { pool },
+    crypto: require('node:crypto'), '../config/db': { pool },
     '../utils/logger': { debug() {}, warn() {} },
+    '../utils/networkSafety': require('../src/utils/networkSafety'),
     'web-push': { setVapidDetails() {}, sendNotification: async (target, payload, opts) => {
       sends.push({ target, payload: JSON.parse(payload), serialized: payload, opts })
       if (options.sendError) throw { statusCode: options.sendError }
@@ -185,16 +186,18 @@ function userControllerHarness(alreadyRevoked = false) {
     return [{ affectedRows: 1 }, []]
   } }
   const noop = () => undefined
-  const controller = loadModule('../src/controllers/core/user.controller.js', {
-    bcryptjs: {}, crypto: require('node:crypto'), '../../config/db': { pool }, '../../config/upload': {},
-    '../../realtime/socket': { disconnectUserSessions: noop, emitToUsers: noop },
-    '../../utils/validation': {}, '../../utils/userProfileColumns': {},
-    '../../middleware/auth.middleware': { invalidateUserSessionCache: noop }, '../../services/mail.service': {},
+  const presenceService = loadModule('../src/services/presence.service.js', {
+    '../config/db': { pool }, '../realtime/socket': { emitToUsers: noop }, '../utils/logger': { error: noop },
+  })
+  const controller = loadModule('../src/controllers/core/session.controller.js', {
+    crypto: require('node:crypto'), '../../config/db': { pool },
+    '../../realtime/socket': { disconnectUserSessions: noop },
+    '../../middleware/auth.middleware': { invalidateUserSessionCache: noop },
     '../../services/push.service': {
       deletePushSubscriptionsByUser: async (...args) => cleanup.push(['session', ...args]),
       deleteInactivePushSubscriptionsByUser: async (...args) => cleanup.push(['inactive', ...args]),
     },
-    '../../services/platformSettings.service': {}, '../../utils/mutualFriends.util': {}, '../../utils/adminAccessPolicy': {},
+    '../../services/presence.service': presenceService,
   })
   return { controller, cleanup, queries }
 }

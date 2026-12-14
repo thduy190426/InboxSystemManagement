@@ -154,21 +154,57 @@ function makeHarness(options = {}) {
       return connection
     },
   }
+  const presenceModule = { exports: {} }
+  const presenceDeps = {
+    '../config/db': { pool },
+    '../realtime/socket': { emitToUsers() {} },
+    '../utils/logger': { error() {} },
+  }
+  vm.runInNewContext(
+    readFileSync(path.join(__dirname, '../src/services/presence.service.js'), 'utf8'),
+    {
+      module: presenceModule,
+      require(name) {
+        assert.ok(Object.hasOwn(presenceDeps, name), `Unexpected presence dependency: ${name}`)
+        return presenceDeps[name]
+      },
+    },
+    { filename: path.join(__dirname, '../src/services/presence.service.js') },
+  )
+  const authSessionModule = { exports: {} }
+  const authSessionDeps = {
+    crypto: require('node:crypto'),
+    '../../config/db': { pool },
+    '../mail.service': { sendEmailVerificationCode: async () => {}, sendPasswordResetCode: async () => {} },
+    '../../utils/userDto': {},
+    '../../utils/userProfileColumns': { async ensureUserProfileColumns() {} },
+    '../presence.service': presenceModule.exports,
+    '../../utils/logger': { warn() {}, error() {} },
+  }
+  vm.runInNewContext(
+    readFileSync(path.join(__dirname, '../src/services/auth/authSession.service.js'), 'utf8'),
+    {
+      module: authSessionModule,
+      require(name) {
+        assert.ok(Object.hasOwn(authSessionDeps, name), `Unexpected authSession dependency: ${name}`)
+        return authSessionDeps[name]
+      },
+    },
+    { filename: path.join(__dirname, '../src/services/auth/authSession.service.js') },
+  )
   const mocks = {
     bcryptjs: { async hash(password) { fail('hash'); return `hashed:${password}` } },
     crypto: require('node:crypto'),
     '../../config/db': { pool },
     '../../utils/validation': validation,
-    '../../realtime/socket': { emitToUsers() {} },
-    '../../utils/userProfileColumns': {},
+    '../../utils/userDto': require('../src/utils/userDto'),
     '../../services/mail.service': { async sendSecurityAlertEmail() { afterCommit('email') } },
     '../../services/push.service': { async deletePushSubscriptionsByUser() { afterCommit('push') } },
     '../../middleware/auth.middleware': { invalidateUserSessionCache() { afterCommit('cache') } },
     '../../services/platformSettings.service': {},
-    '../core/user.controller': {},
+    '../../services/presence.service': presenceModule.exports,
+    '../../services/auth/authSession.service': authSessionModule.exports,
     '../../utils/logger': { warn() {}, error() {} },
-    otplib: { authenticator: {} },
-    qrcode: {},
   }
   const module = { exports: {} }
   class FixedDate extends Date {

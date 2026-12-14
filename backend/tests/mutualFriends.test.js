@@ -4,7 +4,7 @@ const { pool } = require('../src/config/db')
 const {
   attachMutualFriendsSummary,
   getMutualFriendsList,
-} = require('../src/utils/mutualFriends.util')
+} = require('../src/services/mutualFriends.service')
 
 describe('mutualFriends utilities', () => {
   it('handles empty arrays and invalid or self target IDs cleanly', async () => {

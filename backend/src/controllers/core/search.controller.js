@@ -1,5 +1,5 @@
 const { pool } = require('../../config/db')
-const { ensureConversationSchemaOnce } = require('./conversation.controller')
+const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { PRIVILEGED_ACCOUNT_ROLES_SQL } = require('../../utils/adminAccessPolicy')
 
@@ -47,7 +47,7 @@ async function globalSearch(request, response, next) {
       })
     }
 
-    await ensureConversationSchemaOnce()
+    await assertSchemaReady()
     await ensureUserProfileColumns()
 
     const escaped = escapeLikePattern(keyword)

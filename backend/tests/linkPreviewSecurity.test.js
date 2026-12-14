@@ -6,7 +6,7 @@ const {
   normalizeCacheKey,
   sanitizeExternalAssetUrl,
   sanitizePreviewPayload,
-} = require('../src/controllers/link.controller')
+} = require('../src/controllers/core/link.controller')
 
 describe('link preview SSRF and sanitization security', () => {
   it('identifies private, loopback, link-local, CGNAT, and mapped IPv6 addresses', () => {

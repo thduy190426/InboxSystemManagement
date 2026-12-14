@@ -4,7 +4,11 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 
-const source = fs.readFileSync(path.join(__dirname, '../src/controllers/system/admin.controller.js'), 'utf8')
+const formattersSource = fs.readFileSync(path.join(__dirname, '../src/services/admin/adminFormatters.service.js'), 'utf8')
+const auditSource = fs.readFileSync(path.join(__dirname, '../src/services/admin/adminAudit.service.js'), 'utf8')
+const adminUsersSource = fs.readFileSync(path.join(__dirname, '../src/controllers/system/adminUsers.controller.js'), 'utf8')
+const adminReportsSource = fs.readFileSync(path.join(__dirname, '../src/controllers/system/adminReports.controller.js'), 'utf8')
+const adminSettingsSource = fs.readFileSync(path.join(__dirname, '../src/controllers/system/adminSettings.controller.js'), 'utf8')
 
 function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, affectedRows = 1, initialSettings = {}, targetRole = 'user' } = {}) {
   const events = []
@@ -86,7 +90,21 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
       return { pool }
     },
   })
-  const module = { exports: {} }
+  const formattersModule = { exports: {} }
+  vm.runInNewContext(formattersSource, { module: formattersModule, exports: formattersModule.exports })
+
+  const auditModule = { exports: {} }
+  const auditDeps = {
+    '../../config/db': { pool },
+    '../../utils/logger': { error() {} },
+  }
+  vm.runInNewContext(auditSource, {
+    module: auditModule,
+    exports: auditModule.exports,
+    console: { error() {} },
+    require(name) { assert.ok(Object.hasOwn(auditDeps, name), `Unexpected audit import: ${name}`); return auditDeps[name] },
+  })
+
   const dependencies = {
     bcryptjs: { hash: async () => 'synthetic-hash' },
     crypto: { randomUUID: () => 'new-user-3' },
@@ -96,12 +114,23 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
     '../../middleware/auth.middleware': { invalidateUserSessionCache: effect },
     '../../realtime/socket': { disconnectUserSockets: effect, emitBroadcast: effect, emitToConversation: effect, emitToUsers: effect },
     '../../services/platformSettings.service': settingsModule.exports,
+    '../../services/admin/adminFormatters.service': formattersModule.exports,
+    '../../services/admin/adminAudit.service': auditModule.exports,
     '../../utils/logger': { error() {} },
   }
-  vm.runInNewContext(source, {
-    module, exports: module.exports, process: { env: {} }, console: { error() {} },
-    require(name) { assert.ok(Object.hasOwn(dependencies, name), `Unexpected import: ${name}`); return dependencies[name] },
-  })
+  const combinedExports = {}
+  for (const ctrlSource of [adminUsersSource, adminReportsSource, adminSettingsSource]) {
+    const mod = { exports: {} }
+    vm.runInNewContext(ctrlSource, {
+      module: mod,
+      exports: mod.exports,
+      process: { env: {} },
+      console: { error() {} },
+      require(name) { assert.ok(Object.hasOwn(dependencies, name), `Unexpected import: ${name}`); return dependencies[name] },
+    })
+    Object.assign(combinedExports, mod.exports)
+  }
+  const module = { exports: combinedExports }
   const response = {
     statusCode: 200, payload: null,
     status(code) { this.statusCode = code; return this },

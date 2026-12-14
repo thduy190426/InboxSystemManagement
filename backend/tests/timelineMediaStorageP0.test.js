@@ -28,7 +28,8 @@ function uploadFixture(configured = true) {
     '../utils/logger': { info() {}, warn() {} },
     '../services/platformSettings.service': { validateUploadFileAgainstModeration: async () => ({ allowed: true }) },
     '../utils/timelineMediaAccess': require('../src/utils/timelineMediaAccess'),
-    '../services/timelineMediaDelivery': require('../src/services/timelineMediaDelivery'),
+    '../utils/uploadMagicBytes': require('../src/utils/uploadMagicBytes'),
+    '../services/timelineMediaDelivery.service': require('../src/services/timelineMediaDelivery.service'),
   }
   const context = {
     module: { exports: {} }, Buffer,

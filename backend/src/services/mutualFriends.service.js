@@ -1,6 +1,6 @@
 const { pool } = require('../config/db')
-const { ensureUserProfileColumns } = require('./userProfileColumns')
-const logger = require('./logger')
+const { ensureUserProfileColumns } = require('../utils/userProfileColumns')
+const logger = require('../utils/logger')
 
 const effectivePresenceSql = `CASE
   WHEN m.presence = 'online'

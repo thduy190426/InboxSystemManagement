@@ -1,5 +1,5 @@
 const assert = require('assert')
-const { attachMutualFriendsSummary, getMutualFriendsList } = require('../src/utils/mutualFriends.util')
+const { attachMutualFriendsSummary, getMutualFriendsList } = require('../src/services/mutualFriends.service')
 
 async function testEdgeCases() {
   console.log('Testing attachMutualFriendsSummary with empty array...')

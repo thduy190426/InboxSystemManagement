@@ -2,7 +2,7 @@ const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { toPublicUser } = require('../src/controllers/core/user.controller')
+const { toPublicUser } = require('../src/utils/userDto')
 const { shouldUseLocalUploadFallback } = require('../src/config/upload')
 
 describe('auth & cover persistence', () => {
@@ -36,12 +36,12 @@ describe('auth & cover persistence', () => {
     assert.equal(dto.birthDate, '1998-05-14')
   })
 
-  it('auth.controller uses shared toPublicUser and selects cover_url on login/lookup queries', () => {
+  it('authSession.service uses shared toPublicUser and selects cover_url on login/lookup queries', () => {
     const authSrc = fs.readFileSync(
-      path.resolve(__dirname, '../src/controllers/system/auth.controller.js'),
+      path.resolve(__dirname, '../src/services/auth/authSession.service.js'),
       'utf8',
     )
-    assert.match(authSrc, /require\(['"]\.\.\/core\/user\.controller['"]\)/)
+    assert.match(authSrc, /require\(['"]\.\.\/\.\.\/utils\/userDto['"]\)/)
     const coverMatches = authSrc.match(/\bcover_url\b/g) || []
     assert.ok(coverMatches.length >= 2, 'Expected both getUserById and getUserByEmail to select cover_url')
   })

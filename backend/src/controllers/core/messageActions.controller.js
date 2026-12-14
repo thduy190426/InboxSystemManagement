@@ -1,0 +1,974 @@
+const { randomUUID } = require('crypto')
+const { pool } = require('../../config/db')
+const { emitToUsers } = require('../../realtime/socket')
+const { applyTextModeration } = require('../../services/platformSettings.service')
+const { assertSchemaReady } = require('../../services/schemaReadiness.service')
+const {
+  emitConversationChanged,
+  findActiveParticipant,
+  hasBlockedDirectContact,
+  isGroupSendRestricted,
+  loadConversationMembers,
+  loadConversationPushRecipientIds,
+  pushWebNotificationToUsers,
+  unhideAndUnarchiveParticipantsOnNewMessage,
+  updateConversationLastMessage,
+} = require('../../services/conversations/conversationMembership.service')
+const { syncMentionNotifications } = require('../../services/conversations/mention.service')
+const {
+  loadConversationMessages,
+  loadConversationSummary,
+} = require('../../services/conversations/messageHydration.service')
+
+async function updateMessage(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    const text = typeof request.body.text === 'string' ? request.body.text.trim() : ''
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn tin nhắn không hợp lệ!',
+      })
+    }
+
+    if (!text) {
+      return response.status(422).json({
+        message: 'Nội dung tin nhắn là bắt buộc!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT id, sender_id, type, status, is_e2ee
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+        AND deleted_at IS NULL
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    const message = messageRows[0]
+
+    if (!message) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (message.type !== 'text' || message.is_e2ee) {
+      await connection.rollback()
+      return response.status(422).json({
+        message: message.is_e2ee
+          ? 'Không thể chỉnh sửa tin nhắn mã hóa đầu cuối!'
+          : 'Chỉ có thể chỉnh sửa tin nhắn văn bản!',
+      })
+    }
+
+    if (message.sender_id !== currentUserId) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Bạn chỉ có thể sửa tin nhắn của mình!',
+      })
+    }
+
+    const editModeration = await applyTextModeration(text, { isE2ee: Boolean(message.is_e2ee) })
+    if (editModeration.blocked) {
+      await connection.rollback()
+      return response.status(422).json({
+        code: 'MODERATION_BLOCKED',
+        message: editModeration.errorMessage,
+      })
+    }
+    const moderatedEditText = editModeration.text
+
+    await connection.execute(
+      `UPDATE messages
+      SET body = ?, edited_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [moderatedEditText, messageId],
+    )
+
+    const [conversationRows] = await connection.execute(
+      `SELECT type
+      FROM conversations
+      WHERE id = ?
+      LIMIT 1`,
+      [conversationId],
+    )
+    const conversation = conversationRows[0]
+
+    if (!message.is_e2ee && (conversation?.type === 'group' || conversation?.type === 'support')) {
+      const members = await loadConversationMembers(connection, conversationId, currentUserId)
+      await syncMentionNotifications(connection, {
+        conversationId,
+        messageId,
+        actorUserId: currentUserId,
+        actorName: request.user.display_name || request.user.full_name,
+        text: moderatedEditText,
+        members,
+        notifyNewMentions: true,
+      })
+    }
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+      messageId,
+    })
+    const updatedMessage = messages.find((item) => item.id === String(messageId))
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:updated')
+
+    response.json({
+      message: updatedMessage,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function deleteMessage(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    await assertSchemaReady()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn tin nhắn không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT id, sender_id
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+        AND deleted_at IS NULL
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    const message = messageRows[0]
+
+    if (!message) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    await connection.execute(
+      `INSERT INTO message_hidden_entries (message_id, user_id)
+      VALUES (?, ?)
+      ON DUPLICATE KEY UPDATE created_at = created_at`,
+      [messageId, currentUserId],
+    )
+
+    
+    await connection.commit()
+    emitToUsers([currentUserId], 'conversation:changed', {
+      conversationId: String(conversationId),
+      actorUserId: String(currentUserId),
+      eventType: 'message:hidden',
+    })
+
+    response.status(204).send()
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function recallMessage(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn tin nhắn không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT id, sender_id, type
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+        AND deleted_at IS NULL
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    const message = messageRows[0]
+
+    if (!message) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (message.sender_id !== currentUserId || message.type === 'system') {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Bạn chỉ có thể thu hồi tin nhắn do mình đã gửi!',
+      })
+    }
+
+    await connection.execute(
+      `UPDATE messages
+      SET deleted_at = CURRENT_TIMESTAMP,
+        status = 'deleted'
+      WHERE id = ?`,
+      [messageId],
+    )
+
+    const [affectedNotifRows] = await connection.execute(
+      `SELECT DISTINCT user_id FROM notifications
+       WHERE conversation_id = ? AND message_id = ? AND type IN ('mention', 'reaction')`,
+      [conversationId, messageId],
+    )
+    const affectedNotifUserIds = affectedNotifRows.map((r) => Number(r.user_id))
+    if (affectedNotifUserIds.length > 0) {
+      await connection.execute(
+        `DELETE FROM notifications
+         WHERE conversation_id = ? AND message_id = ? AND type IN ('mention', 'reaction')`,
+        [conversationId, messageId],
+      )
+    }
+
+    await updateConversationLastMessage(connection, conversationId)
+
+    const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:recalled')
+    if (affectedNotifUserIds.length > 0) {
+      emitToUsers(affectedNotifUserIds, 'notifications:changed', {
+        eventType: 'message:recalled',
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+      })
+    }
+
+    response.json({
+      conversation,
+      messageId: String(messageId),
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function toggleMessagePin(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    await assertSchemaReady()
+
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn tin nhắn không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT id, type
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+        AND deleted_at IS NULL
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    if (!messageRows[0]) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (messageRows[0].type === 'system') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Không thể ghim tin nhắn hệ thống!',
+      })
+    }
+
+    const [existingRows] = await connection.execute(
+      `SELECT id FROM message_pins
+      WHERE message_id = ?
+        AND (conversation_id = ? OR conversation_id IS NULL)
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    if (existingRows[0]) {
+      await connection.execute(
+        `DELETE FROM message_pins
+        WHERE message_id = ?
+          AND (conversation_id = ? OR conversation_id IS NULL)`,
+        [messageId, conversationId],
+      )
+    } else {
+      await connection.execute(
+        `INSERT INTO message_pins (message_id, user_id, conversation_id)
+        VALUES (?, ?, ?)`,
+        [messageId, currentUserId, conversationId],
+      )
+    }
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+      messageId,
+    })
+    const message = messages.find((item) => item.id === String(messageId))
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:pinned')
+
+    response.json({
+      message,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function forwardMessage(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    const targetConversationId = Number(request.body.targetConversationId)
+
+    if (
+      !Number.isInteger(conversationId) ||
+      !Number.isInteger(messageId) ||
+      !Number.isInteger(targetConversationId)
+    ) {
+      return response.status(400).json({
+        message: 'Yêu cầu chuyển tiếp tin nhắn không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const sourceParticipant = await findActiveParticipant(connection, conversationId, currentUserId)
+    const targetParticipant = await findActiveParticipant(
+      connection,
+      targetConversationId,
+      currentUserId,
+    )
+
+    if (!sourceParticipant || !targetParticipant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại phù hợp!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, targetConversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đích đã bị chặn!',
+      })
+    }
+
+    if (await isGroupSendRestricted(connection, targetConversationId, targetParticipant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Nhóm đích chỉ cho phép Quản trị viên gửi tin nhắn!',
+      })
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT id, type, body, is_e2ee
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+        AND deleted_at IS NULL
+        AND type <> 'system'
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    const sourceMessage = messageRows[0]
+
+    if (!sourceMessage) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy tin nhắn cần chuyển tiếp!',
+      })
+    }
+
+    const [targetConvRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [targetConversationId],
+    )
+    if (sourceMessage.is_e2ee || targetConvRows[0]?.type === 'secret') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Không thể chuyển tiếp tin nhắn mã hóa đầu cuối!',
+      })
+    }
+
+    const [result] = await connection.execute(
+      `INSERT INTO messages (
+        public_id,
+        conversation_id,
+        sender_id,
+        type,
+        body,
+        status
+      ) VALUES (?, ?, ?, ?, ?, 'sent')`,
+      [
+        randomUUID(),
+        targetConversationId,
+        currentUserId,
+        sourceMessage.type,
+        sourceMessage.body,
+      ],
+    )
+
+    await connection.execute(
+      `INSERT INTO message_attachments (
+        message_id,
+        uploader_id,
+        file_name,
+        original_name,
+        mime_type,
+        file_size_bytes,
+        storage_url,
+        thumbnail_url
+      )
+      SELECT
+        ?,
+        ?,
+        file_name,
+        original_name,
+        mime_type,
+        file_size_bytes,
+        storage_url,
+        thumbnail_url
+      FROM message_attachments
+      WHERE message_id = ?
+        AND COALESCE(view_once, 0) = 0`,
+      [result.insertId, currentUserId, messageId],
+    )
+
+    if (sourceMessage.type === 'poll') {
+      await assertSchemaReady()
+      const [sourcePolls] = await connection.execute(
+        `SELECT id, question, allow_multiple FROM message_polls WHERE message_id = ? LIMIT 1`,
+        [messageId],
+      )
+      if (sourcePolls[0]) {
+        const [newPollRes] = await connection.execute(
+          `INSERT INTO message_polls (message_id, question, allow_multiple, is_closed) VALUES (?, ?, ?, 0)`,
+          [result.insertId, sourcePolls[0].question, sourcePolls[0].allow_multiple ? 1 : 0],
+        )
+        const [sourceOpts] = await connection.execute(
+          `SELECT option_text, position FROM message_poll_options WHERE poll_id = ? ORDER BY position ASC, id ASC`,
+          [sourcePolls[0].id],
+        )
+        for (const opt of sourceOpts) {
+          await connection.execute(
+            `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES (?, ?, ?)`,
+            [newPollRes.insertId, opt.option_text, opt.position],
+          )
+        }
+      }
+    }
+
+    await connection.execute(
+      `UPDATE conversations
+      SET last_message_id = ?, last_message_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [result.insertId, targetConversationId],
+    )
+
+    await unhideAndUnarchiveParticipantsOnNewMessage(connection, targetConversationId)
+
+    await connection.execute(
+      `UPDATE conversation_participants
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0,
+        message_request_status = 'none'
+      WHERE conversation_id = ? AND user_id = ?`,
+      [result.insertId, targetConversationId, currentUserId],
+    )
+
+    await connection.execute(
+      `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ON DUPLICATE KEY UPDATE
+        delivered_at = COALESCE(delivered_at, VALUES(delivered_at)),
+        read_at = COALESCE(read_at, VALUES(read_at))`,
+      [result.insertId, currentUserId],
+    )
+
+    const { messages } = await loadConversationMessages(connection, targetConversationId, currentUserId, {
+      messageId: result.insertId,
+    })
+    const message = messages.find((item) => item.id === String(result.insertId))
+    const conversation = await loadConversationSummary(connection, targetConversationId, currentUserId)
+    const pushRecipientIds = await loadConversationPushRecipientIds(
+      connection,
+      targetConversationId,
+      currentUserId,
+    )
+
+    await connection.commit()
+    await emitConversationChanged(
+      connection,
+      targetConversationId,
+      currentUserId,
+      'message:forwarded',
+    )
+    if (pushRecipientIds.length > 0) {
+      const fwdBody = sourceMessage.is_e2ee
+        ? 'Đã chuyển tiếp một tin nhắn được mã hóa!'
+        : sourceMessage.type === 'image'
+          ? 'Đã chuyển tiếp một hình ảnh!'
+          : sourceMessage.type === 'video'
+            ? 'Đã chuyển tiếp một video!'
+            : sourceMessage.type === 'audio'
+              ? 'Đã chuyển tiếp một tin nhắn thoại!'
+              : sourceMessage.type === 'file'
+                ? 'Đã chuyển tiếp một tệp!'
+                : (sourceMessage.body || 'Đã chuyển tiếp một tin nhắn!').slice(0, 250)
+      pushWebNotificationToUsers(pushRecipientIds, {
+        type: 'message',
+        title: request.user.display_name || request.user.full_name,
+        body: fwdBody,
+        tag: `conversation:${targetConversationId}`,
+        renotify: true,
+        conversationId: String(targetConversationId),
+        messageId: String(result.insertId),
+        url: `/chat/${targetConversationId}`,
+      })
+    }
+
+    response.status(201).json({
+      message,
+      conversation,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function toggleMessageReaction(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    const emoji = typeof request.body.emoji === 'string' ? request.body.emoji.trim() : ''
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn tin nhắn không hợp lệ!',
+      })
+    }
+
+    if (!emoji || emoji.length > 16) {
+      return response.status(422).json({
+        message: 'Emoji không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT id, sender_id, type
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+        AND deleted_at IS NULL
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    if (!messageRows[0]) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (messageRows[0].type === 'system') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Không thể bày tỏ cảm xúc với tin nhắn hệ thống!',
+      })
+    }
+
+    const [existingRows] = await connection.execute(
+      `SELECT id
+      FROM message_reactions
+      WHERE message_id = ? AND user_id = ? AND emoji = ?
+      LIMIT 1`,
+      [messageId, currentUserId, emoji],
+    )
+
+    let reactionTargetUserId = null
+    if (existingRows[0]) {
+      await connection.execute(
+        `DELETE FROM message_reactions
+        WHERE message_id = ? AND user_id = ? AND emoji = ?`,
+        [messageId, currentUserId, emoji],
+      )
+    } else {
+      await connection.execute(
+        `INSERT INTO message_reactions (message_id, user_id, emoji)
+        VALUES (?, ?, ?)`,
+        [messageId, currentUserId, emoji],
+      )
+      const targetSenderId = Number(messageRows[0].sender_id)
+      if (targetSenderId && targetSenderId !== currentUserId) {
+        const allowedRecipients = await loadConversationPushRecipientIds(
+          connection,
+          conversationId,
+          currentUserId,
+        )
+        if (allowedRecipients.includes(targetSenderId)) {
+          reactionTargetUserId = targetSenderId
+          const reactorName = request.user.display_name || request.user.full_name
+          await connection.execute(
+            `INSERT INTO notifications (user_id, actor_id, conversation_id, message_id, type, title, body)
+             VALUES (?, ?, ?, ?, 'reaction', ?, ?)`,
+            [
+              targetSenderId,
+              currentUserId,
+              conversationId,
+              messageId,
+              `${reactorName} đã thả cảm xúc vào tin nhắn!`.slice(0, 160),
+              emoji,
+            ],
+          )
+        }
+      }
+    }
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+      messageId,
+    })
+    const message = messages.find((item) => item.id === String(messageId))
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:reaction')
+    if (reactionTargetUserId) {
+      const reactorName = request.user.display_name || request.user.full_name
+      emitToUsers([reactionTargetUserId], 'notifications:changed', {
+        eventType: 'reaction',
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+        actorUserId: String(currentUserId),
+      })
+      pushWebNotificationToUsers([reactionTargetUserId], {
+        type: 'reaction',
+        title: `${reactorName} đã thả cảm xúc vào tin nhắn!`,
+        body: `Cảm xúc: ${emoji}`,
+        tag: `reaction:${messageId}:${currentUserId}`,
+        renotify: true,
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+        url: `/chat/${conversationId}`,
+      })
+    }
+
+    response.json({
+      message,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function removeMessageReaction(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    let emoji = ''
+    try {
+      emoji = typeof request.params.emoji === 'string' ? decodeURIComponent(request.params.emoji) : ''
+    } catch {
+      return response.status(400).json({
+        message: 'Biểu cảm không hợp lệ!',
+      })
+    }
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId) || !emoji) {
+      return response.status(400).json({
+        message: 'Yêu cầu thu hồi reaction không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    await connection.execute(
+      `DELETE mr FROM message_reactions mr
+      INNER JOIN messages m ON m.id = mr.message_id
+      WHERE mr.message_id = ? AND m.conversation_id = ? AND mr.user_id = ? AND mr.emoji = ?`,
+      [messageId, conversationId, currentUserId, emoji],
+    )
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+      messageId,
+    })
+    const message = messages.find((item) => item.id === String(messageId))
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:reaction')
+
+    response.json({
+      message,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function reportMessage(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    await assertSchemaReady()
+
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    const reason =
+      typeof request.body.reason === 'string' && request.body.reason.trim()
+        ? request.body.reason.trim().slice(0, 255)
+        : null
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn báo cáo tin nhắn không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT id, sender_id, type, deleted_at
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+    const message = messageRows[0]
+
+    if (!message || message.deleted_at) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy tin nhắn cần báo cáo!',
+      })
+    }
+
+    if (message.sender_id === currentUserId) {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Bạn không thể báo cáo tin nhắn của chính mình!',
+      })
+    }
+
+    if (message.type === 'system') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Không thể báo cáo tin nhắn hệ thống!',
+      })
+    }
+
+    await connection.execute(
+      `INSERT INTO message_reports (
+        public_id,
+        message_id,
+        conversation_id,
+        reporter_id,
+        reported_user_id,
+        reason
+      )
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        reason = IF(status = 'pending', VALUES(reason), reason),
+        updated_at = CURRENT_TIMESTAMP`,
+      [randomUUID(), messageId, conversationId, currentUserId, message.sender_id, reason],
+    )
+
+    await connection.commit()
+
+    response.status(201).json({
+      message: 'Đã gửi báo cáo đến Admin!',
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+module.exports = {
+  deleteMessage,
+  forwardMessage,
+  recallMessage,
+  removeMessageReaction,
+  reportMessage,
+  toggleMessagePin,
+  toggleMessageReaction,
+  updateMessage,
+}

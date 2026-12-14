@@ -1,9 +1,5 @@
 const express = require('express')
 const {
-  acceptFriendRequest,
-  blockContact,
-  cancelFriendRequest,
-  declineFriendRequest,
   listBlockedUsers,
   listFriends,
   listIncomingRequests,
@@ -11,11 +7,17 @@ const {
   listOutgoingRequests,
   listSuggestions,
   searchUsers,
+} = require('../../controllers/core/contact.controller')
+const {
+  acceptFriendRequest,
+  blockContact,
+  cancelFriendRequest,
+  declineFriendRequest,
   sendFriendRequest,
   unblockContact,
-  updateContactNickname,
   unfriend,
-} = require('../../controllers/core/contact.controller')
+  updateContactNickname,
+} = require('../../controllers/core/contactActions.controller')
 const {
   contactMutationRateLimit,
   friendRequestRateLimit,

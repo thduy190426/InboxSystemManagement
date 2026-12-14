@@ -1,84 +1,13 @@
 const { createHash } = require('crypto')
-const net = require('net')
 const webPush = require('web-push')
 const { pool } = require('../config/db')
 const logger = require('../utils/logger')
+const { isSafePushEndpoint } = require('../utils/networkSafety')
 
 let tableReadyPromise = null
 let vapidConfiguredKey = null
 
-const MAX_PUSH_ENDPOINT_LENGTH = 1024
 const MAX_PUSH_PAYLOAD_BYTES = 3600
-
-function isPrivateOrReservedIpv4(ip) {
-  const parts = ip.split('.').map(Number)
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return true
-  }
-  const [a, b] = parts
-  if (a === 0 || a === 10 || a === 127) return true
-  if (a === 169 && b === 254) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 192 && b === 168) return true
-  if (a === 100 && b >= 64 && b <= 127) return true
-  if (a >= 224) return true
-  return false
-}
-
-function isPrivateOrReservedIp(rawHost) {
-  const host = String(rawHost || '').toLowerCase().replace(/^\[|\]$/g, '')
-  const ipVersion = net.isIP(host)
-  if (ipVersion === 4) {
-    return isPrivateOrReservedIpv4(host)
-  }
-  if (ipVersion === 6) {
-    if (host === '::' || host === '::1') return true
-    if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true
-    if (host.startsWith('::ffff:')) {
-      const mapped = host.slice(7)
-      if (net.isIP(mapped) === 4) return isPrivateOrReservedIpv4(mapped)
-      return true
-    }
-    return false
-  }
-  return false
-}
-
-function isSafePushEndpoint(endpoint) {
-  if (typeof endpoint !== 'string') return false
-  const trimmed = endpoint.trim()
-  if (!trimmed || trimmed.length > MAX_PUSH_ENDPOINT_LENGTH) {
-    return false
-  }
-
-  let parsed
-  try {
-    parsed = new URL(trimmed)
-  } catch {
-    return false
-  }
-
-  if (parsed.protocol !== 'https:') return false
-  if (parsed.username || parsed.password) return false
-
-  const hostname = (parsed.hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
-  if (!hostname) return false
-  if (
-    hostname === 'localhost' ||
-    hostname.endsWith('.localhost') ||
-    hostname.endsWith('.local') ||
-    hostname.endsWith('.internal') ||
-    hostname === '0.0.0.0'
-  ) {
-    return false
-  }
-
-  if (isPrivateOrReservedIp(hostname)) {
-    return false
-  }
-
-  return true
-}
 
 function getVapidConfig() {
   const publicKey = process.env.VAPID_PUBLIC_KEY || ''

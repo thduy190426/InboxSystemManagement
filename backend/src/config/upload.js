@@ -6,7 +6,8 @@ const { v2: cloudinary } = require('cloudinary')
 const logger = require('../utils/logger')
 const { validateUploadFileAgainstModeration } = require('../services/platformSettings.service')
 const { PRIVATE_CLOUD_PREFIX, MEDIA_FORMATS } = require('../utils/timelineMediaAccess')
-const { createTimelineMediaDelivery } = require('../services/timelineMediaDelivery')
+const { createTimelineMediaDelivery } = require('../services/timelineMediaDelivery.service')
+const { magicBytesImageMiddleware, validateMediaMagicBytes } = require('../utils/uploadMagicBytes')
 
 const LOCAL_UPLOADS_DIR = path.resolve(__dirname, '..', '..', 'uploads')
 const avatarStorage = multer.memoryStorage()
@@ -326,18 +327,7 @@ function moderationUploadMiddleware(options = {}) {
   }
 }
 
-function magicBytesImageMiddleware(request, response, next) {
-  if (!request.file) {
-    next()
-    return
-  }
-  if (!validateMediaMagicBytes(request.file.buffer, request.file.mimetype)) {
-    return response.status(422).json({
-      message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng!',
-    })
-  }
-  next()
-}
+// magic-byte validators extracted to ../utils/uploadMagicBytes
 
 const avatarUpload = {
   single(fieldName) {
@@ -394,64 +384,7 @@ const backgroundUpload = {
   },
 }
 
-function validateMediaMagicBytes(buffer, mimetype) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false
-  const mime = String(mimetype || '').toLowerCase()
-  // JPEG
-  if (mime === 'image/jpeg' || mime === 'image/jpg') {
-    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
-  }
-  // PNG
-  if (mime === 'image/png') {
-    return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47
-  }
-  // GIF
-  if (mime === 'image/gif') {
-    const hdr = buffer.subarray(0, 6).toString('ascii')
-    return hdr === 'GIF87a' || hdr === 'GIF89a'
-  }
-  // WEBP
-  if (mime === 'image/webp') {
-    return (
-      buffer.length >= 12 &&
-      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
-      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
-    )
-  }
-  // AVIF / MP4 / MOV / M4A (ISO BMFF ftyp box)
-  if (
-    mime === 'image/avif' ||
-    mime === 'video/mp4' ||
-    mime === 'video/quicktime' ||
-    mime === 'audio/mp4' ||
-    mime === 'audio/x-m4a'
-  ) {
-    return buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp'
-  }
-  // WEBM / Matroska (EBML)
-  if (mime === 'video/webm' || mime === 'audio/webm') {
-    return buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3
-  }
-  // MP3 (ID3 tag or MPEG frame sync)
-  if (mime === 'audio/mpeg' || mime === 'audio/mp3') {
-    const isId3 = buffer.subarray(0, 3).toString('ascii') === 'ID3'
-    const isFrameSync = buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0
-    return isId3 || isFrameSync
-  }
-  // OGG
-  if (mime === 'audio/ogg') {
-    return buffer.subarray(0, 4).toString('ascii') === 'OggS'
-  }
-  // WAV
-  if (mime === 'audio/wav' || mime === 'audio/wave' || mime === 'audio/x-wav') {
-    return (
-      buffer.length >= 12 &&
-      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
-      buffer.subarray(8, 12).toString('ascii') === 'WAVE'
-    )
-  }
-  return false
-}
+// validateMediaMagicBytes extracted to ../utils/uploadMagicBytes
 
 async function deleteStoredMedia(mediaUrl, publicId = null, resourceType = 'image') {
   try {

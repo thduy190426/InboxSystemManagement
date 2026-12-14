@@ -1,25 +1,31 @@
 const express = require('express')
 const {
+  getAdminStats,
+  getAdminAuditLogs,
+} = require('../../controllers/system/admin.controller')
+const {
   createAdminUser,
   deleteAdminUser,
-  getAdminStats,
-  getAdminUsers,
   getAdminUserDetails,
-  getAdminAuditLogs,
-  getAdminSystemSettings,
-  getMessageReports,
-  getModerationSettings,
-  getUserReports,
+  getAdminUsers,
   lockAdminUser,
   revokeAdminUserSession,
   revokeAllAdminUserSessions,
   unlockAdminUser,
-  updateAdminSystemSettings,
-  updateMessageReport,
-  updateModerationSettings,
-  updateUserReport,
   updateAdminUser,
-} = require('../../controllers/system/admin.controller')
+} = require('../../controllers/system/adminUsers.controller')
+const {
+  getMessageReports,
+  getUserReports,
+  updateMessageReport,
+  updateUserReport,
+} = require('../../controllers/system/adminReports.controller')
+const {
+  getAdminSystemSettings,
+  getModerationSettings,
+  updateAdminSystemSettings,
+  updateModerationSettings,
+} = require('../../controllers/system/adminSettings.controller')
 
 const router = express.Router()
 

@@ -1,0 +1,1234 @@
+const { randomUUID } = require('crypto')
+const { pool } = require('../../config/db')
+const { emitToUsers } = require('../../realtime/socket')
+const { applyTextModeration } = require('../../services/platformSettings.service')
+const { assertSchemaReady } = require('../../services/schemaReadiness.service')
+const {
+  formatRelativeTime,
+  mapAttachment,
+  mapMessage,
+} = require('../../services/conversations/conversationFormatters.service')
+const {
+  emitConversationChanged,
+  findActiveParticipant,
+  hasBlockedDirectContact,
+  isAllowedGifOrStickerUrl,
+  isGroupSendRestricted,
+  loadConversationMembers,
+  loadConversationPushRecipientIds,
+  pushWebNotificationToUsers,
+  unhideAndUnarchiveParticipantsOnNewMessage,
+} = require('../../services/conversations/conversationMembership.service')
+const { syncMentionNotifications } = require('../../services/conversations/mention.service')
+const {
+  loadConversationMessages,
+  touchDeliveredReceipts,
+} = require('../../services/conversations/messageHydration.service')
+
+async function getMessages(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const messagePage = await loadConversationMessages(connection, conversationId, currentUserId, {
+      aroundMessageId: request.query.around,
+      beforeMessageId: request.query.before,
+      limit: request.query.limit,
+    })
+
+    response.json({
+      ...messagePage,
+    })
+  } catch (error) {
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function searchConversationMessages(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    await assertSchemaReady()
+    await assertSchemaReady()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ!',
+      })
+    }
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const rawQuery = typeof request.query.q === 'string' ? request.query.q.trim() : ''
+    const senderId = Number(request.query.senderId)
+    const hasSenderId = Number.isInteger(senderId) && senderId > 0
+    const type = typeof request.query.type === 'string' ? request.query.type : 'all'
+    const dateFrom = typeof request.query.dateFrom === 'string' ? request.query.dateFrom : ''
+    const dateTo = typeof request.query.dateTo === 'string' ? request.query.dateTo : ''
+    const requestedLimit = Number(request.query.limit)
+    const limit =
+      Number.isInteger(requestedLimit) && requestedLimit > 0
+        ? Math.min(requestedLimit, 50)
+        : 30
+
+    const filters = [
+      'messages.conversation_id = ?',
+      'messages.deleted_at IS NULL',
+      'COALESCE(messages.is_e2ee, 0) = 0',
+      'message_hidden_entries.id IS NULL',
+    ]
+    const params = [currentUserId, conversationId]
+
+    if (rawQuery) {
+      filters.push(`(
+        messages.body LIKE ?
+        OR message_attachments.original_name LIKE ?
+      )`)
+      params.push(`%${rawQuery}%`, `%${rawQuery}%`)
+    }
+
+    if (hasSenderId) {
+      filters.push('messages.sender_id = ?')
+      params.push(senderId)
+    }
+
+    if (type === 'text') {
+      filters.push("messages.type = 'text'")
+    } else if (type === 'image') {
+      filters.push("messages.type = 'image'")
+    } else if (type === 'audio') {
+      filters.push("messages.type = 'audio'")
+    } else if (type === 'attachment') {
+      filters.push("messages.type IN ('image', 'audio', 'file', 'video')")
+    }
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) {
+      filters.push('messages.created_at >= ?')
+      params.push(`${dateFrom} 00:00:00`)
+    }
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
+      filters.push('messages.created_at <= ?')
+      params.push(`${dateTo} 23:59:59`)
+    }
+
+    const [messageRows] = await connection.execute(
+      `SELECT
+        messages.id,
+        messages.parent_message_id,
+        messages.sender_id,
+        messages.type,
+        messages.body,
+        messages.metadata,
+        messages.is_e2ee,
+        messages.e2ee_type,
+        messages.status,
+        messages.edited_at,
+        messages.created_at,
+        messages.updated_at,
+        MIN(message_pins.created_at) AS pinned_at,
+        users.full_name AS sender_name,
+        users.avatar_url AS sender_avatar_url,
+        parent_messages.sender_id AS parent_sender_id,
+        parent_messages.type AS parent_type,
+        parent_messages.body AS parent_body,
+        parent_messages.is_e2ee AS parent_is_e2ee,
+        parent_messages.deleted_at AS parent_deleted_at,
+        parent_users.full_name AS parent_sender_name,
+        MAX(message_receipts.delivered_at) AS latest_delivered_at,
+        MAX(message_receipts.read_at) AS latest_read_at
+      FROM messages
+      INNER JOIN users ON users.id = messages.sender_id
+      LEFT JOIN messages AS parent_messages
+        ON parent_messages.id = messages.parent_message_id
+        AND parent_messages.conversation_id = messages.conversation_id
+      LEFT JOIN users AS parent_users ON parent_users.id = parent_messages.sender_id
+      LEFT JOIN message_attachments ON message_attachments.message_id = messages.id
+      LEFT JOIN message_receipts
+        ON message_receipts.message_id = messages.id
+        AND message_receipts.user_id <> messages.sender_id
+      LEFT JOIN message_pins
+        ON message_pins.message_id = messages.id
+        AND (message_pins.conversation_id = messages.conversation_id OR message_pins.conversation_id IS NULL)
+      LEFT JOIN message_hidden_entries
+        ON message_hidden_entries.message_id = messages.id
+        AND message_hidden_entries.user_id = ?
+      WHERE ${filters.join('\n        AND ')}
+      GROUP BY
+        messages.id,
+        messages.parent_message_id,
+        messages.sender_id,
+        messages.type,
+        messages.body,
+        messages.metadata,
+        messages.is_e2ee,
+        messages.e2ee_type,
+        messages.status,
+        messages.edited_at,
+        messages.created_at,
+        messages.updated_at,
+        users.full_name,
+        users.avatar_url,
+        parent_messages.sender_id,
+        parent_messages.type,
+        parent_messages.body,
+        parent_messages.is_e2ee,
+        parent_messages.deleted_at,
+        parent_users.full_name
+      ORDER BY messages.created_at DESC, messages.id DESC
+      LIMIT ${limit}`,
+      params,
+    )
+
+    const messageIds = messageRows.map((row) => row.id)
+    let attachmentRows = []
+
+    if (messageIds.length > 0) {
+      const placeholders = messageIds.map(() => '?').join(',')
+      ;[attachmentRows] = await connection.execute(
+        `SELECT
+          message_id,
+          original_name,
+          mime_type,
+          file_size_bytes,
+          storage_url
+        FROM message_attachments
+        WHERE message_id IN (${placeholders})
+        ORDER BY created_at ASC`,
+        messageIds,
+      )
+    }
+
+    const attachmentsByMessage = attachmentRows.reduce((result, row) => {
+      result[row.message_id] = result[row.message_id] || []
+      result[row.message_id].push(mapAttachment(row))
+      return result
+    }, {})
+
+    response.json({
+      messages: messageRows.map((row) => mapMessage(row, currentUserId, attachmentsByMessage)),
+    })
+  } catch (error) {
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function createMessage(request, response, next) {
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const rawText = typeof request.body.text === 'string' ? request.body.text : ''
+    const parentMessageId =
+      request.body.parentMessageId === null || request.body.parentMessageId === undefined
+        ? null
+        : Number(request.body.parentMessageId)
+    const isE2ee = Boolean(request.body.isE2ee)
+    const rawE2eeType = request.body.e2eeType
+    const e2eeType = rawE2eeType !== undefined && rawE2eeType !== null ? Number(rawE2eeType) : null
+    const rawClientMessageId = typeof request.body.clientMessageId === 'string' ? request.body.clientMessageId.trim() : ''
+    const clientMessageId =
+      rawClientMessageId && rawClientMessageId.length <= 80 && /^[A-Za-z0-9_.:-]+$/.test(rawClientMessageId)
+        ? rawClientMessageId
+        : null
+
+    if (parentMessageId !== null && !Number.isInteger(parentMessageId)) {
+      return response.status(400).json({
+        message: 'Tin nhắn được trả lời không hợp lệ.',
+      })
+    }
+
+    const [participantRows] = await pool.execute(
+      `SELECT cp.id, cp.role, c.type AS conversation_type
+      FROM conversation_participants cp
+      INNER JOIN conversations c ON c.id = cp.conversation_id
+      WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL AND c.deleted_at IS NULL
+      LIMIT 1`,
+      [conversationId, currentUserId],
+    )
+
+    const participantRow = participantRows[0]
+    if (!participantRow) {
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const isSecretConversation = participantRow.conversation_type === 'secret'
+    if (isSecretConversation && !isE2ee) {
+      return response.status(422).json({
+        message: 'Hội thoại bí mật chỉ chấp nhận tin nhắn được mã hóa đầu cuối (E2EE)!',
+      })
+    }
+    if (!isSecretConversation && isE2ee) {
+      return response.status(422).json({
+        message: 'Chỉ có thể gửi tin nhắn E2EE trong hội thoại bí mật!',
+      })
+    }
+
+    let finalBody = ''
+    let finalE2eeType = null
+    if (isE2ee) {
+      if (e2eeType !== 1 && e2eeType !== 3) {
+        return response.status(422).json({
+          message: 'Loại gói mã hóa E2EE không hợp lệ!',
+        })
+      }
+      if (!rawText || !/^[A-Za-z0-9+/=]{8,}$/.test(rawText)) {
+        return response.status(422).json({
+          message: 'Dữ liệu mã hóa E2EE phải là chuỗi Base64 hợp lệ!',
+        })
+      }
+      finalBody = rawText
+      finalE2eeType = e2eeType
+    } else {
+      const trimmed = rawText.trim()
+      if (!trimmed) {
+        return response.status(422).json({
+          message: 'Nội dung tin nhắn là bắt buộc!',
+        })
+      }
+      const moderationResult = await applyTextModeration(trimmed, { isE2ee: false })
+      if (moderationResult.blocked) {
+        return response.status(422).json({
+          code: 'MODERATION_BLOCKED',
+          message: moderationResult.errorMessage,
+        })
+      }
+      finalBody = moderationResult.text
+    }
+
+    await assertSchemaReady()
+    const connection = await pool.getConnection()
+
+    try {
+      await connection.beginTransaction()
+
+      if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Hội thoại đã bị chặn!',
+        })
+      }
+
+      if (await isGroupSendRestricted(connection, conversationId, participantRow.role)) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+        })
+      }
+
+      if (parentMessageId !== null) {
+        const [parentRows] = await connection.execute(
+          `SELECT id
+          FROM messages
+          WHERE id = ?
+            AND conversation_id = ?
+            AND deleted_at IS NULL
+          LIMIT 1`,
+          [parentMessageId, conversationId],
+        )
+
+        if (!parentRows[0]) {
+          await connection.rollback()
+          return response.status(404).json({
+            message: 'Không tìm thấy tin nhắn được trả lời.',
+          })
+        }
+      }
+
+      if (clientMessageId) {
+        const [duplicateRows] = await connection.execute(
+          `SELECT id
+          FROM messages
+          WHERE conversation_id = ?
+            AND sender_id = ?
+            AND client_message_id = ?
+            AND deleted_at IS NULL
+          LIMIT 1`,
+          [conversationId, currentUserId, clientMessageId],
+        )
+
+        if (duplicateRows[0]) {
+          const { messages: existingMessages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+            messageId: duplicateRows[0].id,
+          })
+          const existingMessage = existingMessages.find((message) => message.id === String(duplicateRows[0].id))
+          await connection.commit()
+          return response.status(200).json({
+            message: existingMessage,
+            deduplicated: true,
+          })
+        }
+      }
+
+      let insertResult
+      try {
+        ;[insertResult] = await connection.execute(
+          `INSERT INTO messages (
+            public_id,
+            conversation_id,
+            sender_id,
+            parent_message_id,
+            type,
+            body,
+            status,
+            is_e2ee,
+            e2ee_type,
+            client_message_id
+          ) VALUES (?, ?, ?, ?, 'text', ?, 'sent', ?, ?, ?)`,
+          [randomUUID(), conversationId, currentUserId, parentMessageId, finalBody, isE2ee, finalE2eeType, clientMessageId],
+        )
+      } catch (insertError) {
+        if (insertError && insertError.code === 'ER_DUP_ENTRY' && clientMessageId) {
+          const [winnerRows] = await connection.execute(
+            `SELECT id
+            FROM messages
+            WHERE conversation_id = ?
+              AND sender_id = ?
+              AND client_message_id = ?
+              AND deleted_at IS NULL
+            LIMIT 1`,
+            [conversationId, currentUserId, clientMessageId],
+          )
+          if (winnerRows[0]) {
+            const { messages: existingMessages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+              messageId: winnerRows[0].id,
+            })
+            const existingMessage = existingMessages.find((message) => message.id === String(winnerRows[0].id))
+            await connection.commit()
+            return response.status(200).json({
+              message: existingMessage,
+              deduplicated: true,
+            })
+          }
+        }
+        throw insertError
+      }
+      const result = insertResult
+
+      const moderatedText = finalBody
+
+      const [conversationRows] = await connection.execute(
+        `SELECT type, title
+        FROM conversations
+        WHERE id = ?
+        LIMIT 1`,
+        [conversationId],
+      )
+      const conversation = conversationRows[0]
+      let mentionedMembers = []
+
+      if (!isE2ee && (conversation?.type === 'group' || conversation?.type === 'support')) {
+        const members = await loadConversationMembers(connection, conversationId, currentUserId)
+        ;({ mentionedMembers } = await syncMentionNotifications(connection, {
+          conversationId,
+          messageId: result.insertId,
+          actorUserId: currentUserId,
+          actorName: request.user.display_name || request.user.full_name,
+          text: moderatedText,
+          members,
+        }))
+
+      }
+
+      await connection.execute(
+        `UPDATE conversations
+        SET last_message_id = ?, last_message_at = CURRENT_TIMESTAMP
+        WHERE id = ?`,
+        [result.insertId, conversationId],
+      )
+
+      await unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId)
+
+      await connection.execute(
+        `UPDATE conversation_participants
+        SET last_read_message_id = ?,
+          last_read_at = CURRENT_TIMESTAMP,
+          is_marked_unread = 0,
+          message_request_status = 'none'
+        WHERE conversation_id = ? AND user_id = ?`,
+        [result.insertId, conversationId, currentUserId],
+      )
+
+      await connection.execute(
+      `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+        VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON DUPLICATE KEY UPDATE
+          delivered_at = COALESCE(delivered_at, VALUES(delivered_at)),
+          read_at = COALESCE(read_at, VALUES(read_at))`,
+        [result.insertId, currentUserId],
+      )
+
+      const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+        messageId: result.insertId,
+      })
+      const createdMessage = messages.find((message) => message.id === String(result.insertId))
+      const mentionedUserIds = mentionedMembers.map((member) => member.userId)
+      const pushRecipientIds = (
+        await loadConversationPushRecipientIds(
+        connection,
+        conversationId,
+        currentUserId,
+        )
+      ).filter((userId) => !mentionedUserIds.includes(userId))
+
+      await connection.commit()
+      await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
+      const senderLabel = request.user.display_name || request.user.full_name
+      const safePushBody = isE2ee
+        ? 'Đã gửi một tin nhắn được mã hóa đầu cuối!'
+        : (moderatedText || '').slice(0, 300) || 'Đã gửi một tin nhắn mới!'
+      pushWebNotificationToUsers(pushRecipientIds, {
+        type: 'message',
+        title: senderLabel,
+        body: safePushBody,
+        tag: `conversation:${conversationId}`,
+        renotify: true,
+        conversationId: String(conversationId),
+        messageId: String(result.insertId),
+        url: `/chat/${conversationId}`,
+      })
+      if (mentionedUserIds.length > 0) {
+        emitToUsers(
+          mentionedUserIds,
+          'notifications:changed',
+          {
+            eventType: 'mention',
+            conversationId: String(conversationId),
+            messageId: String(result.insertId),
+            actorUserId: String(currentUserId),
+          },
+        )
+        pushWebNotificationToUsers(
+          mentionedUserIds,
+          {
+            type: 'mention',
+            title: `${senderLabel} đã nhắc đến bạn!`,
+            body: isE2ee ? 'Tin nhắn được mã hóa đầu cuối' : moderatedText.slice(0, 300),
+            tag: `mention:${result.insertId}`,
+            renotify: true,
+            conversationId: String(conversationId),
+            messageId: String(result.insertId),
+            url: `/chat/${conversationId}`,
+          },
+        )
+      }
+
+      response.status(201).json({
+        message: createdMessage,
+      })
+    } catch (error) {
+      await connection.rollback()
+      throw error
+    } finally {
+      connection.release()
+    }
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function createAttachmentMessage(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+
+    if (!request.file) {
+      return response.status(422).json({
+        message: 'Vui lòng chọn file cần gửi!',
+      })
+    }
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ!',
+      })
+    }
+
+    await assertSchemaReady()
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [convTypeRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    if (convTypeRows[0]?.type === 'secret') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
+      })
+    }
+
+    if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+      })
+    }
+
+    const rawParentId = request.body?.parentMessageId
+    const parentMessageId =
+      rawParentId === null || rawParentId === undefined || rawParentId === ''
+        ? null
+        : Number(rawParentId)
+    if (parentMessageId !== null) {
+      if (!Number.isInteger(parentMessageId)) {
+        await connection.rollback()
+        return response.status(400).json({ message: 'Tin nhắn được trả lời không hợp lệ.' })
+      }
+      const [parentRows] = await connection.execute(
+        `SELECT id FROM messages WHERE id = ? AND conversation_id = ? AND deleted_at IS NULL LIMIT 1`,
+        [parentMessageId, conversationId],
+      )
+      if (!parentRows[0]) {
+        await connection.rollback()
+        return response.status(404).json({ message: 'Không tìm thấy tin nhắn được trả lời.' })
+      }
+    }
+
+    const rawCaption =
+      typeof request.body?.caption === 'string'
+        ? request.body.caption.trim()
+        : typeof request.body?.text === 'string'
+          ? request.body.text.trim()
+          : ''
+    const isCaptionE2ee = Boolean(request.body?.isE2ee)
+    const captionModeration = rawCaption ? await applyTextModeration(rawCaption, { isE2ee: isCaptionE2ee }) : { text: '', blocked: false }
+    if (captionModeration.blocked) {
+      await connection.rollback()
+      return response.status(422).json({
+        code: 'MODERATION_BLOCKED',
+        message: captionModeration.errorMessage,
+      })
+    }
+    const moderatedCaption = captionModeration.text
+    const viewOnce = request.body?.viewOnce === true || request.body?.viewOnce === 'true' || request.body?.viewOnce === '1'
+
+    const normalizedFilename = request.file.cloudinary?.publicId || request.file.originalname
+    const storageUrl = request.file.cloudinary?.secureUrl || request.file.cloudinary?.url
+    const messageType = request.file.mimetype.startsWith('audio/')
+      ? 'audio'
+      : request.file.mimetype.startsWith('video/')
+        ? 'video'
+        : request.file.mimetype.startsWith('image/')
+          ? 'image'
+          : 'file'
+    const body = moderatedCaption || request.file.originalname
+
+    const [result] = await connection.execute(
+      `INSERT INTO messages (
+        public_id,
+        conversation_id,
+        sender_id,
+        parent_message_id,
+        type,
+        body,
+        status
+      ) VALUES (?, ?, ?, ?, ?, ?, 'sent')`,
+      [randomUUID(), conversationId, currentUserId, parentMessageId, messageType, body],
+    )
+
+    await connection.execute(
+      `INSERT INTO message_attachments (
+        message_id,
+        uploader_id,
+        file_name,
+        original_name,
+        mime_type,
+        file_size_bytes,
+        storage_url,
+        thumbnail_url,
+        view_once
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        result.insertId,
+        currentUserId,
+        normalizedFilename,
+        request.file.originalname,
+        request.file.mimetype,
+        request.file.size,
+        storageUrl,
+        messageType === 'image' || messageType === 'video' ? storageUrl : null,
+        viewOnce && (messageType === 'image' || messageType === 'video') ? 1 : 0,
+      ],
+    )
+
+    await connection.execute(
+      `UPDATE conversations
+      SET last_message_id = ?, last_message_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [result.insertId, conversationId],
+    )
+
+    await unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId)
+
+    await connection.execute(
+      `UPDATE conversation_participants
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0,
+        message_request_status = 'none'
+      WHERE conversation_id = ? AND user_id = ?`,
+      [result.insertId, conversationId, currentUserId],
+    )
+
+    await connection.execute(
+      `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ON DUPLICATE KEY UPDATE
+        delivered_at = COALESCE(delivered_at, VALUES(delivered_at)),
+        read_at = COALESCE(read_at, VALUES(read_at))`,
+      [result.insertId, currentUserId],
+    )
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+      messageId: result.insertId,
+    })
+    const createdMessage = messages.find((message) => message.id === String(result.insertId))
+    const pushRecipientIds = await loadConversationPushRecipientIds(
+      connection,
+      conversationId,
+      currentUserId,
+    )
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
+    pushWebNotificationToUsers(pushRecipientIds, {
+      type: 'message',
+      title: request.user.display_name || request.user.full_name,
+      body:
+        messageType === 'image'
+          ? 'Đã gửi một ảnh!'
+          : messageType === 'video'
+            ? 'Đã gửi một video!'
+            : messageType === 'audio'
+              ? 'Đã gửi một tin nhắn thoại!'
+              : 'Đã gửi một tệp!',
+      tag: `conversation:${conversationId}`,
+      renotify: true,
+      conversationId: String(conversationId),
+      messageId: String(result.insertId),
+      url: `/chat/${conversationId}`,
+    })
+
+    response.status(201).json({
+      message: createdMessage,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function createGifMessage(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const title =
+      typeof request.body.title === 'string' && request.body.title.trim()
+        ? request.body.title.trim().slice(0, 120)
+        : 'GIF'
+    const gifUrl = typeof request.body.url === 'string' ? request.body.url.trim() : ''
+    const sizeBytes = Number.isFinite(Number(request.body.sizeBytes))
+      ? Math.max(0, Math.floor(Number(request.body.sizeBytes)))
+      : 0
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ!',
+      })
+    }
+
+    if (!isAllowedGifOrStickerUrl(gifUrl)) {
+      return response.status(422).json({
+        message: 'Đường dẫn GIF hoặc Sticker không được hỗ trợ!',
+      })
+    }
+
+    await assertSchemaReady()
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [convTypeRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    if (convTypeRows[0]?.type === 'secret') {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
+      })
+    }
+
+    if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+      })
+    }
+
+    const [result] = await connection.execute(
+      `INSERT INTO messages (
+        public_id,
+        conversation_id,
+        sender_id,
+        type,
+        body,
+        status
+      ) VALUES (?, ?, ?, 'image', ?, 'sent')`,
+      [randomUUID(), conversationId, currentUserId, title],
+    )
+
+    const isPngOrWebp = /\.(png|webp)(\?|$)/i.test(gifUrl)
+    const mimeType = isPngOrWebp ? (gifUrl.toLowerCase().includes('.webp') ? 'image/webp' : 'image/png') : 'image/gif'
+
+    await connection.execute(
+      `INSERT INTO message_attachments (
+        message_id,
+        uploader_id,
+        file_name,
+        original_name,
+        mime_type,
+        file_size_bytes,
+        storage_url,
+        thumbnail_url
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [result.insertId, currentUserId, `media-${result.insertId}`, title, mimeType, sizeBytes, gifUrl, gifUrl],
+    )
+
+    await connection.execute(
+      `UPDATE conversations
+      SET last_message_id = ?, last_message_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [result.insertId, conversationId],
+    )
+
+    await unhideAndUnarchiveParticipantsOnNewMessage(connection, conversationId)
+
+    await connection.execute(
+      `UPDATE conversation_participants
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0,
+        message_request_status = 'none'
+      WHERE conversation_id = ? AND user_id = ?`,
+      [result.insertId, conversationId, currentUserId],
+    )
+
+    await connection.execute(
+      `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ON DUPLICATE KEY UPDATE
+        delivered_at = COALESCE(delivered_at, VALUES(delivered_at)),
+        read_at = COALESCE(read_at, VALUES(read_at))`,
+      [result.insertId, currentUserId],
+    )
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+      messageId: result.insertId,
+    })
+    const createdMessage = messages.find((message) => message.id === String(result.insertId))
+    const pushRecipientIds = await loadConversationPushRecipientIds(
+      connection,
+      conversationId,
+      currentUserId,
+    )
+
+    await connection.commit()
+    await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
+    pushWebNotificationToUsers(pushRecipientIds, {
+      type: 'message',
+      title: request.user.display_name || request.user.full_name,
+      body: 'Đã gửi một GIF!',
+      tag: `conversation:${conversationId}`,
+      renotify: true,
+      conversationId: String(conversationId),
+      messageId: String(result.insertId),
+      url: `/chat/${conversationId}`,
+    })
+
+    response.status(201).json({
+      message: createdMessage,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function markConversationRead(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const [lastMessageRows] = await connection.execute(
+      `SELECT id FROM messages
+      WHERE conversation_id = ?
+        AND deleted_at IS NULL
+      ORDER BY created_at DESC, id DESC
+      LIMIT 1`,
+      [conversationId],
+    )
+    const lastMessageId = lastMessageRows[0]?.id ?? null
+
+    const [participantStateRows] = await connection.execute(
+      `SELECT last_read_message_id, is_marked_unread
+      FROM conversation_participants
+      WHERE conversation_id = ? AND user_id = ?
+      LIMIT 1`,
+      [conversationId, currentUserId],
+    )
+    const previousLastReadMessageId = participantStateRows[0]?.last_read_message_id ?? null
+    const wasMarkedUnread = Boolean(participantStateRows[0]?.is_marked_unread)
+
+    const [readPrefRows] = await connection.execute(
+      `SELECT show_read_receipts FROM users WHERE id = ? LIMIT 1`,
+      [currentUserId],
+    )
+    const canSendReadReceipts = readPrefRows[0]?.show_read_receipts !== 0
+
+    let receiptAffectedRows = 0
+    if (canSendReadReceipts) {
+      const lowerMessageBound = Number(previousLastReadMessageId) > 0 ? Number(previousLastReadMessageId) : 0
+      const [receiptResult] = await connection.execute(
+        `INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+        SELECT messages.id, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        FROM messages
+        LEFT JOIN message_receipts AS existing_receipts
+          ON existing_receipts.message_id = messages.id
+          AND existing_receipts.user_id = ?
+        WHERE messages.conversation_id = ?
+          AND messages.id > ?
+          AND messages.sender_id <> ?
+          AND messages.deleted_at IS NULL
+          AND (existing_receipts.read_at IS NULL OR existing_receipts.id IS NULL)
+        ON DUPLICATE KEY UPDATE
+          delivered_at = COALESCE(message_receipts.delivered_at, VALUES(delivered_at)),
+          read_at = COALESCE(message_receipts.read_at, VALUES(read_at))`,
+        [currentUserId, currentUserId, conversationId, lowerMessageBound, currentUserId],
+      )
+      receiptAffectedRows = Number(receiptResult?.affectedRows || 0)
+    }
+
+    await connection.execute(
+      `UPDATE conversation_participants
+      SET last_read_message_id = ?,
+        last_read_at = CURRENT_TIMESTAMP,
+        is_marked_unread = 0
+      WHERE conversation_id = ? AND user_id = ?`,
+      [lastMessageId, conversationId, currentUserId],
+    )
+
+    const [notifReadResult] = await connection.execute(
+      `UPDATE notifications
+      SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP)
+      WHERE user_id = ?
+        AND conversation_id = ?
+        AND read_at IS NULL`,
+      [currentUserId, conversationId],
+    )
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId)
+
+    const didReadStateChange =
+      receiptAffectedRows > 0 ||
+      wasMarkedUnread ||
+      String(previousLastReadMessageId ?? '') !== String(lastMessageId ?? '')
+
+    await connection.commit()
+    if (didReadStateChange) {
+      if (canSendReadReceipts) {
+        await emitConversationChanged(connection, conversationId, currentUserId, 'message:read')
+      } else {
+        emitToUsers([currentUserId], 'conversation:changed', {
+          conversationId: String(conversationId),
+          actorUserId: String(currentUserId),
+          eventType: 'message:read_self',
+        })
+      }
+    }
+    if (notifReadResult.affectedRows > 0) {
+      emitToUsers([currentUserId], 'notifications:changed', {
+        eventType: 'notification:conversation_read',
+        conversationId: String(conversationId),
+      })
+    }
+
+    response.json({
+      messages,
+      readMessageId: lastMessageId ? String(lastMessageId) : null,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function markConversationDelivered(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ!',
+      })
+    }
+
+    await connection.beginTransaction()
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const deliveredCount = await touchDeliveredReceipts(connection, conversationId, currentUserId)
+
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId)
+
+    await connection.commit()
+    if (deliveredCount > 0) {
+      await emitConversationChanged(connection, conversationId, currentUserId, 'message:delivered')
+    }
+
+    response.json({
+      messages,
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function markAttachmentViewedOnce(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await assertSchemaReady()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
+      return response.status(400).json({ message: 'Yêu cầu xem ảnh một lần không hợp lệ!' })
+    }
+    await connection.beginTransaction()
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    const [attRows] = await connection.execute(
+      `SELECT ma.id, ma.storage_url, ma.view_once, ma.viewed_at, m.sender_id
+       FROM message_attachments ma
+       INNER JOIN messages m ON m.id = ma.message_id
+       WHERE ma.message_id = ?
+         AND m.conversation_id = ?
+         AND m.deleted_at IS NULL
+       LIMIT 1`,
+      [messageId, conversationId],
+    )
+    const attachment = attRows[0]
+    if (!attachment || !attachment.view_once) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy nội dung xem một lần!' })
+    }
+    if (attachment.viewed_at) {
+      await connection.rollback()
+      return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng!' })
+    }
+    const revealUrl = attachment.storage_url
+    if (Number(attachment.sender_id) !== currentUserId) {
+      await connection.execute(
+        `UPDATE message_attachments
+         SET viewed_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND viewed_at IS NULL`,
+        [attachment.id],
+      )
+    }
+    const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, { messageId })
+    const updatedMessage = messages.find((m) => m.id === String(messageId))
+    await connection.commit()
+    if (Number(attachment.sender_id) !== currentUserId) {
+      await emitConversationChanged(connection, conversationId, currentUserId, 'message:updated')
+    }
+    response.json({ url: revealUrl, message: updatedMessage })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function listConversationLinks(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await assertSchemaReady()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+    const [rows] = await connection.execute(
+      `SELECT
+        messages.id,
+        messages.body,
+        messages.created_at,
+        users.full_name AS sender_name
+      FROM messages
+      INNER JOIN users ON users.id = messages.sender_id
+      INNER JOIN conversation_participants AS viewer_cp
+        ON viewer_cp.conversation_id = messages.conversation_id
+        AND viewer_cp.user_id = ?
+      LEFT JOIN message_hidden_entries
+        ON message_hidden_entries.message_id = messages.id
+        AND message_hidden_entries.user_id = ?
+      WHERE messages.conversation_id = ?
+        AND messages.deleted_at IS NULL
+        AND message_hidden_entries.id IS NULL
+        AND messages.type = 'text'
+        AND COALESCE(messages.is_e2ee, 0) = 0
+        AND (viewer_cp.cleared_at IS NULL OR messages.created_at > viewer_cp.cleared_at)
+        AND (messages.body LIKE '%https://%' OR messages.body LIKE '%http://%')
+      ORDER BY messages.created_at DESC, messages.id DESC
+      LIMIT 100`,
+      [currentUserId, currentUserId, conversationId],
+    )
+    const urlRegex = /https?:\/\/[^\s<>"'`)\]]+/gi
+    const seen = new Set()
+    const links = []
+    for (const row of rows) {
+      const matches = String(row.body || '').match(urlRegex) || []
+      for (const rawUrl of matches) {
+        const cleaned = rawUrl.replace(/[.,;:!?]+$/, '')
+        if (seen.has(cleaned)) continue
+        try {
+          const parsed = new URL(cleaned)
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue
+          seen.add(cleaned)
+          links.push({
+            id: `${row.id}-${links.length}`,
+            messageId: String(row.id),
+            url: cleaned,
+            hostname: parsed.hostname.replace(/^www\./, ''),
+            senderName: row.sender_name || '',
+            createdAt: row.created_at,
+            time: formatRelativeTime(row.created_at),
+          })
+        } catch {
+          // ignore malformed URL
+        }
+      }
+    }
+    response.json({ links })
+  } catch (error) {
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+module.exports = {
+  createAttachmentMessage,
+  createGifMessage,
+  createMessage,
+  getMessages,
+  listConversationLinks,
+  markAttachmentViewedOnce,
+  markConversationDelivered,
+  markConversationRead,
+  searchConversationMessages,
+}

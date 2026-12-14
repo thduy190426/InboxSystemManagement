@@ -9,14 +9,18 @@ const {
   resetPassword,
   touchPresence,
   verifyAccount,
-  googleLogin,
+} = require('../../controllers/system/auth.controller')
+const {
   facebookLogin,
+  googleLogin,
+} = require('../../controllers/system/authOAuth.controller')
+const {
+  disable2FA,
+  login2FA,
+  regenerateBackupCodes,
   setup2FA,
   verifySetup2FA,
-  disable2FA,
-  regenerateBackupCodes,
-  login2FA,
-} = require('../../controllers/system/auth.controller')
+} = require('../../controllers/system/authTwoFactor.controller')
 const { authenticate } = require('../../middleware/auth.middleware')
 const {
   forgotPasswordRateLimit,

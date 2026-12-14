@@ -1,0 +1,460 @@
+const {
+  createHash,
+  randomBytes,
+} = require('crypto')
+const { pool } = require('../../config/db')
+const {
+  sendEmailVerificationCode,
+  sendPasswordResetCode,
+} = require('../mail.service')
+const { toPublicUser } = require('../../utils/userDto')
+const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const { emitPresenceChanged } = require('../presence.service')
+const logger = require('../../utils/logger')
+
+let otpAttemptColumnsReadyPromise = null
+const MAX_OTP_ATTEMPTS = 5
+
+async function ensureOtpAttemptColumnsOnce() {
+  if (!otpAttemptColumnsReadyPromise) {
+    otpAttemptColumnsReadyPromise = (async () => {
+      const migrations = [
+        'ALTER TABLE user_verification_tokens ADD COLUMN failed_attempts INT UNSIGNED NOT NULL DEFAULT 0 AFTER token_hash',
+        'ALTER TABLE password_reset_tokens ADD COLUMN failed_attempts INT UNSIGNED NOT NULL DEFAULT 0 AFTER token_hash',
+      ]
+      for (const sql of migrations) {
+        try {
+          await pool.execute(sql)
+        } catch (err) {
+          if (err?.code !== 'ER_DUP_FIELDNAME') {
+            throw err
+          }
+        }
+      }
+    })().catch((err) => {
+      otpAttemptColumnsReadyPromise = null
+      logger.warn('Không thể bổ sung cột failed_attempts cho bảng OTP:', err?.message || err)
+      throw err
+    })
+  }
+  await otpAttemptColumnsReadyPromise
+}
+
+async function findExistingUser(email, phone) {
+  const params = [email]
+  let query = 'SELECT id, email, phone FROM users WHERE deleted_at IS NULL AND (email = ?'
+
+  if (phone) {
+    query += ' OR phone = ?'
+    params.push(phone)
+  }
+
+  query += ') LIMIT 1'
+
+  const [rows] = await pool.execute(query, params)
+
+  return rows[0] || null
+}
+
+async function getUserById(userId) {
+  await ensureUserProfileColumns()
+
+  const [rows] = await pool.execute(
+    `SELECT
+      id,
+      public_id,
+      full_name,
+      display_name,
+      handle,
+      email,
+      phone,
+      gender,
+      address,
+      birth_date,
+      avatar_url,
+      cover_url,
+      bio,
+      status_message,
+      status_emoji,
+      status_expires_at,
+      role,
+      presence,
+      is_email_verified,
+      two_factor_enabled,
+      two_factor_backup_codes,
+      password_hash,
+      last_seen_at,
+      online_since,
+      show_activity_status,
+      show_phone,
+      show_address,
+      show_gender,
+      show_birth_date,
+      show_bio,
+      show_status_message,
+      show_typing_indicator,
+      show_read_receipts,
+      created_at,
+      updated_at
+    FROM users
+    WHERE id = ?`,
+    [userId],
+  )
+
+  return rows[0] || null
+}
+
+async function getUserByEmail(email) {
+  await ensureUserProfileColumns()
+
+  const [rows] = await pool.execute(
+    `SELECT
+      id,
+      public_id,
+      full_name,
+      display_name,
+      handle,
+      email,
+      phone,
+      gender,
+      address,
+      birth_date,
+      password_hash,
+      avatar_url,
+      cover_url,
+      bio,
+      status_message,
+      status_emoji,
+      status_expires_at,
+      role,
+      presence,
+      is_email_verified,
+      is_active,
+      two_factor_secret,
+      two_factor_enabled,
+      two_factor_backup_codes,
+      last_seen_at,
+      online_since,
+      show_activity_status,
+      show_phone,
+      show_address,
+      show_gender,
+      show_birth_date,
+      show_bio,
+      show_status_message,
+      show_typing_indicator,
+      show_read_receipts,
+      deactivated_at,
+      created_at,
+      updated_at
+    FROM users
+    WHERE email = ? AND deleted_at IS NULL
+    LIMIT 1`,
+    [email],
+  )
+
+  return rows[0] || null
+}
+
+function hashToken(token) {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function createRefreshToken() {
+  return randomBytes(48).toString('hex')
+}
+
+function createPasswordResetCode() {
+  return String(randomBytes(4).readUInt32BE(0) % 1000000).padStart(6, '0')
+}
+
+function createVerificationCode() {
+  return String(randomBytes(4).readUInt32BE(0) % 1000000).padStart(6, '0')
+}
+
+function hashPasswordResetCode(email, code) {
+  return hashToken(`${email}:${code}`)
+}
+
+function hashVerificationCode(email, channel, code) {
+  return hashToken(`${email}:${channel}:${code}`)
+}
+
+function getUnverifiedChannels(user) {
+  return [
+    !user.is_email_verified ? 'email' : null,
+  ].filter(Boolean)
+}
+
+function isVerificationRequired(user) {
+  return getUnverifiedChannels(user).length > 0
+}
+
+async function deliverEmailVerificationCode(payload) {
+  try {
+    return await sendEmailVerificationCode(payload)
+  } catch (error) {
+    logger.error('Không thể gửi mã xác thực Email:', error)
+
+    return {
+      failed: true,
+      skipped: false,
+    }
+  }
+}
+
+async function deliverPasswordResetCode(payload) {
+  try {
+    return await sendPasswordResetCode(payload)
+  } catch (error) {
+    logger.error('Không thể gửi mã đặt lại mật khẩu:', error)
+
+    return {
+      failed: true,
+      skipped: false,
+    }
+  }
+}
+
+async function createVerificationToken({ userId, email, channel, code, connection = pool }) {
+  const tokenHash = hashVerificationCode(email, channel, code)
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 30)
+
+  await connection.execute(
+    `UPDATE user_verification_tokens
+    SET used_at = CURRENT_TIMESTAMP
+    WHERE user_id = ? AND channel = ? AND used_at IS NULL`,
+    [userId, channel],
+  )
+
+  await connection.execute(
+    `INSERT INTO user_verification_tokens (
+      user_id,
+      channel,
+      token_hash,
+      expires_at
+    ) VALUES (?, ?, ?, ?)`,
+    [userId, channel, tokenHash, expiresAt],
+  )
+
+  return expiresAt
+}
+
+function getTokenFromRequest(request) {
+  const authorization = request.get('authorization') || ''
+  const [scheme, token] = authorization.split(' ')
+
+  return scheme === 'Bearer' ? token : null
+}
+
+async function createUserSession(userId, request) {
+  const refreshToken = createRefreshToken()
+  const refreshTokenHash = hashToken(refreshToken)
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30)
+  const deviceName = request.get('x-device-name') || null
+  const userAgent = request.get('user-agent') || null
+  const ipAddress = request.ip || null
+
+  await pool.execute(
+    `INSERT INTO user_sessions (
+      user_id,
+      refresh_token_hash,
+      device_name,
+      ip_address,
+      user_agent,
+      expires_at
+    ) VALUES (?, ?, ?, ?, ?, ?)`,
+    [userId, refreshTokenHash, deviceName, ipAddress, userAgent, expiresAt],
+  )
+
+  return {
+    refreshToken,
+    expiresAt,
+  }
+}
+
+async function buildUniqueOAuthHandle(email) {
+  const sanitizedBase =
+    String(email || '')
+      .split('@')[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9._]/g, '')
+      .replace(/^[._]+|[._]+$/g, '')
+      .slice(0, 22) || 'user'
+  const base = /^[a-z0-9]/.test(sanitizedBase) ? sanitizedBase : `u${sanitizedBase}`.slice(0, 22)
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const suffix = randomBytes(2).readUInt16BE(0) % 10000
+    const candidate = `${base}${String(suffix).padStart(4, '0')}`.slice(0, 32)
+    const [existing] = await pool.execute(
+      'SELECT 1 FROM users WHERE handle = ? LIMIT 1',
+      [candidate],
+    )
+    if (!existing[0]) {
+      return candidate
+    }
+  }
+
+  return `u${Date.now().toString(36)}`.slice(0, 32)
+}
+
+async function issueTwoFactorLoginChallenge(user, response) {
+  await ensureTwoFactorChallengesTable()
+  await cleanupExpiredTwoFactorChallenges()
+  const tempToken = randomBytes(32).toString('hex')
+  const expiresAt = new Date(Date.now() + TWO_FACTOR_LOGIN_TTL_MS)
+  await pool.execute(
+    `INSERT INTO two_factor_challenges (challenge_key, kind, user_id, secret, attempts, expires_at)
+     VALUES (?, 'login', ?, NULL, 0, ?)`,
+    [tempToken, user.id, expiresAt],
+  )
+  return response.json({
+    success: true,
+    requires2FA: true,
+    tempToken,
+    message: 'Yêu cầu xác thực 2 bước.',
+  })
+}
+
+async function completeAuthenticatedLogin(user, request, response, { loginMessage = 'Đăng nhập thành công!' } = {}) {
+  let wasReactivated = false
+  if (user.deactivated_at) {
+    await pool.execute(
+      `UPDATE users
+      SET deactivated_at = NULL,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [user.id],
+    )
+    user.deactivated_at = null
+    wasReactivated = true
+  }
+
+  const session = await createUserSession(user.id, request)
+
+  await pool.execute(
+    `UPDATE users
+    SET presence = 'online',
+      last_seen_at = CURRENT_TIMESTAMP,
+      online_since = COALESCE(online_since, CURRENT_TIMESTAMP),
+      updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?`,
+    [user.id],
+  )
+  await emitPresenceChanged(user.id, 'online')
+
+  return response.json({
+    message: wasReactivated
+      ? 'Chào mừng trở lại! Tài khoản của bạn đã được kích hoạt lại thành công.'
+      : loginMessage,
+    wasReactivated,
+    user: toPublicUser({
+      ...user,
+      presence: 'online',
+      online_since: user.online_since || new Date(),
+    }),
+    session: {
+      refreshToken: session.refreshToken,
+      expiresAt: session.expiresAt,
+    },
+  })
+}
+
+const TWO_FACTOR_LOGIN_TTL_MS = 5 * 60 * 1000
+const TWO_FACTOR_SETUP_TTL_MS = 10 * 60 * 1000
+const MAX_TWO_FACTOR_ATTEMPTS = 5
+let twoFactorChallengesReadyPromise = null
+
+async function ensureTwoFactorChallengesTable() {
+  if (!twoFactorChallengesReadyPromise) {
+    twoFactorChallengesReadyPromise = pool
+      .execute(
+        `CREATE TABLE IF NOT EXISTS two_factor_challenges (
+          challenge_key VARCHAR(128) NOT NULL,
+          kind ENUM('login', 'setup') NOT NULL,
+          user_id BIGINT UNSIGNED NOT NULL,
+          secret VARCHAR(255) NULL,
+          attempts INT UNSIGNED NOT NULL DEFAULT 0,
+          expires_at DATETIME NOT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (challenge_key),
+          KEY idx_two_factor_challenges_user_kind (user_id, kind),
+          KEY idx_two_factor_challenges_expires_at (expires_at),
+          CONSTRAINT fk_two_factor_challenges_user
+            FOREIGN KEY (user_id) REFERENCES users (id)
+            ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+      )
+      .catch((error) => {
+        twoFactorChallengesReadyPromise = null
+        throw error
+      })
+  }
+  await twoFactorChallengesReadyPromise
+}
+
+async function cleanupExpiredTwoFactorChallenges() {
+  await pool.execute('DELETE FROM two_factor_challenges WHERE expires_at <= CURRENT_TIMESTAMP')
+}
+
+function generateBackupCodePairs() {
+  const plainCodes = Array.from({ length: 8 }, () => randomBytes(4).toString('hex'))
+  const hashedCodes = plainCodes.map((code) => hashToken(code))
+  return { plainCodes, hashedCodes }
+}
+
+function verifyBackupCodeAgainstList(rawListJson, inputCode) {
+  let backupCodes = []
+  try {
+    backupCodes = JSON.parse(rawListJson || '[]')
+    if (!Array.isArray(backupCodes)) backupCodes = []
+  } catch {
+    backupCodes = []
+  }
+
+  const normalized = String(inputCode || '').trim().toLowerCase()
+  const hashedNormalized = hashToken(normalized)
+  const matchedIndex = backupCodes.findIndex(
+    (entry) => entry === hashedNormalized || entry === normalized,
+  )
+
+  if (matchedIndex === -1) {
+    return { matched: false, remainingCodes: backupCodes }
+  }
+
+  return {
+    matched: true,
+    remainingCodes: backupCodes.filter((_, idx) => idx !== matchedIndex),
+  }
+}
+
+module.exports = {
+  MAX_OTP_ATTEMPTS,
+  MAX_TWO_FACTOR_ATTEMPTS,
+  TWO_FACTOR_LOGIN_TTL_MS,
+  TWO_FACTOR_SETUP_TTL_MS,
+  buildUniqueOAuthHandle,
+  cleanupExpiredTwoFactorChallenges,
+  completeAuthenticatedLogin,
+  createPasswordResetCode,
+  createRefreshToken,
+  createUserSession,
+  createVerificationCode,
+  createVerificationToken,
+  deliverEmailVerificationCode,
+  deliverPasswordResetCode,
+  ensureOtpAttemptColumnsOnce,
+  ensureTwoFactorChallengesTable,
+  findExistingUser,
+  generateBackupCodePairs,
+  getTokenFromRequest,
+  getUnverifiedChannels,
+  getUserByEmail,
+  getUserById,
+  hashPasswordResetCode,
+  hashToken,
+  hashVerificationCode,
+  isVerificationRequired,
+  issueTwoFactorLoginChallenge,
+  verifyBackupCodeAgainstList,
+}
