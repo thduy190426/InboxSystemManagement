@@ -1,165 +1,32 @@
 import type { FormEvent } from 'react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Check,
   ChevronDown,
   ChevronUp,
-  Info,
-  Lock,
-  Menu,
-  MessageSquare,
-  Phone,
   Pin,
   SendHorizontal,
   Trash2,
   UploadCloud,
-  Video,
-  WifiOff,
   X,
 } from 'lucide-react'
 import type { Conversation, Message, TypingUser } from '../../types'
 import type { MessageSearchFilters } from '../../services/api/chatApi'
 import { type GifSearchResult } from '../../services/api/gifApi'
 import { AttachmentPreviewOverlay } from './AttachmentPreviewOverlay'
-const CreatePollModal = lazy(() => import('./CreatePollModal').then(m => ({ default: m.CreatePollModal })))
 import { MessageInput } from './MessageInput'
 import { ChatStateContext, MessageActionContext, ChatUIContext, ChatInputContext } from './ChatContexts'
-const GalleryViewer = lazy(() => import('./GalleryViewer').then(m => ({ default: m.GalleryViewer })))
-const ForwardMessageModal = lazy(() => import('./ForwardMessageModal').then(m => ({ default: m.ForwardMessageModal })))
-const PinnedMessagesDrawer = lazy(() => import('./PinnedMessagesDrawer').then(m => ({ default: m.PinnedMessagesDrawer })))
-import { MessageSearchUi } from './MessageSearchUi'
-
 import { MessageItem } from './MessageItem'
-
-
-import { AvatarFallback } from '../ui/AvatarFallback'
-const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
-import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
-import { formatConversationActivityStatus } from '../../utils/presenceFormatters'
-
-
-
+import { ChatHeader } from '../chat/ChatHeader'
+import { ChatOverlays } from '../chat/ChatOverlays'
+import { THREAD_VIRTUOSO_COMPONENTS, type ThreadVirtuosoContext } from '../chat/ThreadVirtuosoSlots'
 import { Virtuoso } from 'react-virtuoso'
+import {
+  formatMessageTime,
+  isSameLocalDay,
+  parseMessageDate,
+} from '../../utils/messageDateFormatters'
 
-export function parseMessageDate(message?: Message) {
-  const value = message?.createdAt || message?.updatedAt
-
-  if (!value) {
-    return null
-  }
-
-  const date = new Date(value)
-
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
-export function isSameLocalDay(left: Date | null, right: Date | null) {
-  if (!left || !right) {
-    return false
-  }
-
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  )
-}
-
-
-function formatMessageTime(message: Message, t: any, locale = 'vi-VN') {
-  if (message.time === t('now') || message.time === t('sending')) {
-    return message.time
-  }
-
-  const date = parseMessageDate(message)
-  
-  if (date) {
-    return date.toLocaleTimeString(locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-
-  return message.time
-}
-
-type ThreadVirtuosoContext = {
-  hasOlderMessages: boolean
-  isLoadingOlderMessages: boolean
-  onLoadOlderMessages: () => Promise<void> | void
-  loadingOlderText: string
-  loadOlderText: string
-  showEmptyState: boolean
-  emptySuggestText: string
-  hasBackgroundImage: boolean
-  showTypingIndicator: boolean
-  typingLabel: string
-}
-
-function ThreadVirtuosoHeader({ context }: { context?: ThreadVirtuosoContext }) {
-  if (!context) return null
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column' }}>
-      {context.hasOlderMessages ? (
-        <button
-          className="load-older-messages-button"
-          disabled={context.isLoadingOlderMessages}
-          onClick={context.onLoadOlderMessages}
-          type="button"
-        >
-          {context.isLoadingOlderMessages ? context.loadingOlderText : context.loadOlderText}
-        </button>
-      ) : null}
-
-      {context.showEmptyState ? (
-        <div
-          className="thread-empty-state"
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            height: '100%',
-            padding: '40px 16px',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-            <MessageSquare
-              size={48}
-              strokeWidth={1.5}
-              style={{ opacity: 0.45, color: context.hasBackgroundImage ? '#ffffff' : 'var(--muted)' }}
-            />
-            <span style={{ color: context.hasBackgroundImage ? 'rgba(255, 255, 255, 0.9)' : 'var(--muted)' }}>
-              {context.emptySuggestText}
-            </span>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function ThreadVirtuosoFooter({ context }: { context?: ThreadVirtuosoContext }) {
-  return (
-    <div style={{ paddingBottom: '32px' }}>
-      {context?.showTypingIndicator ? (
-        <div className="typing-indicator" aria-live="polite">
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-          <strong>{context.typingLabel}</strong>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-const THREAD_VIRTUOSO_COMPONENTS = {
-  Header: ThreadVirtuosoHeader,
-  Footer: ThreadVirtuosoFooter,
-}
+export { isSameLocalDay, parseMessageDate }
 
 export type ChatPanelProps = {
   activeConversation: Conversation
@@ -626,187 +493,51 @@ export function ChatPanel(props: ChatPanelProps) {
           </div>
         </div>
       ) : null}
-      <header className="chat-header">
-        <div key={activeConversation.id} className="chat-identity ui-chat-switch-enter">
-          <button
-            className="mobile-menu icon-button"
-            onClick={onOpenConversationList}
-            title={t('openListTitle')}
-            type="button"
-          >
-            <Menu size={20} />
-          </button>
-          <button
-            className="chat-profile-trigger"
-            onClick={isGroup ? onToggleDetails : onOpenContactProfile}
-            title={isGroup ? t('chatInfoBtn') : t('viewProfileTitle')}
-            type="button"
-          >
-            <span className="avatar-wrap compact">
-              <AvatarFallback name={activeConversation.name} src={activeConversation.avatar} />
-              {!isGroup && !activeConversation.restricted ? (
-                <>
-                  <span className={`presence-dot ${activeConversation.presence}`} />
-                  <OnlineDurationBadge
-                    compact
-                    lastSeenAt={activeConversation.lastSeenAt}
-                    onlineSince={activeConversation.onlineSince}
-                    status={activeConversation.status}
-                    presence={activeConversation.presence}
-                  />
-                </>
-              ) : null}
-            </span>
-            <span className="chat-profile-copy">
-              <h2 className="chat-profile-title-row">
-                {activeConversation.type === 'secret' ? (
-                  <Lock
-                    size={15}
-                    className="chat-secret-badge-icon"
-                    aria-label={t('secretChatBadge', { defaultValue: 'Hội thoại bí mật' })}
-                  />
-                ) : null}
-                <span>{activeConversation.name}</span>
-              </h2>
-              {isGroup ? (
-                <p>
-                  {onlineMembersCount > 0
-                    ? t('groupMembersSubtitle', { total: groupMembers.length, online: onlineMembersCount })
-                    : t('membersCount', { count: groupMembers.length })}
-                </p>
-              ) : activeConversation.type === 'secret' ? (
-                <p className="chat-secret-subtitle">
-                  {t('secretChatSubtitle', { defaultValue: 'Mã hóa đầu cuối (E2EE)' })}
-                </p>
-              ) : (() => {
-                const activityStatus = formatConversationActivityStatus(activeConversation, t)
-                return activityStatus ? <p>{activityStatus}</p> : null
-              })()}
-            </span>
-          </button>
-        </div>
-
-        <MessageSearchUi
-          messageSearch={messageSearch}
-          setMessageSearch={setMessageSearch}
-          isSearchFilterOpen={isSearchFilterOpen}
-          setIsSearchFilterOpen={setIsSearchFilterOpen}
-          searchDateFrom={searchDateFrom}
-          setSearchDateFrom={setSearchDateFrom}
-          searchDateTo={searchDateTo}
-          setSearchDateTo={setSearchDateTo}
-          searchSenderId={searchSenderId}
-          setSearchSenderId={setSearchSenderId}
-          searchType={searchType}
-          setSearchType={setSearchType}
-          members={members as any}
-          hasSearchFilters={hasSearchFilters}
-          isSearchingMessages={isSearchingMessages}
-          runAdvancedSearch={runAdvancedSearch}
-          searchMatchesLength={searchMatches.length}
-          activeSearchIndex={activeSearchIndex}
-          moveSearchResult={moveSearchResult}
-          clearSearch={() => {
-            setMessageSearch('')
-            setSearchDateFrom('')
-            setSearchDateTo('')
-            setSearchSenderId('')
-            setSearchType('all')
-            setSearchResults([])
-          }}
-        />
-
-        <div className="header-actions" data-tour="chat-header-actions">
-          <button
-            className="icon-button"
-            disabled={!canInitiateCall}
-            onClick={() => onStartCall('video')}
-            title={t('callVideoBtn')}
-            type="button"
-          >
-            <Video size={20} />
-          </button>
-          {activeConversation.type !== 'group' && (
-            <button
-              className="icon-button"
-              disabled={!canInitiateCall}
-              onClick={() => onStartCall('audio')}
-              title={t('callAudioBtn')}
-              type="button"
-            >
-              <Phone size={20} />
-            </button>
-          )}
-
-          <button
-            className={isDetailOpen ? 'icon-button is-active' : 'icon-button'}
-            onClick={onToggleDetails}
-            title={t('chatInfoBtn')}
-            type="button"
-          >
-            <Info size={20} />
-          </button>
-        </div>
-      </header>
-
-      {socketStatus !== 'connected' || isBrowserOffline ? (
-        <div className="chat-connection-banner" role="status" aria-live="polite">
-          <WifiOff size={15} />
-          <span>
-            {socketStatus === 'reconnecting' && !isBrowserOffline
-              ? t('socketReconnecting', { defaultValue: 'Đang kết nối lại máy chủ tin nhắn...' })
-              : t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Tin nhắn sẽ tự đồng bộ khi có mạng.' })}
-          </span>
-        </div>
-      ) : null}
-
-      {activeConversationCall && !hasActiveCall && activeConversation.type === 'group' && !activeConversation.restricted ? (
-        <div className="chat-active-call-banner" role="region">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-            {activeConversationCall.type === 'video' ? <Video size={16} /> : <Phone size={16} />}
-            <span style={{ fontWeight: 600, fontSize: '13.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {t('ongoingGroupCallBanner', {
-                count: activeConversationCall.activeParticipants?.length || 1,
-                defaultValue: `Cuộc gọi nhóm đang diễn ra (${activeConversationCall.activeParticipants?.length || 1} người)`,
-              })}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="chat-active-call-join-btn"
-            onClick={() => onJoinActiveCall?.()}
-          >
-            {t('joinCallBtn', { defaultValue: 'Tham gia' })}
-          </button>
-        </div>
-      ) : null}
-
-      {activeConversation.messageRequestStatus === 'pending' ? (
-        <div className="chat-request-banner" role="region">
-          <div className="chat-request-banner-copy">
-            <strong>{t('messageRequestTitle', { defaultValue: 'Tin nhắn chờ từ người lạ' })}</strong>
-            <span>{t('messageRequestDesc', { defaultValue: 'Bạn có muốn chấp nhận cuộc trò chuyện này? Người gửi sẽ không biết bạn đã xem cho đến khi bạn chấp nhận.' })}</span>
-          </div>
-          <div className="chat-request-banner-actions">
-            <button
-              type="button"
-              className="chat-request-accept-btn"
-              onClick={() => onAcceptMessageRequest?.(activeConversation.id)}
-            >
-              <Check size={15} />
-              <span>{t('acceptRequestBtn', { defaultValue: 'Chấp nhận' })}</span>
-            </button>
-            <button
-              type="button"
-              className="chat-request-decline-btn"
-              onClick={() => onDeclineMessageRequest?.(activeConversation.id)}
-            >
-              <X size={15} />
-              <span>{t('declineRequestBtn', { defaultValue: 'Từ chối' })}</span>
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <ChatHeader
+        activeConversation={activeConversation}
+        isGroup={isGroup}
+        groupMembers={groupMembers}
+        onlineMembersCount={onlineMembersCount}
+        isDetailOpen={isDetailOpen}
+        canInitiateCall={canInitiateCall}
+        socketStatus={socketStatus}
+        isBrowserOffline={isBrowserOffline}
+        activeConversationCall={activeConversationCall}
+        hasActiveCall={hasActiveCall}
+        onOpenConversationList={onOpenConversationList}
+        onOpenContactProfile={onOpenContactProfile}
+        onToggleDetails={onToggleDetails}
+        onStartCall={onStartCall}
+        onJoinActiveCall={onJoinActiveCall}
+        onAcceptMessageRequest={onAcceptMessageRequest}
+        onDeclineMessageRequest={onDeclineMessageRequest}
+        messageSearch={messageSearch}
+        setMessageSearch={setMessageSearch}
+        isSearchFilterOpen={isSearchFilterOpen}
+        setIsSearchFilterOpen={setIsSearchFilterOpen}
+        searchDateFrom={searchDateFrom}
+        setSearchDateFrom={setSearchDateFrom}
+        searchDateTo={searchDateTo}
+        setSearchDateTo={setSearchDateTo}
+        searchSenderId={searchSenderId}
+        setSearchSenderId={setSearchSenderId}
+        searchType={searchType}
+        setSearchType={setSearchType}
+        hasSearchFilters={hasSearchFilters}
+        isSearchingMessages={isSearchingMessages}
+        runAdvancedSearch={runAdvancedSearch}
+        searchMatchesLength={searchMatches.length}
+        activeSearchIndex={activeSearchIndex}
+        moveSearchResult={moveSearchResult}
+        onClearSearch={() => {
+          setMessageSearch('')
+          setSearchDateFrom('')
+          setSearchDateTo('')
+          setSearchSenderId('')
+          setSearchType('all')
+          setSearchResults([])
+        }}
+      />
 
       {isMultiSelectMode ? (
         <div className="chat-multiselect-bar" role="toolbar">
@@ -974,107 +705,37 @@ export function ChatPanel(props: ChatPanelProps) {
         </span>
       ))}
 
-      {forwardingMessage && (
-        <Suspense fallback={null}>
-          <ForwardMessageModal
-            forwardingMessage={forwardingMessage}
-            isForwardDialogClosing={isForwardDialogClosing}
-            closeForwardDialog={closeForwardDialog}
-            getReplyText={getReplyText}
-            forwardQuery={forwardQuery}
-            setForwardQuery={setForwardQuery}
-            forwardTargets={forwardTargets}
-            handleForward={handleForward}
-          />
-        </Suspense>
-      )}
-      {galleryImage && (
-        <Suspense fallback={null}>
-          <GalleryViewer
-            galleryImage={galleryImage}
-            images={allConversationImages}
-            setGalleryImage={setGalleryImage}
-            renderDownloadLink={renderDownloadLink}
-          />
-        </Suspense>
-      )}
-      {isPinnedModalOpen && (
-        <Suspense fallback={null}>
-          <PinnedMessagesDrawer
-            isPinnedModalOpen={isPinnedModalOpen}
-            setIsPinnedModalOpen={setIsPinnedModalOpen}
-            pinnedMessages={pinnedMessages || []}
-            pinnedSearchQuery={pinnedSearchQuery}
-            setPinnedSearchQuery={setPinnedSearchQuery}
-            getReplyText={getReplyText}
-            getReplyAuthorLabel={getReplyAuthorLabel}
-            handleTogglePin={handleTogglePin}
-            onJumpToMessage={onJumpToMessage}
-          />
-        </Suspense>
-      )}
-      {confirmDialog && (
-        <Suspense fallback={null}>
-          <ConfirmDialog
-            dialog={confirmDialog}
-            isWorking={isConfirming}
-            onCancel={() => setConfirmDialog(null)}
-            onConfirm={handleConfirmDialog}
-          />
-        </Suspense>
-      )}
-      
-      {isPollModalOpen && (
-        <Suspense fallback={null}>
-          <CreatePollModal 
-            onClose={() => setIsPollModalOpen(false)} 
-            onSubmit={(pollData) => {
-              setIsPollModalOpen(false)
-              if (onSendPoll) {
-                void onSendPoll(pollData)
-              }
-            }} 
-          />
-        </Suspense>
-      )}
-      {reactionDetailsMessage && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={() => setReactionDetailsMessage(null)}
-          style={{ zIndex: 120 }}
-        >
-          <div
-            className="reaction-details-modal"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="reaction-details-header">
-              <strong>{t('reactionsModalTitle', { defaultValue: 'Cảm xúc tin nhắn' })}</strong>
-              <button type="button" className="icon-button" onClick={() => setReactionDetailsMessage(null)}>
-                <X size={18} />
-              </button>
-            </header>
-            <div className="reaction-details-list">
-              {(reactionDetailsMessage.reactions || []).map((reaction) => (
-                <div key={reaction.emoji} className="reaction-details-group">
-                  <div className="reaction-details-emoji-row">
-                    <span>{reaction.emoji}</span>
-                    <strong>{reaction.count}</strong>
-                  </div>
-                  {(reaction.reactors || []).map((reactor) => (
-                    <div key={`${reaction.emoji}-${reactor.id}`} className="reaction-details-user">
-                      <AvatarFallback name={reactor.fullName} src={reactor.avatarUrl} />
-                      <span>{reactor.fullName}</span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <ChatOverlays
+        forwardingMessage={forwardingMessage}
+        isForwardDialogClosing={isForwardDialogClosing}
+        closeForwardDialog={closeForwardDialog}
+        getReplyText={getReplyText}
+        getReplyAuthorLabel={getReplyAuthorLabel}
+        forwardQuery={forwardQuery}
+        setForwardQuery={setForwardQuery}
+        forwardTargets={forwardTargets}
+        handleForward={handleForward}
+        galleryImage={galleryImage}
+        allConversationImages={allConversationImages}
+        setGalleryImage={setGalleryImage}
+        renderDownloadLink={renderDownloadLink}
+        isPinnedModalOpen={isPinnedModalOpen}
+        setIsPinnedModalOpen={setIsPinnedModalOpen}
+        pinnedMessages={pinnedMessages || []}
+        pinnedSearchQuery={pinnedSearchQuery}
+        setPinnedSearchQuery={setPinnedSearchQuery}
+        handleTogglePin={handleTogglePin}
+        onJumpToMessage={onJumpToMessage}
+        confirmDialog={confirmDialog}
+        isConfirming={isConfirming}
+        setConfirmDialog={setConfirmDialog}
+        handleConfirmDialog={handleConfirmDialog}
+        isPollModalOpen={isPollModalOpen}
+        setIsPollModalOpen={setIsPollModalOpen}
+        onSendPoll={onSendPoll}
+        reactionDetailsMessage={reactionDetailsMessage}
+        setReactionDetailsMessage={setReactionDetailsMessage}
+      />
           </section>
         </ChatUIContext.Provider>
       </MessageActionContext.Provider>

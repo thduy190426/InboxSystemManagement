@@ -4,6 +4,7 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  ChevronsUpDown,
   LogOut,
   MessageCircle,
   MoreHorizontal,
@@ -98,7 +99,7 @@ export function NavRail({
 
   function handlePointerDown(e: React.PointerEvent) {
     if (e.pointerType === 'mouse' && e.button !== 0) return; 
-    if (window.innerWidth <= 900) return;
+    if (window.innerWidth <= 1024) return;
 
     setDragStartX(e.clientX)
     setDragCurrentX(e.clientX)
@@ -117,10 +118,10 @@ export function NavRail({
       const appShell = document.querySelector('.app-shell') as HTMLElement | null
       if (appShell) {
         if (isOpen && diffX < 0) {
-          appShell.style.setProperty('--sidebar-width', `${Math.max(76, 220 + diffX)}px`)
+          appShell.style.setProperty('--sidebar-width', `${Math.max(76, 228 + diffX)}px`)
           appShell.style.transition = 'none'
         } else if (!isOpen && diffX > 0) {
-          appShell.style.setProperty('--sidebar-width', `${Math.min(220, 76 + diffX)}px`)
+          appShell.style.setProperty('--sidebar-width', `${Math.min(228, 76 + diffX)}px`)
           appShell.style.transition = 'none'
         }
       }
@@ -162,22 +163,28 @@ export function NavRail({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      <button
-        className="sidebar-toggle"
-        onClick={onToggleOpen}
-        title={isOpen ? t('collapseSidebar') : t('expandSidebar')}
-        aria-label={isOpen ? t('collapseSidebar') : t('expandSidebar')}
-        aria-expanded={isOpen}
-        type="button"
-      >
-        {isOpen ? <ChevronLeft size={18} strokeWidth={2.2} /> : <ChevronRight size={18} strokeWidth={2.2} />}
-        <span>{isOpen ? t('collapse') : t('expand')}</span>
-      </button>
+      <div className="nav-rail-header">
+        <div className="nav-brand-lockup" aria-hidden={!isOpen}>
+          <span className="nav-brand-logo">
+            <img src="/Favicon.png" alt="" width={24} height={24} />
+          </span>
+          <span className="nav-brand-title">TDuyyMessage</span>
+        </div>
+        <button
+          className="sidebar-toggle"
+          onClick={onToggleOpen}
+          title={isOpen ? t('collapseSidebar') : t('expandSidebar')}
+          aria-label={isOpen ? t('collapseSidebar') : t('expandSidebar')}
+          aria-expanded={isOpen}
+          type="button"
+        >
+          {isOpen ? <ChevronLeft size={17} strokeWidth={2.2} /> : <ChevronRight size={18} strokeWidth={2.2} />}
+        </button>
+      </div>
 
       <button
         ref={avatarButtonRef}
-        className="profile-avatar-button"
-        style={{ margin: '0 auto' }}
+        className="nav-account-trigger"
         onClick={() => setIsAccountMenuOpen((prev) => !prev)}
         title={t('switchAccounts')}
         aria-label={t('switchAccounts')}
@@ -185,11 +192,29 @@ export function NavRail({
         aria-haspopup="dialog"
         aria-expanded={isAccountMenuOpen}
       >
-        {currentUser?.avatarUrl ? (
-          <img alt="" src={currentUser.avatarUrl} />
-        ) : (
-          <span>{currentUser?.displayName?.[0] || currentUser?.fullName?.[0] || 'I'}</span>
-        )}
+        <span className="nav-account-avatar-wrap">
+          <span className="profile-avatar-button nav-account-avatar">
+            {currentUser?.avatarUrl ? (
+              <img alt="" src={currentUser.avatarUrl} />
+            ) : (
+              <span>{currentUser?.displayName?.[0] || currentUser?.fullName?.[0] || 'T'}</span>
+            )}
+          </span>
+          <span className="nav-account-presence" aria-hidden="true" />
+        </span>
+        <span className="nav-account-meta">
+          <strong>{currentUser?.displayName || currentUser?.fullName || 'TDuyyMessage'}</strong>
+          <small>
+            {currentUser?.handle
+              ? `@${currentUser.handle}`
+              : currentUser?.role === 'owner'
+                ? t('roleOwner')
+                : currentUser?.role === 'admin'
+                  ? t('roleAdmin')
+                  : t('roleMember')}
+          </small>
+        </span>
+        <ChevronsUpDown size={15} className="nav-account-chevron" aria-hidden="true" />
       </button>
 
       <AccountSwitcherMenu
@@ -213,6 +238,10 @@ export function NavRail({
           onChangeView('profile')
         }}
       />
+
+      <div className="nav-section-label" aria-hidden="true">
+        <span>{t('mainNav')}</span>
+      </div>
 
       <nav className="nav-items" aria-label={t('mainNav')}>
         {navItemsConfig.map((item) => {
@@ -249,13 +278,15 @@ export function NavRail({
               key={item.value}
               onClick={handleClick}
               title={t(item.value)}
+              aria-label={t(item.value)}
+              aria-current={isActive ? 'page' : undefined}
               type="button"
               aria-expanded={item.value === 'more' ? isMoreSheetOpen : undefined}
             >
-              <Icon 
-                size={22} 
-                strokeWidth={2.1} 
-                className={item.value === 'notifications' && isRinging ? 'animate-ring' : undefined} 
+              <Icon
+                size={20}
+                strokeWidth={isActive ? 2.25 : 1.95}
+                className={item.value === 'notifications' && isRinging ? 'animate-ring' : undefined}
               />
               {badgeCount > 0 ? (
                 <strong className="nav-count-badge" aria-label={t('newNotifications', { count: badgeCount })}>

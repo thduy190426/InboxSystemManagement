@@ -155,7 +155,30 @@
         "passwordNeeds": "Password needs",
         "confirmPasswordRequired": "Please re-enter your password!",
         "confirmPasswordMismatch": "Passwords do not match!"
+      },
+      "strength": {
+        "weak": "Weak",
+        "fair": "Fair",
+        "good": "Good",
+        "strong": "Strong",
+        "matched": "Passwords match",
+        "mismatch": "Does not match"
       }
+    },
+    "showcase": {
+      "badge": "Encrypted Chat & Calls",
+      "loginHeadline": "Instant messaging with end-to-end privacy",
+      "loginDesc": "Manage conversations, share Stories, and join clear HD voice or video calls in one focused workspace.",
+      "registerHeadline": "Create your private workspace",
+      "registerDesc": "Sign up in moments for E2EE secret chats, live polls, file sharing, and real-time multi-device sync.",
+      "featureE2eeTitle": "E2EE Secret Conversations",
+      "featureE2eeDesc": "Device-bound cryptographic keys keep sensitive chats private.",
+      "featureCallTitle": "HD Voice & Video Calls",
+      "featureCallDesc": "Start 1-on-1 or group calls smoothly directly in your browser.",
+      "featureSyncTitle": "Stories, Notes & Quick Switch",
+      "featureSyncDesc": "Share brief status updates and switch saved accounts in one click.",
+      "switchToRegisterPrompt": "New to TDuyyMessage?",
+      "switchToLoginPrompt": "Already have a TDuyyMessage account?"
     },
     "forgotPassword": {
       "title": "Recover Password",
@@ -1687,6 +1710,16 @@
     "acceptBtn": "Accept",
     "rejectBtn": "Reject",
     "detailHeader": "Chat Details",
+    "detailPanelKicker": "Conversation",
+    "detailTypeDirect": "Direct",
+    "detailTypeGroup": "Group",
+    "detailTypeSecret": "Encrypted",
+    "detailTypeSupport": "Support",
+    "detailFooterDirectHint": "Private conversation settings",
+    "detailFooterSecretHint": "End-to-end encrypted on device",
+    "composerShortcutHint": "Enter to send · Shift+Enter new line",
+    "composerMobileReady": "Ready to message",
+    "composerCharCount": "{{count}} chars",
     "roleOwner": "Owner",
     "roleAdmin": "Admin",
     "roleModerator": "Deputy",

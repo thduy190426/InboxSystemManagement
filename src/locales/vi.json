@@ -155,7 +155,30 @@
         "passwordNeeds": "Mật khẩu cần",
         "confirmPasswordRequired": "Vui lòng nhập lại mật khẩu!",
         "confirmPasswordMismatch": "Mật khẩu xác nhận không khớp!"
+      },
+      "strength": {
+        "weak": "Mật khẩu yếu",
+        "fair": "Trung bình",
+        "good": "Khá mạnh",
+        "strong": "Rất mạnh",
+        "matched": "Mật khẩu khớp",
+        "mismatch": "Chưa khớp"
       }
+    },
+    "showcase": {
+      "badge": "Nhắn tin & Gọi nhóm bảo mật",
+      "loginHeadline": "Kết nối tức thì, bảo mật trọn vẹn",
+      "loginDesc": "Quản lý hội thoại, chia sẻ Story và thực hiện cuộc gọi HD ổn định trong một không gian làm việc thống nhất.",
+      "registerHeadline": "Khởi tạo không gian trò chuyện của bạn",
+      "registerDesc": "Đăng ký nhanh để trải nghiệm nhắn tin mã hóa đầu cuối (E2EE), ghim khảo sát và đồng bộ trên nhiều thiết bị.",
+      "featureE2eeTitle": "Hội thoại bí mật E2EE",
+      "featureE2eeDesc": "Khóa phiên riêng tư trên thiết bị, chỉ người trong cuộc đọc được nội dung.",
+      "featureCallTitle": "Gọi thoại & Video HD",
+      "featureCallDesc": "Kết nối trực tiếp 1-1 và cuộc gọi nhóm ổn định ngay trên trình duyệt.",
+      "featureSyncTitle": "Story, Ghi chú & Đa tài khoản",
+      "featureSyncDesc": "Cập nhật trạng thái nhanh và chuyển đổi giữa nhiều tài khoản đã lưu.",
+      "switchToRegisterPrompt": "Bạn mới sử dụng TDuyyMessage?",
+      "switchToLoginPrompt": "Đã có tài khoản TDuyyMessage?"
     },
     "forgotPassword": {
       "title": "Lấy lại mật khẩu",
@@ -1687,6 +1710,16 @@
     "acceptBtn": "Chấp nhận",
     "rejectBtn": "Từ chối",
     "detailHeader": "Chi tiết hội thoại",
+    "detailPanelKicker": "Hội thoại",
+    "detailTypeDirect": "Trực tiếp",
+    "detailTypeGroup": "Nhóm",
+    "detailTypeSecret": "Bảo mật E2EE",
+    "detailTypeSupport": "Hỗ trợ",
+    "detailFooterDirectHint": "Cài đặt riêng tư hội thoại",
+    "detailFooterSecretHint": "Mã hóa đầu cuối trên thiết bị",
+    "composerShortcutHint": "Enter gửi · Shift+Enter xuống dòng",
+    "composerMobileReady": "Sẵn sàng nhắn tin",
+    "composerCharCount": "{{count}} ký tự",
     "roleOwner": "Chủ sở hữu",
     "roleAdmin": "Quản trị viên",
     "roleModerator": "Phó nhóm",

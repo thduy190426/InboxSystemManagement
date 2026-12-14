@@ -1,5 +1,5 @@
 import { Suspense, lazy, useRef, useState, useEffect } from 'react'
-import { Reply, X, Mic, Video, Send, Loader2, MapPin, PieChart, Image, Smile, Search, Film, Square, MoreHorizontal } from 'lucide-react'
+import { AlertCircle, Film, Image, Loader2, Lock, MapPin, Mic, MoreHorizontal, PieChart, Reply, Search, Send, Smile, Square, Video, X } from 'lucide-react'
 import { useMediaRecording } from '../../hooks/chat/useMediaRecording'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
 import { useTranslation } from 'react-i18next'
@@ -182,268 +182,476 @@ export function MessageInput({}: MessageInputProps) {
     }
   }
 
+  const hasComposerHead = Boolean(
+    replyingTo ||
+      recordedMediaUrl ||
+      recordingKind ||
+      recordingError ||
+      locationError ||
+      attachmentError ||
+      isBlocked ||
+      isSendRestrictedByGroup ||
+      mentionSuggestions.length > 0,
+  )
+  const composerStatusError = recordingError || locationError || attachmentError || (isBlocked ? t('blockedUser') : isSendRestrictedByGroup ? t('onlyAdminsCanSendNotice', { defaultValue: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn.' }) : '')
+
   return (
-      <form className="composer" data-tour="chat-message-input" onSubmit={onSubmit}>
-        {replyingTo ? (
-          <div className="composer-reply-preview">
-            <Reply size={16} />
-            <span>
-              <strong>{t('replyingTo', { name: getReplyAuthorLabel(replyingTo) })}</strong>
-              <small>{getReplyText(replyingTo)}</small>
-            </span>
-            <button onClick={onCancelReply} title={t('cancelReplyTitle')} type="button">
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
-        {recordedMediaUrl ? (
-          <div className="voice-preview">
-            {recordedMediaKind === 'video' ? <Video size={16} /> : <Mic size={16} />}
-            {recordedMediaKind === 'video' ? (
-              <video controls src={recordedMediaUrl} />
-            ) : (
-              <audio controls src={recordedMediaUrl} />
-            )}
-            <button onClick={clearRecordedMedia} title={t('cancelRecordingTitle')} type="button">
-              <X size={16} />
-            </button>
-            <button
-              disabled={isUploadingAttachment}
-              onClick={sendRecordedMedia}
-              title={t('sendVoiceTitle')}
-              type="button"
-            >
-              <Send size={16} />
-            </button>
-          </div>
-        ) : null}
-        {recordingKind ? (
-          <div className={`recording-status${recordingKind === 'video' ? ' is-video' : ''}`}>
-            <div className="recording-status__info">
-              {recordingKind === 'video' ? (
-                <video
-                  ref={videoPreviewRef}
-                  autoPlay
-                  muted
-                  playsInline
-                  className="recording-live-video-preview"
-                />
-              ) : null}
-              <div className="recording-status__meta">
-                <span className="recording-status__dot" aria-hidden="true" />
-                <div className="recording-status__text">
-                  <strong>
-                    {recordingKind === 'video'
-                      ? t('recordingVideoLabel', { defaultValue: 'Đang quay video' })
-                      : t('recordingAudioLabel', { defaultValue: 'Đang ghi âm' })}
-                  </strong>
-                  <span className="recording-status__timer">
-                    {formatRecordingDuration(recordingDuration)}
-                  </span>
+      <form
+        className={`composer${isComposerDisabled ? ' is-disabled' : ''}${isSecretConversation ? ' is-secret' : ''}`}
+        data-tour="chat-message-input"
+        onSubmit={onSubmit}
+      >
+        {hasComposerHead ? (
+          <div className="composer-head">
+            {replyingTo ? (
+              <div className="composer-reply-preview">
+                <Reply size={16} />
+                <span>
+                  <strong>{t('replyingTo', { name: getReplyAuthorLabel(replyingTo) })}</strong>
+                  <small>{getReplyText(replyingTo)}</small>
+                </span>
+                <button onClick={onCancelReply} title={t('cancelReplyTitle')} type="button">
+                  <X size={16} />
+                </button>
+              </div>
+            ) : null}
+            {recordedMediaUrl ? (
+              <div className="voice-preview">
+                {recordedMediaKind === 'video' ? <Video size={16} /> : <Mic size={16} />}
+                {recordedMediaKind === 'video' ? (
+                  <video controls src={recordedMediaUrl} />
+                ) : (
+                  <audio controls src={recordedMediaUrl} />
+                )}
+                <button onClick={clearRecordedMedia} title={t('cancelRecordingTitle')} type="button">
+                  <X size={16} />
+                </button>
+                <button
+                  disabled={isUploadingAttachment}
+                  onClick={sendRecordedMedia}
+                  title={t('sendVoiceTitle')}
+                  type="button"
+                >
+                  <Send size={16} />
+                </button>
+              </div>
+            ) : null}
+            {recordingKind ? (
+              <div className={`recording-status${recordingKind === 'video' ? ' is-video' : ''}`}>
+                <div className="recording-status__info">
+                  {recordingKind === 'video' ? (
+                    <video
+                      ref={videoPreviewRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="recording-live-video-preview"
+                    />
+                  ) : null}
+                  <div className="recording-status__meta">
+                    <span className="recording-status__dot" aria-hidden="true" />
+                    <div className="recording-status__text">
+                      <strong>
+                        {recordingKind === 'video'
+                          ? t('recordingVideoLabel', { defaultValue: 'Đang quay video' })
+                          : t('recordingAudioLabel', { defaultValue: 'Đang ghi âm' })}
+                      </strong>
+                      <span className="recording-status__timer">
+                        {formatRecordingDuration(recordingDuration)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="recording-status__actions">
+                  <button
+                    className="recording-status__stop-btn"
+                    onClick={stopMediaRecording}
+                    title={t('stopRecordingTitle')}
+                    type="button"
+                  >
+                    <Square size={14} />
+                    <span>{t('stopRecordingBtn', { defaultValue: 'Dừng' })}</span>
+                  </button>
+                  <button
+                    aria-label={t('recordingCancelTitle')}
+                    className="recording-status__cancel-btn"
+                    onClick={cancelMediaRecording}
+                    title={t('recordingCancelTitle')}
+                    type="button"
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
               </div>
-            </div>
-            <div className="recording-status__actions">
-              <button
-                className="recording-status__stop-btn"
-                onClick={stopMediaRecording}
-                title={t('stopRecordingTitle')}
-                type="button"
-              >
-                <Square size={14} />
-                <span>{t('stopRecordingBtn', { defaultValue: 'Dừng' })}</span>
-              </button>
-              <button
-                aria-label={t('recordingCancelTitle')}
-                className="recording-status__cancel-btn"
-                onClick={cancelMediaRecording}
-                title={t('recordingCancelTitle')}
-                type="button"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {recordingError ? (
-          <span className="composer-error">{recordingError}</span>
-        ) : locationError ? (
-          <span className="composer-error">{locationError}</span>
-        ) : attachmentError ? (
-          <span className="composer-error">{attachmentError}</span>
-        ) : isBlocked ? (
-          <span className="composer-error">{t('blockedUser')}</span>
-        ) : isSendRestrictedByGroup ? (
-          <span className="composer-error">{t('onlyAdminsCanSendNotice', { defaultValue: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn.' })}</span>
-        ) : null}
-        {mentionSuggestions.length > 0 ? (
-          <div className="mention-suggestions">
-            {mentionSuggestions.map((member) => (
-              <button
-                key={member.id}
-                onClick={() => insertMention(member.handle || member.nickname || member.fullName)}
-                type="button"
-              >
-                {member.avatarUrl ? <img alt="" src={member.avatarUrl} /> : <span />}
-                <strong>{member.handle ? `@${member.handle}` : member.nickname || member.fullName}</strong>
-              </button>
-            ))}
+            ) : null}
+            {composerStatusError ? (
+              <div className="composer-error" role="status">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>{composerStatusError}</span>
+              </div>
+            ) : null}
+            {mentionSuggestions.length > 0 ? (
+              <div className="mention-suggestions">
+                {mentionSuggestions.map((member) => (
+                  <button
+                    key={member.id}
+                    onClick={() => insertMention(member.handle || member.nickname || member.fullName)}
+                    type="button"
+                  >
+                    {member.avatarUrl ? <img alt="" src={member.avatarUrl} /> : <span />}
+                    <strong>{member.handle ? `@${member.handle}` : member.nickname || member.fullName}</strong>
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
 
-        <div className="composer-row">
-          <label
-            className={isSecretConversation ? 'icon-button attachment-picker is-disabled' : 'icon-button attachment-picker'}
-            title={secretRestrictionHint || t('sendImageTitle')}
-          >
-            <Image size={20} />
-            <input
-              aria-label={t('attachFileAria')}
-              accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar"
-              disabled={isMediaDisabled}
-              multiple
-              onChange={handleAttachmentChange}
-              type="file"
-            />
-          </label>
-          <label className="composer-input">
-            <textarea
-              ref={textareaRef}
-              aria-label={t('messageInputAria')}
-              disabled={isComposerDisabled}
-              onChange={(event) => {
-                handleDraftChange(event)
-                const el = event.target
-                if (resizeRafRef.current !== null) {
-                  window.cancelAnimationFrame(resizeRafRef.current)
-                }
-                resizeRafRef.current = window.requestAnimationFrame(() => {
-                  resizeRafRef.current = null
-                  el.style.height = 'auto'
-                  el.style.height = `${Math.min(el.scrollHeight, 128)}px`
-                })
-              }}
-              onPaste={(event) => {
-                if (isComposerDisabled || isUploadingAttachment) return
-                const items = event.clipboardData?.items
-                if (!items) return
-                const pastedFiles: File[] = []
-                for (let i = 0; i < items.length; i += 1) {
-                  const item = items[i]
-                  if (item.kind === 'file') {
-                    const file = item.getAsFile()
-                    if (file) pastedFiles.push(file)
+        <div className="composer-body">
+          <div className="composer-dock">
+            <label
+              className={isSecretConversation ? 'icon-button attachment-picker is-disabled' : 'icon-button attachment-picker'}
+              title={secretRestrictionHint || t('sendImageTitle')}
+            >
+              <Image size={19} />
+              <input
+                aria-label={t('attachFileAria')}
+                accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar"
+                disabled={isMediaDisabled}
+                multiple
+                onChange={handleAttachmentChange}
+                type="file"
+              />
+            </label>
+            <label className="composer-input">
+              <textarea
+                ref={textareaRef}
+                aria-label={t('messageInputAria')}
+                disabled={isComposerDisabled}
+                onChange={(event) => {
+                  handleDraftChange(event)
+                  const el = event.target
+                  if (resizeRafRef.current !== null) {
+                    window.cancelAnimationFrame(resizeRafRef.current)
                   }
-                }
-                if (pastedFiles.length > 0 && addFilesToPendingAttachments) {
-                  event.preventDefault()
-                  addFilesToPendingAttachments(pastedFiles)
-                }
-              }}
-              onFocus={() => {
-                setIsComposerEmojiOpen(false)
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault()
-                  if (draft.trim() && !isComposerDisabled && !isUploadingAttachment) {
-                    event.currentTarget.form?.requestSubmit()
-                    event.currentTarget.style.height = 'auto'
+                  resizeRafRef.current = window.requestAnimationFrame(() => {
+                    resizeRafRef.current = null
+                    el.style.height = 'auto'
+                    el.style.height = `${Math.min(el.scrollHeight, 128)}px`
+                  })
+                }}
+                onPaste={(event) => {
+                  if (isComposerDisabled || isUploadingAttachment) return
+                  const items = event.clipboardData?.items
+                  if (!items) return
+                  const pastedFiles: File[] = []
+                  for (let i = 0; i < items.length; i += 1) {
+                    const item = items[i]
+                    if (item.kind === 'file') {
+                      const file = item.getAsFile()
+                      if (file) pastedFiles.push(file)
+                    }
                   }
-                }
-                if (event.key === 'Escape') {
+                  if (pastedFiles.length > 0 && addFilesToPendingAttachments) {
+                    event.preventDefault()
+                    addFilesToPendingAttachments(pastedFiles)
+                  }
+                }}
+                onFocus={() => {
                   setIsComposerEmojiOpen(false)
-                  setIsStickerPickerOpen(false)
-                  setIsMoreActionsOpen(false)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    if (draft.trim() && !isComposerDisabled && !isUploadingAttachment) {
+                      event.currentTarget.form?.requestSubmit()
+                      event.currentTarget.style.height = 'auto'
+                    }
+                  }
+                  if (event.key === 'Escape') {
+                    setIsComposerEmojiOpen(false)
+                    setIsStickerPickerOpen(false)
+                    setIsMoreActionsOpen(false)
+                  }
+                }}
+                placeholder={
+                  isBlocked
+                    ? t('blockedPlaceholder')
+                    : isSendRestrictedByGroup
+                      ? t('onlyAdminsCanSendPlaceholder', { defaultValue: 'Chỉ Quản trị viên mới có thể nhắn tin...' })
+                      : t('messagePlaceholder', { name: activeConversation.name })
                 }
-              }}
-              placeholder={
-                isBlocked
-                  ? t('blockedPlaceholder')
-                  : isSendRestrictedByGroup
-                    ? t('onlyAdminsCanSendPlaceholder', { defaultValue: 'Chỉ Quản trị viên mới có thể nhắn tin...' })
-                    : t('messagePlaceholder', { name: activeConversation.name })
-              }
-              rows={1}
-              value={draft}
-            />
-          </label>
-          <span
-            className="composer-emoji-wrap"
-            ref={emojiWrapRef}
-            onBlur={(e) => {
-              if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) {
-                setIsComposerEmojiOpen(false)
-              }
-            }}
-          >
-            <button
-              className={isComposerEmojiOpen ? 'icon-button composer-extra is-active' : 'icon-button composer-extra'}
-              disabled={isComposerDisabled || isUploadingAttachment}
-              onClick={() => {
-                closeSecondaryPickers()
-                setIsMoreActionsOpen(false)
-                setIsComposerEmojiOpen((current) => !current)
-              }}
-              title={t('emojiTitle')}
-              type="button"
-            >
-              <Smile size={20} />
-            </button>
-            {isComposerEmojiOpen ? (
-              <span className="composer-emoji-picker">
-                <Suspense fallback={<span className="composer-emoji-loading">{t('loadingTxtShort')}</span>}>
-                  <EmojiPicker
-                    emojiStyle={'native' as EmojiStyle}
-                    height={360}
-                    lazyLoadEmojis
-                    onEmojiClick={(emojiData) => {
-                      const el = textareaRef.current
-                      const start = el?.selectionStart ?? draft.length
-                      const end = el?.selectionEnd ?? draft.length
-                      handleSendComposerEmoji(emojiData, start, end)
-                      window.requestAnimationFrame(() => {
-                        if (el) {
-                          el.focus()
-                          const nextPos = start + emojiData.emoji.length
-                          el.setSelectionRange(nextPos, nextPos)
-                        }
-                      })
-                    }}
-                    previewConfig={{ showPreview: false }}
-                    searchPlaceHolder={t('emojiSearchPlaceholder')}
-                    skinTonesDisabled
-                    theme={appTheme as Theme}
-                    width={typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 28) : 320}
-                  />
-                </Suspense>
+                rows={1}
+                value={draft}
+              />
+            </label>
+            <div className="composer-dock-tools">
+              <span
+                className="composer-emoji-wrap"
+                ref={emojiWrapRef}
+                onBlur={(e) => {
+                  if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setIsComposerEmojiOpen(false)
+                  }
+                }}
+              >
+                <button
+                  className={isComposerEmojiOpen ? 'icon-button composer-extra is-active' : 'icon-button composer-extra'}
+                  disabled={isComposerDisabled || isUploadingAttachment}
+                  onClick={() => {
+                    closeSecondaryPickers()
+                    setIsMoreActionsOpen(false)
+                    setIsComposerEmojiOpen((current) => !current)
+                  }}
+                  title={t('emojiTitle')}
+                  type="button"
+                >
+                  <Smile size={19} />
+                </button>
+                {isComposerEmojiOpen ? (
+                  <span className="composer-emoji-picker">
+                    <Suspense fallback={<span className="composer-emoji-loading">{t('loadingTxtShort')}</span>}>
+                      <EmojiPicker
+                        emojiStyle={'native' as EmojiStyle}
+                        height={360}
+                        lazyLoadEmojis
+                        onEmojiClick={(emojiData) => {
+                          const el = textareaRef.current
+                          const start = el?.selectionStart ?? draft.length
+                          const end = el?.selectionEnd ?? draft.length
+                          handleSendComposerEmoji(emojiData, start, end)
+                          window.requestAnimationFrame(() => {
+                            if (el) {
+                              el.focus()
+                              const nextPos = start + emojiData.emoji.length
+                              el.setSelectionRange(nextPos, nextPos)
+                            }
+                          })
+                        }}
+                        previewConfig={{ showPreview: false }}
+                        searchPlaceHolder={t('emojiSearchPlaceholder')}
+                        skinTonesDisabled
+                        theme={appTheme as Theme}
+                        width={typeof window !== 'undefined' ? Math.min(320, window.innerWidth - 24) : 320}
+                      />
+                    </Suspense>
+                  </span>
+                ) : null}
               </span>
-            ) : null}
-          </span>
-          {recordingKind ? (
-            <button
-              className="icon-button composer-extra voice-record-button is-recording"
-              onClick={stopMediaRecording}
-              title={t('stopRecordingTitle')}
-              type="button"
-            >
-              <Square size={18} />
-            </button>
-          ) : (
-            <button
-              className="icon-button composer-extra voice-record-button composer-primary-audio"
-              disabled={isMediaDisabled}
-              onClick={() => startMediaRecording('audio')}
-              title={secretRestrictionHint || t('recordAudioTitle')}
-              type="button"
-            >
-              <Mic size={20} />
-            </button>
-          )}
+              {recordingKind ? (
+                <button
+                  className="icon-button composer-extra voice-record-button is-recording"
+                  onClick={stopMediaRecording}
+                  title={t('stopRecordingTitle')}
+                  type="button"
+                >
+                  <Square size={17} />
+                </button>
+              ) : (
+                <button
+                  className="icon-button composer-extra voice-record-button composer-primary-audio"
+                  disabled={isMediaDisabled}
+                  onClick={() => startMediaRecording('audio')}
+                  title={secretRestrictionHint || t('recordAudioTitle')}
+                  type="button"
+                >
+                  <Mic size={19} />
+                </button>
+              )}
+              {!recordingKind ? (
+                <span className="composer-more-wrap" ref={moreWrapRef}>
+                  <button
+                    className={isMoreActionsOpen ? 'icon-button composer-extra is-active' : 'icon-button composer-extra'}
+                    disabled={isBlocked || isUploadingAttachment}
+                    onClick={() => {
+                      setIsComposerEmojiOpen(false)
+                      setIsMoreActionsOpen((current) => !current)
+                    }}
+                    title={t('moreActionsTitle')}
+                    type="button"
+                  >
+                    <MoreHorizontal size={19} />
+                  </button>
+                  {isMoreActionsOpen ? (
+                    <span className="composer-more-menu">
+                      <span className="composer-more-actions">
+                        <button
+                          className={isGifPickerOpen ? 'is-active' : ''}
+                          disabled={isMediaDisabled}
+                          onClick={() => {
+                            setIsStickerPickerOpen(false)
+                            setIsGifPickerOpen((current) => !current)
+                          }}
+                          title={secretRestrictionHint}
+                          type="button"
+                        >
+                          <Film size={17} />
+                          <span>GIF</span>
+                        </button>
+                        <button
+                          className={isStickerPickerOpen ? 'is-active' : ''}
+                          disabled={isMediaDisabled}
+                          onClick={() => {
+                            setIsGifPickerOpen(false)
+                            setIsStickerPickerOpen((current) => !current)
+                          }}
+                          title={secretRestrictionHint}
+                          type="button"
+                        >
+                          <Smile size={17} />
+                          <span>{t('stickerTitle')}</span>
+                        </button>
+                        <button
+                          className={isSharingLocation ? 'is-active' : ''}
+                          disabled={isMediaDisabled || isSharingLocation}
+                          onClick={() => {
+                            closeSecondaryPickers()
+                            setIsMoreActionsOpen(false)
+                            handleShareLocation()
+                          }}
+                          title={secretRestrictionHint}
+                          type="button"
+                        >
+                          {isSharingLocation ? <Loader2 size={17} className="spin" /> : <MapPin size={17} />}
+                          <span>{t('shareLocationTitle')}</span>
+                        </button>
+                        <button
+                          disabled={isMediaDisabled}
+                          onClick={() => {
+                            closeSecondaryPickers()
+                            setIsMoreActionsOpen(false)
+                            startMediaRecording('audio')
+                          }}
+                          title={secretRestrictionHint}
+                          type="button"
+                        >
+                          <Mic size={17} />
+                          <span>{t('recordAudioTitle')}</span>
+                        </button>
+                        <button
+                          disabled={isMediaDisabled}
+                          onClick={() => {
+                            closeSecondaryPickers()
+                            setIsMoreActionsOpen(false)
+                            startMediaRecording('video')
+                          }}
+                          title={secretRestrictionHint}
+                          type="button"
+                        >
+                          <Video size={17} />
+                          <span>{t('recordVideoTitle')}</span>
+                        </button>
+                        <button
+                          disabled={isMediaDisabled}
+                          onClick={() => {
+                            closeSecondaryPickers()
+                            setIsMoreActionsOpen(false)
+                            setIsPollModalOpen(true)
+                          }}
+                          title={secretRestrictionHint}
+                          type="button"
+                        >
+                          <PieChart size={17} />
+                          <span>{t('createPollTitle')}</span>
+                        </button>
+                      </span>
+
+                      {isGifPickerOpen ? (
+                        <span className="composer-gif-picker">
+                          <label className="gif-search-field">
+                            <Search size={16} />
+                            <input
+                              aria-label={t('gifSearchAria')}
+                              onChange={(event) => setGifQuery(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                }
+                              }}
+                              placeholder={t('gifSearchPlaceholder')}
+                              type="search"
+                              value={gifQuery}
+                            />
+                          </label>
+                          {gifError ? <span className="gif-picker-message">{gifError}</span> : null}
+                          {isLoadingGifs ? (
+                            <span className="gif-picker-message">
+                              <Loader2 size={16} />
+                              {t('gifLoading')}
+                            </span>
+                          ) : null}
+                          {!isLoadingGifs && !gifError && gifResults.length === 0 ? (
+                            <span className="gif-picker-message">{t('gifNoResults')}</span>
+                          ) : null}
+                          <span className="gif-result-grid">
+                            {gifResults.map((gif) => (
+                              <button
+                                disabled={isUploadingAttachment}
+                                key={gif.id}
+                                onClick={() => {
+                                  void handleSendGif(gif)
+                                  setIsMoreActionsOpen(false)
+                                }}
+                                title={gif.title}
+                                type="button"
+                              >
+                                <img alt={gif.title} decoding="async" loading="lazy" src={gif.previewUrl} />
+                              </button>
+                            ))}
+                          </span>
+                        </span>
+                      ) : null}
+
+                      {isStickerPickerOpen ? (
+                        <span className="composer-sticker-picker">
+                          <div className="sticker-packs-header">
+                            {stickerPacks.map(pack => (
+                              <img key={pack.id} src={pack.icon} alt={pack.name} className="sticker-pack-icon" title={pack.name} loading="lazy" decoding="async" />
+                            ))}
+                          </div>
+                          <div className="sticker-packs-body">
+                            {stickerPacks.map(pack => (
+                              <div key={pack.id} className="sticker-pack-group">
+                                <div className="sticker-pack-title">{pack.name}</div>
+                                <div className="sticker-grid">
+                                  {pack.stickers.map(sticker => (
+                                    <button
+                                      key={sticker.id}
+                                      type="button"
+                                      aria-label={pack.name}
+                                      style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+                                      onClick={() => {
+                                        if (onSendSticker) onSendSticker(sticker.url)
+                                        setIsStickerPickerOpen(false)
+                                        setIsMoreActionsOpen(false)
+                                      }}
+                                    >
+                                      <img
+                                        src={sticker.url}
+                                        alt=""
+                                        className="sticker-item"
+                                        loading="lazy"
+                                        decoding="async"
+                                      />
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
           {!draft.trim() ? (
             <button
               aria-label={t('quickSendTitle')}
-              className={`quick-emoji-button ${isHoldingEmoji ? 'is-holding' : ''}`}
+              className={`quick-emoji-button composer-cta-btn ${isHoldingEmoji ? 'is-holding' : ''}`}
               disabled={isBlocked || isUploadingAttachment}
               type="button"
               title={t('quickSendTitle')}
@@ -463,199 +671,37 @@ export function MessageInput({}: MessageInputProps) {
             </button>
           ) : (
             <button
-              className="send-button"
+              className="send-button composer-cta-btn"
               disabled={isBlocked || isUploadingAttachment}
               title={t('sendTitle')}
               type="submit"
             >
-              <Send size={19} />
+              <Send size={18} />
             </button>
           )}
-          {!recordingKind ? (
-            <span className="composer-more-wrap" ref={moreWrapRef}>
-              <button
-                className={isMoreActionsOpen ? 'icon-button composer-extra is-active' : 'icon-button composer-extra'}
-                disabled={isBlocked || isUploadingAttachment}
-                onClick={() => {
-                  setIsComposerEmojiOpen(false)
-                  setIsMoreActionsOpen((current) => !current)
-                }}
-                title={t('moreActionsTitle')}
-                type="button"
-              >
-                <MoreHorizontal size={20} />
-              </button>
-              {isMoreActionsOpen ? (
-                <span className="composer-more-menu">
-                  <span className="composer-more-actions">
-                    <button
-                      className={isGifPickerOpen ? 'is-active' : ''}
-                      disabled={isMediaDisabled}
-                      onClick={() => {
-                        setIsStickerPickerOpen(false)
-                        setIsGifPickerOpen((current) => !current)
-                      }}
-                      title={secretRestrictionHint}
-                      type="button"
-                    >
-                      <Film size={17} />
-                      <span>GIF</span>
-                    </button>
-                    <button
-                      className={isStickerPickerOpen ? 'is-active' : ''}
-                      disabled={isMediaDisabled}
-                      onClick={() => {
-                        setIsGifPickerOpen(false)
-                        setIsStickerPickerOpen((current) => !current)
-                      }}
-                      title={secretRestrictionHint}
-                      type="button"
-                    >
-                      <Smile size={17} />
-                      <span>{t('stickerTitle')}</span>
-                    </button>
-                    <button
-                      className={isSharingLocation ? 'is-active' : ''}
-                      disabled={isMediaDisabled || isSharingLocation}
-                      onClick={() => {
-                        closeSecondaryPickers()
-                        setIsMoreActionsOpen(false)
-                        handleShareLocation()
-                      }}
-                      title={secretRestrictionHint}
-                      type="button"
-                    >
-                      {isSharingLocation ? <Loader2 size={17} className="spin" /> : <MapPin size={17} />}
-                      <span>{t('shareLocationTitle')}</span>
-                    </button>
-                    <button
-                      disabled={isMediaDisabled}
-                      onClick={() => {
-                        closeSecondaryPickers()
-                        setIsMoreActionsOpen(false)
-                        startMediaRecording('audio')
-                      }}
-                      title={secretRestrictionHint}
-                      type="button"
-                    >
-                      <Mic size={17} />
-                      <span>{t('recordAudioTitle')}</span>
-                    </button>
-                    <button
-                      disabled={isMediaDisabled}
-                      onClick={() => {
-                        closeSecondaryPickers()
-                        setIsMoreActionsOpen(false)
-                        startMediaRecording('video')
-                      }}
-                      title={secretRestrictionHint}
-                      type="button"
-                    >
-                      <Video size={17} />
-                      <span>{t('recordVideoTitle')}</span>
-                    </button>
-                    <button
-                      disabled={isMediaDisabled}
-                      onClick={() => {
-                        closeSecondaryPickers()
-                        setIsMoreActionsOpen(false)
-                        setIsPollModalOpen(true)
-                      }}
-                      title={secretRestrictionHint}
-                      type="button"
-                    >
-                      <PieChart size={17} />
-                      <span>{t('createPollTitle')}</span>
-                    </button>
-                  </span>
+        </div>
 
-                  {isGifPickerOpen ? (
-                    <span className="composer-gif-picker">
-                      <label className="gif-search-field">
-                        <Search size={16} />
-                        <input
-                          aria-label={t('gifSearchAria')}
-                          onChange={(event) => setGifQuery(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                            }
-                          }}
-                          placeholder={t('gifSearchPlaceholder')}
-                          type="search"
-                          value={gifQuery}
-                        />
-                      </label>
-                      {gifError ? <span className="gif-picker-message">{gifError}</span> : null}
-                      {isLoadingGifs ? (
-                        <span className="gif-picker-message">
-                          <Loader2 size={16} />
-                          {t('gifLoading')}
-                        </span>
-                      ) : null}
-                      {!isLoadingGifs && !gifError && gifResults.length === 0 ? (
-                        <span className="gif-picker-message">{t('gifNoResults')}</span>
-                      ) : null}
-                      <span className="gif-result-grid">
-                        {gifResults.map((gif) => (
-                          <button
-                            disabled={isUploadingAttachment}
-                            key={gif.id}
-                            onClick={() => {
-                              void handleSendGif(gif)
-                              setIsMoreActionsOpen(false)
-                            }}
-                            title={gif.title}
-                            type="button"
-                          >
-                            <img alt={gif.title} decoding="async" loading="lazy" src={gif.previewUrl} />
-                          </button>
-                        ))}
-                      </span>
-                    </span>
-                  ) : null}
-
-                  {isStickerPickerOpen ? (
-                    <span className="composer-sticker-picker">
-                      <div className="sticker-packs-header">
-                        {stickerPacks.map(pack => (
-                          <img key={pack.id} src={pack.icon} alt={pack.name} className="sticker-pack-icon" title={pack.name} loading="lazy" decoding="async" />
-                        ))}
-                      </div>
-                      <div className="sticker-packs-body">
-                        {stickerPacks.map(pack => (
-                          <div key={pack.id} className="sticker-pack-group">
-                            <div className="sticker-pack-title">{pack.name}</div>
-                            <div className="sticker-grid">
-                              {pack.stickers.map(sticker => (
-                                <button
-                                  key={sticker.id}
-                                  type="button"
-                                  aria-label={pack.name}
-                                  style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
-                                  onClick={() => {
-                                    if (onSendSticker) onSendSticker(sticker.url)
-                                    setIsStickerPickerOpen(false)
-                                    setIsMoreActionsOpen(false)
-                                  }}
-                                >
-                                  <img
-                                    src={sticker.url}
-                                    alt=""
-                                    className="sticker-item"
-                                    loading="lazy"
-                                    decoding="async"
-                                  />
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </span>
-                  ) : null}
+        <div className="composer-tail">
+          <span className="composer-tail-hint">
+            {isSecretConversation ? (
+              <>
+                <Lock size={11} aria-hidden="true" />
+                <span>{t('detailFooterSecretHint', { defaultValue: 'Mã hóa đầu cuối trên thiết bị' })}</span>
+              </>
+            ) : (
+              <>
+                <span className="composer-tail-desktop-hint">
+                  {t('composerShortcutHint', { defaultValue: 'Enter gửi · Shift+Enter xuống dòng' })}
                 </span>
-              ) : null}
+                <span className="composer-tail-mobile-hint">
+                  {t('composerMobileReady', { defaultValue: 'Sẵn sàng nhắn tin' })}
+                </span>
+              </>
+            )}
+          </span>
+          {draft.length > 0 ? (
+            <span className="composer-tail-counter">
+              {t('composerCharCount', { count: draft.length, defaultValue: `${draft.length} ký tự` })}
             </span>
           ) : null}
         </div>

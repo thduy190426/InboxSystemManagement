@@ -1,0 +1,572 @@
+/* ==========================================================================
+   Modern Composer UI/UX Redesign (Head / Body Dock / Tail + Theme Sync)
+   ========================================================================== */
+
+.composer {
+  position: relative;
+  grid-row: 4;
+  z-index: 16;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 8px;
+  background: #ffffff !important;
+  border-top: 1px solid #e2e8f0 !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html.dark .composer {
+  background: rgba(15, 22, 33, 0.96) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.chat-panel.has-custom-bg .composer {
+  background: rgba(12, 18, 29, 0.84) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* 1. Head (Đầu — Context / Reply / Recording / Error / Mentions) */
+.composer-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  animation: composerHeadSlide 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes composerHeadSlide {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.composer .composer-reply-preview {
+  border-radius: 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 24%, #e2e8f0);
+  border-left: 3.5px solid var(--chat-theme-color, #0f9f8e);
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 7%, #f8fafc);
+}
+
+html.dark .composer .composer-reply-preview,
+.chat-panel.has-custom-bg .composer .composer-reply-preview {
+  border-color: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 32%, rgba(255, 255, 255, 0.08));
+  border-left: 3.5px solid var(--chat-theme-color, #14b8a6);
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 14%, rgba(255, 255, 255, 0.03));
+}
+
+.composer .composer-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  color: #dc2626;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+html.dark .composer .composer-error,
+.chat-panel.has-custom-bg .composer .composer-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.3);
+  color: #fca5a5;
+}
+
+.composer .composer-error svg {
+  flex-shrink: 0;
+}
+
+.composer .mention-suggestions {
+  position: relative;
+  border-radius: 14px;
+  padding: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+
+html.dark .composer .mention-suggestions,
+.chat-panel.has-custom-bg .composer .mention-suggestions {
+  background: #172030;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+/* 2. Body (Thân — Unified Composer Capsule + Primary CTA) */
+.composer-body {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.composer-dock {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 46px;
+  padding: 5px 6px;
+  border-radius: 23px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: border-color 170ms ease, box-shadow 170ms ease, background-color 170ms ease;
+}
+
+.composer-dock:hover:not(:focus-within) {
+  border-color: #94a3b8;
+  background: #ffffff;
+}
+
+.composer-dock:focus-within {
+  background: #ffffff;
+  border-color: var(--chat-theme-color, #0f9f8e) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 18%, transparent) !important;
+}
+
+html.dark .composer-dock {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: none;
+}
+
+html.dark .composer-dock:hover:not(:focus-within) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+html.dark .composer-dock:focus-within {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: var(--chat-theme-color, #2dd4bf) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 22%, transparent) !important;
+}
+
+.chat-panel.has-custom-bg .composer-dock {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.chat-panel.has-custom-bg .composer-dock:focus-within {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--chat-theme-color, #2dd4bf) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 26%, transparent) !important;
+}
+
+.composer.is-disabled .composer-dock {
+  opacity: 0.65;
+}
+
+/* Strip Double Borders From Legacy .composer-input Rules */
+.composer-dock .composer-input,
+.chat-panel .composer-dock .composer-input,
+.chat-panel.has-custom-theme .composer-dock .composer-input {
+  flex: 1 1 0;
+  min-width: 48px;
+  min-height: 34px;
+  padding: 0 6px !important;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.composer-dock .composer-input:focus-within,
+.chat-panel .composer-dock .composer-input:focus-within,
+.chat-panel.has-custom-theme .composer-dock .composer-input:focus-within {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.composer-dock .composer-input textarea {
+  width: 100%;
+  min-height: 22px;
+  max-height: 128px;
+  padding: 6px 0;
+  margin: 0;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #0f172a;
+}
+
+.composer-dock .composer-input textarea::placeholder {
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.dark .composer-dock .composer-input textarea {
+  color: #f8fafc !important;
+}
+
+html.dark .composer-dock .composer-input textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+.composer-dock .composer-input textarea:focus,
+.composer-dock .composer-input textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+/* Leading & Trailing Dock Tools */
+.composer-dock-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  align-self: flex-end;
+}
+
+.composer-dock .attachment-picker,
+.composer-dock .composer-extra {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0 !important;
+  background: transparent !important;
+  color: #475569;
+  flex-shrink: 0;
+  align-self: flex-end;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+html.dark .composer-dock .attachment-picker,
+html.dark .composer-dock .composer-extra {
+  color: #cbd5e1;
+}
+
+.chat-panel.has-custom-bg .composer-dock .attachment-picker,
+.chat-panel.has-custom-bg .composer-dock .composer-extra {
+  color: #e2e8f0;
+}
+
+.composer-dock .attachment-picker:hover:not(.is-disabled),
+.composer-dock .composer-extra:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 12%, transparent) !important;
+  color: var(--chat-theme-color, var(--primary-strong, #0a756b)) !important;
+}
+
+html.dark .composer-dock .attachment-picker:hover:not(.is-disabled),
+html.dark .composer-dock .composer-extra:hover:not(:disabled),
+.chat-panel.has-custom-bg .composer-dock .attachment-picker:hover:not(.is-disabled),
+.chat-panel.has-custom-bg .composer-dock .composer-extra:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 20%, transparent) !important;
+  color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff) !important;
+}
+
+.composer-dock .composer-extra.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 16%, transparent) !important;
+  color: var(--chat-theme-color, var(--primary-strong, #0a756b)) !important;
+}
+
+html.dark .composer-dock .composer-extra.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 24%, transparent) !important;
+  color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff) !important;
+}
+
+.composer-dock .attachment-picker:focus:not(:focus-visible),
+.composer-dock .composer-extra:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.composer-dock .attachment-picker:focus-visible,
+.composer-dock .composer-extra:focus-visible {
+  outline: 2px solid var(--chat-theme-color, #0f9f8e);
+  outline-offset: 1px;
+}
+
+/* Primary Action Button (Send or Quick Emoji) */
+.composer-cta-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.composer .send-button.composer-cta-btn {
+  background: var(--chat-theme-color, var(--primary, #0f9f8e)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 32%, transparent);
+}
+
+.composer .send-button.composer-cta-btn:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.03);
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 88%, #000000) !important;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 38%, transparent) !important;
+}
+
+.composer .quick-emoji-button.composer-cta-btn {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.composer .quick-emoji-button.composer-cta-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 35%, #cbd5e1);
+  transform: scale(1.06);
+}
+
+html.dark .composer .quick-emoji-button.composer-cta-btn,
+.chat-panel.has-custom-bg .composer .quick-emoji-button.composer-cta-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html.dark .composer .quick-emoji-button.composer-cta-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 18%, rgba(255, 255, 255, 0.06));
+  border-color: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 45%, transparent);
+}
+
+/* Elevated Composer Popovers (No Clipped Edges or Misaligned Tails) */
+.composer .composer-emoji-picker,
+.composer .composer-more-menu {
+  z-index: 50;
+  bottom: calc(100% + 12px);
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.16);
+  animation: composerPopoverIn 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html.dark .composer .composer-emoji-picker,
+html.dark .composer .composer-more-menu,
+.chat-panel.has-custom-bg .composer .composer-emoji-picker,
+.chat-panel.has-custom-bg .composer .composer-more-menu {
+  background: #172030 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48) !important;
+}
+
+.composer .composer-emoji-picker::after,
+.composer .composer-more-menu::after {
+  display: none;
+}
+
+.composer .composer-more-actions button {
+  border-radius: 11px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 650;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.composer .composer-more-actions button svg {
+  color: var(--chat-theme-color, var(--primary-strong, #0a756b));
+}
+
+.composer .composer-more-actions button:hover:not(:disabled),
+.composer .composer-more-actions button.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 12%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 38%, #cbd5e1) !important;
+  color: var(--chat-theme-color, var(--primary-strong, #0a756b)) !important;
+}
+
+html.dark .composer .composer-more-actions button,
+.chat-panel.has-custom-bg .composer .composer-more-actions button {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  color: #f1f5f9 !important;
+}
+
+html.dark .composer .composer-more-actions button svg {
+  color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff);
+}
+
+html.dark .composer .composer-more-actions button:hover:not(:disabled),
+html.dark .composer .composer-more-actions button.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 20%, rgba(255, 255, 255, 0.04)) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 46%, transparent) !important;
+  color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 88%, #ffffff) !important;
+}
+
+.composer .gif-search-field:focus-within {
+  border-color: var(--chat-theme-color, #0f9f8e);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 18%, transparent);
+}
+
+.composer .gif-search-field input:focus,
+.composer .gif-search-field input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+@keyframes composerPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 3. Tail (Cuối — Shortcut Hint / Secret Encryption Status + Char Counter) */
+.composer-tail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 16px;
+  padding: 0 8px;
+}
+
+.composer-tail-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+html.dark .composer-tail-hint {
+  color: #94a3b8;
+}
+
+.chat-panel.has-custom-bg .composer-tail-hint {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.composer-tail-hint svg {
+  flex-shrink: 0;
+  color: var(--chat-theme-color, var(--primary-strong, #0a756b));
+}
+
+html.dark .composer-tail-hint svg {
+  color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff);
+}
+
+.composer-tail-mobile-hint {
+  display: none;
+}
+
+.composer-tail-counter {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 10%, transparent);
+  color: var(--chat-theme-color, var(--primary-strong, #0a756b));
+}
+
+html.dark .composer-tail-counter {
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 18%, transparent);
+  color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff);
+}
+
+/* Tablet & Mobile Responsive Guard (Zero Clipped Pickers / Single-Line Placeholder) */
+@media (max-width: 760px) {
+  .composer {
+    padding: 8px 10px 7px !important;
+    gap: 6px;
+  }
+
+  .composer-dock {
+    min-height: 42px;
+    padding: 4px 5px;
+    border-radius: 21px;
+    gap: 2px;
+  }
+
+  .composer-dock .attachment-picker,
+  .composer-dock .composer-extra {
+    width: 32px;
+    height: 32px;
+  }
+
+  .composer-cta-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (max-width: 640px) {
+  .composer-tail-desktop-hint {
+    display: none;
+  }
+
+  .composer-tail-mobile-hint {
+    display: inline;
+  }
+
+  /* Anchor pickers directly to .composer so they never overflow left or right on 375px */
+  .composer .composer-emoji-wrap,
+  .composer .composer-more-wrap {
+    position: static !important;
+  }
+
+  .composer .composer-emoji-picker,
+  .composer .composer-more-menu {
+    position: absolute !important;
+    top: auto !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(100% + 8px) !important;
+    width: auto !important;
+    max-width: calc(100vw - 20px) !important;
+    z-index: 65;
+  }
+
+  .composer .composer-emoji-picker .EmojiPickerReact {
+    width: 100% !important;
+  }
+
+  .composer .composer-more-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 390px) {
+  .composer .composer-more-actions {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-head,
+  .composer-dock,
+  .composer-cta-btn,
+  .composer .composer-emoji-picker,
+  .composer .composer-more-menu,
+  .composer-dock .attachment-picker,
+  .composer-dock .composer-extra {
+    transition: none !important;
+    animation: none !important;
+  }
+}

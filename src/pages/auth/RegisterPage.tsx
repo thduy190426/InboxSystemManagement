@@ -1,21 +1,27 @@
 import type { FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
   Lock,
+  LogIn,
   Mail,
   Phone,
+  RefreshCw,
   ShieldCheck,
   User,
   UserPlus,
-  Users,
 } from 'lucide-react'
 import ReCAPTCHA from 'react-google-recaptcha'
 import { useTranslation } from 'react-i18next'
 import type { AuthPageProps } from '../../types'
 import registerBg from '../../bg-images/RegisterBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
 import { useTheme } from '../../components/providers/ThemeProvider'
 
 export type RegisterErrors = Partial<
@@ -134,10 +140,12 @@ export function RegisterPage({
   const [fieldErrors, setFieldErrors] = useState<RegisterErrors>({})
   const [isFormFilled, setIsFormFilled] = useState(false)
   const [passwordValue, setPasswordValue] = useState('')
+  const [confirmPasswordValue, setConfirmPasswordValue] = useState('')
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
   const recaptchaRef = useRef<ReCAPTCHA>(null)
   const recaptchaSiteKey = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? '').trim()
-  const isRecaptchaEnabled = import.meta.env.VITE_RECAPTCHA_ENABLED === 'true' && recaptchaEnabled && Boolean(recaptchaSiteKey)
+  const isRecaptchaEnabled =
+    import.meta.env.VITE_RECAPTCHA_ENABLED === 'true' && recaptchaEnabled && Boolean(recaptchaSiteKey)
   const { t, i18n } = useTranslation('auth')
   const { theme } = useTheme()
 
@@ -165,10 +173,25 @@ export function RegisterPage({
   })()
 
   const passwordStrengthColor =
-    passwordStrengthScore <= 1 ? '#f87171' :
-    passwordStrengthScore === 2 ? '#fbbf24' :
-    passwordStrengthScore === 3 ? '#38bdf8' :
-    '#34d399'
+    passwordStrengthScore <= 1
+      ? '#f87171'
+      : passwordStrengthScore === 2
+        ? '#f59e0b'
+        : passwordStrengthScore === 3
+          ? '#0ea5e9'
+          : '#10b981'
+
+  const passwordStrengthLabel =
+    passwordStrengthScore <= 1
+      ? t('register.strength.weak')
+      : passwordStrengthScore === 2
+        ? t('register.strength.fair')
+        : passwordStrengthScore === 3
+          ? t('register.strength.good')
+          : t('register.strength.strong')
+
+  const passwordsMatch =
+    passwordValue.length > 0 && confirmPasswordValue.length > 0 && passwordValue === confirmPasswordValue
 
   function handleFormChange(event: FormEvent<HTMLFormElement>) {
     const formData = new FormData(event.currentTarget)
@@ -176,11 +199,15 @@ export function RegisterPage({
     const email = String(formData.get('email') ?? '').trim()
     const password = String(formData.get('password') ?? '')
     const gender = String(formData.get('gender') ?? '')
-    const confirmPassword = String(formData.get('confirmPassword') ?? '').trim()
+    const confirmPassword = String(formData.get('confirmPassword') ?? '')
     const terms = formData.get('terms')
 
     setPasswordValue(password)
-    const targetName = (event.target as HTMLInputElement | HTMLSelectElement | null)?.name as keyof RegisterErrors | undefined
+    setConfirmPasswordValue(confirmPassword)
+
+    const targetName = (event.target as HTMLInputElement | HTMLSelectElement | null)?.name as
+      | keyof RegisterErrors
+      | undefined
     if (targetName && fieldErrors[targetName]) {
       setFieldErrors((prev) => {
         const next = { ...prev }
@@ -191,11 +218,11 @@ export function RegisterPage({
 
     setIsFormFilled(
       fullName.length > 0 &&
-      email.length > 0 &&
-      password.trim().length > 0 &&
-      gender !== '' &&
-      confirmPassword.length > 0 &&
-      terms === 'on'
+        email.length > 0 &&
+        password.trim().length > 0 &&
+        gender !== '' &&
+        confirmPassword.trim().length > 0 &&
+        terms === 'on',
     )
   }
 
@@ -222,7 +249,7 @@ export function RegisterPage({
   }
 
   return (
-    <main 
+    <main
       className="auth-shell"
       style={{
         backgroundImage: `url(${registerBg})`,
@@ -232,226 +259,308 @@ export function RegisterPage({
       }}
     >
       <AuthLanguageSwitcher />
-      <section 
-        className="auth-card" 
-        aria-labelledby="register-title"
-      >
-        <div className="auth-card-header">
-          <span className="section-kicker" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <UserPlus size={14} />
-            {t('register.registerButton')}
-          </span>
-          <h1 id="register-title">{t('register.title')}</h1>
-          <p>{t('register.subtitle')}</p>
-        </div>
+      <section className="auth-card auth-card--split auth-card--register" aria-labelledby="register-title">
+        <AuthShowcasePanel
+          mode="register"
+          allowRegistration={allowRegistration}
+          onSwitchMode={onSwitchMode}
+          isSwitchDisabled={isSubmitting}
+        />
 
-        {errorMessage ? (
-          <div className="auth-error-notice" role="alert">
-            {errorMessage}
-          </div>
-        ) : null}
-
-        {!allowRegistration ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div className="auth-warning-notice" role="status">
-              {t('register.disabledByAdmin', { defaultValue: 'Cổng đăng ký tài khoản mới hiện đang tạm đóng bởi Quản trị viên. Vui lòng liên hệ quản trị viên nếu bạn cần cấp tài khoản.' })}
-            </div>
-            <button className="auth-primary" onClick={onSwitchMode} type="button">
-              {t('register.loginNow')}
+        <div className="auth-form-pane">
+          <div className="auth-mode-tabs" role="tablist" aria-label={t('register.registerButton')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              className="auth-mode-tab"
+              disabled={isSubmitting}
+              onClick={onSwitchMode}
+            >
+              <LogIn size={15} />
+              <span>{t('login.loginButton')}</span>
+            </button>
+            <button type="button" role="tab" aria-selected="true" className="auth-mode-tab is-active">
+              <UserPlus size={15} />
+              <span>{t('register.registerButton')}</span>
             </button>
           </div>
-        ) : (
-        <form className="auth-form" onChange={handleFormChange} onSubmit={handleSubmit}>
-          <label className="auth-field">
-            <span>{t('register.fullNameLabel')}</span>
-            <div className="auth-input-row">
-              <User size={18} />
-              <input
-                autoComplete="name"
-                maxLength={120}
-                minLength={2}
-                name="fullName"
-                placeholder={t('register.fullNamePlaceholder')}
-                required
-                type="text"
-              />
-            </div>
-            {fieldErrors.fullName ? (
-              <span className="auth-field-error">{fieldErrors.fullName}</span>
-            ) : null}
-          </label>
 
-          <label className="auth-field">
-            <span>{t('register.emailLabel')}</span>
-            <div className="auth-input-row">
-              <Mail size={18} />
-              <input
-                autoComplete="email"
-                maxLength={190}
-                name="email"
-                placeholder={t('register.emailPlaceholder')}
-                required
-                type="email"
-              />
+          <div className="auth-pane-transition">
+            <div className="auth-card-header">
+              <span className="section-kicker">
+                <UserPlus size={13} />
+                <span>{t('register.registerButton')}</span>
+              </span>
+              <h1 id="register-title">{t('register.title')}</h1>
+              <p>{t('register.subtitle')}</p>
             </div>
-            {fieldErrors.email ? <span className="auth-field-error">{fieldErrors.email}</span> : null}
-          </label>
 
-          <label className="auth-field">
-            <span>{t('register.phoneLabel')}</span>
-            <div className="auth-input-row">
-              <Phone size={18} />
-              <input
-                autoComplete="tel"
-                inputMode="tel"
-                maxLength={32}
-                name="phone"
-                placeholder={t('register.phonePlaceholder')}
-                type="tel"
-              />
-            </div>
-            {fieldErrors.phone ? <span className="auth-field-error">{fieldErrors.phone}</span> : null}
-          </label>
-
-          <label className="auth-field">
-            <span>{t('register.genderLabel')}</span>
-            <div className="auth-input-row">
-              <Users size={18} />
-              <select name="gender" required defaultValue="">
-                <option value="" disabled hidden>
-                  {t('register.genderPlaceholder')}
-                </option>
-                <option value="male">{t('register.genderMale')}</option>
-                <option value="female">{t('register.genderFemale')}</option>
-                <option value="other">{t('register.genderOther')}</option>
-              </select>
-            </div>
-            {fieldErrors.gender ? <span className="auth-field-error">{fieldErrors.gender}</span> : null}
-          </label>
-
-          <label className="auth-field">
-            <span>{t('register.passwordLabel')}</span>
-            <div className="auth-input-row">
-              <Lock size={18} />
-              <input
-                autoComplete="new-password"
-                maxLength={72}
-                minLength={8}
-                name="password"
-                placeholder={t('register.passwordPlaceholder')}
-                required
-                type={showPassword ? 'text' : 'password'}
-              />
-              <button
-                aria-label={showPassword ? t('register.hidePassword') : t('register.showPassword')}
-                className="password-toggle"
-                onClick={() => setShowPassword((current) => !current)}
-                title={showPassword ? t('register.hidePassword') : t('register.showPassword')}
-                type="button"
-              >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
-            </div>
-            {passwordValue.length > 0 ? (
-              <div className="auth-pwd-strength" aria-live="polite">
-                <div className="auth-pwd-strength-bars">
-                  {[1, 2, 3, 4].map((level) => (
-                    <span
-                      key={level}
-                      className="auth-pwd-strength-bar"
-                      style={passwordStrengthScore >= level ? { backgroundColor: passwordStrengthColor } : undefined}
-                    />
-                  ))}
-                </div>
+            {errorMessage ? (
+              <div className="auth-error-notice" role="alert">
+                <AlertCircle size={16} />
+                <span>{errorMessage}</span>
               </div>
             ) : null}
-            {fieldErrors.password ? (
-              <span className="auth-field-error">{fieldErrors.password}</span>
-            ) : null}
-          </label>
 
-          <label className="auth-field">
-            <span>{t('register.confirmPasswordLabel')}</span>
-            <div className="auth-input-row">
-              <Lock size={18} />
-              <input
-                autoComplete="new-password"
-                maxLength={72}
-                minLength={8}
-                name="confirmPassword"
-                placeholder={t('register.confirmPasswordPlaceholder')}
-                required
-                type={showConfirmPassword ? 'text' : 'password'}
-              />
-              <button
-                aria-label={
-                  showConfirmPassword
-                    ? t('register.hideConfirmPassword')
-                    : t('register.showConfirmPassword')
-                }
-                className="password-toggle"
-                onClick={() => setShowConfirmPassword((current) => !current)}
-                title={showConfirmPassword ? t('register.hideConfirmPassword') : t('register.showConfirmPassword')}
-                type="button"
-              >
-                {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
+            {!allowRegistration ? (
+              <div className="auth-form-actions-stack">
+                <div className="auth-warning-notice" role="status">
+                  <AlertTriangle size={16} />
+                  <span>
+                    {t('register.disabledByAdmin', {
+                      defaultValue:
+                        'Cổng đăng ký tài khoản mới hiện đang tạm đóng bởi Quản trị viên. Vui lòng liên hệ quản trị viên nếu bạn cần cấp tài khoản.',
+                    })}
+                  </span>
+                </div>
+                <button className="auth-primary" onClick={onSwitchMode} type="button">
+                  <span>{t('register.loginNow')}</span>
+                  <ArrowRight size={18} />
+                </button>
+              </div>
+            ) : (
+              <form className="auth-form auth-form-grid" noValidate onChange={handleFormChange} onSubmit={handleSubmit}>
+                <label className="auth-field auth-field--full">
+                  <span>{t('register.fullNameLabel')}</span>
+                  <div className={`auth-input-row${fieldErrors.fullName ? ' is-error' : ''}`}>
+                    <User size={18} />
+                    <input
+                      autoComplete="name"
+                      maxLength={120}
+                      minLength={2}
+                      name="fullName"
+                      placeholder={t('register.fullNamePlaceholder')}
+                      required
+                      type="text"
+                    />
+                  </div>
+                  {fieldErrors.fullName ? (
+                    <span className="auth-field-error" role="alert">
+                      {fieldErrors.fullName}
+                    </span>
+                  ) : null}
+                </label>
+
+                <label className="auth-field auth-field--full">
+                  <span>{t('register.emailLabel')}</span>
+                  <div className={`auth-input-row${fieldErrors.email ? ' is-error' : ''}`}>
+                    <Mail size={18} />
+                    <input
+                      autoComplete="email"
+                      maxLength={190}
+                      name="email"
+                      placeholder={t('register.emailPlaceholder')}
+                      required
+                      type="email"
+                    />
+                  </div>
+                  {fieldErrors.email ? (
+                    <span className="auth-field-error" role="alert">
+                      {fieldErrors.email}
+                    </span>
+                  ) : null}
+                </label>
+
+                <label className="auth-field">
+                  <span>{t('register.phoneLabel')}</span>
+                  <div className={`auth-input-row${fieldErrors.phone ? ' is-error' : ''}`}>
+                    <Phone size={18} />
+                    <input
+                      autoComplete="tel"
+                      inputMode="tel"
+                      maxLength={32}
+                      name="phone"
+                      placeholder={t('register.phonePlaceholder')}
+                      type="tel"
+                    />
+                  </div>
+                  {fieldErrors.phone ? (
+                    <span className="auth-field-error" role="alert">
+                      {fieldErrors.phone}
+                    </span>
+                  ) : null}
+                </label>
+
+                <div className="auth-field" role="radiogroup" aria-labelledby="register-gender-label">
+                  <span id="register-gender-label">{t('register.genderLabel')}</span>
+                  <div className={`auth-gender-group${fieldErrors.gender ? ' is-error' : ''}`}>
+                    {[
+                      { value: 'male', label: t('register.genderMale') },
+                      { value: 'female', label: t('register.genderFemale') },
+                      { value: 'other', label: t('register.genderOther') },
+                    ].map((opt) => (
+                      <label key={opt.value} className="auth-gender-option">
+                        <input
+                          className="auth-gender-input"
+                          name="gender"
+                          type="radio"
+                          value={opt.value}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {fieldErrors.gender ? (
+                    <span className="auth-field-error" role="alert">
+                      {fieldErrors.gender}
+                    </span>
+                  ) : null}
+                </div>
+
+                <label className="auth-field">
+                  <span>{t('register.passwordLabel')}</span>
+                  <div className={`auth-input-row${fieldErrors.password ? ' is-error' : ''}`}>
+                    <Lock size={18} />
+                    <input
+                      autoComplete="new-password"
+                      maxLength={72}
+                      minLength={8}
+                      name="password"
+                      placeholder={t('register.passwordPlaceholder')}
+                      required
+                      type={showPassword ? 'text' : 'password'}
+                    />
+                    <button
+                      aria-label={showPassword ? t('register.hidePassword') : t('register.showPassword')}
+                      className="password-toggle"
+                      onClick={() => setShowPassword((current) => !current)}
+                      title={showPassword ? t('register.hidePassword') : t('register.showPassword')}
+                      type="button"
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                  {fieldErrors.password ? (
+                    <span className="auth-field-error" role="alert">
+                      {fieldErrors.password}
+                    </span>
+                  ) : null}
+                </label>
+
+                <label className="auth-field">
+                  <span>{t('register.confirmPasswordLabel')}</span>
+                  <div className={`auth-input-row${fieldErrors.confirmPassword ? ' is-error' : ''}`}>
+                    <Lock size={18} />
+                    <input
+                      autoComplete="new-password"
+                      maxLength={72}
+                      minLength={8}
+                      name="confirmPassword"
+                      placeholder={t('register.confirmPasswordPlaceholder')}
+                      required
+                      type={showConfirmPassword ? 'text' : 'password'}
+                    />
+                    <button
+                      aria-label={
+                        showConfirmPassword
+                          ? t('register.hideConfirmPassword')
+                          : t('register.showConfirmPassword')
+                      }
+                      className="password-toggle"
+                      onClick={() => setShowConfirmPassword((current) => !current)}
+                      title={
+                        showConfirmPassword
+                          ? t('register.hideConfirmPassword')
+                          : t('register.showConfirmPassword')
+                      }
+                      type="button"
+                    >
+                      {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                  {fieldErrors.confirmPassword ? (
+                    <span className="auth-field-error" role="alert">
+                      {fieldErrors.confirmPassword}
+                    </span>
+                  ) : null}
+                </label>
+
+                {passwordValue.length > 0 || confirmPasswordValue.length > 0 ? (
+                  <div className="auth-pwd-strength auth-field--full" aria-live="polite">
+                    {passwordValue.length > 0 ? (
+                      <div className="auth-pwd-strength-meta">
+                        <div className="auth-pwd-strength-bars">
+                          {[1, 2, 3, 4].map((level) => (
+                            <span
+                              key={level}
+                              className="auth-pwd-strength-bar"
+                              style={
+                                passwordStrengthScore >= level
+                                  ? { backgroundColor: passwordStrengthColor }
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </div>
+                        <span className="auth-pwd-strength-label" style={{ color: passwordStrengthColor }}>
+                          {passwordStrengthLabel}
+                        </span>
+                      </div>
+                    ) : null}
+                    {confirmPasswordValue.length > 0 ? (
+                      <div className={`auth-pwd-match-pill ${passwordsMatch ? 'is-matched' : 'is-mismatch'}`}>
+                        {passwordsMatch ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
+                        <span>
+                          {passwordsMatch ? t('register.strength.matched') : t('register.strength.mismatch')}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <label className="auth-check auth-policy auth-field--full">
+                  <input name="terms" required type="checkbox" />
+                  <span>
+                    {t('register.termsStart')}{' '}
+                    <a href="/terms" target="_blank" rel="noreferrer">
+                      {t('register.termsLink')}
+                    </a>{' '}
+                    {t('register.termsAnd')}{' '}
+                    <a href="/privacy" target="_blank" rel="noreferrer">
+                      {t('register.privacyLink')}
+                    </a>
+                    .
+                  </span>
+                </label>
+
+                {isRecaptchaEnabled ? (
+                  <div className="auth-recaptcha-wrap auth-field--full">
+                    <ReCAPTCHA
+                      key={theme}
+                      ref={recaptchaRef}
+                      sitekey={recaptchaSiteKey}
+                      onChange={(token) => setRecaptchaToken(token)}
+                      theme={theme}
+                      hl={i18n.language}
+                    />
+                  </div>
+                ) : null}
+
+                <button
+                  className="auth-primary auth-field--full"
+                  disabled={isSubmitting || !isFormFilled || (isRecaptchaEnabled && !recaptchaToken)}
+                  type="submit"
+                >
+                  {isSubmitting ? <RefreshCw size={17} className="animate-spin" /> : <UserPlus size={18} />}
+                  <span>{isSubmitting ? t('register.registering') : t('register.registerButton')}</span>
+                </button>
+              </form>
+            )}
+
+            <div className="auth-security">
+              <ShieldCheck size={17} />
+              <span>{t('register.securityNotice')}</span>
             </div>
-            {fieldErrors.confirmPassword ? (
-              <span className="auth-field-error">{fieldErrors.confirmPassword}</span>
-            ) : null}
-          </label>
+          </div>
 
-          <label className="auth-check auth-policy">
-            <input name="terms" required type="checkbox" />
-            <span>
-              {t('register.termsStart')}{' '}
-              <a href="/terms" target="_blank" rel="noreferrer">
-                {t('register.termsLink')}
-              </a>{' '}
-              {t('register.termsAnd')}{' '}
-              <a href="/privacy" target="_blank" rel="noreferrer">
-                {t('register.privacyLink')}
-              </a>
-              .
-            </span>
-          </label>
-
-          {isRecaptchaEnabled ? (
-            <div className="auth-recaptcha-wrap">
-              <ReCAPTCHA
-                key={theme}
-                ref={recaptchaRef}
-                sitekey={recaptchaSiteKey}
-                onChange={(token) => setRecaptchaToken(token)}
-                theme={theme}
-                hl={i18n.language}
-              />
-            </div>
-          ) : null}
-
-          <button
-            className="auth-primary"
-            disabled={isSubmitting || !isFormFilled || (isRecaptchaEnabled && !recaptchaToken)}
-            type="submit"
-          >
-            <UserPlus size={18} />
-            {isSubmitting ? t('register.registering') : t('register.registerButton')}
-          </button>
-        </form>
-        )}
-
-        <div className="auth-security">
-          <ShieldCheck size={18} />
-          <span>{t('register.securityNotice')}</span>
+          <p className="auth-switch">
+            {t('register.hasAccount')}
+            <button disabled={isSubmitting} onClick={onSwitchMode} type="button">
+              {t('register.loginNow')}
+            </button>
+          </p>
         </div>
-
-        <p className="auth-switch">
-          {t('register.hasAccount')}
-          <button disabled={isSubmitting} onClick={onSwitchMode} type="button">
-            {t('register.loginNow')}
-          </button>
-        </p>
       </section>
     </main>
   )

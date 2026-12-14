@@ -1,22 +1,37 @@
-import { useTranslation } from 'react-i18next'
-import type { CSSProperties, ChangeEvent } from 'react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Bell, BellOff, Check, Inbox, Lock, Mail, MailOpen, MessageCircle, MessageSquare, MessageSquareOff, MoreHorizontal, Pin, Plus, ScanLine, Search, SearchX, Trash2, UserRound, Users, X } from 'lucide-react'
-import { globalSearch, type GlobalSearchResponse } from '../../services/api/searchApi'
+import { lazy, Suspense } from 'react'
+import {
+  Archive,
+  Check,
+  Inbox,
+  Lock,
+  MessageCircle,
+  MessageSquare,
+  MessageSquareOff,
+  MoreHorizontal,
+  Plus,
+  ScanLine,
+  Search,
+  Users,
+  X,
+} from 'lucide-react'
+import { Virtuoso } from 'react-virtuoso'
+import {
+  useInboxController,
+  type ConversationFilter,
+  type DirectMessageUser,
+} from '../../hooks/views/useInboxController'
 import type { ContactUser, Conversation, Message } from '../../types'
-import { AvatarFallback } from '../ui/AvatarFallback'
+import { ConversationContextMenu } from '../inbox/ConversationContextMenu'
+import { ConversationRow } from '../inbox/ConversationRow'
+import { FriendStatusStrip } from '../inbox/FriendStatusStrip'
+import { InboxSearchDropdown } from '../inbox/InboxSearchDropdown'
 import { StoryFeed } from '../story/StoryFeed'
+import { CreateGroupModal } from './modals/CreateGroupModal'
+
 const StoryCreatorModal = lazy(() => import('../story/StoryCreatorModal').then((m) => ({ default: m.StoryCreatorModal })))
 const StoryViewerOverlay = lazy(() => import('../story/StoryViewerOverlay').then((m) => ({ default: m.StoryViewerOverlay })))
-import type { UserStoryGroup } from '../../types'
-import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
-import { CreateGroupModal } from './modals/CreateGroupModal'
-import { Virtuoso } from 'react-virtuoso'
-import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
-import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
 
-export type ConversationFilter = 'all' | 'unread' | 'requests' | 'group' | 'secret' | 'archived'
-type DirectMessageUser = Pick<ContactUser, 'id' | 'fullName' | 'friendshipStatus' | 'contactId'>
+export type { ConversationFilter }
 
 type InboxPanelProps = {
   activeConversation?: Conversation | null
@@ -52,89 +67,6 @@ type InboxPanelProps = {
   pushToast?: (text: string, tone?: 'info' | 'error') => void
 }
 
-function getStartOfDay(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
-}
-
-function getStartOfWeek(date: Date) {
-  const startOfDay = getStartOfDay(date)
-  const day = startOfDay.getDay()
-  const daysFromMonday = day === 0 ? 6 : day - 1
-
-  startOfDay.setDate(startOfDay.getDate() - daysFromMonday)
-  return startOfDay
-}
-
-const inboxFormatterCache = new Map<string, Intl.DateTimeFormat>()
-
-function getCachedInboxFormatter(locale: string, key: string, options: Intl.DateTimeFormatOptions) {
-  const cacheKey = `${locale}:${key}`
-  let formatter = inboxFormatterCache.get(cacheKey)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(locale, options)
-    inboxFormatterCache.set(cacheKey, formatter)
-  }
-  return formatter
-}
-
-function formatConversationLastTime(conversation: Conversation, locale = 'vi-VN') {
-  if (!conversation.lastMessageAt) {
-    return conversation.lastTime
-  }
-
-  const sentAt = new Date(conversation.lastMessageAt)
-
-  if (Number.isNaN(sentAt.getTime())) {
-    return conversation.lastTime
-  }
-
-  const now = new Date()
-  const sentDay = getStartOfDay(sentAt)
-  const today = getStartOfDay(now)
-
-  if (sentDay.getTime() === today.getTime()) {
-    return getCachedInboxFormatter(locale, 'time', {
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(sentAt)
-  }
-
-  if (sentDay >= getStartOfWeek(now)) {
-    return getCachedInboxFormatter(locale, 'weekday', {
-      weekday: 'short',
-    }).format(sentAt)
-  }
-
-  return getCachedInboxFormatter(locale, 'date', {
-    day: '2-digit',
-    month: '2-digit',
-  })
-    .format(sentAt)
-    .replace(/-/g, '/')
-}
-
-function HighlightText({ text, query }: { text: string; query: string }) {
-  const trimmed = query.trim()
-  if (!text || trimmed.length < 2) {
-    return <>{text}</>
-  }
-  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <mark className="global-search-highlight" key={index}>
-            {part}
-          </mark>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  )
-}
-
 export function InboxPanel({
   activeConversation,
   activeFilter,
@@ -163,442 +95,72 @@ export function InboxPanel({
   onOpenQrScanner,
   pushToast,
 }: InboxPanelProps) {
-  const { t, i18n } = useTranslation('panels')
-  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false)
-  const [isCreateGroupClosing, setIsCreateGroupClosing] = useState(false)
-  const [globalResults, setGlobalResults] = useState<GlobalSearchResponse | null>(null)
-  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false)
-  const [isSearchingGlobally, setIsSearchingGlobally] = useState(false)
-  const [showStoryCreator, setShowStoryCreator] = useState(false)
-  const [isStoryCreatorClosing, setIsStoryCreatorClosing] = useState(false)
-  const [viewingStoryGroup, setViewingStoryGroup] = useState<UserStoryGroup | null>(null)
-  const [isStoryViewerClosing, setIsStoryViewerClosing] = useState(false)
-  const [isMoreFiltersOpen, setIsMoreFiltersOpen] = useState(false)
-  const quickFiltersRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!isMoreFiltersOpen) return undefined
-    const handlePointerDown = (event: MouseEvent) => {
-      if (quickFiltersRef.current && !quickFiltersRef.current.contains(event.target as Node)) {
-        setIsMoreFiltersOpen(false)
-      }
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsMoreFiltersOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [isMoreFiltersOpen])
-
-  function handleCloseStoryViewer() {
-    setIsStoryViewerClosing(true)
-    setTimeout(() => {
-      setViewingStoryGroup(null)
-      setIsStoryViewerClosing(false)
-    }, 300)
-  }
-
-  function handleCloseStoryCreator() {
-    setIsStoryCreatorClosing(true)
-    setTimeout(() => {
-      setShowStoryCreator(false)
-      setIsStoryCreatorClosing(false)
-    }, 300)
-  }
-  const [allStoryGroups, setAllStoryGroups] = useState<UserStoryGroup[]>([])
-  const [globalSearchError, setGlobalSearchError] = useState('')
-  const [conversationMenu, setConversationMenu] = useState<{
-    conversationId: string
-    x: number
-    y: number
-  } | null>(null)
-  const longPressTimerRef = useRef<number | null>(null)
-  const hasGlobalResults = useMemo(
-    () =>
-      Boolean(
-        globalResults &&
-          (globalResults.conversations.length > 0 ||
-            globalResults.messages.length > 0 ||
-            globalResults.users.length > 0),
-      ),
-    [globalResults],
-  )
-
-  const searchInputRef = useRef<HTMLInputElement>(null)
-  const searchFieldRef = useRef<HTMLLabelElement>(null)
-  const globalSearchPanelRef = useRef<HTMLElement>(null)
-  const [activeSearchIndex, setActiveSearchIndex] = useState(-1)
-
-  const openMessageFromSearch = (conversationId: string, messageId: string) => {
-    setIsGlobalSearchOpen(false)
-    if (onSelectMessageFromSearch) {
-      void onSelectMessageFromSearch(conversationId, messageId)
-    } else {
-      onSelectConversation(conversationId)
-    }
-  }
-
-  const openUserFromSearch = async (user: NonNullable<GlobalSearchResponse['users']>[number]) => {
-    const directConversation = conversations.find(
-      (conversation) =>
-        conversation.type === 'direct' &&
-        Boolean(user.contactId) &&
-        conversation.contactId === user.contactId,
-    )
-
-    if (directConversation) {
-      openConversationFromSearch(directConversation.id)
-      return
-    }
-
-    setIsGlobalSearchOpen(false)
-    try {
-      await onStartDirectMessage(user)
-    } catch {
-      pushToast?.(t('openChatErr'), 'error')
-    }
-  }
-
-  const flatGlobalSearchActions = useMemo(() => {
-    if (!globalResults) return [] as Array<{ disabled?: boolean; run: () => void }>
-    const convItems = globalResults.conversations.map((conversation) => ({
-      disabled: false,
-      run: () => openConversationFromSearch(conversation.id),
-    }))
-    const msgItems = globalResults.messages.map((message) => ({
-      disabled: false,
-      run: () => openMessageFromSearch(message.conversationId, message.id),
-    }))
-    const userItems = globalResults.users.map((user) => ({
-      disabled: user.friendshipStatus === 'blocked',
-      run: () => {
-        void openUserFromSearch(user)
-      },
-    }))
-    return [...convItems, ...msgItems, ...userItems]
-  }, [globalResults, conversations])
-
-  useEffect(() => {
-    setActiveSearchIndex(-1)
-  }, [globalResults, isGlobalSearchOpen])
-
-  useEffect(() => {
-    function handleGlobalKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        searchInputRef.current?.focus()
-        searchInputRef.current?.select()
-      } else if (event.key === 'Escape' && isGlobalSearchOpen) {
-        setIsGlobalSearchOpen(false)
-      }
-    }
-    window.addEventListener('keydown', handleGlobalKeyDown)
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [isGlobalSearchOpen])
-
-  useEffect(() => {
-    if (!isGlobalSearchOpen) return
-    function handleOutsideClick(event: MouseEvent) {
-      const target = event.target as Node
-      if (
-        searchFieldRef.current?.contains(target) ||
-        globalSearchPanelRef.current?.contains(target)
-      ) {
-        return
-      }
-      setIsGlobalSearchOpen(false)
-    }
-    document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [isGlobalSearchOpen])
-
-  function handleQueryChange(event: ChangeEvent<HTMLInputElement>) {
-    onQueryChange(event.target.value)
-  }
-
-  useEffect(() => {
-    if (!conversationMenu) {
-      return
-    }
-
-    function closeConversationMenu() {
-      setConversationMenu(null)
-    }
-
-    window.addEventListener('click', closeConversationMenu)
-    window.addEventListener('scroll', closeConversationMenu, true)
-    window.addEventListener('resize', closeConversationMenu)
-
-    return () => {
-      window.removeEventListener('click', closeConversationMenu)
-      window.removeEventListener('scroll', closeConversationMenu, true)
-      window.removeEventListener('resize', closeConversationMenu)
-    }
-  }, [conversationMenu])
-
-  useEffect(() => {
-    const keyword = query.trim()
-
-    if (keyword.length < 2) {
-      setGlobalResults(null)
-      setIsGlobalSearchOpen(false)
-      setGlobalSearchError('')
-      return
-    }
-
-    let isMounted = true
-    const timer = window.setTimeout(() => {
-      setIsSearchingGlobally(true)
-      setGlobalSearchError('')
-
-      globalSearch(keyword)
-        .then((results) => {
-          if (!isMounted) {
-            return
-          }
-
-          setGlobalResults(results)
-          setIsGlobalSearchOpen(true)
-        })
-        .catch((error) => {
-          if (!isMounted) {
-            return
-          }
-
-          setGlobalSearchError(error instanceof Error ? error.message : t('searchGlobalErr'))
-          setGlobalResults(null)
-          setIsGlobalSearchOpen(true)
-        })
-        .finally(() => {
-          if (isMounted) {
-            setIsSearchingGlobally(false)
-          }
-        })
-    }, 280)
-
-    return () => {
-      isMounted = false
-      window.clearTimeout(timer)
-    }
-  }, [query])
-
-  function closeCreateGroup() {
-    setIsCreateGroupClosing(true)
-    window.setTimeout(() => {
-      setIsCreateGroupOpen(false)
-      setIsCreateGroupClosing(false)
-    }, 140)
-  }
-
-  function openConversationFromSearch(conversationId: string) {
-    setIsGlobalSearchOpen(false)
-    onSelectConversation(conversationId)
-  }
-
-  function clearLongPressTimer() {
-    if (longPressTimerRef.current) {
-      window.clearTimeout(longPressTimerRef.current)
-      longPressTimerRef.current = null
-    }
-  }
-
-  function openConversationMenu(conversationId: string, x: number, y: number) {
-    const menuWidth = 216
-    const menuHeight = 228
-    const safeX = Math.min(Math.max(x, 12), window.innerWidth - menuWidth - 12)
-    const safeY = Math.min(Math.max(y, 12), window.innerHeight - menuHeight - 12)
-
-    setConversationMenu({ conversationId, x: safeX, y: safeY })
-  }
-
-  const filterBadgeCounts = useMemo(() => {
-    const source = allConversations || conversations
-    const unread = source.filter(
-      (c) => c.unread > 0 && c.messageRequestStatus !== 'pending' && !c.restricted,
-    ).length
-    const requests = source.filter(
-      (c) => c.messageRequestStatus === 'pending' || c.restricted,
-    ).length
-    return { unread, requests }
-  }, [allConversations, conversations])
-
-  function startConversationLongPress(conversationId: string, x: number, y: number) {
-    clearLongPressTimer()
-    longPressTimerRef.current = window.setTimeout(() => {
-      openConversationMenu(conversationId, x, y)
-    }, 520)
-  }
-
-  function handleDeleteConversation(conversationId: string) {
-    setConversationMenu(null)
-    onDeleteConversation(conversationId)
-  }
-
-
-  const directFriends = useMemo(
-    () =>
-      conversations.filter(
-        (conversation) => !conversation.type || conversation.type === 'direct',
-      ),
-    [conversations],
-  )
-  const stripConversations = useMemo(
-    () =>
-      activeFilter === 'all'
-        ? directFriends
-        : activeFilter === 'unread'
-          ? conversations.filter((conversation) => conversation.unread > 0)
-          : activeFilter === 'group'
-            ? conversations.filter((conversation) => conversation.type === 'group')
-            : conversations,
-    [activeFilter, directFriends, conversations],
-  )
-  function getResolvedConversationName(conversation: { type?: string; name: string }) {
-    if (conversation.type !== 'group' && conversation.name === 'Hội thoại') {
-      return t('unknownUser')
-    }
-    return conversation.name
-  }
-
-  function getLastNameWord(name: string) {
-    const words = name.trim().split(/\s+/).filter(Boolean)
-
-    return words.at(-1) || name
-  }
-
-  function getStripLabel(conversation: Conversation) {
-    if (activeFilter === 'unread' && conversation.unreadSenders?.length) {
-      return conversation.unreadSenders.length === 1
-        ? getLastNameWord(conversation.unreadSenders[0].fullName)
-        : t('nSenders', { count: conversation.unreadSenders.length })
-    }
-
-    const resolvedName = getResolvedConversationName(conversation)
-    if (resolvedName === t('unknownUser')) {
-      return t('anonymous')
-    }
-
-    return getLastNameWord(resolvedName)
-  }
-
-  function translateConversationPreviewText(message: string, systemActorName?: string | null) {
-    const text = message.trim()
-    const normalized = text.replace(/\s+/g, ' ')
-    const isEnglish = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en')
-    const parsedCall = parseCallSummaryText(normalized)
-
-    if (parsedCall) {
-      if (parsedCall.status === 'ended' && parsedCall.durationRaw) {
-        return t('inboxCallEndedDuration', {
-          duration: formatLocalizedCallDuration(parsedCall.durationRaw, isEnglish),
-        })
-      }
-      if (parsedCall.status === 'ongoing' && parsedCall.durationRaw) {
-        return t('inboxCallOngoingDuration', {
-          duration: formatLocalizedCallDuration(parsedCall.durationRaw, isEnglish),
-        })
-      }
-      if (parsedCall.status === 'missed') {
-        return /^Cuộc gọi nhỡ!?$/i.test(normalized) ? t('inboxMissedCall') : t('inboxCallNoAnswer')
-      }
-      if (parsedCall.status === 'canceled') {
-        return t('inboxCallCanceled')
-      }
-      if (parsedCall.status === 'declined') {
-        return t('inboxDeclined')
-      }
-    }
-
-    const knownPreviews: Record<string, string> = {
-      'Đã gửi một GIF!': t('inboxSentGif'),
-      'Đã gửi một ảnh!': t('inboxSentImage'),
-      'Đã gửi một tin nhắn thoại!': t('inboxSentVoice'),
-      'Đã gửi một video!': t('inboxSentVideo'),
-      'Đã gửi một tệp!': t('inboxSentFile'),
-      'Đã gửi một nhãn dán!': t('inboxSentSticker'),
-      'Đã tạo một bình chọn': t('inboxPollCreated'),
-      '[Tin nhắn được mã hóa đầu cuối]': t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' }),
-    }
-
-    if (knownPreviews[normalized]) {
-      return knownPreviews[normalized]
-    }
-
-    const translatedSystem = translateSystemMessageText(normalized, t, systemActorName)
-    return translatedSystem ?? message
-  }
-
-  function getConversationPreview(conversation: Conversation) {
-    const normalizedLastMessage = conversation.lastMessage.trim().replace(/\s+/g, ' ')
-    const systemActorName =
-      conversation.lastMessageType === 'system' || conversation.lastMessageType == null
-        ? conversation.lastMessageSenderName
-        : undefined
-    const translatedSystem = translateSystemMessageText(normalizedLastMessage, t, systemActorName)
-    if (translatedSystem && (conversation.lastMessageType === 'system' || conversation.lastMessageType == null)) {
-      return translatedSystem
-    }
-
-    const translatedLastMessage = translateConversationPreviewText(conversation.lastMessage)
-
-    if (!conversation.lastMessageByMe) {
-      return translatedLastMessage
-    }
-
-    return `${t('youSent')} ${translatedLastMessage}`
-  }
-
-  function renderStripAvatar(conversation: Conversation) {
-    const unreadSenders = conversation.unreadSenders ?? []
-
-    if ((activeFilter === 'unread' || conversation.type === 'group') && unreadSenders.length > 0) {
-      return (
-        <span className="friend-avatar-stack">
-          {unreadSenders.slice(0, 3).map((sender) => (
-            <AvatarFallback
-              className="friend-stack-avatar"
-              key={sender.id}
-              name={sender.fullName}
-              src={sender.avatarUrl}
-            />
-          ))}
-          {unreadSenders.length > 3 ? <span>+{unreadSenders.length - 3}</span> : null}
-        </span>
-      )
-    }
-
-    return (
-      <>
-        <AvatarFallback name={getResolvedConversationName(conversation)} src={conversation.avatar} />
-        <span className={`friend-presence-dot ${conversation.presence}`} />
-        <OnlineDurationBadge
-          compact
-          lastSeenAt={conversation.lastSeenAt}
-          onlineSince={conversation.onlineSince}
-          status={conversation.status}
-          presence={conversation.presence}
-        />
-      </>
-    )
-  }
+  const {
+    t,
+    isCreateGroupOpen,
+    setIsCreateGroupOpen,
+    isCreateGroupClosing,
+    setIsCreateGroupClosing,
+    closeCreateGroup,
+    globalResults,
+    isGlobalSearchOpen,
+    setIsGlobalSearchOpen,
+    isSearchingGlobally,
+    hasGlobalResults,
+    globalSearchError,
+    activeSearchIndex,
+    showStoryCreator,
+    setShowStoryCreator,
+    isStoryCreatorClosing,
+    handleCloseStoryCreator,
+    viewingStoryGroup,
+    setViewingStoryGroup,
+    isStoryViewerClosing,
+    handleCloseStoryViewer,
+    allStoryGroups,
+    setAllStoryGroups,
+    isMoreFiltersOpen,
+    setIsMoreFiltersOpen,
+    quickFiltersRef,
+    searchInputRef,
+    searchFieldRef,
+    globalSearchPanelRef,
+    conversationMenu,
+    setConversationMenu,
+    filterBadgeCounts,
+    stripConversations,
+    getStripLabel,
+    handleQueryChange,
+    handleSearchInputKeyDown,
+    openConversationFromSearch,
+    openMessageFromSearch,
+    openUserFromSearch,
+    openConversationMenu,
+    clearLongPressTimer,
+    startConversationLongPress,
+    handleDeleteConversation,
+  } = useInboxController({
+    activeFilter,
+    conversations,
+    allConversations,
+    query,
+    onStartDirectMessage,
+    onDeleteConversation,
+    onQueryChange,
+    onSelectConversation,
+    onSelectMessageFromSearch,
+    pushToast,
+  })
 
   return (
     <section className={`inbox-panel ${isCollapsed ? 'is-collapsed' : ''}`} aria-label={t('inboxLabel')}>
       <header className="panel-header">
         <div>
-          <span className="section-kicker" >
+          <span className="section-kicker">
             <MessageSquare size={14} />
             Inbox
           </span>
-          <h1 className="panel-title inbox-brand-title">
-            TDuyyMessage
-          </h1>
+          <h1 className="panel-title inbox-brand-title">TDuyyMessage</h1>
         </div>
         <div className="panel-header-actions">
           {onOpenQrScanner ? (
@@ -631,7 +193,7 @@ export function InboxPanel({
       </header>
 
       <label className="search-field" data-tour="inbox-search-filter" ref={searchFieldRef}>
-        <Search size={18} />
+        <Search size={17} />
         <input
           ref={searchInputRef}
           aria-controls="global-search-panel"
@@ -643,43 +205,31 @@ export function InboxPanel({
               setIsGlobalSearchOpen(true)
             }
           }}
-          onKeyDown={(e) => {
-            if (!isGlobalSearchOpen || flatGlobalSearchActions.length === 0) return
-            if (e.key === 'ArrowDown') {
-              e.preventDefault()
-              setActiveSearchIndex((prev) => {
-                let next = prev
-                for (let i = 0; i < flatGlobalSearchActions.length; i += 1) {
-                  next = (next + 1) % flatGlobalSearchActions.length
-                  if (!flatGlobalSearchActions[next]?.disabled) return next
-                }
-                return prev
-              })
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault()
-              setActiveSearchIndex((prev) => {
-                let next = prev <= 0 ? flatGlobalSearchActions.length - 1 : prev - 1
-                for (let i = 0; i < flatGlobalSearchActions.length; i += 1) {
-                  if (!flatGlobalSearchActions[next]?.disabled) return next
-                  next = next <= 0 ? flatGlobalSearchActions.length - 1 : next - 1
-                }
-                return prev
-              })
-            } else if (e.key === 'Enter' && activeSearchIndex >= 0) {
-              const targetItem = flatGlobalSearchActions[activeSearchIndex]
-              if (targetItem && !targetItem.disabled) {
-                e.preventDefault()
-                targetItem.run()
-              }
-            }
-          }}
+          onKeyDown={handleSearchInputKeyDown}
           placeholder={t('searchPlaceholder')}
           type="search"
           value={query}
         />
+        {query ? (
+          <button
+            aria-label={t('closeBtn')}
+            className="inbox-search-clear"
+            onClick={(e) => {
+              e.preventDefault()
+              onQueryChange('')
+              setIsGlobalSearchOpen(false)
+              searchInputRef.current?.focus()
+            }}
+            type="button"
+          >
+            <X size={13} />
+          </button>
+        ) : (
+          <kbd className="inbox-search-kbd" aria-hidden="true">Ctrl K</kbd>
+        )}
       </label>
 
-      <StoryFeed 
+      <StoryFeed
         onCreateClick={() => setShowStoryCreator(true)}
         onStoryClick={(group, allGroups) => {
           setViewingStoryGroup(group)
@@ -689,170 +239,30 @@ export function InboxPanel({
       />
 
       {isGlobalSearchOpen ? (
-        <section
-          aria-label={t('globalSearchTitle')}
-          aria-live="polite"
-          className="global-search-panel"
-          id="global-search-panel"
-          ref={globalSearchPanelRef}
-        >
-          <header>
-            <strong>{t('globalSearchHeader')}</strong>
-            <button
-              aria-label={t('closeBtn')}
-              onClick={() => setIsGlobalSearchOpen(false)}
-              title={t('closeBtn')}
-              type="button"
-            >
-              <X size={16} />
-            </button>
-          </header>
-
-          {isSearchingGlobally ? <div className="global-search-state">{t('searchingTxt')}</div> : null}
-          {globalSearchError ? (
-            <div className="global-search-state is-error">{globalSearchError}</div>
-          ) : null}
-          {!isSearchingGlobally && !globalSearchError && !hasGlobalResults ? (
-            <div className="global-search-state">
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                <SearchX size={24} strokeWidth={1.5} style={{ opacity: 0.5 }} />
-                <span>{t('noResults')}</span>
-              </div>
-            </div>
-          ) : null}
-
-          {globalResults?.conversations.length ? (
-            <div className="global-search-section">
-              <span>{t('tabConversations')}</span>
-              {globalResults.conversations.map((conversation, idx) => (
-                <button
-                  className={activeSearchIndex === idx ? 'is-kbd-active' : ''}
-                  key={conversation.id}
-                  onClick={() => openConversationFromSearch(conversation.id)}
-                  type="button"
-                >
-                  <AvatarFallback name={getResolvedConversationName(conversation)} src={conversation.avatar} />
-                  <span>
-                    <strong>
-                      <HighlightText query={query} text={getResolvedConversationName(conversation)} />
-                    </strong>
-                    <small>
-                      {conversation.lastMessage ? (
-                        <HighlightText query={query} text={translateConversationPreviewText(conversation.lastMessage)} />
-                      ) : (
-                        conversation.time
-                      )}
-                    </small>
-                  </span>
-                  <MessageSquare size={16} />
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          {globalResults?.messages.length ? (
-            <div className="global-search-section">
-              <span>{t('tabMessages')}</span>
-              {globalResults.messages.map((message, idx) => {
-                const flatIndex = (globalResults.conversations.length || 0) + idx
-                return (
-                  <button
-                    className={activeSearchIndex === flatIndex ? 'is-kbd-active' : ''}
-                    key={message.id}
-                    onClick={() => openMessageFromSearch(message.conversationId, message.id)}
-                    type="button"
-                  >
-                    <MessageSquare size={18} />
-                    <span>
-                      <strong>
-                        {message.text ? (
-                          <HighlightText query={query} text={message.text} />
-                        ) : (
-                          t('attachmentMsg')
-                        )}
-                      </strong>
-                      <small>
-                        {message.conversationName} - {message.senderName}
-                        {message.time ? ` - ${message.time}` : ''}
-                      </small>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
-
-          {globalResults?.users.length ? (
-            <div className="global-search-section">
-              <span>{t('tabUsers')}</span>
-              {globalResults.users.map((user, idx) => {
-                const flatIndex =
-                  (globalResults.conversations.length || 0) +
-                  (globalResults.messages.length || 0) +
-                  idx
-                const subtitle = user.handle ? `@${user.handle}` : user.email || ''
-                return (
-                  <button
-                    className={activeSearchIndex === flatIndex ? 'is-kbd-active' : ''}
-                    disabled={user.friendshipStatus === 'blocked'}
-                    key={user.id}
-                    onClick={() => {
-                      void openUserFromSearch(user)
-                    }}
-                    type="button"
-                  >
-                    <AvatarFallback name={user.fullName} src={user.avatarUrl} />
-                    <span>
-                      <strong>
-                        <HighlightText query={query} text={user.fullName} />
-                      </strong>
-                      {subtitle ? (
-                        <small>
-                          <HighlightText query={query} text={subtitle} />
-                        </small>
-                      ) : null}
-                    </span>
-                    <UserRound size={16} />
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
-
-          {!isSearchingGlobally && !globalSearchError ? (
-            <div className="global-search-e2ee-note">
-              {t('globalSearchE2eeHint', {
-                defaultValue: 'Tin nhắn mã hóa đầu cuối (E2EE) không được lập chỉ mục tìm kiếm trên máy chủ.',
-              })}
-            </div>
-          ) : null}
-        </section>
+        <InboxSearchDropdown
+          panelRef={globalSearchPanelRef}
+          query={query}
+          globalResults={globalResults}
+          isSearchingGlobally={isSearchingGlobally}
+          globalSearchError={globalSearchError}
+          hasGlobalResults={hasGlobalResults}
+          activeSearchIndex={activeSearchIndex}
+          onClose={() => setIsGlobalSearchOpen(false)}
+          onOpenConversation={openConversationFromSearch}
+          onOpenMessage={openMessageFromSearch}
+          onOpenUser={openUserFromSearch}
+        />
       ) : null}
 
       {stripConversations.length > 0 ? (
-        <div className="friend-status-strip" aria-label={t('friendStatusLabel')}>
-          {stripConversations.map((conversation) => (
-            <button
-              className={
-                conversation.id === activeConversation?.id
-                  ? `friend-status-card is-active${conversation.unread ? ' is-unread' : ''}`
-                  : `friend-status-card${conversation.unread ? ' is-unread' : ''}`
-              }
-              key={conversation.id}
-              onClick={() =>
-                activeFilter === 'archived'
-                  ? onRestoreConversation(conversation.id)
-                  : onSelectConversation(conversation.id)
-              }
-              type="button"
-            >
-              <span className="friend-avatar-frame">
-                {renderStripAvatar(conversation)}
-              </span>
-              <span>{getStripLabel(conversation)}</span>
-            </button>
-          ))}
-        </div>
+        <FriendStatusStrip
+          stripConversations={stripConversations}
+          activeConversationId={activeConversation?.id}
+          activeFilter={activeFilter}
+          getStripLabel={getStripLabel}
+          onSelectConversation={onSelectConversation}
+          onRestoreConversation={onRestoreConversation}
+        />
       ) : null}
 
       <div className="quick-filters-wrap" ref={quickFiltersRef}>
@@ -990,107 +400,17 @@ export function InboxPanel({
             data={conversations}
             computeItemKey={(_index, conversation) => conversation.id}
             itemContent={(_index, conversation) => (
-              <div style={{ paddingBottom: '10px' }}>
-                <button
-                  className={
-                    conversation.id === activeConversation?.id
-                      ? `conversation-row is-active${conversation.unread ? ' is-unread' : ''}`
-                      : `conversation-row${conversation.unread ? ' is-unread' : ''}`
-                  }
-                  key={conversation.id}
-                  onContextMenu={(event) => {
-                    event.preventDefault()
-                    openConversationMenu(conversation.id, event.clientX, event.clientY)
-                  }}
-                  onClick={() =>
-                    activeFilter === 'archived'
-                      ? onRestoreConversation(conversation.id)
-                      : onSelectConversation(conversation.id)
-                  }
-                  onMouseDown={(event) => {
-                    if (event.button !== 0) {
-                      return
-                    }
-
-                    startConversationLongPress(conversation.id, event.clientX, event.clientY)
-                  }}
-                  onMouseLeave={clearLongPressTimer}
-                  onMouseUp={clearLongPressTimer}
-                  onTouchCancel={clearLongPressTimer}
-                  onTouchEnd={clearLongPressTimer}
-                  onTouchStart={(event) => {
-                    const touch = event.touches[0]
-
-                    if (touch) {
-                      startConversationLongPress(conversation.id, touch.clientX, touch.clientY)
-                    }
-                  }}
-                  style={{ '--conversation-accent': conversation.themeColor || conversation.accent } as CSSProperties}
-                  type="button"
-                >
-                  <span className="avatar-wrap">
-                    <AvatarFallback name={getResolvedConversationName(conversation)} src={conversation.avatar} />
-                    <span className={`presence-dot ${conversation.presence}`} />
-                    <OnlineDurationBadge
-                      compact
-                      lastSeenAt={conversation.lastSeenAt}
-                      onlineSince={conversation.onlineSince}
-                      status={conversation.status}
-                      presence={conversation.presence}
-                    />
-                  </span>
-                  <span className="conversation-copy">
-                    <span className="conversation-topline">
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: '1 1 auto', fontSize: 'inherit', color: 'inherit' }}>
-                        {conversation.type === 'secret' ? (
-                          <Lock
-                            size={13}
-                            aria-label={t('secretChatBadge', { defaultValue: 'Hội thoại bí mật' })}
-                            className="conversation-secret-icon"
-                            style={{ flexShrink: 0 }}
-                          />
-                        ) : null}
-                        <strong>{getResolvedConversationName(conversation)}</strong>
-                        {conversation.muted ? <BellOff size={14} aria-label={t('mutedAria')} className="conversation-muted-icon" style={{ flexShrink: 0 }} /> : null}
-                      </span>
-                    </span>
-                    <span className="conversation-preview">{getConversationPreview(conversation)}</span>
-                  </span>
-                  <span className="conversation-meta">
-                    {activeFilter !== 'archived' ? (
-                      <span className="conversation-time">
-                        {formatConversationLastTime(
-                          conversation,
-                          (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN',
-                        )}
-                      </span>
-                    ) : null}
-                    {activeFilter === 'archived' ? (
-                      <span className="restore-chip">
-                        <ArchiveRestore size={14} />
-                        <span>{t('restoreBtn')}</span>
-                      </span>
-                    ) : null}
-                    {conversation.pinned ? <Pin size={14} aria-label={t('pinnedAria')} /> : null}
-                    {conversation.unread > 0 && activeFilter !== 'archived' ? (
-                      <span className="conversation-unread-badge">
-                        {conversation.unread > 99 ? '99+' : conversation.unread}
-                      </span>
-                    ) : null}
-                    {conversation.lastMessageByMe && conversation.lastMessageType !== 'system' ? (
-                      messagesByConversation?.[conversation.id]?.at(-1)?.state === 'seen' ? (
-                        <AvatarFallback
-                          className="conversation-seen-avatar"
-                          name={getResolvedConversationName(conversation)}
-                          src={conversation.avatar}
-                        />
-                      ) : (
-                        <Check size={14} className="conversation-sent-icon" />
-                      )
-                    ) : null}
-                  </span>
-                </button>
-              </div>
+              <ConversationRow
+                conversation={conversation}
+                isActive={conversation.id === activeConversation?.id}
+                activeFilter={activeFilter}
+                messagesByConversation={messagesByConversation}
+                onSelect={onSelectConversation}
+                onRestore={onRestoreConversation}
+                onOpenMenu={openConversationMenu}
+                onStartLongPress={startConversationLongPress}
+                onClearLongPress={clearLongPressTimer}
+              />
             )}
           />
         ) : (
@@ -1103,92 +423,20 @@ export function InboxPanel({
         )}
       </div>
 
-      {conversationMenu ? (() => {
-        const targetConversation = conversations.find(c => c.id === conversationMenu.conversationId)
-        return (
-          <div
-            className="conversation-context-menu"
-            onClick={(event) => event.stopPropagation()}
-            style={{ left: conversationMenu.x, top: conversationMenu.y }}
-          >
-            {activeFilter !== 'archived' ? (
-              <>
-                <button
-                  onClick={() => {
-                    if (targetConversation) {
-                      onTogglePinConversation(targetConversation.id, !targetConversation.pinned)
-                      setConversationMenu(null)
-                    }
-                  }}
-                  type="button"
-                >
-                  <Pin size={16} />
-                  <span>{targetConversation?.pinned ? t('unpinBtn') : t('pinBtn')}</span>
-                </button>
-                {onToggleMuteConversation && targetConversation ? (
-                  <button
-                    onClick={() => {
-                      onToggleMuteConversation(targetConversation.id)
-                      setConversationMenu(null)
-                    }}
-                    type="button"
-                  >
-                    {targetConversation.muted ? <Bell size={16} /> : <BellOff size={16} />}
-                    <span>{targetConversation.muted ? t('unmuteBtn') : t('muteBtn')}</span>
-                  </button>
-                ) : null}
-                {onToggleMarkUnread && targetConversation ? (
-                  <button
-                    onClick={() => {
-                      onToggleMarkUnread(targetConversation.id)
-                      setConversationMenu(null)
-                    }}
-                    type="button"
-                  >
-                    {targetConversation.unread > 0 ? <MailOpen size={16} /> : <Mail size={16} />}
-                    <span>
-                      {targetConversation.unread > 0
-                        ? t('markAsReadBtn', { defaultValue: 'Đánh dấu đã đọc' })
-                        : t('markAsUnreadBtn', { defaultValue: 'Đánh dấu chưa đọc' })}
-                    </span>
-                  </button>
-                ) : null}
-                {onArchiveConversation && targetConversation ? (
-                  <button
-                    onClick={() => {
-                      onArchiveConversation(targetConversation.id)
-                      setConversationMenu(null)
-                    }}
-                    type="button"
-                  >
-                    <Archive size={16} />
-                    <span>{t('archiveBtn')}</span>
-                  </button>
-                ) : null}
-              </>
-            ) : (
-              <button
-                onClick={() => {
-                  onRestoreConversation(conversationMenu.conversationId)
-                  setConversationMenu(null)
-                }}
-                type="button"
-              >
-                <ArchiveRestore size={16} />
-                <span>{t('restoreBtn')}</span>
-              </button>
-            )}
-            <button
-              className="is-danger"
-              onClick={() => handleDeleteConversation(conversationMenu.conversationId)}
-              type="button"
-            >
-              <Trash2 size={16} />
-              <span>{t('deleteBtn')}</span>
-            </button>
-          </div>
-        )
-      })() : null}
+      {conversationMenu ? (
+        <ConversationContextMenu
+          conversationMenu={conversationMenu}
+          targetConversation={conversations.find((c) => c.id === conversationMenu.conversationId)}
+          activeFilter={activeFilter}
+          onCloseMenu={() => setConversationMenu(null)}
+          onTogglePinConversation={onTogglePinConversation}
+          onToggleMuteConversation={onToggleMuteConversation}
+          onToggleMarkUnread={onToggleMarkUnread}
+          onArchiveConversation={onArchiveConversation}
+          onRestoreConversation={onRestoreConversation}
+          onDeleteConversation={handleDeleteConversation}
+        />
+      ) : null}
 
       <CreateGroupModal
         friends={friends}
@@ -1203,17 +451,18 @@ export function InboxPanel({
       />
 
       {onResizeStart && !isCompact && (
-        <div 
-          className="inbox-resizer" 
+        <div
+          className="inbox-resizer"
           onMouseDown={onResizeStart}
         />
       )}
       {showStoryCreator && (
         <Suspense fallback={null}>
-          <StoryCreatorModal 
+          <StoryCreatorModal
             onClose={handleCloseStoryCreator}
             onSuccess={handleCloseStoryCreator}
-            pushToast={pushToast || (() => {}) } isClosing={isStoryCreatorClosing}
+            pushToast={pushToast || (() => {})}
+            isClosing={isStoryCreatorClosing}
           />
         </Suspense>
       )}
@@ -1227,11 +476,13 @@ export function InboxPanel({
             isClosing={isStoryViewerClosing}
             pushToast={pushToast}
             onStoryDeleted={(deletedStoryId) => {
-              setAllStoryGroups(prev =>
-                prev.map(g => ({
-                  ...g,
-                  items: g.items.filter(it => it.id !== deletedStoryId),
-                })).filter(g => g.items.length > 0)
+              setAllStoryGroups((prev) =>
+                prev
+                  .map((g) => ({
+                    ...g,
+                    items: g.items.filter((it) => it.id !== deletedStoryId),
+                  }))
+                  .filter((g) => g.items.length > 0),
               )
             }}
           />
