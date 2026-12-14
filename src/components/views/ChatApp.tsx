@@ -22,7 +22,7 @@ const ProfilePage = lazy(() => import('./ProfilePage').then(m => ({ default: m.P
 const SettingsPage = lazy(() => import('./SettingsPage').then(m => ({ default: m.SettingsPage })))
 const VaultPanel = lazy(() => import('../vault/VaultPanel').then(m => ({ default: m.VaultPanel })))
 
-import { useAutoTour } from '../../hooks/tutorial/useAutoTour'
+import { useAutoTour } from '../../features/tutorial'
 
 import type { SavedAccount } from '../../services/storage/authStorage'
 

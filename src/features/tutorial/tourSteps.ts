@@ -1,4 +1,4 @@
-import type { TourKey } from '../../stores/tutorialStore'
+import type { TourKey } from './tutorialStore'
 export type { TourKey }
 
 export type TourStepDef = {

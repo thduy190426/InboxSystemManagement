@@ -1,0 +1,155 @@
+import { Check, Heart, PhoneMissed, Sparkles, Trash2, UserCheck, X } from 'lucide-react'
+import type { TFunction } from 'i18next'
+import type { AppNotification, ContactUser } from '../../types'
+import { AvatarFallback } from '../ui/AvatarFallback'
+import { SwipeableNotificationRow } from './SwipeableNotificationRow'
+import {
+  formatNotificationDisplay,
+  formatNotificationTimestamp,
+} from '../../utils/notificationFormatters'
+
+type NotificationRowItemProps = {
+  notification: AppNotification
+  language: string
+  matchingFriendReq: ContactUser | null
+  busyRequestId: string | null
+  deletingId: string | null
+  canInlineFriendAction: boolean
+  hasDeleteHandler: boolean
+  onNotificationClick: (notification: AppNotification) => void
+  onInlineFriendAction: (
+    action: 'accept' | 'decline',
+    contactId: string | null | undefined,
+    itemKey: string,
+  ) => Promise<void>
+  onMarkSingleAsRead?: (notificationId: string) => Promise<void> | void
+  onDeleteItem: (notificationId: string) => Promise<void>
+  t: TFunction<'notifications'>
+}
+
+export function NotificationRowItem({
+  notification,
+  language,
+  matchingFriendReq,
+  busyRequestId,
+  deletingId,
+  canInlineFriendAction,
+  hasDeleteHandler,
+  onNotificationClick,
+  onInlineFriendAction,
+  onMarkSingleAsRead,
+  onDeleteItem,
+  t,
+}: NotificationRowItemProps) {
+  const display = formatNotificationDisplay(notification, t)
+  const timeText = formatNotificationTimestamp(notification.createdAt, notification.time, language)
+  const isBusyReq = busyRequestId === notification.id
+
+  return (
+    <SwipeableNotificationRow
+      deleteLabel={t('deleteShort', { defaultValue: 'Xóa' })}
+      disabled={deletingId === notification.id || !hasDeleteHandler}
+      onDelete={hasDeleteHandler ? () => onDeleteItem(notification.id) : undefined}
+    >
+      <div className={`np-row np-row--wrap${!notification.readAt ? ' np-row--unread' : ''}`}>
+        <button
+          className="np-row-main-btn"
+          onClick={() => onNotificationClick(notification)}
+          type="button"
+        >
+          <div className="np-row-avatar">
+            <AvatarFallback
+              name={display.actorName}
+              src={notification.actor?.avatarUrl || notification.conversationAvatar}
+            />
+            {!notification.readAt && <span className="np-unread-dot" />}
+          </div>
+          <div className="np-row-content">
+            <strong>{display.title}</strong>
+            <span>{display.body}</span>
+            <small>
+              {display.category}
+              {timeText ? ` · ${timeText}` : ''}
+            </small>
+          </div>
+        </button>
+
+        <div className="np-row-actions">
+          {canInlineFriendAction && (
+            <div className="np-inline-req-actions">
+              <button
+                aria-label={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
+                className="np-inline-req-btn np-inline-req-btn--accept"
+                disabled={isBusyReq}
+                onClick={() =>
+                  void onInlineFriendAction('accept', matchingFriendReq?.contactId, notification.id)
+                }
+                title={t('acceptReqBtn', { defaultValue: 'Chấp nhận' })}
+                type="button"
+              >
+                <UserCheck size={17} />
+              </button>
+              <button
+                aria-label={t('declineReqBtn', { defaultValue: 'Từ chối' })}
+                className="np-inline-req-btn np-inline-req-btn--decline"
+                disabled={isBusyReq}
+                onClick={() =>
+                  void onInlineFriendAction('decline', matchingFriendReq?.contactId, notification.id)
+                }
+                title={t('declineReqBtn', { defaultValue: 'Từ chối' })}
+                type="button"
+              >
+                <X size={17} />
+              </button>
+            </div>
+          )}
+
+          {notification.type === 'call' && (
+            <span className="np-call-badge" title={t('missedCallNotifBadge', { defaultValue: 'Cuộc gọi nhỡ' })}>
+              <PhoneMissed size={16} />
+            </span>
+          )}
+          {(notification.type === 'reaction' || notification.type === 'story_reaction') && (
+            <span className="np-call-badge" aria-hidden="true">
+              <Heart size={16} />
+            </span>
+          )}
+          {notification.type === 'story_reply' && (
+            <span className="np-call-badge" aria-hidden="true">
+              <Sparkles size={16} />
+            </span>
+          )}
+
+          {!notification.readAt && onMarkSingleAsRead && (
+            <button
+              aria-label={t('markAsRead')}
+              className="np-row-action-btn np-row-read-btn"
+              onClick={() => void onMarkSingleAsRead(notification.id)}
+              title={t('markAsRead')}
+              type="button"
+            >
+              <Check size={17} />
+            </button>
+          )}
+
+          {!notification.readAt && (
+            <span className="np-badge" title={t('tabUnread')}>
+              1
+            </span>
+          )}
+
+          <button
+            className="np-row-action-btn np-row-delete-btn"
+            disabled={deletingId === notification.id}
+            onClick={() => void onDeleteItem(notification.id)}
+            title={t('deleteNotification')}
+            type="button"
+            aria-label={t('deleteNotification')}
+          >
+            <Trash2 size={17} className={deletingId === notification.id ? 'np-spin' : ''} />
+          </button>
+        </div>
+      </div>
+    </SwipeableNotificationRow>
+  )
+}

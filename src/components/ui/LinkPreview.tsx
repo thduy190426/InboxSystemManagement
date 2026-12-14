@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Globe, Image as ImageIcon, Video, FileText } from 'lucide-react'
 import { fetchLinkPreview } from '../../services/api/linkApi'
-import { useTutorialStore } from '../../stores/tutorialStore'
+import { useTutorialStore } from '../../features/tutorial'
 
 export interface LinkPreviewProps {
   url: string

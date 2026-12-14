@@ -1,13 +1,11 @@
 import type { AdminUserRole, AdminUserStatus, MessageReportStatus } from '../../../services/api/adminApi';
+export { getErrorMessage } from '../../../utils/errorMessage';
 
 export const USER_ROLES: Array<AdminUserRole | 'all'> = ['all', 'user', 'agent', 'admin', 'owner'];
 export const USER_STATUSES: Array<AdminUserStatus | 'all'> = ['all', 'active', 'inactive', 'suspended'];
 export const USER_GENDERS = ['all', 'male', 'female', 'other', 'prefer_not_to_say', 'unknown'] as const;
 export type UserGenderFilter = typeof USER_GENDERS[number];
 
-export function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback
-}
 
 export function formatNumber(value: number) {
   return new Intl.NumberFormat('vi-VN').format(value)

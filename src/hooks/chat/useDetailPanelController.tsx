@@ -534,7 +534,13 @@ export function useDetailPanelController(props: DetailPanelProps) {
   }
 
   function getConversationRoleLabel(role: string | null | undefined) {
-    const normalizedRole = String(role || '').trim().toLocaleLowerCase('vi-VN')
+    const rawRole = String(role || '').trim()
+    const normalizedRole = rawRole.toLocaleLowerCase('vi-VN')
+
+    const memberCountMatch = normalizedRole.match(/^(\d+)\s+(?:thành viên|members?)$/i)
+    if (memberCountMatch) {
+      return t('membersCount', { count: Number(memberCountMatch[1]) })
+    }
 
     if (['owner', 'chủ sở hữu', 'người sáng lập'].includes(normalizedRole)) {
       return t('roleOwner')
@@ -552,7 +558,7 @@ export function useDetailPanelController(props: DetailPanelProps) {
       return t('roleMember')
     }
 
-    return role || t('roleMember')
+    return rawRole || t('roleMember')
   }
 
   return {

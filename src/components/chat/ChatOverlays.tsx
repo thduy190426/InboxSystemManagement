@@ -1,0 +1,183 @@
+import { lazy, Suspense, type ReactNode } from 'react'
+import { X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import type { Conversation, Message, MessageAttachment, MessagePoll } from '../../types'
+import { AvatarFallback } from '../ui/AvatarFallback'
+import type { ConfirmDialogState } from '../ui/ConfirmDialog'
+
+const CreatePollModal = lazy(() => import('../panels/CreatePollModal').then((m) => ({ default: m.CreatePollModal })))
+const GalleryViewer = lazy(() => import('../panels/GalleryViewer').then((m) => ({ default: m.GalleryViewer })))
+const ForwardMessageModal = lazy(() => import('../panels/ForwardMessageModal').then((m) => ({ default: m.ForwardMessageModal })))
+const PinnedMessagesDrawer = lazy(() => import('../panels/PinnedMessagesDrawer').then((m) => ({ default: m.PinnedMessagesDrawer })))
+const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })))
+
+export type ChatOverlaysProps = {
+  forwardingMessage: Message | null
+  isForwardDialogClosing: boolean
+  closeForwardDialog: () => void
+  getReplyText: (message: Message) => string
+  getReplyAuthorLabel: (message: Message) => string
+  forwardQuery: string
+  setForwardQuery: (query: string) => void
+  forwardTargets: Conversation[]
+  handleForward: (targetConversationId: string) => Promise<void>
+  galleryImage: MessageAttachment | null
+  allConversationImages: MessageAttachment[]
+  setGalleryImage: (image: MessageAttachment | null) => void
+  renderDownloadLink: (attachment: MessageAttachment) => ReactNode
+  isPinnedModalOpen: boolean
+  setIsPinnedModalOpen: (open: boolean) => void
+  pinnedMessages: Message[]
+  pinnedSearchQuery: string
+  setPinnedSearchQuery: (query: string) => void
+  handleTogglePin: (messageId: string) => Promise<void>
+  onJumpToMessage: (messageId: string) => Promise<void> | void
+  confirmDialog: ConfirmDialogState | null
+  isConfirming: boolean
+  setConfirmDialog: (dialog: ConfirmDialogState | null) => void
+  handleConfirmDialog: () => void
+  isPollModalOpen: boolean
+  setIsPollModalOpen: (open: boolean) => void
+  onSendPoll?: (poll: Omit<MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) => Promise<void> | void
+  reactionDetailsMessage: Message | null
+  setReactionDetailsMessage: (message: Message | null) => void
+}
+
+export function ChatOverlays({
+  forwardingMessage,
+  isForwardDialogClosing,
+  closeForwardDialog,
+  getReplyText,
+  getReplyAuthorLabel,
+  forwardQuery,
+  setForwardQuery,
+  forwardTargets,
+  handleForward,
+  galleryImage,
+  allConversationImages,
+  setGalleryImage,
+  renderDownloadLink,
+  isPinnedModalOpen,
+  setIsPinnedModalOpen,
+  pinnedMessages,
+  pinnedSearchQuery,
+  setPinnedSearchQuery,
+  handleTogglePin,
+  onJumpToMessage,
+  confirmDialog,
+  isConfirming,
+  setConfirmDialog,
+  handleConfirmDialog,
+  isPollModalOpen,
+  setIsPollModalOpen,
+  onSendPoll,
+  reactionDetailsMessage,
+  setReactionDetailsMessage,
+}: ChatOverlaysProps) {
+  const { t } = useTranslation('panels')
+
+  return (
+    <>
+      {forwardingMessage && (
+        <Suspense fallback={null}>
+          <ForwardMessageModal
+            forwardingMessage={forwardingMessage}
+            isForwardDialogClosing={isForwardDialogClosing}
+            closeForwardDialog={closeForwardDialog}
+            getReplyText={getReplyText}
+            forwardQuery={forwardQuery}
+            setForwardQuery={setForwardQuery}
+            forwardTargets={forwardTargets}
+            handleForward={handleForward}
+          />
+        </Suspense>
+      )}
+      {galleryImage && (
+        <Suspense fallback={null}>
+          <GalleryViewer
+            galleryImage={galleryImage}
+            images={allConversationImages}
+            setGalleryImage={setGalleryImage}
+            renderDownloadLink={renderDownloadLink}
+          />
+        </Suspense>
+      )}
+      {isPinnedModalOpen && (
+        <Suspense fallback={null}>
+          <PinnedMessagesDrawer
+            isPinnedModalOpen={isPinnedModalOpen}
+            setIsPinnedModalOpen={setIsPinnedModalOpen}
+            pinnedMessages={pinnedMessages}
+            pinnedSearchQuery={pinnedSearchQuery}
+            setPinnedSearchQuery={setPinnedSearchQuery}
+            getReplyText={getReplyText}
+            getReplyAuthorLabel={getReplyAuthorLabel}
+            handleTogglePin={handleTogglePin}
+            onJumpToMessage={onJumpToMessage}
+          />
+        </Suspense>
+      )}
+      {confirmDialog && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            dialog={confirmDialog}
+            isWorking={isConfirming}
+            onCancel={() => setConfirmDialog(null)}
+            onConfirm={handleConfirmDialog}
+          />
+        </Suspense>
+      )}
+      {isPollModalOpen && (
+        <Suspense fallback={null}>
+          <CreatePollModal
+            onClose={() => setIsPollModalOpen(false)}
+            onSubmit={(pollData) => {
+              setIsPollModalOpen(false)
+              if (onSendPoll) {
+                void onSendPoll(pollData)
+              }
+            }}
+          />
+        </Suspense>
+      )}
+      {reactionDetailsMessage && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setReactionDetailsMessage(null)}
+          style={{ zIndex: 120 }}
+        >
+          <div
+            className="reaction-details-modal"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="reaction-details-header">
+              <strong>{t('reactionsModalTitle', { defaultValue: 'Cảm xúc tin nhắn' })}</strong>
+              <button type="button" className="icon-button" onClick={() => setReactionDetailsMessage(null)}>
+                <X size={18} />
+              </button>
+            </header>
+            <div className="reaction-details-list">
+              {(reactionDetailsMessage.reactions || []).map((reaction) => (
+                <div key={reaction.emoji} className="reaction-details-group">
+                  <div className="reaction-details-emoji-row">
+                    <span>{reaction.emoji}</span>
+                    <strong>{reaction.count}</strong>
+                  </div>
+                  {(reaction.reactors || []).map((reactor) => (
+                    <div key={`${reaction.emoji}-${reactor.id}`} className="reaction-details-user">
+                      <AvatarFallback name={reactor.fullName} src={reactor.avatarUrl} />
+                      <span>{reactor.fullName}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

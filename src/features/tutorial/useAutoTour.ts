@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
-import type { TourKey } from '../../stores/tutorialStore'
-import { useTutorialStore } from '../../stores/tutorialStore'
-import { startTour } from '../../services/tutorial/tourService'
+import type { TourKey } from './tutorialStore'
+import { useTutorialStore } from './tutorialStore'
+import { startTour } from './tourService'
 
 function isVisibleElement(el: Element | null): boolean {
   if (!(el instanceof HTMLElement)) return false

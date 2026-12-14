@@ -1,9 +1,9 @@
 import type { Driver, DriveStep } from 'driver.js'
-import type { TourKey, TourStepDef } from '../../features/tutorial/tourSteps'
-import { TOUR_DEFINITIONS } from '../../features/tutorial/tourSteps'
+import type { TourKey, TourStepDef } from './tourSteps'
+import { TOUR_DEFINITIONS } from './tourSteps'
 import type { AppView } from '../../types'
-import { useTutorialStore } from '../../stores/tutorialStore'
-import { readAppRouteFromLocation, toAppPath } from '../core/appRoutes'
+import { useTutorialStore } from './tutorialStore'
+import { readAppRouteFromLocation, toAppPath } from '../../services/core/appRoutes'
 import i18n from '../../i18n'
 
 let activeDriverInstance: Driver | null = null

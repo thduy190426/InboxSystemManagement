@@ -1,0 +1,1657 @@
+/* ==========================================================================
+   Messenger-Grade Chat, Inbox, Media, Reactions & Group Controls (Phases 2-4)
+   ========================================================================== */
+
+:is(html.has-custom-theme, .app-shell.has-custom-theme) {
+  --primary: var(--chat-theme-color);
+  --primary-strong: color-mix(in srgb, var(--chat-theme-color) 85%, #ffffff);
+  --primary-soft: color-mix(in srgb, var(--chat-theme-color) 16%, transparent);
+  --accent-color: var(--chat-theme-color);
+  --color-primary: var(--chat-theme-color);
+  --sp-accent: var(--chat-theme-color);
+  --sp-accent-soft: color-mix(in srgb, var(--chat-theme-color) 16%, transparent);
+  --sp-accent-hover: color-mix(in srgb, var(--chat-theme-color) 85%, #000000);
+  --sp-accent-ring: color-mix(in srgb, var(--chat-theme-color) 24%, transparent);
+  --sp-accent-border: color-mix(in srgb, var(--chat-theme-color) 35%, transparent);
+  --surface-strong: color-mix(in srgb, var(--chat-theme-color) 16%, transparent);
+}
+
+html:not(.dark):is(html.has-custom-theme, .app-shell.has-custom-theme) {
+  --primary-strong: color-mix(in srgb, var(--chat-theme-color) 82%, #000000);
+}
+
+.app-shell.has-custom-theme .nav-rail .nav-button.is-active,
+html:not(.dark) .app-shell.has-custom-theme .nav-rail .nav-button.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color) 18%, transparent) !important;
+  color: var(--primary-strong) !important;
+  box-shadow: inset 3px 0 0 var(--chat-theme-color) !important;
+}
+
+.app-shell.has-custom-theme .nav-rail:not(.is-open) .nav-button.is-active {
+  box-shadow: none !important;
+}
+
+.app-shell.has-custom-theme .nav-rail .nav-button.is-active::before {
+  background: var(--chat-theme-color) !important;
+}
+
+.app-shell.has-custom-theme .nav-rail .nav-button.is-active svg {
+  color: var(--primary-strong) !important;
+}
+
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .brand-mark,
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .profile-avatar-button {
+  background: linear-gradient(
+    135deg,
+    var(--chat-theme-color, #14b8a6),
+    color-mix(in srgb, var(--chat-theme-color, #2563eb) 68%, #0f172a)
+  ) !important;
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--chat-theme-color, #14b8a6) 28%, transparent) !important;
+}
+
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .profile-avatar-button:hover {
+  box-shadow: 0 14px 30px color-mix(in srgb, var(--chat-theme-color, #14b8a6) 36%, transparent) !important;
+}
+
+html.dark .app-shell.has-custom-theme .inbox-panel .section-kicker,
+html.dark .app-shell.has-custom-theme .inbox-panel .section-kicker svg,
+.app-shell.has-custom-theme .inbox-panel .section-kicker,
+.app-shell.has-custom-theme .inbox-panel .section-kicker svg {
+  color: var(--primary-strong) !important;
+}
+
+html.dark .app-shell.has-custom-theme .inbox-panel .panel-header-actions .icon-button:hover {
+  background: color-mix(in srgb, var(--chat-theme-color) 22%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color) 48%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+html.dark .app-shell.has-custom-theme .inbox-panel .search-field:focus-within,
+.app-shell.has-custom-theme .inbox-panel .search-field:focus-within,
+.app-shell.has-custom-theme .chat-panel .search-field:focus-within {
+  border-color: var(--chat-theme-color) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color) 20%, transparent) !important;
+}
+
+.chat-panel {
+  position: relative;
+}
+
+.chat-panel.has-custom-theme:not(.has-custom-bg) .message-list {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--chat-theme-color, var(--primary)) 10%, transparent) 0%,
+    transparent 38%,
+    color-mix(in srgb, var(--chat-theme-color, var(--primary)) 7%, transparent) 100%
+  );
+}
+
+html.dark .chat-panel.has-custom-theme .message-row.outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji),
+.chat-panel.has-custom-theme .message-row.outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
+  background: linear-gradient(
+    135deg,
+    var(--chat-theme-color, var(--primary)),
+    color-mix(in srgb, var(--chat-theme-color, var(--primary)) 82%, #000000)
+  ) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 65%, #ffffff) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 34%, transparent) !important;
+}
+
+.chat-panel.has-custom-theme .message-row.outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji) p {
+  color: #ffffff !important;
+}
+
+.chat-panel.has-custom-theme .message-row.outgoing .reply-quote-box {
+  border-left-color: rgba(255, 255, 255, 0.72);
+}
+
+.chat-panel.has-custom-theme .send-button:not(:disabled),
+.chat-panel.has-custom-theme .scroll-unread-badge {
+  background: var(--chat-theme-color, var(--primary)) !important;
+}
+
+html.dark .chat-panel.has-custom-theme .message-sender-name,
+html:not(.dark) .chat-panel.has-custom-theme .message-sender-name,
+.chat-panel.has-custom-theme .message-sender-name {
+  color: var(--primary-strong, var(--chat-theme-color)) !important;
+}
+
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .chat-header .avatar-fallback,
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .inbox-row.is-active .avatar-fallback,
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .profile-avatar-shell .avatar-fallback,
+.chat-panel.has-custom-theme .message-avatar.avatar-fallback {
+  background: linear-gradient(
+    135deg,
+    var(--chat-theme-color, #14b8a6),
+    color-mix(in srgb, var(--chat-theme-color, #2563eb) 68%, #0f172a)
+  ) !important;
+}
+
+.chat-panel.has-custom-theme .send-button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 86%, #000000) !important;
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 34%, transparent) !important;
+}
+
+.chat-panel.has-custom-theme .composer-input:focus-within {
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 20%, transparent) !important;
+}
+
+.chat-panel.has-custom-theme .composer-reply-preview {
+  border-left-color: var(--chat-theme-color, var(--primary));
+}
+
+html.dark .chat-panel.has-custom-theme .chat-header .icon-button.is-active,
+html.dark .chat-panel.has-custom-theme .header-actions button.is-active,
+.chat-panel.has-custom-theme .chat-header .icon-button.is-active,
+.chat-panel.has-custom-theme .header-actions button.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 22%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 55%, transparent) !important;
+  color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 82%, #ffffff) !important;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 32%, transparent) !important;
+}
+
+html.dark .chat-panel.has-custom-theme .chat-header .icon-button.is-active svg,
+html.dark .chat-panel.has-custom-theme .header-actions button.is-active svg,
+.chat-panel.has-custom-theme .chat-header .icon-button.is-active svg,
+.chat-panel.has-custom-theme .header-actions button.is-active svg {
+  color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 82%, #ffffff) !important;
+}
+
+html.dark .chat-panel.has-custom-theme .system-message.is-tone-accent .system-message-icon,
+.chat-panel.has-custom-theme .system-message.is-tone-accent .system-message-icon {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent);
+  color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 84%, #ffffff);
+}
+
+html:not(.dark) .chat-panel.has-custom-theme .system-message.is-tone-accent .system-message-icon {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 14%, transparent);
+  color: var(--chat-theme-color, var(--primary));
+}
+
+html.dark .chat-panel.has-custom-theme:not(.has-custom-bg) .system-message.is-tone-accent {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 26%, rgba(148, 163, 184, 0.16)) !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-theme:not(.has-custom-bg) .system-message.is-tone-accent {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 24%, rgba(203, 213, 225, 0.72)) !important;
+}
+
+.chat-panel.has-custom-theme .system-message-count {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 15%, transparent);
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 28%, transparent);
+}
+
+html.dark .app-shell.has-custom-theme .inbox-panel .conversation-row.is-active,
+html:not(.dark) .app-shell.has-custom-theme .inbox-panel .conversation-row.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 45%, transparent) !important;
+  box-shadow: inset 3px 0 0 var(--chat-theme-color, var(--primary)), 0 6px 20px rgba(0, 0, 0, 0.25) !important;
+}
+
+html.dark .app-shell.has-custom-theme .inbox-panel .quick-filters button.is-active,
+html:not(.dark) .app-shell.has-custom-theme .inbox-panel .quick-filters button.is-active,
+.app-shell.has-custom-theme .inbox-panel .quick-filters button.is-active {
+  background: var(--chat-theme-color, var(--primary)) !important;
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 32%, transparent) !important;
+}
+
+html.dark .app-shell.has-custom-theme .detail-tab-pill.is-active,
+.app-shell.has-custom-theme .detail-tab-pill.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent) !important;
+  color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 82%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 40%, transparent) !important;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent) !important;
+}
+
+html:not(.dark) .app-shell.has-custom-theme .detail-tab-pill.is-active {
+  color: var(--chat-theme-color, var(--primary)) !important;
+}
+
+.app-shell.has-custom-theme .group-advanced-management {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 28%, transparent);
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 7%, transparent);
+}
+
+.app-shell.has-custom-theme .group-invite-row button,
+.app-shell.has-custom-theme .group-join-request button {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent);
+  color: var(--primary-strong);
+}
+
+.app-shell.has-custom-theme .group-invite-row button:hover:not(:disabled),
+.app-shell.has-custom-theme .group-join-request button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 28%, transparent);
+}
+
+.app-shell.has-custom-theme .sp-toggle-switch input:checked ~ .sp-toggle-track {
+  background: var(--chat-theme-color, var(--primary));
+  border-color: var(--chat-theme-color, var(--primary));
+}
+
+/* Global Profile / Notifications / Contacts accent synchronization */
+.app-shell.has-custom-theme .profile-btn--primary {
+  background: linear-gradient(
+    135deg,
+    var(--chat-theme-color, var(--primary)) 0%,
+    color-mix(in srgb, var(--chat-theme-color, var(--primary)) 82%, #000000) 100%
+  ) !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 35%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .profile-btn--primary:hover:not(:disabled) {
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 45%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .profile-stat-icon {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 14%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .profile-stat-item:hover {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 12%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 35%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .profile-nav-tab--active {
+  color: var(--primary-strong) !important;
+  border-bottom-color: transparent !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 8%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .profile-nav-tab--active::after {
+  background: var(--chat-theme-color, var(--primary)) !important;
+}
+
+.app-shell.has-custom-theme .profile-nav-tab-badge {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .np-push-badge-card.is-granted {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 10%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 34%, transparent) !important;
+  box-shadow: none !important;
+}
+
+.app-shell.has-custom-theme .np-push-icon-active,
+.app-shell.has-custom-theme .np-push-status-label {
+  color: var(--primary-strong) !important;
+  filter: none !important;
+}
+
+.app-shell.has-custom-theme .np-push-resync-btn {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  border-color: transparent !important;
+}
+
+.app-shell.has-custom-theme .np-push-resync-btn:hover:not(:disabled) {
+  background: var(--chat-theme-color, var(--primary)) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.app-shell.has-custom-theme .np-toolbar-btn--primary {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 40%, transparent) !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 14%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .np-toolbar-btn--primary:hover:not(:disabled),
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .cp-btn--primary,
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .primary-btn {
+  background: var(--chat-theme-color, var(--primary)) !important;
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 32%, transparent) !important;
+}
+
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .cp-btn--primary:hover:not(:disabled),
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .primary-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 85%, #000000) !important;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 42%, transparent) !important;
+}
+
+.manage-close-friends-avatar {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: #10b981 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #10b981;
+}
+
+.manage-close-friends-label {
+  color: #10b981 !important;
+}
+
+.app-shell.has-custom-theme .inbox-panel .inbox-brand-title,
+html.dark .app-shell.has-custom-theme .inbox-panel .inbox-brand-title {
+  background: linear-gradient(
+    135deg,
+    var(--chat-theme-color, var(--primary)) 0%,
+    color-mix(in srgb, var(--chat-theme-color, var(--primary)) 68%, #ffffff) 100%
+  ) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+.app-shell.has-custom-theme .manage-close-friends-avatar {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 14%, transparent) !important;
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .manage-close-friends-label {
+  color: var(--primary-strong) !important;
+}
+
+.search-field input:focus-visible,
+.message-search-field input:focus-visible,
+.cp-search input:focus,
+.cp-search input:focus-visible,
+.cp-search-input:focus,
+.cp-search-input:focus-visible,
+.admin-search input:focus-visible,
+.forward-search input:focus-visible,
+.share-post-search input:focus,
+.share-post-search input:focus-visible,
+.share-post-note-box input:focus,
+.share-post-note-box input:focus-visible,
+.auth-input-row input:focus,
+.auth-input-row input:focus-visible,
+.auth-input-row select:focus,
+.auth-input-row select:focus-visible,
+.pp-input-prefix input:focus,
+.pp-input-prefix input:focus-visible,
+.composer-input input:focus-visible,
+.composer-input textarea:focus,
+.composer-input textarea:focus-visible,
+.audit-filter-wrap select:focus,
+.audit-filter-wrap select:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+html.dark .app-shell.has-custom-theme .message-search-field:focus-within,
+.app-shell.has-custom-theme .message-search-field:focus-within {
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 25%, transparent) !important;
+}
+
+html.dark .app-shell.has-custom-theme .message-search-button.is-active,
+.app-shell.has-custom-theme .message-search-button.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 26%, transparent) !important;
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  color: var(--primary-strong) !important;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 35%, transparent) !important;
+}
+
+html.dark .app-shell.has-custom-theme .message-search-button.is-active svg,
+.app-shell.has-custom-theme .message-search-button.is-active svg {
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .composer-textarea:focus {
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 6%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .composer-btn-icon:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .composer-privacy-trigger:focus-visible,
+.app-shell.has-custom-theme .composer-privacy-trigger.is-open {
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 22%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .composer-privacy-option.is-selected {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+/* Comprehensive Project-Wide Theme Synchronization (Calls, Chat, Inbox, Detail, Profile, Contacts, Notifications, Settings, Admin) */
+.app-shell.has-custom-theme .message-row.outgoing .message-bubble.media-only:has(.message-call-card) {
+  background: linear-gradient(
+    135deg,
+    var(--chat-theme-color, var(--primary)),
+    color-mix(in srgb, var(--chat-theme-color, var(--primary)) 82%, #000000)
+  ) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 65%, #ffffff) !important;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 34%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .message-call-card .call-icon:not(.is-danger),
+.app-shell.has-custom-theme .chat-active-call-banner,
+.app-shell.has-custom-theme .detail-call-history-icon,
+.app-shell.has-custom-theme .chat-pinned-message > svg,
+.app-shell.has-custom-theme .message-pin-badge,
+.app-shell.has-custom-theme .message-pin-badge svg,
+.app-shell.has-custom-theme .conversation-secret-icon,
+.app-shell.has-custom-theme .chat-secret-badge-icon,
+.app-shell.has-custom-theme .chat-secret-subtitle,
+.app-shell.has-custom-theme .safety-number-icon-badge {
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .chat-active-call-banner,
+.app-shell.has-custom-theme .detail-call-history-icon,
+.app-shell.has-custom-theme .safety-number-icon-badge,
+.app-shell.has-custom-theme .message-action-button,
+.app-shell.has-custom-theme .attachment-download-button,
+.app-shell.has-custom-theme .composer-more-actions button:hover:not(:disabled),
+html.dark .app-shell.has-custom-theme .composer-more-actions button:hover:not(:disabled),
+.app-shell.has-custom-theme .composer-more-actions button.is-active,
+html.dark .app-shell.has-custom-theme .composer-more-actions button.is-active,
+.app-shell.has-custom-theme .detail-action-btn:hover:not(:disabled) .detail-action-icon,
+.app-shell.has-custom-theme .detail-more-item.is-active,
+.app-shell.has-custom-theme .member-role-actions button,
+.app-shell.has-custom-theme .group-leave-button,
+.app-shell.has-custom-theme .group-disband-button {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 48%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .group-leave-button:hover:not(:disabled),
+.app-shell.has-custom-theme .group-disband-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 24%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 65%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .message-reply-preview,
+.app-shell.has-custom-theme .story-reply-card {
+  border-left-color: var(--chat-theme-color, var(--primary)) !important;
+}
+
+.app-shell.has-custom-theme .message-row.outgoing .message-reply-preview {
+  border-left-color: rgba(255, 255, 255, 0.78) !important;
+}
+
+.app-shell.has-custom-theme .typing-dot,
+.app-shell.has-custom-theme .comment-send-btn {
+  background-color: var(--chat-theme-color, var(--primary)) !important;
+  background: var(--chat-theme-color, var(--primary)) !important;
+}
+
+.app-shell.has-custom-theme .chat-pinned-message:hover,
+.app-shell.has-custom-theme .message-row.is-focused-message .message-bubble,
+.app-shell.has-custom-theme .message-reaction.is-mine,
+.app-shell.has-custom-theme .scroll-to-top-button,
+.app-shell.has-custom-theme .scroll-to-latest-button,
+.app-shell.has-custom-theme .message-edit-form input:focus,
+.app-shell.has-custom-theme .comment-input-field:focus,
+.app-shell.has-custom-theme .timeline-post-inline-editor,
+.app-shell.has-custom-theme .timeline-post-inline-editor .composer-textarea:focus,
+.app-shell.has-custom-theme .friend-profile-card:hover,
+.app-shell.has-custom-theme .profile-info-card:hover,
+.app-shell.has-custom-theme .settings-card:hover,
+.app-shell.has-custom-theme .sp-field input:focus,
+.app-shell.has-custom-theme .cp-search:focus-within,
+.app-shell.has-custom-theme .cp-card:hover {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 55%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .inbox-panel .global-search-highlight,
+.app-shell.has-custom-theme .inbox-panel .quick-filters-menu-item.is-active,
+.app-shell.has-custom-theme .inbox-panel .restore-chip,
+.app-shell.has-custom-theme .group-avatar-picker,
+.app-shell.has-custom-theme .followers-subtab-btn--active,
+.app-shell.has-custom-theme .profile-status-bubble,
+.app-shell.has-custom-theme .settings-overview-icon,
+.app-shell.has-custom-theme .profile-session-icon,
+.app-shell.has-custom-theme .profile-session-title-row span,
+.app-shell.has-custom-theme .profile-upload-button,
+.app-shell.has-custom-theme .confirm-dialog-icon,
+.app-shell.has-custom-theme .admin-subtab-btn.active,
+.app-shell.has-custom-theme .admin-drawer-tab.active,
+.app-shell.has-custom-theme .admin-drawer-metric-icon.messages,
+.app-shell.has-custom-theme .stat-icon.active-icon {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  color: var(--primary-strong) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 38%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .inbox-panel .global-search-section > span,
+.app-shell.has-custom-theme .inbox-panel .conversation-row.is-unread .conversation-time,
+.app-shell.has-custom-theme .inbox-panel .conversation-meta [aria-label*="Pin"],
+.app-shell.has-custom-theme .inbox-panel .restore-chip span,
+.app-shell.has-custom-theme .group-avatar-picker svg,
+.app-shell.has-custom-theme .profile-status-text,
+.app-shell.has-custom-theme .followers-subtab-btn--active,
+.app-shell.has-custom-theme .qr-found-badge.is-self {
+  color: var(--primary-strong) !important;
+}
+
+html.dark .app-shell.has-custom-theme .inbox-panel .quick-filters button:hover:not(.is-active),
+.app-shell.has-custom-theme .inbox-panel .quick-filters button:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 40%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+html.dark .app-shell.has-custom-theme .inbox-panel .quick-filters button:hover:not(.is-active) svg,
+.app-shell.has-custom-theme .inbox-panel .quick-filters button:hover:not(.is-active) svg {
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .profile-cover-btn:hover,
+.app-shell.has-custom-theme .profile-avatar-upload-btn:hover,
+.app-shell.has-custom-theme .post-lightbox-nav-btn:hover {
+  background: var(--chat-theme-color, var(--primary)) !important;
+}
+
+.app-shell.has-custom-theme .cp-card::before {
+  background: linear-gradient(90deg, transparent, var(--chat-theme-color, var(--primary)), transparent) !important;
+}
+
+.app-shell.has-custom-theme .cp-card-actions .cp-btn--icon.is-open {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .np-tab-btn.is-active,
+.app-shell.has-custom-theme .np-tab-btn:hover {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 45%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .np-tab-btn.is-active {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  color: var(--primary-strong) !important;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 22%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .is-active .np-tab-badge,
+.app-shell.has-custom-theme .np-push-cta-btn {
+  background: var(--chat-theme-color, var(--primary)) !important;
+  color: #ffffff !important;
+}
+
+.app-shell.has-custom-theme .np-tab-badge--accent,
+.app-shell.has-custom-theme .np-guide-header-icon,
+.app-shell.has-custom-theme .np-step-number,
+.app-shell.has-custom-theme .notifications-header-actions button,
+.app-shell.has-custom-theme .notifications-count {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .np-row--unread {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 6%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .np-row--unread:hover {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 10%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .np-row-read-btn {
+  color: var(--primary-strong) !important;
+}
+
+.app-shell.has-custom-theme .np-row-read-btn:hover:not(:disabled) {
+  background: var(--chat-theme-color, var(--primary)) !important;
+  color: #ffffff !important;
+}
+
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .icon-button:hover:not(:disabled),
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .icon-button.is-active,
+.app-shell.has-custom-theme .message-search-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 18%, transparent) !important;
+  color: var(--primary-strong) !important;
+}
+
+:is(html.has-custom-theme, .app-shell.has-custom-theme) .confirm-dialog-icon {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
+  color: var(--primary-strong) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 38%, transparent) !important;
+}
+
+.app-shell.has-custom-theme .message-search-filter-popover {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 32%, rgba(255, 255, 255, 0.14)) !important;
+}
+
+.app-shell.has-custom-theme .message-search-date:hover,
+.app-shell.has-custom-theme .message-search-select:hover {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 50%, transparent) !important;
+}
+
+html.dark .app-shell.has-custom-theme .message-search-date:focus,
+html.dark .app-shell.has-custom-theme .message-search-select:focus,
+.app-shell.has-custom-theme .message-search-date:focus,
+.app-shell.has-custom-theme .message-search-select:focus {
+  border-color: var(--chat-theme-color, var(--primary)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 25%, transparent) !important;
+  outline: none !important;
+}
+
+.app-shell.has-custom-theme .message-search-date,
+.app-shell.has-custom-theme .message-search-select {
+  accent-color: var(--chat-theme-color, var(--primary));
+}
+
+html.dark .voice-preview {
+  background: var(--surface-soft, #1a2130);
+  border-color: var(--line, rgba(255, 255, 255, 0.12));
+  color: var(--primary-strong, #5eead4);
+}
+
+html.dark .voice-preview audio {
+  color-scheme: dark;
+}
+
+html.dark .voice-preview button,
+html.dark .recording-status button {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text, #e8eaf2);
+}
+
+html.dark .voice-preview button:hover,
+html.dark .recording-status button:hover {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  color: var(--primary-strong);
+}
+
+.app-shell.has-custom-theme .voice-preview {
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 35%, transparent) !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 10%, var(--surface-soft, #181c26)) !important;
+  color: var(--primary-strong) !important;
+}
+
+html:not(.dark) .app-shell.has-custom-theme .voice-preview {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 10%, #ffffff) !important;
+}
+
+.chat-dropzone-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.chat-dropzone-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 40px;
+  border-radius: 20px;
+  border: 2px dashed var(--primary);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+  box-shadow: var(--shadow);
+  max-width: 420px;
+}
+
+.chat-dropzone-card svg {
+  color: var(--primary);
+}
+
+.chat-dropzone-card strong {
+  font-size: 16px;
+}
+
+.chat-dropzone-card span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chat-connection-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: rgba(245, 158, 11, 0.16);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+  color: #b45309;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dark .chat-connection-banner {
+  color: #fcd34d;
+}
+
+.chat-request-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 18px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.chat-request-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  flex: 1;
+}
+
+.chat-request-banner-copy strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.chat-request-banner-copy span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chat-request-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-request-accept-btn,
+.chat-request-decline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: opacity 0.18s ease, transform 0.15s ease;
+}
+
+.chat-request-accept-btn {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.chat-request-decline-btn {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.dark .chat-request-decline-btn {
+  color: #fca5a5;
+}
+
+.chat-multiselect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--primary-soft);
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.chat-multiselect-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-multiselect-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat-multiselect-actions button.is-danger {
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.message-select-checkbox {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface);
+  color: #ffffff;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  align-self: center;
+  margin-right: 8px;
+  cursor: pointer;
+}
+
+.message-select-checkbox.is-checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.message-row.is-multi-selected {
+  background: rgba(59, 130, 246, 0.1);
+  border-radius: 12px;
+}
+
+.unread-messages-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 12px;
+  color: #ef4444;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.unread-messages-divider::before,
+.unread-messages-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(239, 68, 68, 0.45);
+}
+
+.scroll-unread-badge {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.quick-filters button {
+  position: relative;
+}
+
+.quick-filter-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.conversation-unread-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.quick-reaction-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  margin-bottom: 6px;
+}
+
+.quick-reaction-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  transition: transform 0.15s ease, background 0.15s ease;
+  color: var(--text);
+}
+
+.quick-reaction-btn:hover {
+  transform: scale(1.24);
+  background: var(--surface-soft);
+}
+
+.message-reaction-info-btn {
+  padding: 2px 7px;
+  opacity: 0.8;
+}
+
+.reaction-details-modal {
+  width: min(380px, 92vw);
+  max-height: 70vh;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text);
+}
+
+.reaction-details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.reaction-details-list {
+  padding: 12px 18px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reaction-details-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reaction-details-emoji-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.reaction-details-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.reaction-details-user .avatar-fallback,
+.reaction-details-user img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+
+.message-bubble.is-jumbo-emoji {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 2px 4px !important;
+}
+
+.message-bubble.is-jumbo-emoji p {
+  font-size: 42px;
+  line-height: 1.15;
+  letter-spacing: 2px;
+}
+
+.message-view-once-card button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.message-view-once-card.is-opened button {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.message-view-once-card button span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.message-view-once-card button small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.audio-waveform.is-seekable {
+  cursor: pointer;
+}
+
+.waveform-bar.is-played {
+  background: var(--primary) !important;
+  opacity: 1 !important;
+}
+
+.audio-speed-btn {
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.recording-live-video-preview {
+  width: 108px;
+  height: 68px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 2px solid color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 55%, transparent);
+  background: #000000;
+  flex-shrink: 0;
+}
+
+.gallery-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.gallery-nav-btn.is-prev {
+  left: 16px;
+}
+
+.gallery-nav-btn.is-next {
+  right: 16px;
+}
+
+.message-discard-button {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+  cursor: pointer;
+  margin-left: 4px;
+}
+
+.message-read-overflow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.mention-highlight.is-clickable {
+  display: inline;
+  border: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.detail-mute-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 196px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 6px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.detail-mute-popover-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.detail-mute-popover button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.detail-mute-popover button:hover {
+  background: var(--surface-soft);
+}
+
+.detail-theme-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.detail-theme-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.detail-theme-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.detail-theme-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  transition: transform 0.15s ease;
+}
+
+.detail-theme-swatch:hover {
+  transform: scale(1.1);
+}
+
+.detail-theme-swatch.is-active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.detail-group-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.detail-group-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.detail-danger-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* Admin & Moderation Enhancements (Phases 2 & 3) */
+.stat-icon.online-icon {
+  background: rgba(34, 197, 94, 0.12);
+  color: #16a34a;
+}
+
+.admin-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.admin-sort-btn:hover {
+  color: var(--text);
+}
+
+.admin-field-error {
+  color: var(--rose);
+  font-size: 12px;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.admin-password-eye {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  padding: 4px;
+  color: var(--subtle);
+  cursor: pointer;
+}
+
+.admin-password-eye:hover {
+  color: var(--text);
+}
+
+.admin-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.admin-subtab-btn:hover {
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+.admin-subtab-btn.active {
+  background: rgba(15, 159, 142, 0.14);
+  border-color: var(--primary);
+  color: var(--primary-strong);
+}
+
+html.dark .admin-subtab-btn.active {
+  color: var(--primary);
+}
+
+.report-reason-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--blue);
+}
+
+.report-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.report-action-pill.is-danger {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+}
+
+html.dark .report-action-pill.is-danger {
+  color: #f87171;
+}
+
+.report-action-pill.is-muted {
+  background: var(--surface-soft);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.report-user-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--primary-strong);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html.dark .report-user-link {
+  color: var(--primary);
+}
+
+.report-user-link:hover {
+  text-decoration: underline;
+}
+
+.report-attachment-preview {
+  margin: 8px 0;
+}
+
+.report-attachment-thumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.report-attachment-thumb img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.report-attachment-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--primary-strong);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.report-note-input {
+  width: 100%;
+  max-width: 460px;
+  margin-top: 10px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.report-note-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+/* Secret Chat & E2EE Security UI */
+.conversation-secret-icon {
+  color: #0a756b;
+}
+
+html.dark .conversation-secret-icon {
+  color: #2dd4bf;
+}
+
+.chat-profile-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-secret-badge-icon {
+  flex-shrink: 0;
+  color: #0a756b;
+}
+
+html.dark .chat-secret-badge-icon,
+.chat-panel.has-custom-bg .chat-secret-badge-icon {
+  color: #2dd4bf;
+}
+
+.chat-secret-subtitle {
+  color: #0a756b;
+  font-weight: 500;
+}
+
+html.dark .chat-secret-subtitle,
+.chat-panel.has-custom-bg .chat-secret-subtitle {
+  color: #5eead4;
+}
+
+.attachment-picker.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.detail-e2ee-note {
+  margin: 0 0 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.detail-e2ee-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--primary-strong);
+}
+
+.detail-e2ee-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detail-e2ee-actions .secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.e2ee-reset-session-inline-btn {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.14);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing) .e2ee-reset-session-inline-btn {
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: #0a756b;
+}
+
+.e2ee-reset-session-inline-btn:hover {
+  opacity: 0.9;
+}
+
+.safety-number-icon-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(15, 159, 142, 0.14);
+  color: #0a756b;
+}
+
+html.dark .safety-number-icon-badge {
+  background: rgba(45, 212, 191, 0.16);
+  color: #2dd4bf;
+}
+
+.safety-number-body {
+  padding: 18px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.safety-number-desc {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.safety-number-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.safety-number-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.safety-number-block {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  padding: 4px 2px;
+}
+
+.safety-number-empty {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
+}
+
+.safety-number-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.safety-number-actions .secondary-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+

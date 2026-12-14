@@ -1,3 +1,4 @@
+import { getErrorMessage } from '../../utils/errorMessage'
 import {
   addGroupMember,
   removeGroupMember,
@@ -61,9 +62,6 @@ export function useGroupManagement({
   setActiveId,
   setIsDetailOpen,
 }: UseGroupManagementProps) {
-  function getErrorMessage(error: unknown, fallbackMessage: string) {
-    return error instanceof Error ? error.message : fallbackMessage
-  }
 
   function setErrorMessage(message: string) {
     if (message) {

@@ -4,27 +4,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EmojiClickData } from 'emoji-picker-react'
 
 import {
-  Download,
-  Eye,
-  EyeOff,
-  FileText,
-  Phone,
-  PhoneMissed,
-  PhoneOff,
-  RotateCcw,
-  Users,
-  Video,
-} from 'lucide-react'
-import { AudioAttachmentPlayer } from '../../components/panels/AudioAttachmentPlayer'
-import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
+  AttachmentDownloadLink,
+  AttachmentGallery,
+  AttachmentPreviewItem,
+  MessageAttachments,
+  isPdfAttachment,
+  isVideoAttachment,
+} from '../../components/chat/AttachmentRenderer'
+import { CallMessageCard } from '../../components/chat/CallMessageCard'
+import { ReactionBar } from '../../components/chat/ReactionBar'
+import { ReplyPreview } from '../../components/chat/ReplyPreview'
 import { splitTextWithUrls } from '../../utils/urlExtract'
 import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
 import { collapseConsecutiveSystemMessages } from '../../utils/messageGrouping'
 import type { Message, MessageAttachment } from '../../types'
 import { useModerationSettings } from '../useModerationSettings'
-import type { MessageSearchType } from '../../services/api/chatApi'
+import { useAttachmentDrafts } from './useAttachmentDrafts'
+import { useMessageSearch } from './useMessageSearch'
 import { fetchGifs, type GifSearchResult } from '../../services/api/gifApi'
-import { type PendingAttachment } from '../../components/panels/AttachmentPreviewOverlay'
 import { getCachedE2eePlaintextSync } from '../../lib/e2ee/e2eePlaintextCache'
 
 
@@ -32,91 +29,16 @@ import { getCachedE2eePlaintextSync } from '../../lib/e2ee/e2eePlaintextCache'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 
 
-const ALLOWED_ATTACHMENT_TYPE_PREFIXES = ['image/', 'audio/', 'video/']
-const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
-  'application/pdf',
-  'text/plain',
-  'text/csv',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.ms-powerpoint',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/zip',
-  'application/x-zip-compressed',
-  'application/x-rar-compressed',
-  'application/octet-stream',
-])
-const ALLOWED_DOCUMENT_EXTENSIONS = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i
 const INITIAL_FIRST_ITEM_INDEX = 100000
 
 import { type VirtuosoHandle } from 'react-virtuoso'
+import {
+  formatDateHeader,
+  isSameLocalDay,
+  parseMessageDate,
+} from '../../utils/messageDateFormatters'
 
-export function parseMessageDate(message?: Message) {
-  const value = message?.createdAt || message?.updatedAt
-
-  if (!value) {
-    return null
-  }
-
-  const date = new Date(value)
-
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
-export function isSameLocalDay(left: Date | null, right: Date | null) {
-  if (!left || !right) {
-    return false
-  }
-
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  )
-}
-
-function formatDateHeader(date: Date | null, t: any, locale = 'vi-VN', now = new Date()) {
-  if (!date) {
-    return ''
-  }
-
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const targetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  const dayDistance = Math.round((today.getTime() - targetDay.getTime()) / 86400000)
-
-  if (dayDistance === 0) {
-    return t('today')
-  }
-
-  if (dayDistance === 1) {
-    return t('yesterday')
-  }
-
-  return new Intl.DateTimeFormat(locale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date)
-}
-
-function formatMessageTime(message: Message, t: any, locale = 'vi-VN') {
-  if (message.time === t('now') || message.time === t('sending')) {
-    return message.time
-  }
-
-  const date = parseMessageDate(message)
-  
-  if (date) {
-    return date.toLocaleTimeString(locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-
-  return message.time
-}
+export { isSameLocalDay, parseMessageDate }
 
 
 
@@ -155,6 +77,58 @@ export function useChatPanelController(props: ChatPanelProps) {
   const { t, i18n } = useTranslation('panels')
   const { settings: moderationSettings, isFileBlocked } = useModerationSettings()
   const maxAttachmentBytes = Math.min(100, Math.max(1, moderationSettings.maxAttachmentSizeMB || 10)) * 1024 * 1024
+  const {
+    addFilesToPendingAttachments,
+    attachmentError,
+    clearPendingAttachments,
+    handleAttachmentChange,
+    handleRemovePendingAttachment,
+    handleSendPendingAttachments,
+    handleUpdatePendingAttachment,
+    isSupportedAttachment,
+    pendingAttachments,
+    rotateImageFile,
+    setAttachmentError,
+    setPendingAttachments,
+  } = useAttachmentDrafts({
+    conversationId: activeConversation.id,
+    conversationType: activeConversation.type,
+    maxAttachmentBytes,
+    isFileBlocked,
+    onUploadAttachment,
+    t,
+  })
+  const {
+    activeSearchIndex,
+    activeSearchMessageId,
+    hasSearchFilters,
+    isSearchFilterOpen,
+    isSearchingMessages,
+    jumpToSearchResult,
+    messageSearch,
+    moveSearchResult,
+    normalizedSearch,
+    runAdvancedSearch,
+    searchDateFrom,
+    searchDateTo,
+    searchMatches,
+    searchResults,
+    searchSenderId,
+    searchType,
+    setActiveSearchIndex,
+    setIsSearchFilterOpen,
+    setIsSearchingMessages,
+    setMessageSearch,
+    setSearchDateFrom,
+    setSearchDateTo,
+    setSearchResults,
+    setSearchSenderId,
+    setSearchType,
+  } = useMessageSearch({
+    conversationId: activeConversation.id,
+    onSearchMessages,
+    onJumpToMessage,
+  })
   const [editingMessageId, setEditingMessageId] = useState('')
   const [editingText, setEditingText] = useState('')
   const [openActionMenuId, setOpenActionMenuId] = useState('')
@@ -173,20 +147,9 @@ export function useChatPanelController(props: ChatPanelProps) {
   const [forwardQuery, setForwardQuery] = useState('')
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirming, setIsConfirming] = useState(false)
-  const [messageSearch, setMessageSearch] = useState('')
-  const [searchDateFrom, setSearchDateFrom] = useState('')
-  const [searchDateTo, setSearchDateTo] = useState('')
-  const [searchSenderId, setSearchSenderId] = useState('')
-  const [searchType, setSearchType] = useState<MessageSearchType>('all')
-  const [searchResults, setSearchResults] = useState<Message[]>([])
-  const [isSearchingMessages, setIsSearchingMessages] = useState(false)
-  const [isSearchFilterOpen, setIsSearchFilterOpen] = useState(false)
-  const [activeSearchIndex, setActiveSearchIndex] = useState(0)
   const [optimisticHiddenMessageIds, setOptimisticHiddenMessageIds] = useState<Set<string>>(new Set())
   const [isSharingLocation, setIsSharingLocation] = useState(false)
   const [locationError, setLocationError] = useState('')
-  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
-  const [attachmentError, setAttachmentError] = useState('')
   const [galleryImage, setGalleryImage] = useState<MessageAttachment | null>(null)
   const [isPollModalOpen, setIsPollModalOpen] = useState(false)
   const [isAtFirstMessage, setIsAtFirstMessage] = useState(false)
@@ -201,24 +164,9 @@ export function useChatPanelController(props: ChatPanelProps) {
   const isAtLatestMessageRef = useRef(isAtLatestMessage)
   const prevFirstMessageIdRef = useRef<string | null>(null)
   const prevMessageCountRef = useRef<number>(0)
-  const pendingAttachmentsRef = useRef<PendingAttachment[]>(pendingAttachments)
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   const dragDepthRef = useRef(0)
-
-  useEffect(() => {
-    pendingAttachmentsRef.current = pendingAttachments
-  }, [pendingAttachments])
-
-  useEffect(() => {
-    return () => {
-      pendingAttachmentsRef.current.forEach((att) => {
-        if (att.url?.startsWith('blob:')) {
-          URL.revokeObjectURL(att.url)
-        }
-      })
-    }
-  }, [])
 
   const mentionQuery = useMemo(() => {
     const match = draft.match(/(?:^|\s)@([\p{L}\p{N}\s._-]{0,40})$/u)
@@ -260,12 +208,6 @@ export function useChatPanelController(props: ChatPanelProps) {
 
     return memberMatches
   }, [activeConversation.type, members, mentionQuery, t])
-  const normalizedSearch = messageSearch.trim().toLocaleLowerCase('vi-VN')
-  const hasSearchFilters = Boolean(
-    normalizedSearch || searchDateFrom || searchDateTo || searchSenderId || searchType !== 'all',
-  )
-  const searchMatches = searchResults
-  const activeSearchMessageId = searchMatches[activeSearchIndex]?.id ?? ''
   const forwardTargets = useMemo(() => {
     const normalizedForwardQuery = forwardQuery.trim().toLocaleLowerCase('vi-VN')
 
@@ -336,32 +278,13 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   useEffect(() => {
-    setActiveSearchIndex(0)
-  }, [normalizedSearch, searchDateFrom, searchDateTo, searchSenderId, searchType])
-
-  useEffect(() => {
-    if (activeSearchIndex >= searchMatches.length) {
-      setActiveSearchIndex(0)
-    }
-  }, [activeSearchIndex, searchMatches.length])
-
-  useEffect(() => {
     setOptimisticHiddenMessageIds(new Set())
-    setMessageSearch('')
-    setSearchResults([])
-    setSearchDateFrom('')
-    setSearchDateTo('')
-    setSearchSenderId('')
-    setSearchType('all')
-    setIsSearchFilterOpen(false)
-    setActiveSearchIndex(0)
     setEditingMessageId('')
     setEditingText('')
     setOpenActionMenuId('')
     setOpenReactionPickerId('')
     setIsComposerEmojiOpen(false)
     setIsGifPickerOpen(false)
-    setAttachmentError('')
     setLocationError('')
     setUnreadBelowCount(0)
     setIsMultiSelectMode(false)
@@ -375,12 +298,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     setFirstItemIndex(INITIAL_FIRST_ITEM_INDEX)
     prevFirstMessageIdRef.current = null
     prevMessageCountRef.current = 0
-    setPendingAttachments((prev) => {
-      prev.forEach((att) => {
-        if (att.url?.startsWith('blob:')) URL.revokeObjectURL(att.url)
-      })
-      return []
-    })
   }, [activeConversation.id])
 
   const {
@@ -524,183 +441,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     })
 
     onDraftChange(nextDraft)
-  }
-
-  function addFilesToPendingAttachments(fileList: FileList | File[]) {
-    if (activeConversation.type === 'secret') {
-      setAttachmentError(
-        t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
-      )
-      return
-    }
-
-    const files = Array.from(fileList)
-    if (files.length === 0) {
-      return
-    }
-
-    const validFiles: File[] = []
-    let hasInvalidFiles = false
-
-    for (const file of files) {
-      if (isSupportedAttachment(file)) {
-        validFiles.push(file)
-      } else {
-        hasInvalidFiles = true
-      }
-    }
-
-    if (validFiles.length === 0) {
-      setAttachmentError(t('fileSizeErr'))
-      return
-    }
-
-    if (hasInvalidFiles) {
-      setAttachmentError(t('fileTypeErr'))
-    } else {
-      setAttachmentError('')
-    }
-
-    const newAttachments = validFiles.map(file => {
-      const type = file.type.startsWith('image/') ? 'image' 
-        : file.type.startsWith('video/') ? 'video' 
-        : file.type.startsWith('audio/') ? 'audio' 
-        : 'file'
-      return {
-        id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-        file,
-        url: URL.createObjectURL(file),
-        type,
-        size: file.size,
-        viewOnce: false,
-        rotation: 0,
-        caption: '',
-      } as PendingAttachment
-    })
-
-    setPendingAttachments(current => [...current, ...newAttachments])
-  }
-
-  async function handleAttachmentChange(event: ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files
-    if (files && files.length > 0) {
-      addFilesToPendingAttachments(files)
-    }
-    event.target.value = ''
-  }
-
-  function clearPendingAttachments() {
-    setPendingAttachments((current) => {
-      current.forEach((att) => {
-        if (att.url?.startsWith('blob:')) URL.revokeObjectURL(att.url)
-      })
-      return []
-    })
-  }
-
-  async function handleSendPendingAttachments(
-    options?: {
-      caption?: string
-      signal?: AbortSignal
-      onProgress?: (index: number, percent: number) => void
-    },
-  ) {
-    const list = [...pendingAttachments]
-    const total = list.length
-    for (let index = 0; index < total; index += 1) {
-      const attachment = list[index]
-      if (options?.signal?.aborted) break
-      let fileToUpload = attachment.file
-      if (attachment.type === 'image' && attachment.rotation) {
-        try {
-          fileToUpload = await rotateImageFile(attachment.file, attachment.rotation)
-        } catch {
-          fileToUpload = attachment.file
-        }
-      }
-      const captionToUse = attachment.caption?.trim() || (index === 0 ? options?.caption?.trim() : '') || undefined
-      await onUploadAttachment(fileToUpload, {
-        caption: captionToUse,
-        viewOnce: attachment.viewOnce,
-        signal: options?.signal,
-        onProgress: (percent) => options?.onProgress?.(index, percent),
-      })
-    }
-    clearPendingAttachments()
-  }
-
-  function rotateImageFile(file: File, rotation: number): Promise<File> {
-    return new Promise((resolve, reject) => {
-      const objectUrl = URL.createObjectURL(file)
-      const img = new globalThis.Image()
-      img.onload = () => {
-        URL.revokeObjectURL(objectUrl)
-        const canvas = document.createElement('canvas')
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return reject('No context')
-        
-        if (rotation === 90 || rotation === 270) {
-          canvas.width = img.height
-          canvas.height = img.width
-        } else {
-          canvas.width = img.width
-          canvas.height = img.height
-        }
-        
-        ctx.translate(canvas.width / 2, canvas.height / 2)
-        ctx.rotate((rotation * Math.PI) / 180)
-        ctx.drawImage(img, -img.width / 2, -img.height / 2)
-        
-        canvas.toBlob((blob) => {
-          if (blob) {
-            resolve(new File([blob], file.name, { type: file.type }))
-          } else {
-            reject('Canvas toBlob failed')
-          }
-        }, file.type)
-      }
-      img.onerror = (err) => {
-        URL.revokeObjectURL(objectUrl)
-        reject(err)
-      }
-      img.src = objectUrl
-    })
-  }
-
-  function handleUpdatePendingAttachment(id: string, updates: Partial<PendingAttachment>) {
-    setPendingAttachments(current => current.map(att => {
-      if (att.id !== id) return att
-      if (updates.url && att.url && updates.url !== att.url && att.url.startsWith('blob:')) {
-        URL.revokeObjectURL(att.url)
-      }
-      return { ...att, ...updates }
-    }))
-  }
-
-  function handleRemovePendingAttachment(id: string) {
-    setPendingAttachments(current => {
-      const removed = current.find(att => att.id === id)
-      if (removed?.url?.startsWith('blob:')) {
-        URL.revokeObjectURL(removed.url)
-      }
-      return current.filter(att => att.id !== id)
-    })
-  }
-
-  function isSupportedAttachment(file: File) {
-    if (file.size === 0 || file.size > maxAttachmentBytes || isFileBlocked(file.name)) {
-      return false
-    }
-
-    if (ALLOWED_ATTACHMENT_TYPE_PREFIXES.some((typePrefix) => file.type.startsWith(typePrefix))) {
-      return true
-    }
-
-    if (file.type && ALLOWED_DOCUMENT_MIME_TYPES.has(file.type)) {
-      return true
-    }
-
-    return ALLOWED_DOCUMENT_EXTENSIONS.test(file.name)
   }
 
   const handleSpawnReaction = useCallback((emoji: string) => {
@@ -1019,59 +759,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     return t('statusSent')
   }
 
-  async function moveSearchResult(direction: 'next' | 'previous') {
-    if (searchMatches.length === 0) {
-      return
-    }
-
-    const nextIndex =
-      direction === 'next'
-        ? (activeSearchIndex + 1) % searchMatches.length
-        : (activeSearchIndex - 1 + searchMatches.length) % searchMatches.length
-
-    await jumpToSearchResult(nextIndex)
-  }
-
-  async function runAdvancedSearch() {
-    if (!hasSearchFilters || isSearchingMessages) {
-      setSearchResults([])
-      return
-    }
-
-    setIsSearchingMessages(true)
-
-    try {
-      const results = await onSearchMessages({
-        query: messageSearch,
-        dateFrom: searchDateFrom,
-        dateTo: searchDateTo,
-        senderId: searchSenderId,
-        type: searchType,
-        limit: 50,
-      })
-
-      setSearchResults(results)
-      setActiveSearchIndex(0)
-
-      if (results[0]) {
-        await onJumpToMessage(results[0].id)
-      }
-    } finally {
-      setIsSearchingMessages(false)
-    }
-  }
-
-  async function jumpToSearchResult(index: number) {
-    const result = searchMatches[index]
-
-    if (!result) {
-      return
-    }
-
-    setActiveSearchIndex(index)
-    await onJumpToMessage(result.id)
-  }
-
   function linkifyText(text: string) {
     if (!text) return text
     const segments = splitTextWithUrls(text)
@@ -1261,78 +948,22 @@ export function useChatPanelController(props: ChatPanelProps) {
 
   function renderReplyPreview(message: NonNullable<Message['replyTo']>) {
     return (
-      <button
-        className="message-reply-preview"
-        onClick={() => scrollToMessage(message.id)}
+      <ReplyPreview
+        replyTo={message}
+        authorLabel={getReplyAuthorLabel(message)}
+        previewText={getReplyText(message)}
         title={t('openOriginal')}
-        type="button"
-      >
-        <strong>{getReplyAuthorLabel(message)}</strong>
-        <span>{getReplyText(message)}</span>
-      </button>
+        onScrollToMessage={scrollToMessage}
+      />
     )
-  }
-
-  function isPdfAttachment(attachment: MessageAttachment) {
-    return attachment.mimeType === 'application/pdf'
-  }
-
-  function isVideoAttachment(attachment: MessageAttachment) {
-    return attachment.mimeType.startsWith('video/')
   }
 
   function renderDownloadLink(attachment: MessageAttachment) {
-    return (
-      <a
-        className="attachment-download-button"
-        download={attachment.name}
-        href={attachment.url}
-        rel="noreferrer"
-        target="_blank"
-        title={t('downloadBtn')}
-      >
-        <Download size={15} />
-        <span>{t('downloadBtn')}</span>
-      </a>
-    )
+    return <AttachmentDownloadLink attachment={attachment} label={t('downloadBtn')} />
   }
 
   function renderCallMessage(message: Message) {
-    const parsed = parseCallSummaryText(message.text)
-    if (!parsed) return null
-
     const isEnglish = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en')
-    const isVideo = parsed.isVideo
-    const typeLabel = isVideo ? t('callTypeVideo') : t('callTypeVoice')
-    const isMissed = parsed.status === 'missed'
-    const isCanceled = parsed.status === 'canceled'
-    const isDeclined = parsed.status === 'declined'
-
-    let title = t('callTitle')
-    let subtitle = formatMessageTime(message, t, isEnglish ? 'en-US' : 'vi-VN')
-
-    if (isMissed) {
-      title = t('missedCall', { type: typeLabel })
-    } else if (isDeclined) {
-      title = t('declinedCallTitle', {
-        type: typeLabel,
-        defaultValue: isEnglish ? `Declined ${typeLabel} call` : `Cuộc gọi ${typeLabel} bị từ chối`,
-      })
-    } else if (isCanceled) {
-      title = t('canceledCall', { type: typeLabel })
-    } else if (parsed.status === 'ongoing') {
-      title = t('callDurationTitle', { type: typeLabel })
-      if (parsed.durationRaw) {
-        subtitle = formatLocalizedCallDuration(parsed.durationRaw, isEnglish)
-      }
-    } else if (parsed.status === 'ended') {
-      title = t('callDurationTitle', { type: typeLabel })
-      if (parsed.durationRaw) {
-        subtitle = formatLocalizedCallDuration(parsed.durationRaw, isEnglish)
-      }
-    }
-
-    const isFailed = isMissed || isCanceled || isDeclined
     const canCallback =
       !props.isBlocked &&
       !props.activeConversation.restricted &&
@@ -1341,34 +972,13 @@ export function useChatPanelController(props: ChatPanelProps) {
       !props.hasActiveCall
 
     return (
-      <div className={`message-call-card ${isMissed ? 'is-missed' : ''} ${isCanceled ? 'is-canceled' : ''} ${isDeclined ? 'is-declined' : ''} ${isFailed ? 'is-failed' : ''}`}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div className={`call-icon ${isFailed ? 'is-danger' : ''}`}>
-            {isMissed ? (
-              <PhoneMissed size={20} />
-            ) : isDeclined ? (
-              <PhoneOff size={20} />
-            ) : isVideo ? (
-              <Video size={20} />
-            ) : (
-              <Phone size={20} />
-            )}
-          </div>
-          <div className="call-info">
-            <strong>{title}</strong>
-            <small>{subtitle}</small>
-          </div>
-        </div>
-        <button
-          className="call-action-btn"
-          disabled={!canCallback}
-          onClick={() => onStartCall(isVideo ? 'video' : 'audio')}
-          type="button"
-        >
-          <RotateCcw size={15} aria-hidden="true" />
-          <span>{t('callAgain')}</span>
-        </button>
-      </div>
+      <CallMessageCard
+        message={message}
+        t={t}
+        isEnglish={isEnglish}
+        canCallback={canCallback}
+        onStartCall={onStartCall}
+      />
     )
   }
 
@@ -1384,113 +994,17 @@ export function useChatPanelController(props: ChatPanelProps) {
   }, [])
 
   function renderAttachmentPreview(attachment: MessageAttachment, messageId?: string) {
-    if (attachment.viewOnce) {
-      const isOpened = Boolean(attachment.viewedAt)
-      return (
-        <div className={`message-view-once-card ${isOpened ? 'is-opened' : ''}`} key={attachment.id || `${messageId}-view-once`}>
-          <button
-            type="button"
-            disabled={isOpened || !messageId || !props.onMarkAttachmentViewedOnce}
-            onClick={async () => {
-              if (!messageId || !props.onMarkAttachmentViewedOnce) return
-              const revealedUrl = await props.onMarkAttachmentViewedOnce(messageId)
-              if (revealedUrl) {
-                setGalleryImage({
-                  ...attachment,
-                  url: revealedUrl,
-                  viewOnce: true,
-                })
-              }
-            }}
-          >
-            {isOpened ? <EyeOff size={18} /> : <Eye size={18} />}
-            <span>
-              <strong>
-                {isOpened
-                  ? t('viewOnceOpened', { defaultValue: 'Đã xem nội dung một lần' })
-                  : t('viewOnceTapToOpen', { defaultValue: 'Ảnh xem một lần · Nhấn để mở' })}
-              </strong>
-              <small>{attachment.meta}</small>
-            </span>
-          </button>
-        </div>
-      )
-    }
-
-    if (attachment.type === 'image') {
-      return (
-        <div className="message-image-attachment" key={attachment.url}>
-          <button
-            className="message-image-link"
-            onClick={() => setGalleryImage(attachment)}
-            title={attachment.name}
-            type="button"
-          >
-            <img alt={attachment.name} src={attachment.url} loading="lazy" />
-          </button>
-        </div>
-      )
-    }
-
-    if (attachment.type === 'audio') {
-      const instanceKey = `${messageId || 'msg'}:${attachment.url}`
-      return (
-        <AudioAttachmentPlayer
-          key={instanceKey}
-          attachment={attachment}
-          activeAudioElRef={activeAudioElRef}
-          activeInstanceKey={playingAudioId}
-          instanceKey={instanceKey}
-          onPlayInstance={setPlayingAudioId}
-        />
-      )
-    }
-
-    if (isVideoAttachment(attachment)) {
-      return (
-        <div className="message-video-attachment" key={attachment.url}>
-          <video controls preload="metadata" src={attachment.url} />
-          <div className="attachment-toolbar">
-            <span>{attachment.name}</span>
-            {renderDownloadLink(attachment)}
-          </div>
-        </div>
-      )
-    }
-
-    if (isPdfAttachment(attachment)) {
-      const safeUrl = /^https?:\/\//i.test(attachment.url || '') || (attachment.url || '').startsWith('/uploads/') ? attachment.url : ''
-      return (
-        <div className="message-pdf-attachment" key={attachment.url}>
-          {safeUrl ? (
-            <iframe
-              sandbox="allow-same-origin allow-scripts"
-              src={safeUrl}
-              title={attachment.name}
-            />
-          ) : null}
-          <div className="attachment-toolbar">
-            <span>{attachment.name}</span>
-            {safeUrl ? (
-              <a href={safeUrl} rel="noopener noreferrer" target="_blank">
-                Xem PDF
-              </a>
-            ) : null}
-            {renderDownloadLink(attachment)}
-          </div>
-        </div>
-      )
-    }
-
     return (
-      <div className="message-file-link" key={attachment.url}>
-        <FileText size={17} />
-        <span>
-          <strong>{attachment.name}</strong>
-          <small>{attachment.meta}</small>
-        </span>
-        {renderDownloadLink(attachment)}
-      </div>
+      <AttachmentPreviewItem
+        attachment={attachment}
+        messageId={messageId}
+        t={t}
+        activeAudioElRef={activeAudioElRef}
+        playingAudioId={playingAudioId}
+        onPlayAudioInstance={setPlayingAudioId}
+        onSelectGalleryImage={setGalleryImage}
+        onMarkAttachmentViewedOnce={props.onMarkAttachmentViewedOnce}
+      />
     )
   }
 
@@ -1503,44 +1017,31 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function renderImageGallery(images: MessageAttachment[], messageId?: string) {
-    if (images.length === 1) {
-      return renderAttachmentPreview(images[0], messageId)
-    }
-
-    const gridClass = `message-image-gallery gallery-count-${images.length > 4 ? 'many' : images.length}`
-
     return (
-      <div className={gridClass}>
-        {images.map((img) => (
-          <button
-            key={img.url}
-            className="gallery-image-link"
-            onClick={() => setGalleryImage(img)}
-            title={img.name}
-            type="button"
-          >
-            <img alt={img.name} src={img.url} loading="lazy" />
-          </button>
-        ))}
-      </div>
+      <AttachmentGallery
+        images={images}
+        messageId={messageId}
+        t={t}
+        activeAudioElRef={activeAudioElRef}
+        playingAudioId={playingAudioId}
+        onPlayAudioInstance={setPlayingAudioId}
+        onSelectGalleryImage={setGalleryImage}
+        onMarkAttachmentViewedOnce={props.onMarkAttachmentViewedOnce}
+      />
     )
   }
 
   function renderAttachments(message: Message) {
-    if (!message.attachments?.length) {
-      return null
-    }
-    
-    const isGif = (a: MessageAttachment) => a.mimeType === 'image/gif' || a.name.toLowerCase().endsWith('.gif') || a.url.toLowerCase().includes('.gif')
-
-    const imageAttachments = message.attachments.filter((a) => a.type === 'image' && !isGif(a) && !a.viewOnce)
-    const otherAttachments = message.attachments.filter((a) => !(a.type === 'image' && !isGif(a) && !a.viewOnce))
-
     return (
-      <div className="message-attachments">
-        {imageAttachments.length > 0 && renderImageGallery(imageAttachments, message.id)}
-        {otherAttachments.map((attachment) => renderAttachmentPreview(attachment, message.id))}
-      </div>
+      <MessageAttachments
+        message={message}
+        t={t}
+        activeAudioElRef={activeAudioElRef}
+        playingAudioId={playingAudioId}
+        onPlayAudioInstance={setPlayingAudioId}
+        onSelectGalleryImage={setGalleryImage}
+        onMarkAttachmentViewedOnce={props.onMarkAttachmentViewedOnce}
+      />
     )
   }
 
@@ -1557,49 +1058,14 @@ export function useChatPanelController(props: ChatPanelProps) {
   }, [displayMessages])
 
   function renderReactions(message: Message) {
-    if (!message.reactions?.length) {
-      return null
-    }
-
-    const totalReactorNames = message.reactions
-      .flatMap((r) => (r.reactors || []).map((u) => u.fullName))
-      .filter(Boolean)
-
     return (
-      <div className="message-reactions">
-        {message.reactions.map((reaction) => {
-          const namesTitle = reaction.reactors?.length
-            ? `${reaction.emoji} ${reaction.reactors.map((r) => r.fullName).join(', ')}`
-            : reaction.reactedByMe
-              ? t('revokeReaction')
-              : t('reactionTitle')
-          return (
-            <button
-              className={reaction.reactedByMe ? 'message-reaction is-mine' : 'message-reaction'}
-              disabled={busyMessageId === message.id}
-              key={reaction.emoji}
-              onClick={() =>
-                handleReactionBadgeClick(message, reaction.emoji, reaction.reactedByMe)
-              }
-              title={namesTitle}
-              type="button"
-            >
-              <span>{reaction.emoji}</span>
-              <strong>{reaction.count}</strong>
-            </button>
-          )
-        })}
-        {totalReactorNames.length > 0 ? (
-          <button
-            type="button"
-            className="message-reaction message-reaction-info-btn"
-            onClick={() => setReactionDetailsMessage(message)}
-            title={t('whoReactedTitle', { defaultValue: 'Xem ai đã thả cảm xúc' })}
-          >
-            <Users size={12} />
-          </button>
-        ) : null}
-      </div>
+      <ReactionBar
+        message={message}
+        busyMessageId={busyMessageId}
+        t={t}
+        onBadgeClick={handleReactionBadgeClick}
+        onOpenReactionDetails={setReactionDetailsMessage}
+      />
     )
   }
 

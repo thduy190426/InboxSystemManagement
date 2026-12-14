@@ -1,4 +1,5 @@
 import { useModerationSettings } from '../../hooks/useModerationSettings'
+import { getErrorMessage } from '../../utils/errorMessage'
 import { keyManager } from '../../lib/e2ee/KeyManager'
 import { vault } from '../../lib/e2ee/vault'
 import { useVaultState } from './useVaultState'
@@ -11,34 +12,33 @@ import { readAppRouteFromLocation, toAppPath } from '../../services/core/appRout
 import {
   getBrowserNotificationPermission,
   registerWebPushSubscription,
-  requestBrowserNotificationPermission,
   showBrowserNotification,
   type BrowserNotificationPermission,
 } from '../../services/core/browserNotifications'
 import {
   getNotificationPrefs,
   subscribeNotificationPrefs,
-  updateNotificationPrefs,
 } from '../../services/storage/notificationPrefs'
-import { acceptFriendRequest, declineFriendRequest, fetchFriends } from '../../services/api/contactApi'
-import { createDirectConversation, fetchActiveConversationCall, fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, markConversationDelivered, markConversationRead, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
-import { acceptRealtimeCall, startRealtimeCall } from '../../services/realtime/callRealtime'
-import { fetchNotifications, fetchNotificationsPage, markAllNotificationsRead, markConversationNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../../services/api/notificationApi'
+import { fetchActiveConversationCall, fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, markConversationDelivered, markConversationRead, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
+import { fetchNotifications, markConversationNotificationsRead } from '../../services/api/notificationApi'
 import { disconnectRealtimeSocket, emitTypingStart, emitTypingStop } from '../../services/realtime/realtime'
 import { playAlertSound, flashDocumentTitle, playCallRing } from '../../services/core/alertNotifier'
-import type { AppNotification, AppView, CallHistoryItem, CallSession, CallType, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message, TypingUser } from '../../types'
+import type { AppNotification, AppView, CallHistoryItem, CallSession, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message, TypingUser } from '../../types'
 import { useOfflineQueue } from '../../hooks/chat/useOfflineQueue'
 import { useChatData } from '../../hooks/chat/useChatData'
+import { useInboxResizer } from '../../hooks/chat/useInboxResizer'
+import { useNotificationActions } from '../../hooks/chat/useNotificationActions'
+import { useChatCallActions } from '../../hooks/chat/useChatCallActions'
 import { useGroupManagement } from '../../hooks/chat/useGroupManagement'
 import { useConversationActions } from '../../hooks/chat/useConversationActions'
 import { useChatMessageActions } from '../../hooks/chat/useChatMessageActions'
 import { useChatRealtime } from '../../hooks/chat/useChatRealtime'
-import { getQueuedMessagesForUser, isQueueItemFlushing, mergeQueuedMessages, mergeLatestMessages, getInitialSidebarState, getInitialInboxWidth, getInitialCompactLayoutState, MESSAGE_PAGE_LIMIT, CONVERSATION_FILTERS, SIDEBAR_STATE_KEY, INBOX_WIDTH_KEY } from '../../services/core/offlineQueue'
+import { getQueuedMessagesForUser, isQueueItemFlushing, mergeQueuedMessages, mergeLatestMessages, getInitialCompactLayoutState, MESSAGE_PAGE_LIMIT, CONVERSATION_FILTERS } from '../../services/core/offlineQueue'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import type { ConversationFilter } from '../../components/panels/InboxPanel'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
-import { useTutorialStore } from '../../stores/tutorialStore'
+import { useTutorialStore } from '../../features/tutorial'
 
 type ChatAppProps = {
   currentUser: AuthUser | null
@@ -116,9 +116,15 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       toast.error('Secret keys are unavailable. Open the vault panel to check migration.')
     })
   }, [currentUser?.id, vaultState.status])
-  const [isSidebarOpen, setIsSidebarOpen] = useState(getInitialSidebarState)
-  const [inboxWidth, setInboxWidth] = useState(getInitialInboxWidth)
-  const [isResizing, setIsResizing] = useState(false)
+  const {
+    handleResizerMouseDown,
+    inboxWidth,
+    isResizing,
+    isSidebarOpen,
+    setInboxWidth,
+    setIsResizing,
+    setIsSidebarOpen,
+  } = useInboxResizer()
   const [isInboxOpen, setIsInboxOpen] = useState(
     () =>
       getInitialCompactLayoutState() &&
@@ -189,8 +195,6 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const hasSeededNotificationsRef = useRef(false)
   const recentBrowserNotificationKeysRef = useRef(new Set<string>())
   const hasSyncedWebPushRef = useRef(false)
-
-  const [isLoadingMoreNotifications, setIsLoadingMoreNotifications] = useState(false)
 
   useEffect(() => {
     hasSeededNotificationsRef.current = false
@@ -375,9 +379,6 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     [pushToast],
   )
 
-  function getErrorMessage(error: unknown, fallbackMessage: string) {
-    return error instanceof Error ? error.message : fallbackMessage
-  }
 
   const canNotifyConversation = useCallback((conversationId: string) => {
     return document.visibilityState === 'hidden' || activeIdRef.current !== conversationId
@@ -656,71 +657,6 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     },
     [],
   )
-
-  const inboxWidthRef = useRef(inboxWidth)
-  inboxWidthRef.current = inboxWidth
-  const resizerCleanupRef = useRef<(() => void) | null>(null)
-
-  useEffect(() => {
-    localStorage.setItem(SIDEBAR_STATE_KEY, String(isSidebarOpen))
-  }, [isSidebarOpen])
-
-  useEffect(() => {
-    return () => {
-      resizerCleanupRef.current?.()
-    }
-  }, [])
-
-  const handleResizerMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault()
-    resizerCleanupRef.current?.()
-    const startX = e.clientX
-    const startWidth = inboxWidthRef.current
-    let latestWidth = startWidth
-    let rafId: number | null = null
-    setIsResizing(true)
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      const deltaX = moveEvent.clientX - startX
-      let newWidth = startWidth + deltaX
-
-      if (newWidth < 350) {
-        newWidth = 350
-      } else if (newWidth > 600) {
-        newWidth = 600
-      }
-      latestWidth = newWidth
-      if (rafId === null) {
-        rafId = window.requestAnimationFrame(() => {
-          rafId = null
-          setInboxWidth(latestWidth)
-        })
-      }
-    }
-
-    const cleanup = () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId)
-        rafId = null
-      }
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
-      resizerCleanupRef.current = null
-    }
-
-    const handleMouseUp = () => {
-      cleanup()
-      setIsResizing(false)
-      setInboxWidth(latestWidth)
-      try {
-        localStorage.setItem(INBOX_WIDTH_KEY, String(latestWidth))
-      } catch {}
-    }
-
-    resizerCleanupRef.current = cleanup
-    document.addEventListener('mousemove', handleMouseMove)
-    document.addEventListener('mouseup', handleMouseUp)
-  }
 
 
 
@@ -1302,46 +1238,6 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
   }
 
-  async function handleEnableBrowserNotifications() {
-    const permission = await requestBrowserNotificationPermission()
-
-    setBrowserNotificationPermission(permission)
-
-    if (permission === 'granted') {
-      updateNotificationPrefs({ webPushEnabled: true })
-      const pushResult = await registerWebPushSubscription().catch(() => ({
-        enabled: false,
-        reason: 'register-failed' as const,
-      }))
-      hasSyncedWebPushRef.current = pushResult.enabled
-
-      showBrowserNotification(t('browserNotificationTitle'), {
-        body: t('browserNotificationBody'),
-        tag: 'browser-notifications-enabled',
-        url: toAppPath({ view: 'notifications' }),
-      })
-
-      if (!pushResult.enabled && pushResult.reason === 'missing-vapid') {
-        pushToast(t('pushMissingVapid'))
-      } else if (!pushResult.enabled && pushResult.reason === 'ios-install-required') {
-        pushToast(
-          t('notifications:iosInstallRequired', {
-            defaultValue: 'Trên iPhone/iPad, hãy thêm ứng dụng vào Màn hình chính để bật thông báo đẩy!',
-          }),
-        )
-      } else if (!pushResult.enabled && pushResult.reason === 'register-failed') {
-        pushToast(t('pushRegisterFailed'))
-      }
-
-      return { granted: true, pushEnabled: pushResult.enabled, reason: pushResult.reason }
-    }
-
-    if (permission === 'denied') {
-      pushToast(t('browserNotificationDenied'))
-    }
-    return { granted: false, pushEnabled: false, reason: permission }
-  }
-
   function handleOpenProfile(profileUserId?: string | null) {
     setProfileContactToOpen(null)
     const normalized = profileUserId?.trim() ? profileUserId.trim().replace(/^@/, '') : null
@@ -1458,153 +1354,34 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     window.history.pushState(null, '', toAppPath({ view: 'chat', conversationId }))
   }
 
-  function handleOpenNotification(notification: AppNotification) {
-    if (!notification.readAt) {
-      const readAt = new Date().toISOString()
-      setNotifications((current: AppNotification[] = []) =>
-        current.map((item) =>
-          item.id === notification.id
-            ? { ...item, readAt: item.readAt || readAt }
-            : item,
-        ),
-      )
-      markNotificationRead(notification.id).catch(() => undefined)
-    }
-
-    if (notification.conversationId && notification.messageId) {
-      handleSelectConversationMessage(notification.conversationId, notification.messageId)
-      return
-    }
-
-    if (notification.conversationId) {
-      handleSelectConversation(notification.conversationId)
-      return
-    }
-
-    if (notification.type === 'contact_request') {
-      handleOpenContacts()
-      return
-    }
-
-    if (
-      notification.actor?.id &&
-      (notification.type === 'contact_accepted' ||
-        notification.type === 'reaction' ||
-        notification.type === 'story_reaction' ||
-        notification.type === 'system')
-    ) {
-      handleOpenProfile(String(notification.actor.id))
-    }
-  }
-
-  async function handleMarkSingleNotificationRead(notificationId: string) {
-    try {
-      const readAt = new Date().toISOString()
-      setNotifications((current: AppNotification[] = []) =>
-        current.map((item) =>
-          item.id === notificationId
-            ? { ...item, readAt: item.readAt || readAt }
-            : item,
-        ),
-      )
-      await markNotificationRead(notificationId)
-    } catch {
-      fetchNotifications().then(setNotifications).catch(() => undefined)
-    }
-  }
-
-  async function handleLoadMoreNotifications() {
-    if (isLoadingMoreNotifications || !notificationsHasMore) return
-    try {
-      setIsLoadingMoreNotifications(true)
-      const nextPage = await fetchNotificationsPage(50, notifications.length)
-      setNotifications((current: AppNotification[] = []) => {
-        const existingIds = new Set(current.map((item) => item.id))
-        const fresh = nextPage.notifications.filter((item) => !existingIds.has(item.id))
-        return [...current, ...fresh]
-      })
-      setNotificationsHasMore(Boolean(nextPage.hasMore))
-    } catch {
-      pushToast(t('notifications:loadError', { defaultValue: 'Không thể tải thêm thông báo!' }), 'error')
-    } finally {
-      setIsLoadingMoreNotifications(false)
-    }
-  }
-
-  async function handleAcceptFriendRequestFromNotification(contactId: string) {
-    try {
-      const res = await acceptFriendRequest(contactId)
-      await handleAcceptedFriend(res.conversationId)
-      const [nextFriends, nextNotifs] = await Promise.all([
-        fetchFriends(),
-        fetchNotifications(),
-      ])
-      setFriends(nextFriends)
-      setNotifications(nextNotifs)
-      setFriendRequests((current: ContactUser[] = []) =>
-        current.filter((item) => String(item.contactId) !== String(contactId)),
-      )
-      pushToast(t('notifications:friendRequestAccepted', { defaultValue: 'Đã chấp nhận lời mời kết bạn!' }), 'info')
-    } catch (error) {
-      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn!' })), 'error')
-    }
-  }
-
-  async function handleDeclineFriendRequestFromNotification(contactId: string) {
-    try {
-      await declineFriendRequest(contactId)
-      setFriendRequests((current: ContactUser[] = []) =>
-        current.filter((item) => String(item.contactId) !== String(contactId)),
-      )
-      const nextNotifs = await fetchNotifications()
-      setNotifications(nextNotifs)
-      pushToast(t('notifications:friendRequestDeclined', { defaultValue: 'Đã từ chối lời mời kết bạn.' }), 'info')
-    } catch (error) {
-      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn!' })), 'error')
-    }
-  }
-
-  async function handleMarkAllNotificationsRead() {
-    try {
-      const readAt = new Date().toISOString()
-      setNotifications((current: AppNotification[] = []) =>
-        current.map((notification) => ({
-          ...notification,
-          readAt: notification.readAt || readAt,
-        })),
-      )
-      await markAllNotificationsRead()
-      const refreshed = await fetchNotifications()
-      setNotifications(refreshed)
-      pushToast(t('notifications:markedAllAsReadSuccess'), 'info')
-    } catch {
-      pushToast(t('notifications:markedAllAsReadError'), 'error')
-    }
-  }
-
-  async function handleDeleteNotification(notificationId: string) {
-    try {
-      setNotifications((current: AppNotification[] = []) =>
-        current.filter((item) => item.id !== notificationId),
-      )
-      await deleteNotification(notificationId)
-      pushToast(t('notifications:deleteSuccess'), 'info')
-    } catch {
-      pushToast(t('notifications:deleteError'), 'error')
-      fetchNotifications().then(setNotifications).catch(() => undefined)
-    }
-  }
-
-  async function handleClearAllNotifications() {
-    try {
-      setNotifications([])
-      await clearAllNotifications()
-      pushToast(t('notifications:clearAllSuccess'), 'info')
-    } catch {
-      pushToast(t('notifications:clearAllError'), 'error')
-      fetchNotifications().then(setNotifications).catch(() => undefined)
-    }
-  }
+  const {
+    isLoadingMoreNotifications,
+    handleEnableBrowserNotifications,
+    handleOpenNotification,
+    handleMarkSingleNotificationRead,
+    handleLoadMoreNotifications,
+    handleAcceptFriendRequestFromNotification,
+    handleDeclineFriendRequestFromNotification,
+    handleMarkAllNotificationsRead,
+    handleDeleteNotification,
+    handleClearAllNotifications,
+  } = useNotificationActions({
+    notifications,
+    notificationsHasMore,
+    hasSyncedWebPushRef,
+    pushToast,
+    setBrowserNotificationPermission,
+    setFriendRequests,
+    setFriends,
+    setNotifications,
+    setNotificationsHasMore,
+    handleAcceptedFriend,
+    handleOpenContacts,
+    handleOpenProfile,
+    handleSelectConversation,
+    handleSelectConversationMessage,
+    t,
+  })
 
   function handleDraftChange(nextDraft: string) {
     setDraft(nextDraft)
@@ -1696,111 +1473,28 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     })
   }
 
-  async function handleStartCall(type: CallType) {
-    if (!activeConversation) return
-    if (activeConversation.blocked || activeConversation.restricted || activeConversation.messageRequestStatus === 'pending') {
-      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận!' }))
-      return
-    }
-    if (socketStatus !== 'connected') {
-      pushToast(t('panels:socketDisconnected'))
-      return
-    }
-    if (activeCallRef.current || isStartingCallRef.current) {
-      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác!' }))
-      return
-    }
-
-    isStartingCallRef.current = true
-    try {
-      setErrorMessage('')
-      const call = await startRealtimeCall(activeConversation.id, type)
-
-      setActiveCall({
-        ...call,
-        direction: 'outgoing',
-      })
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : t('startCallErr')
-      setErrorMessage(msg)
-      fetchActiveConversationCall(activeConversation.id)
-        .then((existing) => setActiveConversationCall(existing))
-        .catch(() => undefined)
-    } finally {
-      isStartingCallRef.current = false
-    }
-  }
-
-  async function handleStartDirectCall(user: ContactUser, type: CallType) {
-    if (user.friendshipStatus === 'blocked') {
-      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi người dùng đã bị chặn!' }))
-      return
-    }
-    if (socketStatus !== 'connected') {
-      pushToast(t('panels:socketDisconnected'))
-      return
-    }
-    if (activeCallRef.current || isStartingCallRef.current) {
-      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác!' }))
-      return
-    }
-
-    isStartingCallRef.current = true
-    try {
-      let targetConversation = conversationsRef.current.find(
-        (conv) => conv.type === 'direct' && (conv.userId === user.userId || conv.contactId === user.contactId),
-      )
-      if (!targetConversation) {
-        const created = await createDirectConversation(user.id)
-        targetConversation = created
-        setConversations((current: Conversation[] = []) => {
-          const filtered = current.filter((item) => item.id !== created.id)
-          return [created, ...filtered]
-        })
-      }
-
-      if (targetConversation.blocked || targetConversation.restricted || targetConversation.messageRequestStatus === 'pending') {
-        pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận!' }))
-        return
-      }
-
-      setActiveView('chat')
-      setActiveId(targetConversation.id)
-      const call = await startRealtimeCall(targetConversation.id, type)
-      setActiveCall({
-        ...call,
-        direction: 'outgoing',
-      })
-    } catch (error) {
-      pushToast(error instanceof Error ? error.message : t('startCallErr'))
-    } finally {
-      isStartingCallRef.current = false
-    }
-  }
-
-  async function handleJoinActiveCall() {
-    if (!activeConversationCall || activeCallRef.current || isStartingCallRef.current) {
-      return
-    }
-
-    isStartingCallRef.current = true
-    try {
-      const joinedCall = await acceptRealtimeCall(activeConversationCall.callId)
-      const sessionBase = joinedCall || activeConversationCall
-      setActiveCall({
-        ...sessionBase,
-        direction: sessionBase.caller.id === currentUser?.id ? 'outgoing' : 'incoming',
-        status: 'ongoing',
-      })
-    } catch (error) {
-      pushToast(error instanceof Error ? error.message : t('translation:errReceiveCall'))
-      if (activeId) {
-        fetchActiveConversationCall(activeId).then(setActiveConversationCall).catch(() => undefined)
-      }
-    } finally {
-      isStartingCallRef.current = false
-    }
-  }
+  const {
+    handleStartCall,
+    handleStartDirectCall,
+    handleJoinActiveCall,
+  } = useChatCallActions({
+    activeCallRef,
+    activeConversation,
+    activeConversationCall,
+    activeId,
+    conversationsRef,
+    currentUserId: currentUser?.id,
+    isStartingCallRef,
+    socketStatus,
+    pushToast,
+    setActiveCall,
+    setActiveConversationCall,
+    setActiveId,
+    setActiveView,
+    setConversations,
+    setErrorMessage,
+    t,
+  })
 
   function handleLogout() {
     disconnectRealtimeSocket()
