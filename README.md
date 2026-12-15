@@ -15,12 +15,13 @@
 
 ## Core Highlights
 
-- **Modular Architecture & Redesigned Workspace UI:** Domain-modularized Express controllers/services/realtime handlers and React components/hooks/APIs backed by layered stylesheets (`src/styles/core/01`–`18`, `src/styles/story/`). Modernized split-panel `Login`/`Register` (`AuthShowcasePanel`), collapsible responsive `NavRail`, frosted `InboxPanel` (`Ctrl+K` quick filter, integrated `StoryFeed`, `FriendStatusStrip`, segmented filters, opaque tablet/mobile drawers), 3-zone `DetailPanel` (`detail-header`, modular section cards + in-flow emoji drawer, fixed `detail-footer`), 3-part `MessageInput` Composer (context head, pill dock with bounded mobile pickers, shortcut/counter tail), and container-query adaptive `ChatHeader` with unified search capsule, single-ring focus styling, and full Dark/Light + `--chat-theme-color` sync.
-- **Realtime Chat, Inline Notices & Visual Polls:** Live messaging, receipts, typing indicators, semantic actor-aware system event pills (grouped before `react-virtuoso` to prevent zero-height rows), interactive polls with SVG donut/bar charts and multi-perspective voter filters, group roles (`Owner` > `Admin` > `Deputy` > `Member`), left-edge drag-to-close `DetailPanel`, and workspace-wide theme synchronization.
+- **Modular Architecture & Redesigned Workspace UI:** Domain-modularized Express controllers/services/realtime handlers and React components/hooks/APIs backed by layered stylesheets (`src/styles/core/01`–`24`, `src/styles/story/`). Modernized split-panel `Login`/`Register` (`AuthShowcasePanel` + gender icons), 6-digit segmented **OTP Verification & Password Reset** (`OtpCodeInput`), collapsible responsive `NavRail`, frosted `InboxPanel` (`Ctrl+K` quick filter, `StoryFeed`, `FriendStatusStrip`, segmented filters, opaque tablet/mobile drawers), 3-zone `DetailPanel`, 3-part `MessageInput` Composer, `@container`-adaptive `ChatHeader`, unified frosted-blur & Dark/Light + `--chat-theme-color` tokens across `NotificationPage`, `ContactsPanel`, and `SettingsPage`, plus smooth i18n transition feedback (`languageTransition.ts`).
+- **Realtime Chat, Floating Chat Heads & Visual Polls:** Live messaging, receipts, typing indicators, semantic actor-aware system event pills (grouped before `react-virtuoso`), **Floating Chat Heads & Mini Chat Popups** (`FloatingChatHeads`, `MiniChatPopup`, `useFloatingChatHeads`) with draggable dock persistence and optional auto-open on incoming messages, interactive polls with SVG donut/bar charts and multi-perspective voter filters, group roles (`Owner` > `Admin` > `Deputy` > `Member`), and left-edge drag-to-close `DetailPanel`.
 - **End-to-End Encryption & Local Encrypted Vault:** Signal-style Double Ratchet sessions serialized via per-session async locks (`withSessionLock`), encrypted local vault (`VaultPanel` with Secret-Chat-only hide/collapse controls), persistent secret outbox/storage (`secretOutbox.ts`, `secretPersistence.ts`), 60-digit Safety Numbers, and automated one-time prekey replenishment.
 - **WebRTC Calls, 24h Stories, Real Music & Notes:** Floating P2P audio/video call overlay with screen sharing, camera/mic permission enforcement, GPU-composited Story viewer, live music catalog search (`/api/music/*`), interactive **audio segment trimmer** (`StoryMusicTrimmer`), instant author deletion, and 24h Messenger-style Notes.
 - **Profiles, Protected Media & Social Timeline:** Concise `/profile/:slug` routes, multipart post creation & editing, bookmark saves (`profile_post_saves`), authenticated private timeline media delivery (`TimelineProtectedMedia`), in-app **Share Post Modal** (copy link + send to conversations), personal User QR codes, mutual-friend previews, and non-friend admin visibility controls.
-- **Schema Migrations, Hardened CI & Offline PWA:** Explicit MySQL migration runner & schema readiness gate (`database/migrations/`, `backup-restore.js`), route-based SEO metadata + `robots.txt`, Workbox/Web Locks offline queue, hardened VAPID web push privacy, and 3-job GitHub Actions CI (`Frontend`, `Backend`, `Isolated MySQL Migration & Restore`).
+- **Social Milestones & Notification Center:** Facebook-style automated detection and annual recurring reminders for friend **Birthdays** (`users.birth_date`, Feb 29 handling) and **Friendship Anniversaries** (`contacts.accepted_at`, >= 1 year) with configurable advance/on-day schedule, recipient timezone/hour preferences (`MilestoneSettingsSection`), bidirectional privacy gates, `UNIQUE KEY` zero-duplicate ledger (`milestone_notification_deliveries`), Socket.IO + Web Push delivery, upcoming milestones feed (`MilestoneHighlightsCard`), localized EN/VI rows (`notificationFormatters.ts`), and 1-click "Send wishes" conversation routing.
+- **Schema Migrations, Hardened CI & Offline PWA:** Explicit MySQL migration runner & schema readiness gate (`database/migrations/001`–`003`, `backup-restore.js`), route-based SEO metadata + `robots.txt`, Workbox/Web Locks offline queue, hardened VAPID web push privacy, and 3-job GitHub Actions CI (`Frontend`, `Backend`, `Isolated MySQL Migration & Restore`).
 - **Administration, Testing & i18n:** English/Vietnamese `i18next` resources, Recharts analytics, dynamic banned-word/attachment moderation, audit logs, and automated `node --test` suites for i18n parity, frontend (`tests/`), and backend (`backend/tests/`).
 
 ---
@@ -41,12 +42,12 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 ## Feature Modules
 
 ### Authentication, Support & Error Pages
-- Redesigned split-panel `LoginPage` and `RegisterPage` (`AuthShowcasePanel`, `13-auth-redesign.css`) with email/password login, mandatory Email OTP verification, Google OAuth, Facebook login, optional reCAPTCHA, TOTP 2FA with backup codes, and local multi-account **Account Switcher**.
+- Redesigned split-panel `LoginPage` and `RegisterPage` (`AuthShowcasePanel`, `13-auth-redesign.css`, gender icons on registration) alongside centered segmented **OTP Verification & Password Reset** (`VerifyAccountPage`, `ForgotPasswordPage`, `OtpCodeInput`, `23-otp-redesign.css`), Google/Facebook OAuth, optional reCAPTCHA, TOTP 2FA with backup codes, and local multi-account **Account Switcher**.
 - Active session inspection and remote per-session revocation (with immediate Socket.IO disconnect).
 - Public `/join/:token` invite preview, bilingual `/help` ticket center (`/api/support/tickets`), `/terms`, `/privacy`, and standardized error views (`/404`, `/403`, `/500`, maintenance, offline fallback).
 
 ### Realtime Chat & Group Controls
-- Responsive 4-panel workspace (`NavRail`, `InboxPanel`, `ChatPanel` with `@container`-adaptive `ChatHeader` + unified search/filter capsule, and 3-zone `DetailPanel` with opaque slide-over drawers on Tablet/Mobile).
+- Responsive 4-panel workspace (`NavRail`, `InboxPanel`, `ChatPanel` with `@container`-adaptive `ChatHeader` + unified search/filter capsule, and 3-zone `DetailPanel` with opaque slide-over drawers on Tablet/Mobile), plus optional persistent **Floating Chat Heads & Mini Chat Popups** (`FloatingChatHeads`, `MiniChatPopup`, `24-floating-chat-heads.css`) supporting auto-open on new non-active messages.
 - Virtualized thread (`react-virtuoso`) with older-message pagination, pre-render system message grouping (`messageGrouping.ts`), scroll-to-first & scroll-to-latest controls, unread separator, reconnect resync banner, unified single-ring focus styling, and drag-from-left-edge-to-close `DetailPanel` (`detailPanelDrag.ts`).
 - **Isolated Media, Polls & 3-Part Composer:** [`AudioAttachmentPlayer`](src/components/panels/AudioAttachmentPlayer.tsx) isolates per-message playback/seek/`1x–2x` speed; redesigned 3-part [`MessageInput`](src/components/panels/MessageInput.tsx) separates context head, pill dock (single focus halo, bounded emoji/GIF/sticker pickers, drag-and-drop/`Ctrl+V` upload, image crop `1:1`/`4:3`/`16:9`), and footer hint/character-count tail; includes SSRF-hardened `/api/link-preview`, Jumbo Emoji, `@all`/`@mention`, multi-select forward/delete, and interactive [`PollMessage`](src/components/panels/PollMessage.tsx) with SVG Donut/bar charts and voter/unvoted perspectives.
 - **Group Governance & Theme Sync:** `Owner` > `Admin` > `Deputy` > `Member` hierarchy, join-approval & admin-only switches, video-only group calls, localized [`systemMessageFormatters.ts`](src/utils/systemMessageFormatters.ts) with semantic icons/tones and actor attribution in thread & inbox previews, and full `--chat-theme-color` sync across all panels.
@@ -57,13 +58,14 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 - 24-hour Stories & Messenger Notes (`NoteCreatorModal`, `NoteViewerModal`, `/api/notes`) with filters, live music catalog search (`/api/music/*`), interactive **audio segment trimmer** (`StoryMusicTrimmer` + `audioTrimmer.ts`), stickers, polls/sliders/countdowns, GPU `scaleX` progress bars, archive & highlights, Web Worker compression, and instant deletion.
 
 ### Contacts, Profiles & Social Timeline
-- Directory tabs (**Friends**, **Requests**, **Sent**, **Suggestions**, **Blocked & Restricted**) with `useDeferredValue` live search, **User QR Code** modal (`qrcode` + `jsqr`), mutual friends modal (`/api/contacts/:userId/mutual-friends`), and `adminAccessPolicy.js` enforcement hiding non-friend privileged accounts.
+- Directory tabs (**Friends**, **Requests**, **Sent**, **Suggestions**, **Blocked & Restricted**) with compact responsive actions (`20-contacts-redesign.css`), `useDeferredValue` live search, **User QR Code** modal (`qrcode` + `jsqr`, theme-synced CTAs), mutual friends modal (`/api/contacts/:userId/mutual-friends`), and `adminAccessPolicy.js` enforcement hiding non-friend privileged accounts.
 - Public `/profile/:slug` profiles with `URL.createObjectURL` 512x512 avatar cropper, persistent cover photos, validation-gated editing, and 8 granular `show_*` privacy settings.
 - Social Timeline (`profile_posts`): create, edit (with multipart media add/remove), delete, save/bookmark (`profile_post_saves` + Saved Posts tab), authenticated private media streaming (`TimelineProtectedMedia`), in-app **Share Post Modal** (`SharePostModal` — copy link with fallback + direct share to non-secret conversations), reactions, and full comment CRUD with lazy-loaded `AboutTab`, `FriendsTab`, `FollowersTab`, and `PostMediaLightbox`.
 
-### Notifications, Settings & Administration
-- Paginated Notification Center (`All`, `Unread`, `Messages & Mentions`, `Friend Requests`) with `O(1)` actor mapping, cached `Intl.DateTimeFormat`, swipe-to-delete, DND/multi-tab deduplication, and VAPID push via `src/push-service-worker.js`.
-- Settings & Security: dark/light themes, EN/VI switching, device media permissions, `driver.js` onboarding tours (`Chat`, `Stories`, `Profile`, `Settings`), and deactivation/deletion controls (protected for admin/owner roles).
+### Notifications, Social Milestones, Settings & Administration
+- Redesigned Notification Center (`19-notifications-redesign.css`, `All`, `Unread`, `Messages & Mentions`, `Friend Requests`) with `O(1)` actor mapping, cached `Intl.DateTimeFormat`, full EN/VI row formatting (`notificationFormatters.ts`), **Upcoming Social Milestones** (`MilestoneHighlightsCard` with 1-click "Send wishes"), DND/multi-tab deduplication, and VAPID push via `src/push-service-worker.js`.
+- **Social Milestones Engine (`milestoneCalculator`, `milestoneScheduler`, `milestonePreferences`):** Annual birthday & friendship anniversary scheduling per recipient timezone and reminder hour, configurable lead days (`0`, `1`, `3`, `7`), bidirectional privacy flags, and idempotent `INSERT IGNORE` + `UNIQUE KEY` delivery tracking.
+- Settings & Security (`22-settings-redesign.css`): dark/light themes, EN/VI switching with cross-view transition (`21-i18n-transitions.css`, `languageTransition.ts`), milestone notification & privacy preferences (`MilestoneSettingsSection`), floating chat head auto-open toggle, device media permissions, `driver.js` onboarding tours (`Chat`, `Stories`, `Profile`, `Settings`), and deactivation/deletion controls (protected for admin/owner roles).
 - Admin Portal (`AdminPage` with lazy-loaded Recharts analytics, `AdminReportsSection`, `AdminAuditLogsTab`, `AdminUserDrawer`, and `ModerationPanel`): user lifecycle management, message/user report moderation, banned words & file size limits (`1–100 MB`), maintenance toggles, and audit logs.
 
 ---
@@ -87,35 +89,35 @@ InboxSystemManagement/
 │   ├── scripts/                    # check-syntax.js, migrations.js, migrations-lib.js, backup-restore.js
 │   ├── src/
 │   │   ├── config/                 # MySQL pool, uploads, Cloudinary
-│   │   ├── controllers/            # communications/, core/ (messages, groups, music, notes, polls, story, timeline, user), system/
+│   │   ├── controllers/            # communications/ (incl. milestone.controller), core/ (messages, groups, music, notes, polls, story, timeline, user), system/
 │   │   ├── middleware/             # Auth, rate limits, upload validation, logging, errors
 │   │   ├── realtime/               # socket.js, socketAuth, socketEmitters, callSignaling.handlers, typing.handlers
 │   │   ├── routes/                 # communications/, core/, system/ API domain routers
-│   │   ├── services/               # admin/, auth/, contact/, conversations/, realtime/, story/, user/, linkPreview, mail, push, musicSearch, schemaReadiness
+│   │   ├── services/               # admin/, auth/, contact/, conversations/, notifications/, realtime/, story/, user/, linkPreview, mail, push, musicSearch, schemaReadiness
 │   │   ├── utils/                  # Validation, callFormatters, groupRoles, networkSafety, uploadMagicBytes, userDto, adminAccessPolicy, timelineMediaAccess
-│   │   ├── app.js & server.js      # Express app & MySQL readiness bootstrap
-│   └── tests/                      # Backend unit & MySQL integration test suites (node --test)
+│   │   ├── app.js & server.js      # Express app, MySQL readiness & milestone scheduler bootstrap
+│   └── tests/                      # Backend unit, milestone & MySQL integration test suites (node --test)
 ├── database/
 │   ├── schema.sql                  # Base MySQL schema
-│   └── migrations/                 # Versioned SQL migrations, contract.json & README.md
+│   └── migrations/                 # Versioned SQL migrations (001–003), contract.json & README.md
 ├── public/                         # _headers (CSP), _redirects, robots.txt, Favicon
 ├── src/
 │   ├── bg-images/                  # Bundled static auth & background imagery
 │   ├── components/
-│   │   ├── auth/, chat/, contacts/, inbox/, layout/, media/, modals/, notifications/
-│   │   ├── profile/, providers/, settings/, story/, ui/, vault/
+│   │   ├── auth/, chat/ (incl. FloatingChatHeads, MiniChatPopup), contacts/, inbox/, layout/, media/, modals/, notifications/ (incl. MilestoneHighlightsCard)
+│   │   ├── profile/, providers/, settings/ (incl. MilestoneSettingsSection), story/, ui/, vault/
 │   │   ├── panels/                 # Inbox, Chat, Composer, Detail (detail/, modals/), Contacts, Notifications, PollMessage
 │   │   └── views/                  # AppRouter, ChatApp, AdminPage (admin/), ProfilePage, SettingsPage
 │   ├── features/                   # tutorial/ (tourService, tutorialStore, tourSteps, useAutoTour)
-│   ├── hooks/                      # auth/, chat/, media/, story/, views/, useMusicCatalogSearch
+│   ├── hooks/                      # auth/, chat/ (incl. useFloatingChatHeads), media/, story/, views/, useMusicCatalogSearch
 │   ├── lib/e2ee/                   # E2EEEngine, KeyManager, SignalProtocolStore, vault*, secretOutbox/Persistence
 │   ├── locales/                    # en.json & vi.json
-│   ├── pages/                      # Auth (LoginPage, RegisterPage), GroupJoinLandingPage, HelpSupportPage, legal, errors/
-│   ├── services/                   # api/ (incl. chat/ domain modules, musicApi, timelineMediaClient), core/, realtime/, storage/
-│   ├── styles/                     # core/ (01–18 layered tokens, views & UI redesigns), story/ & story.css
-│   ├── types/ & utils/             # chat.ts/index.ts domain types, audioTrimmer, detailPanelDrag, messageGrouping, pollAnalytics, postShare, systemMessageFormatters
+│   ├── pages/                      # Auth (LoginPage, RegisterPage, VerifyAccountPage, ForgotPasswordPage), GroupJoinLandingPage, HelpSupportPage, legal, errors/
+│   ├── services/                   # api/ (incl. chat/ domain modules, milestone APIs), core/ (incl. languageTransition), realtime/, storage/
+│   ├── styles/                     # core/ (01–24 layered tokens, views & UI redesigns), story/ & story.css
+│   ├── types/ & utils/             # chat.ts domain types, audioTrimmer, detailPanelDrag, floatingChatHeads, messageGrouping, notificationFormatters, otpUtils, pollAnalytics, postShare, systemMessageFormatters
 │   ├── App.tsx, main.tsx, style.css, types.ts & push-service-worker.js
-├── tests/                          # i18n, routes, audioTrimmer, detailPanelDrag, messageGrouping, pollAnalytics, postShare, SEO, vault & push tests
+├── tests/                          # i18n, routes, audioTrimmer, detailPanelDrag, floatingChatHeads, messageGrouping, notificationFormatters, otpUtils, pollAnalytics, postShare, SEO, vault & push tests
 ├── docker-compose.yml & Dockerfile
 └── package.json
 ```
@@ -155,6 +157,7 @@ npm run dev:all
 ```bash
 npm run typecheck
 npm --prefix backend run lint:syntax
+npm --prefix backend run test:migrations
 npm test
 npm run test:frontend:all
 npm run build
@@ -205,7 +208,7 @@ Launches MySQL, backend (`:4000`), and non-root Nginx frontend (`:8080`, proxyin
 - **Identity & Sessions:** `users` (avatar/cover public IDs, status emoji/expiry, `deactivation_reason`, 8 `show_*` privacy flags), sessions, password reset & verification tokens.
 - **Social Graph & Timeline:** contacts, friend requests, blocks, nicknames, `user_follows`, `profile_posts`, `profile_post_media`, `profile_post_likes`, `profile_post_comments`, and `profile_post_saves`.
 - **Messaging & E2EE:** `conversations` (`direct`, `group`, `support`, `secret` with `theme_color`, `require_join_approval`, `only_admins_can_send`), `conversation_participants`, `messages` (`is_e2ee`, `e2ee_type`, `client_message_id` unique deduplication, composite message indexes), `message_attachments`, `message_polls`/`options`/`votes`, Signal key tables (`e2ee_identity_keys`, `e2ee_signed_prekeys`, `e2ee_one_time_prekeys`), reactions, receipts, pinned messages, hidden entries, and group invites/join requests.
-- **Stories, Notes & Notifications:** 24h `stories`, viewers, reactions, close friends, archives, highlights, `user_notes`, paginated `notifications`, and session-bound `push_subscriptions`.
+- **Stories, Notes & Notifications:** 24h `stories`, viewers, reactions, close friends, archives, highlights, `user_notes`, paginated `notifications` (with milestone metadata `event_type`, `milestone_year`, `milestone_lead_days`, `milestone_event_date`), `user_milestone_preferences`, `milestone_notification_deliveries` (`UNIQUE KEY` deduplication), and session-bound `push_subscriptions`.
 - **Moderation & Audits:** `message_reports`, `user_reports`, `admin_audit_logs`, and `admin_platform_settings`.
 
 ---
@@ -218,7 +221,7 @@ Launches MySQL, backend (`:4000`), and non-root Nginx frontend (`:8080`, proxyin
 | `/api/auth`, `/api/admin` | Login, OTP verification, OAuth, 2FA, session revocation, admin stats/users/reports/moderation/audit logs |
 | `/api/contacts`, `/api/users`, `/api/search` | Friends, suggestions, mutual friends, blocks, nicknames, profiles, avatar/cover uploads, timeline posts/saves/comments, unified search |
 | `/api/conversations`, `/api/e2ee`, `/api/link-preview` | Messaging, secret chats, group invites/join requests, role hierarchy, files, polls, Signal key bundles, SSRF-hardened previews |
-| `/api/stories`, `/api/notes`, `/api/music`, `/api/notifications`, `/api/push` | 24h Stories, archives, highlights, Messenger Notes, music search & trimmed audio metadata, Notification Center, VAPID Web Push subscriptions |
+| `/api/stories`, `/api/notes`, `/api/music`, `/api/notifications`, `/api/push` | 24h Stories, archives, highlights, Messenger Notes, music search & trimmed audio metadata, Notification Center, Social Milestones (`/api/notifications/milestones/*`), VAPID Web Push subscriptions |
 | **Socket.IO & WebRTC** | Presence, typing indicators, receipts, reactions, Story/Note/notification broadcasts, forced session logout, and P2P call signaling |
 
 ---
