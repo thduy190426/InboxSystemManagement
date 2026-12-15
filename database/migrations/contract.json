@@ -10,6 +10,11 @@
       "version": 2,
       "file": "002_runtime_foundations.sql",
       "checksum": "62a8c5539913cff290ba92c5e27c500a9e969c9a66e58e4977ffc87b4166a41b"
+    },
+    {
+      "version": 3,
+      "file": "003_social_milestones.sql",
+      "checksum": "1ba5e0d93e5d2ed7c6f5d84067ce67f000ca339ec2a48d62d9b498277a8c0fb7"
     }
   ]
 }

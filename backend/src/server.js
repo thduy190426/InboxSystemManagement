@@ -9,6 +9,10 @@ const { pool, testConnection } = require('./config/db')
 const { assertSchemaReady } = require('./services/schemaReadiness.service')
 const { initRealtime, getIO } = require('./realtime/socket')
 const { getAllowedOrigins } = require('./utils/allowedOrigins')
+const {
+  startMilestoneScheduler,
+  stopMilestoneScheduler,
+} = require('./services/notifications/milestoneScheduler.service')
 const logger = require('./utils/logger')
 
 const port = Number(process.env.PORT || 4000)
@@ -27,6 +31,7 @@ async function gracefulShutdown(signal) {
   if (forceTimer.unref) forceTimer.unref()
 
   try {
+    stopMilestoneScheduler()
     let io = null
     try {
       io = typeof getIO === 'function' ? getIO() : null
@@ -66,6 +71,7 @@ async function startServer() {
     logger.info('Kết nối cơ sở dữ liệu thành công.')
     await assertSchemaReady()
     initRealtime(server, getAllowedOrigins())
+    startMilestoneScheduler()
 
     server.listen(port, () => {
       logger.info(`Máy chủ API đang chạy ở cổng http://127.0.0.1:${port}!`)

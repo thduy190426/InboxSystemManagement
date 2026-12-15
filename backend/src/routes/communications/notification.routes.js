@@ -7,8 +7,17 @@ const {
   deleteNotification,
   clearNotifications,
 } = require('../../controllers/communications/notification.controller')
+const {
+  getMyMilestonePreferences,
+  listUpcomingMilestones,
+  updateMyMilestonePreferences,
+} = require('../../controllers/communications/milestone.controller')
 
 const router = express.Router()
+
+router.get('/milestones/preferences', getMyMilestonePreferences)
+router.put('/milestones/preferences', updateMyMilestonePreferences)
+router.get('/milestones/upcoming', listUpcomingMilestones)
 
 router.get('/', listNotifications)
 router.post('/read-all', markAllNotificationsRead)
