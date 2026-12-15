@@ -36,7 +36,7 @@ html:not(.dark) .account-item-row:hover {
 }
 
 .account-add-btn:hover {
-  background: linear-gradient(135deg, rgba(20, 184, 166, 0.25), rgba(37, 99, 235, 0.25)) !important;
+  background: rgba(20, 184, 166, 0.2) !important;
   border-color: rgba(20, 184, 166, 0.7) !important;
   transform: translateY(-1px);
 }
@@ -93,7 +93,7 @@ html:not(.dark) .recent-account-card:hover {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  background: #0f9f8e;
   color: #ffffff;
   display: grid;
   place-items: center;
@@ -231,29 +231,14 @@ input.sr-only {
 .profile-cover-placeholder {
   width: 100%;
   height: 100%;
-  background: linear-gradient(
-    135deg,
-    #090d16 0%,
-    color-mix(in srgb, var(--chat-theme-color, var(--primary, #0d9488)) 22%, #0f172a) 45%,
-    color-mix(in srgb, var(--chat-theme-color, var(--primary, #0d9488)) 78%, #090d16) 100%
-  );
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0d9488)) 42%, #0f172a);
   position: relative;
 }
 
 .profile-cover-mesh {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(
-      circle at 80% 20%,
-      color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 38%, transparent) 0%,
-      transparent 60%
-    ),
-    radial-gradient(
-      circle at 20% 80%,
-      color-mix(in srgb, var(--primary-strong, var(--chat-theme-color, #2563eb)) 24%, transparent) 0%,
-      transparent 60%
-    );
+  background: transparent;
 }
 
 .profile-cover-overlay {
@@ -277,7 +262,8 @@ input.sr-only {
   padding: 8px 16px;
   border-radius: 12px;
   background: rgba(15, 23, 42, 0.75);
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1px solid rgba(255, 255, 255, 0.18);
   color: #ffffff;
   font-size: 13px;
@@ -363,7 +349,7 @@ span.profile-avatar-large,
   width: 100% !important;
   height: 100% !important;
   border-radius: 50% !important;
-  background: linear-gradient(135deg, #14b8a6, #2563eb) !important;
+  background: #0f9f8e !important;
   color: #ffffff !important;
   font-size: 44px !important;
   font-weight: 800 !important;
@@ -517,7 +503,7 @@ span.profile-avatar-large,
 }
 
 .profile-btn--primary {
-  background: linear-gradient(135deg, #14b8a6 0%, #0d9488 100%);
+  background: #0d9488;
   color: #ffffff;
   box-shadow: 0 4px 14px rgba(20, 184, 166, 0.35);
 }
@@ -540,7 +526,7 @@ span.profile-avatar-large,
 }
 
 .profile-btn--accent {
-  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  background: #2563eb;
   color: #ffffff;
   box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
 }
@@ -801,7 +787,7 @@ span.composer-avatar,
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  background: #0f9f8e;
   color: #ffffff;
   font-size: 16px;
   font-weight: 800;
@@ -1062,7 +1048,7 @@ span.post-author-avatar,
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  background: #0f9f8e;
   color: #ffffff;
   font-size: 16px;
   font-weight: 800;
@@ -1351,8 +1337,8 @@ html:not(.dark) .edit-post-dialog__textarea-wrap .composer-textarea {
 .share-post-backdrop {
   z-index: 60;
   background: rgba(15, 23, 42, 0.52);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   animation: share-post-backdrop-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -1377,16 +1363,16 @@ html:not(.dark) .share-post-backdrop {
   }
   to {
     opacity: 1;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: var(--app-blur);
+    -webkit-backdrop-filter: var(--app-blur);
   }
 }
 
 @keyframes share-post-backdrop-out {
   from {
     opacity: 1;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: var(--app-blur);
+    -webkit-backdrop-filter: var(--app-blur);
   }
   to {
     opacity: 0;
@@ -1746,7 +1732,7 @@ span.comment-avatar,
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  background: #0f9f8e;
   color: #ffffff;
   font-size: 13px;
   font-weight: 800;
@@ -1870,7 +1856,7 @@ span.friend-card-avatar,
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  background: #0f9f8e;
   color: #ffffff;
   font-size: 18px;
   font-weight: 800;
@@ -2102,7 +2088,8 @@ html.dark .public-profile-shell .pp-input[type="date"] {
   inset: 0;
   z-index: 9999;
   background: rgba(10, 15, 29, 0.92);
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   display: flex;
   flex-direction: column;
   animation: fadeInLightbox 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -2173,7 +2160,8 @@ html.dark .public-profile-shell .pp-input[type="date"] {
   top: 50%;
   transform: translateY(-50%);
   background: rgba(30, 41, 59, 0.7);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #ffffff;
   width: 48px;
@@ -2393,13 +2381,13 @@ html.dark .public-profile-shell .pp-input[type="date"] {
 
 /* Profile Danger Button & Media / Comment Controls */
 .profile-btn--danger {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
+  background: #dc2626;
   color: #ffffff;
   border: 1px solid rgba(239, 68, 68, 0.45);
 }
 
 .profile-btn--danger:hover:not(:disabled) {
-  background: linear-gradient(135deg, #dc2626, #b91c1c);
+  background: #b91c1c;
   box-shadow: 0 6px 18px rgba(239, 68, 68, 0.35);
 }
 
@@ -2691,8 +2679,8 @@ html:not(.dark) .timeline-media-status-box.is-error {
   gap: 4px;
   padding: 4px 6px;
   background: rgba(15, 23, 42, 0.65);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 9999px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);

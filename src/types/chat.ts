@@ -65,7 +65,21 @@ export type MessagePoll = {
 
 export type AppNotification = {
   id: string
-  type: 'message' | 'mention' | 'reaction' | 'contact_request' | 'contact_accepted' | 'story_reply' | 'story_reaction' | 'call' | 'system'
+  type:
+    | 'message'
+    | 'mention'
+    | 'reaction'
+    | 'contact_request'
+    | 'contact_accepted'
+    | 'story_reply'
+    | 'story_reaction'
+    | 'call'
+    | 'system'
+    | 'birthday'
+    | 'friendship_anniversary'
+  milestoneYear?: number | null
+  leadDays?: number | null
+  eventDate?: string | null
   title: string
   body: string
   readAt: string | null
@@ -80,6 +94,30 @@ export type AppNotification = {
   messageId: string | null
   conversationName: string | null
   conversationAvatar: string | null
+}
+
+export type MilestonePreferences = {
+  birthdayNotificationsEnabled: boolean
+  anniversaryNotificationsEnabled: boolean
+  notifyOnDay: boolean
+  daysBefore: 0 | 1 | 3 | 7
+  reminderHour: number
+  timezone: string
+  shareBirthdayMilestone: boolean
+  shareFriendshipAnniversary: boolean
+}
+
+export type UpcomingMilestone = {
+  peerUserId: string
+  peerPublicId: string | null
+  peerName: string
+  peerAvatarUrl: string | null
+  directConversationId: string | null
+  eventType: 'birthday' | 'friendship_anniversary'
+  milestoneYear: number
+  eventDate: string
+  daysUntil: number
+  yearsCount: number | null
 }
 
 export type CallType = 'audio' | 'video'

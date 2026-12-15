@@ -15,6 +15,7 @@ export const SETTINGS_SECTION_IDS = [
   'device-settings',
   'app-settings',
   'notification-settings',
+  'milestone-settings',
   'privacy-profile',
   'password',
   'two-factor',

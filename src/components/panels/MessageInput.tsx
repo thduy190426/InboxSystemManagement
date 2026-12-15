@@ -681,30 +681,23 @@ export function MessageInput({}: MessageInputProps) {
           )}
         </div>
 
-        <div className="composer-tail">
-          <span className="composer-tail-hint">
-            {isSecretConversation ? (
-              <>
-                <Lock size={11} aria-hidden="true" />
-                <span>{t('detailFooterSecretHint', { defaultValue: 'Mã hóa đầu cuối trên thiết bị' })}</span>
-              </>
-            ) : (
-              <>
-                <span className="composer-tail-desktop-hint">
-                  {t('composerShortcutHint', { defaultValue: 'Enter gửi · Shift+Enter xuống dòng' })}
-                </span>
-                <span className="composer-tail-mobile-hint">
-                  {t('composerMobileReady', { defaultValue: 'Sẵn sàng nhắn tin' })}
-                </span>
-              </>
-            )}
-          </span>
-          {draft.length > 0 ? (
-            <span className="composer-tail-counter">
-              {t('composerCharCount', { count: draft.length, defaultValue: `${draft.length} ký tự` })}
+        {isSecretConversation || draft.length > 0 ? (
+          <div className="composer-tail">
+            <span className="composer-tail-hint">
+              {isSecretConversation ? (
+                <>
+                  <Lock size={11} aria-hidden="true" />
+                  <span>{t('detailFooterSecretHint', { defaultValue: 'Mã hóa đầu cuối trên thiết bị' })}</span>
+                </>
+              ) : null}
             </span>
-          ) : null}
-        </div>
+            {draft.length > 0 ? (
+              <span className="composer-tail-counter">
+                {t('composerCharCount', { count: draft.length, defaultValue: `${draft.length} ký tự` })}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </form>
   )
 }

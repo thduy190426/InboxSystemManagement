@@ -5,6 +5,7 @@ export type NotificationPreferences = {
   soundEnabled: boolean
   hidePreviewOnLockScreen: boolean
   doNotDisturb: boolean
+  autoOpenChatHeads: boolean
 }
 
 const STORAGE_KEY = 'inbox_notification_prefs_v1'
@@ -15,6 +16,7 @@ const DEFAULT_PREFS: NotificationPreferences = {
   soundEnabled: true,
   hidePreviewOnLockScreen: true,
   doNotDisturb: false,
+  autoOpenChatHeads: true,
 }
 
 export function getNotificationPrefs(): NotificationPreferences {
@@ -39,6 +41,10 @@ export function getNotificationPrefs(): NotificationPreferences {
         typeof parsed.doNotDisturb === 'boolean'
           ? parsed.doNotDisturb
           : DEFAULT_PREFS.doNotDisturb,
+      autoOpenChatHeads:
+        typeof parsed.autoOpenChatHeads === 'boolean'
+          ? parsed.autoOpenChatHeads
+          : DEFAULT_PREFS.autoOpenChatHeads,
     }
   } catch {
     return { ...DEFAULT_PREFS }

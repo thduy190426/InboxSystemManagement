@@ -89,8 +89,8 @@ html.dark .auth-shell::before {
   margin: auto 0;
   border-radius: 20px;
   background: rgba(14, 23, 36, 0.72) !important;
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow: 0 28px 60px -12px rgba(0, 0, 0, 0.5);
   color: #f8fafc;
@@ -228,7 +228,8 @@ html.dark .auth-shell::before {
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(15, 23, 36, 0.65);
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   color: #f8fafc;
   cursor: pointer;
   transition: all 160ms ease;
@@ -283,7 +284,8 @@ html.dark .not-found-panel {
   justify-content: center;
   padding: 16px;
   background: rgba(6, 11, 20, 0.68);
-  backdrop-filter: blur(8px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
 }
 
 .profile-modal-card {
@@ -478,7 +480,7 @@ html:not(.dark) .account-switcher-popover {
   }
 
   .detail-panel {
-    z-index: 55 !important;
+    z-index: 62 !important;
   }
 
   .detail-scroll-body {
@@ -655,7 +657,7 @@ html:not(.dark) .nav-rail .nav-button:hover {
 }
 
 html:not(.dark) .nav-rail .nav-button.is-active {
-  background: linear-gradient(135deg, rgba(15, 159, 142, 0.14), rgba(20, 184, 166, 0.1));
+  background: rgba(15, 159, 142, 0.12);
   color: #0a756b;
   font-weight: 700;
   box-shadow: inset 3px 0 0 #0f9f8e;
@@ -721,7 +723,7 @@ html:not(.dark) .nav-sheet-logout-btn:hover {
 
 /* --- 2. Auth Pages (Login / Register / Forgot Password) in Light Mode --- */
 html:not(.dark) .auth-shell::before {
-  background: linear-gradient(135deg, rgba(240, 253, 250, 0.72), rgba(226, 232, 240, 0.78)) !important;
+  background: rgba(241, 245, 249, 0.88) !important;
 }
 
 html:not(.dark) .auth-card {
@@ -941,19 +943,26 @@ html.dark .auth-link-btn {
 }
 
 /* --- 3. Chat, Inbox, DetailPanel & Mutual Friends Modal in Light Mode --- */
-html:not(.dark) .chat-panel:not(.has-custom-bg) .message-bubble:not(.media-only) {
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing) .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
   background: #ffffff !important;
   border: 1px solid rgba(15, 23, 42, 0.08) !important;
   color: #0f172a !important;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg) .message-bubble p {
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing) .message-bubble:not(.is-jumbo-emoji) p {
   color: #0f172a !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.media-only),
-html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble p {
+html:not(.dark) .chat-panel:not(.has-custom-bg):not(.has-custom-theme) .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
+  background: #0f9f8e !important;
+  border: 1px solid rgba(15, 159, 142, 0.45) !important;
+  box-shadow: 0 4px 16px rgba(15, 159, 142, 0.24) !important;
+  color: #ffffff !important;
+}
+
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji),
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.is-jumbo-emoji) p {
   color: #ffffff !important;
 }
 
@@ -964,14 +973,17 @@ html:not(.dark) .chat-panel:not(.has-custom-bg) .message-sender-name {
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .message-time,
 html:not(.dark) .chat-panel:not(.has-custom-bg) .message-time span,
-html:not(.dark) .chat-panel:not(.has-custom-bg) .message-time svg {
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-time svg,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble.is-jumbo-emoji .message-time,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble.is-jumbo-emoji .message-time span,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble.is-jumbo-emoji .message-time svg {
   color: #64748b !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-time,
-html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-time span,
-html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-time svg {
-  color: rgba(255, 255, 255, 0.88) !important;
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.is-jumbo-emoji) .message-time,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.is-jumbo-emoji) .message-time span,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.is-jumbo-emoji) .message-time svg {
+  color: rgba(255, 255, 255, 0.9) !important;
 }
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .message-link,
@@ -1776,15 +1788,13 @@ html:not(.dark) .public-profile-viewport::-webkit-scrollbar-thumb {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   padding: calc(76px + env(safe-area-inset-top, 0px)) 24px 40px;
-  background: linear-gradient(155deg, #f3f8f9 0%, #eaf2f5 52%, #f5f7fb 100%);
+  background: #f4f7f9;
   color: var(--text);
   isolation: isolate;
 }
 
 html.dark .nf-shell {
-  background: radial-gradient(circle at 20% 18%, rgba(20, 184, 166, 0.14), transparent 44%),
-    radial-gradient(circle at 82% 80%, rgba(56, 189, 248, 0.12), transparent 46%),
-    #070d14;
+  background: #091019;
 }
 
 .nf-ambient {
@@ -1809,11 +1819,7 @@ html.dark .nf-grid-pattern {
 }
 
 .nf-orb {
-  position: absolute;
-  border-radius: 999px;
-  filter: blur(72px);
-  opacity: 0.45;
-  animation: nfOrbDrift 14s ease-in-out infinite alternate;
+  display: none;
 }
 
 html.dark .nf-orb {
@@ -1871,8 +1877,8 @@ html.dark .nf-orb {
     0 30px 70px -24px rgba(15, 23, 42, 0.16),
     0 8px 24px -8px rgba(15, 159, 142, 0.1),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   overflow: hidden;
   animation: nfCardEnter 460ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -1906,20 +1912,14 @@ html.dark .nf-card {
   align-items: center;
   min-height: 440px;
   padding: 26px 24px;
-  background:
-    radial-gradient(circle at 26% 24%, rgba(94, 234, 212, 0.28), transparent 52%),
-    radial-gradient(circle at 78% 82%, rgba(56, 189, 248, 0.24), transparent 52%),
-    linear-gradient(155deg, #0b2f3a 0%, #0e5f5a 54%, #0d7b74 100%);
+  background: #0e4f4b;
   color: #ffffff;
   overflow: hidden;
   user-select: none;
 }
 
 html.dark .nf-visual {
-  background:
-    radial-gradient(circle at 28% 24%, rgba(20, 184, 166, 0.26), transparent 52%),
-    radial-gradient(circle at 80% 84%, rgba(56, 189, 248, 0.2), transparent 52%),
-    linear-gradient(155deg, #07151f 0%, #0a2931 54%, #0c3d3c 100%);
+  background: #0b2b30;
 }
 
 .nf-visual-glow {
@@ -1991,8 +1991,8 @@ html.dark .nf-visual {
   border-radius: 999px;
   background: rgba(6, 18, 26, 0.42);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -2040,11 +2040,8 @@ html.dark .nf-visual {
   font-weight: 900;
   line-height: 0.96;
   letter-spacing: -0.04em;
-  background: linear-gradient(180deg, #ffffff 0%, rgba(153, 246, 228, 0.72) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.28));
+  color: #ffffff;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.24));
 }
 
 .nf-bubble-badge {
@@ -2054,10 +2051,10 @@ html.dark .nf-visual {
   width: 68px;
   height: 68px;
   border-radius: 20px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.32);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   color: #ffffff;
   box-shadow:
     0 16px 34px rgba(0, 0, 0, 0.26),
@@ -2083,8 +2080,8 @@ html.dark .nf-visual {
   border-radius: 14px;
   font-size: 12.5px;
   font-weight: 500;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   max-width: 92%;
 }
 
@@ -2352,9 +2349,9 @@ html.dark .nf-path-method {
 
 .nf-btn--primary {
   border: none;
-  background: linear-gradient(135deg, #0f9f8e 0%, #0d9488 55%, #0284c7 100%);
+  background: #0f9f8e;
   color: #ffffff;
-  box-shadow: 0 10px 24px -6px rgba(15, 159, 142, 0.45);
+  box-shadow: 0 8px 20px -6px rgba(15, 159, 142, 0.38);
 }
 
 .nf-btn--primary:hover {

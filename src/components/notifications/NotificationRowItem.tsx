@@ -1,4 +1,4 @@
-import { Check, Heart, PhoneMissed, Sparkles, Trash2, UserCheck, X } from 'lucide-react'
+import { Cake, CalendarHeart, Check, Heart, PhoneMissed, Sparkles, Trash2, UserCheck, X } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { AppNotification, ContactUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -110,13 +110,23 @@ export function NotificationRowItem({
             </span>
           )}
           {(notification.type === 'reaction' || notification.type === 'story_reaction') && (
-            <span className="np-call-badge" aria-hidden="true">
+            <span className="np-call-badge" title={t('reactionBadgeTitle', { defaultValue: 'Cảm xúc' })}>
               <Heart size={16} />
             </span>
           )}
           {notification.type === 'story_reply' && (
-            <span className="np-call-badge" aria-hidden="true">
+            <span className="np-call-badge" title={t('storyReplyBadgeTitle', { defaultValue: 'Phản hồi tin' })}>
               <Sparkles size={16} />
+            </span>
+          )}
+          {notification.type === 'birthday' && (
+            <span className="np-call-badge is-milestone" title={t('birthdayBadgeTitle', { defaultValue: 'Sinh nhật' })}>
+              <Cake size={16} />
+            </span>
+          )}
+          {notification.type === 'friendship_anniversary' && (
+            <span className="np-call-badge is-milestone" title={t('anniversaryBadgeTitle', { defaultValue: 'Kỷ niệm kết bạn' })}>
+              <CalendarHeart size={16} />
             </span>
           )}
 

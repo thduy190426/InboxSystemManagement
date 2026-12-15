@@ -1,0 +1,447 @@
+/* ==========================================================================
+   Modern Smooth i18n Language Switching System
+   - View Transition API radial dissolve + micro-clarity settle
+   - Animated sliding segmented controls in Auth & Settings
+   - Non-blocking floating confirmation pill + Dark/Light & --chat-theme-color sync
+   ========================================================================== */
+
+:root {
+  --i18n-accent: var(--chat-theme-color, #14b8a6);
+  --i18n-accent-deep: color-mix(in srgb, var(--i18n-accent) 78%, #042f2e);
+  --i18n-origin-x: 50%;
+  --i18n-origin-y: 28px;
+}
+
+/* 1. Native View Transition Radial Dissolve */
+html[data-i18n-switching]::view-transition-old(root),
+html[data-i18n-switching]::view-transition-new(root) {
+  animation-duration: 300ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  mix-blend-mode: normal;
+}
+
+html[data-i18n-switching]::view-transition-old(root) {
+  animation-name: i18nOldOut;
+  z-index: 1;
+}
+
+html[data-i18n-switching]::view-transition-new(root) {
+  animation-name: i18nNewReveal;
+  z-index: 2;
+}
+
+@keyframes i18nOldOut {
+  from {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.28;
+    filter: blur(3px);
+    transform: scale(0.995);
+  }
+}
+
+@keyframes i18nNewReveal {
+  from {
+    opacity: 0.2;
+    clip-path: circle(0% at var(--i18n-origin-x) var(--i18n-origin-y));
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    clip-path: circle(155% at var(--i18n-origin-x) var(--i18n-origin-y));
+    filter: blur(0px);
+  }
+}
+
+/* Fallback CSS transition when View Transitions API is unavailable */
+#root.is-i18n-fallback-enter {
+  animation: i18nFallbackSettle 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes i18nFallbackSettle {
+  from {
+    opacity: 0.72;
+    filter: blur(3px);
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0);
+  }
+}
+
+/* Animated Globe micro-spin during active switch */
+html.is-i18n-switching .auth-lang-globe,
+html.is-i18n-switching .sp-label-globe {
+  animation: i18nGlobeSpin 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes i18nGlobeSpin {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  45% {
+    transform: rotate(180deg) scale(1.18);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+/* 2. Floating Switch Feedback Pill (Non-blocking) */
+.i18n-floating-pill {
+  position: fixed;
+  top: calc(18px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 99999;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 15px 8px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid color-mix(in srgb, var(--chat-theme-color, #14b8a6) 44%, rgba(255, 255, 255, 0.14));
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow:
+    0 14px 36px rgba(2, 8, 20, 0.42),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
+  opacity: 0;
+  transform: translate(-50%, -14px) scale(0.94);
+  transition:
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html:not(.dark) .i18n-floating-pill {
+  background: #ffffff;
+  border-color: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 42%, #cbd5e1);
+  color: #0f172a;
+  box-shadow:
+    0 16px 38px rgba(15, 23, 42, 0.16),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+@media (max-width: 640px) {
+  body:has(.auth-lang-switcher) .i18n-floating-pill {
+    top: calc(64px + env(safe-area-inset-top, 0px));
+  }
+}
+
+.i18n-floating-pill.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+  animation: i18nPillPopIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes i18nPillPopIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.i18n-floating-pill.is-leaving {
+  opacity: 0;
+  transform: translate(-50%, -8px) scale(0.96);
+}
+
+.i18n-floating-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 28px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 76%, #020617);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.i18n-floating-text {
+  white-space: nowrap;
+}
+
+/* 3. AuthLanguageSwitcher Animated Sliding Capsule + Dark/Light Polish */
+.auth-lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-lang-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px 4px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 8px 24px rgba(2, 8, 20, 0.34);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
+}
+
+html:not(.dark) .auth-lang-pill {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+}
+
+.auth-lang-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px 0 2px;
+  color: var(--chat-theme-color, #14b8a6);
+}
+
+html:not(.dark) .auth-lang-icon {
+  color: var(--chat-theme-color, #0f9f8e);
+}
+
+.auth-lang-options {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, 42px);
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+html:not(.dark) .auth-lang-options {
+  background: #f1f5f9;
+}
+
+.auth-lang-thumb {
+  display: block;
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 42px;
+  height: 26px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 76%, #020617);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--chat-theme-color, #14b8a6) 28%, transparent);
+  transform: translateX(0);
+  transition: transform 280ms cubic-bezier(0.34, 1.35, 0.64, 1);
+  pointer-events: none;
+}
+
+.auth-lang-pill[data-lang='en'] .auth-lang-thumb {
+  transform: translateX(42px);
+}
+
+.auth-lang-btn {
+  position: relative;
+  z-index: 1;
+  width: 42px;
+  height: 26px;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 999px;
+  background: transparent !important;
+  color: #cbd5e1 !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: color 200ms ease, transform 140ms ease;
+}
+
+html:not(.dark) .auth-lang-btn {
+  color: #475569 !important;
+}
+
+.auth-lang-btn:hover:not(.auth-lang-btn--active) {
+  color: #ffffff !important;
+  background: transparent !important;
+}
+
+html:not(.dark) .auth-lang-btn:hover:not(.auth-lang-btn--active) {
+  color: #0f172a !important;
+}
+
+.auth-lang-btn.auth-lang-btn--active,
+html:not(.dark) .auth-lang-btn.auth-lang-btn--active {
+  color: #ffffff !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.auth-lang-btn:active {
+  transform: scale(0.95);
+}
+
+.auth-lang-btn:focus-visible,
+.auth-theme-btn:focus-visible {
+  outline: none !important;
+  box-shadow:
+    0 0 0 2px rgba(15, 23, 42, 0.9),
+    0 0 0 4px var(--chat-theme-color, #14b8a6) !important;
+}
+
+html:not(.dark) .auth-lang-btn:focus-visible,
+html:not(.dark) .auth-theme-btn:focus-visible {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--chat-theme-color, #0f9f8e) !important;
+}
+
+/* 4. Settings Segmented Language Toggle (.sp-lang-segmented) */
+.sp-toggle-row--language {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sp-lang-segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(112px, 1fr));
+  align-items: center;
+  padding: 3px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+html:not(.dark) .sp-lang-segmented {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+.sp-lang-thumb {
+  display: block;
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 76%, #020617);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--chat-theme-color, #14b8a6) 24%, transparent);
+  transform: translateX(0);
+  transition: transform 280ms cubic-bezier(0.34, 1.35, 0.64, 1);
+  pointer-events: none;
+}
+
+.sp-lang-segmented[data-lang='en'] .sp-lang-thumb {
+  transform: translateX(100%);
+}
+
+.sp-lang-option {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none !important;
+  transition: color 180ms ease, transform 140ms ease;
+}
+
+html:not(.dark) .sp-lang-option {
+  color: #475569;
+}
+
+.sp-lang-option:hover:not(.is-active) {
+  color: #f8fafc;
+}
+
+html:not(.dark) .sp-lang-option:hover:not(.is-active) {
+  color: #0f172a;
+}
+
+.sp-lang-option.is-active,
+html:not(.dark) .sp-lang-option.is-active {
+  color: #ffffff;
+}
+
+.sp-lang-option:active {
+  transform: scale(0.97);
+}
+
+.sp-lang-option:focus-visible {
+  outline: none !important;
+  box-shadow:
+    0 0 0 2px #0f1621,
+    0 0 0 4px var(--chat-theme-color, #14b8a6) !important;
+}
+
+html:not(.dark) .sp-lang-option:focus-visible {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--chat-theme-color, #0f9f8e) !important;
+}
+
+.sp-lang-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.sp-lang-option.is-active .sp-lang-code {
+  background: rgba(15, 23, 42, 0.28);
+  color: #ffffff;
+}
+
+@media (max-width: 560px) {
+  .sp-lang-segmented {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-i18n-switching]::view-transition-old(root),
+  html[data-i18n-switching]::view-transition-new(root),
+  #root.is-i18n-fallback-enter,
+  html.is-i18n-switching .auth-lang-globe,
+  html.is-i18n-switching .sp-label-globe {
+    animation: none !important;
+  }
+
+  .auth-lang-thumb,
+  .sp-lang-thumb,
+  .i18n-floating-pill {
+    transition: none !important;
+  }
+}

@@ -231,7 +231,7 @@ export function InteractiveSliderWidget({
           className="story-interactive-slider-input"
           aria-label={sliderData.question || t('sliderDefaultQuestion', { defaultValue: 'Mức độ yêu thích?' })}
           style={{
-            background: `linear-gradient(to right, #ec4899 0%, #8b5cf6 ${currentVal}%, rgba(255, 255, 255, 0.25) ${currentVal}%, rgba(255, 255, 255, 0.25) 100%)`,
+            background: `linear-gradient(to right, var(--chat-theme-color, #0f9f8e) 0%, var(--chat-theme-color, #0f9f8e) ${currentVal}%, rgba(255, 255, 255, 0.25) ${currentVal}%, rgba(255, 255, 255, 0.25) 100%)`,
           }}
         />
 

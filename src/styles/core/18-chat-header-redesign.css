@@ -33,11 +33,18 @@ html.dark .chat-header {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
 
-.chat-panel.has-custom-bg .chat-header {
+html.dark .chat-panel.has-custom-bg .chat-header {
   background: rgba(12, 18, 29, 0.84) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.1) !important;
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 /* 1. Start (Đầu — Mobile Menu + Identity Pill) */
@@ -68,17 +75,38 @@ html.dark .chat-header {
 }
 
 html.dark .chat-header .mobile-menu,
-.chat-panel.has-custom-bg .chat-header .mobile-menu {
+html.dark .chat-panel.has-custom-bg .chat-header .mobile-menu {
   background: rgba(255, 255, 255, 0.06) !important;
   border-color: rgba(255, 255, 255, 0.11) !important;
   color: #e2e8f0 !important;
 }
 
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .mobile-menu {
+  background: rgba(248, 250, 252, 0.92) !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+  box-shadow: none !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .mobile-menu svg {
+  color: currentColor !important;
+}
+
 html.dark .chat-header .mobile-menu:hover,
-.chat-panel.has-custom-bg .chat-header .mobile-menu:hover {
+html.dark .chat-panel.has-custom-bg .chat-header .mobile-menu:hover {
   background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 20%, transparent) !important;
   border-color: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 45%, transparent) !important;
   color: #ffffff !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .mobile-menu:hover {
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 12%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 40%, #cbd5e1) !important;
+  color: var(--chat-theme-color, var(--primary-strong, #0a756b)) !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .mobile-menu:hover svg {
+  color: currentColor !important;
 }
 
 .chat-header .chat-profile-trigger {
@@ -99,9 +127,14 @@ html.dark .chat-header .mobile-menu:hover,
 }
 
 html.dark .chat-header .chat-profile-trigger:hover:not(:disabled),
-.chat-panel.has-custom-bg .chat-header .chat-profile-trigger:hover:not(:disabled) {
+html.dark .chat-panel.has-custom-bg .chat-header .chat-profile-trigger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 14%, rgba(255, 255, 255, 0.04)) !important;
   border-color: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 26%, rgba(255, 255, 255, 0.08));
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .chat-profile-trigger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 9%, rgba(255, 255, 255, 0.9)) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 22%, #cbd5e1);
 }
 
 .chat-header .chat-profile-trigger .avatar-wrap.compact {
@@ -131,8 +164,13 @@ html.dark .chat-header .chat-profile-trigger:hover:not(:disabled),
 }
 
 html.dark .chat-header .chat-profile-title-row,
-.chat-panel.has-custom-bg .chat-header .chat-profile-title-row {
+html.dark .chat-panel.has-custom-bg .chat-header .chat-profile-title-row {
   color: #f8fafc !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .chat-profile-title-row,
+html:not(.dark) .chat-panel.has-custom-bg .chat-profile-copy h2 {
+  color: #0f172a !important;
 }
 
 .chat-header .chat-profile-title-row > span {
@@ -167,8 +205,13 @@ html.dark .chat-header .chat-identity p {
   color: #94a3b8 !important;
 }
 
-.chat-panel.has-custom-bg .chat-header .chat-identity p {
+html.dark .chat-panel.has-custom-bg .chat-header .chat-identity p {
   color: rgba(255, 255, 255, 0.78) !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .chat-identity p,
+html:not(.dark) .chat-panel.has-custom-bg .chat-profile-copy p {
+  color: #475569 !important;
 }
 
 .chat-header .chat-secret-subtitle {
@@ -233,15 +276,31 @@ html.dark .message-search-capsule:focus-within {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 22%, transparent) !important;
 }
 
-.chat-panel.has-custom-bg .message-search-capsule {
+html.dark .chat-panel.has-custom-bg .message-search-capsule {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.2);
 }
 
-.chat-panel.has-custom-bg .message-search-capsule:focus-within {
+html.dark .chat-panel.has-custom-bg .message-search-capsule:focus-within {
   background: rgba(255, 255, 255, 0.14);
   border-color: var(--chat-theme-color, #2dd4bf) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 26%, transparent) !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule {
+  background: rgba(248, 250, 252, 0.9);
+  border-color: #cbd5e1;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule:hover:not(:focus-within) {
+  background: #ffffff;
+  border-color: #94a3b8;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule:focus-within {
+  background: #ffffff;
+  border-color: var(--chat-theme-color, #0f9f8e) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 18%, transparent) !important;
 }
 
 /* Strip Legacy Box & Double Focus Lines Inside Search Capsule */
@@ -270,22 +329,32 @@ html.dark .message-search-capsule .message-search-field svg {
   color: #94a3b8 !important;
 }
 
-.chat-panel.has-custom-bg .message-search-capsule .message-search-field svg {
+html.dark .chat-panel.has-custom-bg .message-search-capsule .message-search-field svg {
   color: rgba(255, 255, 255, 0.78) !important;
 }
 
-.message-search-capsule .message-search-field input {
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-field svg {
+  color: #64748b !important;
+}
+
+.message-search-capsule .message-search-field input,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-field input {
   width: 100%;
   min-width: 0;
   font-size: 13px;
   font-weight: 500;
-  color: #0f172a;
+  color: #0f172a !important;
   outline: none !important;
   box-shadow: none !important;
 }
 
-.message-search-capsule .message-search-field input::placeholder {
-  color: #64748b;
+.message-search-capsule .message-search-field input::placeholder,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-field input::placeholder {
+  color: #64748b !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-field input::-webkit-search-cancel-button {
+  filter: none;
 }
 
 html.dark .message-search-capsule .message-search-field input {
@@ -327,14 +396,32 @@ html.dark .message-search-capsule .message-search-field input::placeholder {
 }
 
 html.dark .message-search-capsule .message-search-button,
-.chat-panel.has-custom-bg .message-search-capsule .message-search-button {
+html.dark .chat-panel.has-custom-bg .message-search-capsule .message-search-button {
   color: #cbd5e1 !important;
 }
 
-.message-search-capsule .message-search-button:hover:not(:disabled) {
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-button {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #64748b !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-button svg {
+  color: currentColor !important;
+}
+
+.message-search-capsule .message-search-button:hover:not(:disabled),
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 12%, transparent) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
   color: var(--chat-theme-color, var(--primary-strong, #0a756b)) !important;
-  transform: none;
+  transform: none !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-button:hover:not(:disabled) svg {
+  color: currentColor !important;
 }
 
 html.dark .message-search-capsule .message-search-button:hover:not(:disabled) {
@@ -342,9 +429,25 @@ html.dark .message-search-capsule .message-search-button:hover:not(:disabled) {
   color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff) !important;
 }
 
-.message-search-capsule .message-search-filter-btn.is-active {
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-button:disabled,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-button:disabled svg {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: rgba(100, 116, 139, 0.48) !important;
+  box-shadow: none !important;
+}
+
+.message-search-capsule .message-search-filter-btn.is-active,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-filter-btn.is-active {
   background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 16%, transparent) !important;
+  border-color: transparent !important;
   color: var(--chat-theme-color, var(--primary-strong, #0a756b)) !important;
+  box-shadow: none !important;
+}
+
+.message-search-capsule .message-search-filter-btn.is-active svg,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-filter-btn.is-active svg {
+  color: currentColor !important;
 }
 
 html.dark .message-search-capsule .message-search-filter-btn.is-active {
@@ -396,26 +499,34 @@ html.dark .message-search-nav-tray {
   border-color: rgba(255, 255, 255, 0.12);
 }
 
-.chat-panel.has-custom-bg .message-search-nav-tray {
+html.dark .chat-panel.has-custom-bg .message-search-nav-tray {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.2);
 }
 
-.message-search-nav-tray .message-search-count {
+html:not(.dark) .chat-panel.has-custom-bg .message-search-nav-tray {
+  background: rgba(248, 250, 252, 0.92);
+  border-color: #cbd5e1;
+}
+
+.message-search-nav-tray .message-search-count,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-nav-tray .message-search-count {
   min-width: auto;
   padding-right: 4px;
   font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #475569;
+  color: #475569 !important;
+  text-shadow: none !important;
 }
 
 html.dark .message-search-nav-tray .message-search-count,
-.chat-panel.has-custom-bg .message-search-nav-tray .message-search-count {
+html.dark .chat-panel.has-custom-bg .message-search-nav-tray .message-search-count {
   color: #e2e8f0 !important;
 }
 
-.message-search-nav-tray .message-search-button {
+.message-search-nav-tray .message-search-button,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-nav-tray .message-search-button {
   width: 28px;
   height: 28px;
   border: 0 !important;
@@ -424,8 +535,13 @@ html.dark .message-search-nav-tray .message-search-count,
   color: #475569 !important;
 }
 
+.message-search-nav-tray .message-search-button svg,
+html:not(.dark) .chat-panel.has-custom-bg .message-search-nav-tray .message-search-button svg {
+  color: currentColor !important;
+}
+
 html.dark .message-search-nav-tray .message-search-button,
-.chat-panel.has-custom-bg .message-search-nav-tray .message-search-button {
+html.dark .chat-panel.has-custom-bg .message-search-nav-tray .message-search-button {
   color: #e2e8f0 !important;
 }
 
@@ -455,10 +571,17 @@ html.dark .message-search-nav-tray .message-search-button,
 }
 
 html.dark .chat-header .message-search-filter-popover,
-.chat-panel.has-custom-bg .chat-header .message-search-filter-popover {
+html.dark .chat-panel.has-custom-bg .chat-header .message-search-filter-popover {
   background: #172030 !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5) !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .message-search-filter-popover {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.16) !important;
 }
 
 @keyframes headerPopoverIn {
@@ -538,7 +661,9 @@ html.dark .message-search-filter-field > span {
 }
 
 .chat-header .message-search-date,
-.chat-header .message-search-select {
+.chat-header .message-search-select,
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .message-search-date,
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .message-search-select {
   height: 36px;
   border-radius: 10px !important;
   background: #f8fafc !important;
@@ -549,10 +674,15 @@ html.dark .message-search-filter-field > span {
   outline: none !important;
 }
 
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .message-search-select option {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
 html.dark .chat-header .message-search-date,
 html.dark .chat-header .message-search-select,
-.chat-panel.has-custom-bg .chat-header .message-search-date,
-.chat-panel.has-custom-bg .chat-header .message-search-select {
+html.dark .chat-panel.has-custom-bg .chat-header .message-search-date,
+html.dark .chat-panel.has-custom-bg .chat-header .message-search-select {
   background: rgba(255, 255, 255, 0.06) !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
   color: #f8fafc !important;
@@ -581,12 +711,18 @@ html.dark .chat-header .header-actions {
   border-color: rgba(255, 255, 255, 0.1);
 }
 
-.chat-panel.has-custom-bg .chat-header .header-actions {
+html.dark .chat-panel.has-custom-bg .chat-header .header-actions {
   background: rgba(255, 255, 255, 0.09);
   border-color: rgba(255, 255, 255, 0.18);
 }
 
-.chat-header .header-actions .icon-button {
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions {
+  background: rgba(248, 250, 252, 0.9);
+  border-color: #cbd5e1;
+}
+
+.chat-header .header-actions .icon-button,
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-button {
   width: 34px;
   height: 34px;
   border-radius: 10px;
@@ -597,34 +733,51 @@ html.dark .chat-header .header-actions {
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
 
-.chat-header .header-actions .icon-button svg {
+.chat-header .header-actions .icon-button svg,
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-button svg {
   color: currentColor !important;
 }
 
-.chat-header .header-actions .icon-button:hover:not(:disabled) {
+.chat-header .header-actions .icon-button:hover:not(:disabled),
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 12%, #ffffff) !important;
   color: var(--chat-theme-color, var(--primary-strong, #0a756b)) !important;
   transform: none !important;
 }
 
 html.dark .chat-header .header-actions .icon-button,
-.chat-panel.has-custom-bg .chat-header .header-actions .icon-button {
+html.dark .chat-panel.has-custom-bg .chat-header .header-actions .icon-button {
   color: #cbd5e1 !important;
 }
 
 html.dark .chat-header .header-actions .icon-button:hover:not(:disabled),
-.chat-panel.has-custom-bg .chat-header .header-actions .icon-button:hover:not(:disabled) {
+html.dark .chat-panel.has-custom-bg .chat-header .header-actions .icon-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 20%, transparent) !important;
   color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff) !important;
 }
 
+.chat-header .header-actions .icon-button:disabled,
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-button:disabled,
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-button:disabled svg {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: rgba(100, 116, 139, 0.45) !important;
+  box-shadow: none !important;
+}
+
 .chat-header .header-actions .icon-button.is-active,
 html.dark .chat-header .header-actions .icon-button.is-active,
-.chat-panel.has-custom-bg .chat-header .header-actions .icon-button.is-active {
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-button.is-active,
+html.dark .chat-panel.has-custom-bg .chat-header .header-actions .icon-button.is-active {
   background: var(--chat-theme-color, #0f9f8e) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 28%, transparent) !important;
+}
+
+.chat-header .header-actions .icon-button.is-active svg,
+html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-button.is-active svg {
+  color: #ffffff !important;
 }
 
 .chat-header .header-actions .icon-button:focus:not(:focus-visible),

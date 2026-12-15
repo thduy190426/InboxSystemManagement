@@ -72,6 +72,7 @@ export function useNotificationActions({
 
       showBrowserNotification(t('browserNotificationTitle'), {
         body: t('browserNotificationBody'),
+        hiddenBody: t('notifications:hiddenPreviewBody'),
         tag: 'browser-notifications-enabled',
         url: toAppPath({ view: 'notifications' }),
       })
@@ -130,6 +131,8 @@ export function useNotificationActions({
       (notification.type === 'contact_accepted' ||
         notification.type === 'reaction' ||
         notification.type === 'story_reaction' ||
+        notification.type === 'birthday' ||
+        notification.type === 'friendship_anniversary' ||
         notification.type === 'system')
     ) {
       handleOpenProfile(String(notification.actor.id))

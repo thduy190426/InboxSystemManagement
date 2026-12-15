@@ -16,3 +16,9 @@
 @import './styles/core/16-detail-redesign.css';
 @import './styles/core/17-composer-redesign.css';
 @import './styles/core/18-chat-header-redesign.css';
+@import './styles/core/19-notifications-redesign.css';
+@import './styles/core/20-contacts-redesign.css';
+@import './styles/core/21-i18n-transitions.css';
+@import './styles/core/22-settings-redesign.css';
+@import './styles/core/23-otp-redesign.css';
+@import './styles/core/24-floating-chat-heads.css';

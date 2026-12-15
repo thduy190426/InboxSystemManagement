@@ -3,8 +3,8 @@
   inset: 0;
   z-index: 1100;
   background: rgba(15, 23, 42, 0.95);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -51,7 +51,8 @@
   height: 40px;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #fff;
   display: flex;
@@ -154,13 +155,13 @@
   display: inline-flex;
   align-items: center;
   padding: 6px 14px;
-  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  background: var(--chat-theme-color, #0f9f8e);
   color: #fff;
   border-radius: 20px;
   font-weight: 800;
   font-size: 0.95rem;
   letter-spacing: 0.5px;
-  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
 .story-mention-tag {
@@ -191,7 +192,8 @@
   height: 52px;
   border-radius: 50%;
   background: rgba(239, 68, 68, 0.85);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   color: #fff;
   display: flex;
   align-items: center;
@@ -225,7 +227,8 @@
   padding: 6px 12px;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   color: #fff;
   font-size: 0.82rem;
   font-weight: 600;
@@ -246,7 +249,8 @@
   inset: 0;
   z-index: 50;
   background: rgba(0, 0, 0, 0.85);
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   display: flex;
   flex-direction: column;
   padding: 20px;
@@ -1007,8 +1011,8 @@
   padding: 6px 14px;
   border-radius: 20px;
   background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   color: #fff;
   font-size: 0.82rem;
   font-weight: 600;
@@ -1023,7 +1027,8 @@
   height: 18px;
   border-radius: 50%;
   border: 2px solid #fff;
-  background: radial-gradient(circle, var(--chat-theme-color, var(--primary, #6366f1)) 30%, #000 70%);
+  background: #0f172a;
+  box-shadow: inset 0 0 0 4px var(--chat-theme-color, #0f9f8e);
   animation: storySpin 4s linear infinite;
 }
 
@@ -1044,8 +1049,8 @@
 
 .story-interactive-poll-card {
   background: rgba(18, 18, 28, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   border-radius: 20px;
   padding: 16px 18px;
@@ -1116,11 +1121,11 @@
 }
 
 .story-poll-fill-a {
-  background: linear-gradient(90deg, rgba(99, 102, 241, 0.4), rgba(168, 85, 247, 0.5));
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 42%, transparent);
 }
 
 .story-poll-fill-b {
-  background: linear-gradient(90deg, rgba(236, 72, 153, 0.4), rgba(244, 63, 94, 0.5));
+  background: rgba(100, 116, 139, 0.42);
 }
 
 .story-poll-text {
@@ -1148,8 +1153,8 @@
 
 .story-interactive-slider-card {
   background: rgba(18, 18, 28, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   border-radius: 22px;
   padding: 16px 20px;
@@ -1290,8 +1295,8 @@
 
 .story-interactive-countdown-card {
   background: rgba(18, 18, 28, 0.8);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1.5px solid rgba(255, 255, 255, 0.2);
   border-radius: 20px;
   padding: 16px;
@@ -1426,11 +1431,11 @@
   height: 68px;
   border-radius: 50%;
   padding: 2.5px;
-  background: linear-gradient(135deg, #f43f5e, #ec4899, #8b5cf6, #3b82f6);
+  background: var(--chat-theme-color, #0f9f8e);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
 }
 
 .story-highlight-cover {
@@ -1447,7 +1452,7 @@
   height: 100%;
   border-radius: 50%;
   border: 2px solid #111422;
-  background: linear-gradient(135deg, #312e81, #4c1d95);
+  background: #1e293b;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1490,8 +1495,8 @@
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   z-index: 1050;
   display: flex;
   align-items: center;

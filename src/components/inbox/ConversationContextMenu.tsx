@@ -5,6 +5,7 @@ import {
   BellOff,
   Mail,
   MailOpen,
+  MessageCircle,
   Pin,
   Trash2,
 } from 'lucide-react'
@@ -18,6 +19,8 @@ export type ConversationContextMenuProps = {
   activeFilter: ConversationFilter
   onCloseMenu: () => void
   onTogglePinConversation: (conversationId: string, pinned: boolean) => void
+  onToggleChatBubble?: (conversationId: string) => void
+  isBubbleOpen?: boolean
   onToggleMuteConversation?: (conversationId: string) => void
   onToggleMarkUnread?: (conversationId: string) => void
   onArchiveConversation?: (conversationId: string) => void
@@ -31,6 +34,8 @@ export function ConversationContextMenu({
   activeFilter,
   onCloseMenu,
   onTogglePinConversation,
+  onToggleChatBubble,
+  isBubbleOpen,
   onToggleMuteConversation,
   onToggleMarkUnread,
   onArchiveConversation,
@@ -59,6 +64,22 @@ export function ConversationContextMenu({
             <Pin size={16} />
             <span>{targetConversation?.pinned ? t('unpinBtn') : t('pinBtn')}</span>
           </button>
+          {onToggleChatBubble && targetConversation ? (
+            <button
+              onClick={() => {
+                onToggleChatBubble(targetConversation.id)
+                onCloseMenu()
+              }}
+              type="button"
+            >
+              <MessageCircle size={16} />
+              <span>
+                {isBubbleOpen
+                  ? t('closeBubbleMenuBtn', { defaultValue: 'Đóng bong bóng chat' })
+                  : t('openBubbleMenuBtn', { defaultValue: 'Mở bong bóng chat' })}
+              </span>
+            </button>
+          ) : null}
           {onToggleMuteConversation && targetConversation ? (
             <button
               onClick={() => {

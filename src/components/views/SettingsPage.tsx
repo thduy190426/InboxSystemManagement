@@ -1,5 +1,6 @@
 import {
   Bell,
+  Cake,
   Camera,
   Compass,
   Eye,
@@ -21,6 +22,7 @@ import type { AppView } from '../../types'
 import { useSettingsPageController } from '../../hooks/views/useSettingsPageController'
 import { PrivacySettingsSection } from '../settings/PrivacySettingsSection'
 import { NotificationsSettingsSection } from '../settings/NotificationsSettingsSection'
+import { MilestoneSettingsSection } from '../settings/MilestoneSettingsSection'
 import { SecuritySettingsSection } from '../settings/SecuritySettingsSection'
 import { SessionsSettingsSection } from '../settings/SessionsSettingsSection'
 import { DangerZoneSection } from '../settings/DangerZoneSection'
@@ -67,21 +69,26 @@ export function SettingsPage(props: SettingsPageProps) {
     handlePasswordSubmit,
     handlePrivacyChange,
     handleToggleSessionHistory,
+    handleToggleAutoChatHeads,
     handleToggleDnd,
     handleToggleHidePreview,
     handleToggleSound,
     handleToggleWebPush,
+    handleUpdateMilestonePreferences,
     hiddenSessionCount,
     highlightedSection,
     i18n,
     isChangingPassword,
     isDeactivatingAccount,
     isDeletingAccount,
+    isLoadingMilestonePrefs,
     isLoadingSessions,
     isRevokingOtherSessions,
+    isSavingMilestonePrefs,
     isSavingPrivacy,
     isUpdatingPushPref,
     loadSessions,
+    milestonePrefs,
     navRef,
     notificationPrefs,
     pageRef,
@@ -115,15 +122,40 @@ export function SettingsPage(props: SettingsPageProps) {
 
   return (
     <section ref={pageRef} className="sp-page" aria-labelledby="settings-title">
-      <header className="sp-page-header">
-        <div className="sp-page-kicker">
-          <Settings size={12} />
-          {t('pageKicker')}
+      <div className="sp-page-shell">
+        <div className="sp-page-head">
+          <header className="sp-page-header">
+            <div className="sp-hero-copy">
+              <div className="sp-page-kicker">
+                <Settings size={12} />
+                {t('pageKicker')}
+              </div>
+              <h1 id="settings-title">{t('pageTitle')}</h1>
+              <p className="sp-page-subtitle">{t('heroSubtitle')}</p>
+            </div>
+            <div className="sp-header-aside">
+              <button
+                className={`sp-status-chip ${currentUser?.twoFactorEnabled ? 'is-protected' : 'is-warning'}`}
+                onClick={() => scrollToSection('two-factor')}
+                type="button"
+              >
+                <ShieldCheck size={14} />
+                <span>{currentUser?.twoFactorEnabled ? t('twoFactorChipOn') : t('twoFactorChipOff')}</span>
+              </button>
+              <button
+                className="sp-status-chip is-neutral"
+                onClick={() => scrollToSection('sessions')}
+                type="button"
+              >
+                <Laptop size={14} />
+                <span>{activeSessions.length + 1}</span>
+              </button>
+            </div>
+          </header>
         </div>
-        <h1 id="settings-title">{t('pageTitle')}</h1>
-      </header>
 
-      <div className="sp-layout">
+        <main className="sp-page-body">
+          <div className="sp-layout">
         <nav ref={navRef} className="sp-nav" aria-label={t('navSettings')}>
           <button
             data-section-id="privacy-activity"
@@ -160,6 +192,15 @@ export function SettingsPage(props: SettingsPageProps) {
             onClick={() => scrollToSection('notification-settings')}
           >
             <Bell size={16} /> <span>{t('notificationSettingsNav', { defaultValue: 'Thông báo' })}</span>
+          </button>
+          <button
+            data-section-id="milestone-settings"
+            aria-current={activeSection === 'milestone-settings' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'milestone-settings' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('milestone-settings')}
+          >
+            <Cake size={16} /> <span>{t('milestoneSettingsNav', { defaultValue: 'Sự kiện & Cột mốc' })}</span>
           </button>
           <button
             data-section-id="privacy-profile"
@@ -273,6 +314,17 @@ export function SettingsPage(props: SettingsPageProps) {
             handleToggleSound={handleToggleSound}
             handleToggleHidePreview={handleToggleHidePreview}
             handleToggleDnd={handleToggleDnd}
+            handleToggleAutoChatHeads={handleToggleAutoChatHeads}
+            t={t}
+          />
+
+          <MilestoneSettingsSection
+            highlightedSection={highlightedSection}
+            preferences={milestonePrefs}
+            isLoading={isLoadingMilestonePrefs}
+            isSaving={isSavingMilestonePrefs}
+            showBirthDate={showBirthDate}
+            onUpdatePreferences={handleUpdateMilestonePreferences}
             t={t}
           />
 
@@ -336,7 +388,9 @@ export function SettingsPage(props: SettingsPageProps) {
               t={t}
             />
           )}
-        </div>
+          </div>
+          </div>
+        </main>
       </div>
 
       <ConfirmDialog

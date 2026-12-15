@@ -198,9 +198,9 @@ export function SessionsSettingsSection({
           </div>
         </div>
         <div className="sp-card-body">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div className="sp-account-list">
             {savedAccounts.length === 0 && (
-              <p style={{ color: 'var(--color-text-muted, #94a3b8)', fontSize: '13px', margin: '4px 0' }}>
+              <p className="sp-account-empty">
                 {t('accountSwitcher.noSavedAccounts', { defaultValue: 'Chưa có tài khoản nào được lưu trên thiết bị này.' })}
               </p>
             )}
@@ -210,48 +210,25 @@ export function SessionsSettingsSection({
               return (
                 <div
                   key={account.user.id}
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '12px 14px',
-                    borderRadius: '12px',
-                    background: isCurrent ? 'rgba(20, 184, 166, 0.1)' : 'var(--surface-soft)',
-                    border: isCurrent ? '1px solid rgba(20, 184, 166, 0.35)' : '1px solid var(--line)',
-                    gap: '12px',
-                  }}
+                  className={`sp-account-card${isCurrent ? ' is-current' : ''}`}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                  <div className="sp-account-identity">
                     {account.user.avatarUrl ? (
                       <img
                         src={account.user.avatarUrl}
                         alt=""
+                        className="sp-account-avatar-img"
                         decoding="async"
                         loading="lazy"
-                        style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
                       />
                     ) : (
-                      <div
-                        style={{
-                          width: '40px',
-                          height: '40px',
-                          borderRadius: '50%',
-                          background: 'linear-gradient(135deg, #14b8a6, #2563eb)',
-                          color: '#fff',
-                          display: 'grid',
-                          placeItems: 'center',
-                          fontWeight: 700,
-                          fontSize: '16px',
-                          flexShrink: 0,
-                        }}
-                      >
+                      <div className="sp-account-avatar-fallback">
                         {account.user.displayName?.[0] || account.user.fullName?.[0] || 'U'}
                       </div>
                     )}
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '14px', color: 'var(--text)' }}>
+                    <div className="sp-account-copy">
+                      <div className="sp-account-title-row">
+                        <strong className="sp-account-name">
                           {account.user.displayName || account.user.fullName}
                         </strong>
                         {isCurrent ? (
@@ -266,17 +243,15 @@ export function SessionsSettingsSection({
                           </span>
                         )}
                       </div>
-                      <span style={{ fontSize: '12px', color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {account.user.email}
-                      </span>
+                      <span className="sp-account-email">{account.user.email}</span>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  <div className="sp-account-actions">
                     {!isCurrent && onSwitchAccount && (
                       <button
                         type="button"
-                        className="sp-btn sp-btn--ghost"
+                        className="sp-btn sp-btn--ghost sp-btn--sm"
                         disabled={Boolean(switchingId)}
                         onClick={async () => {
                           setSwitchingId(account.user.id)
@@ -286,15 +261,6 @@ export function SessionsSettingsSection({
                             setSwitchingId(null)
                             setSavedAccounts(getSavedAccounts())
                           }
-                        }}
-                        style={{
-                          fontSize: '12.5px',
-                          padding: '6px 12px',
-                          minWidth: '68px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
                         }}
                       >
                         {switchingId === account.user.id ? (
@@ -314,7 +280,7 @@ export function SessionsSettingsSection({
                     {!isCurrent && (
                       <button
                         type="button"
-                        className="sp-btn sp-btn--danger"
+                        className="sp-btn sp-btn--danger sp-btn--sm"
                         onClick={() => {
                           const accountName = account.user.displayName || account.user.fullName || account.user.email
                           setConfirmDialog({
@@ -333,14 +299,6 @@ export function SessionsSettingsSection({
                         }}
                         aria-label={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                         title={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
-                        style={{
-                          fontSize: '12.5px',
-                          padding: '6px 12px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                        }}
                       >
                         <Trash2 size={14} />
                         <span>{t('accountSwitcher.removeBtn', { defaultValue: 'Xóa' })}</span>
@@ -354,16 +312,8 @@ export function SessionsSettingsSection({
             {onAddAccount && (
               <button
                 type="button"
-                className="sp-btn sp-btn--ghost"
+                className="sp-btn sp-btn--ghost sp-account-add-btn"
                 onClick={onAddAccount}
-                style={{
-                  justifyContent: 'center',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  border: '1px dashed rgba(20, 184, 166, 0.4)',
-                  marginTop: '4px',
-                  fontWeight: 600,
-                }}
               >
                 <Plus size={15} />
                 <span>{t('accountSwitcher.addAccount', { defaultValue: 'Đăng nhập bằng tài khoản khác' })}</span>
@@ -381,12 +331,11 @@ export function SessionsSettingsSection({
         title={t('tutorial.cardTitle')}
         description={t('tutorial.cardDesc')}
       >
-        <div className="tutorial-replay-actions" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
+        <div className="tutorial-replay-actions sp-tutorial-wrap">
+          <div className="sp-tutorial-grid">
             <button
               type="button"
-              className="sp-btn sp-btn--ghost"
-              style={{ justifyContent: 'flex-start', padding: '10px 14px', borderRadius: '10px' }}
+              className="sp-btn sp-btn--ghost sp-tutorial-btn"
               onClick={() => {
                 pushToast?.(t('tutorial.launchingChat'), 'info')
                 navigateToTour('chat', onChangeView)
@@ -397,8 +346,7 @@ export function SessionsSettingsSection({
             </button>
             <button
               type="button"
-              className="sp-btn sp-btn--ghost"
-              style={{ justifyContent: 'flex-start', padding: '10px 14px', borderRadius: '10px' }}
+              className="sp-btn sp-btn--ghost sp-tutorial-btn"
               onClick={() => {
                 pushToast?.(t('tutorial.launchingStory'), 'info')
                 navigateToTour('story', onChangeView)
@@ -409,8 +357,7 @@ export function SessionsSettingsSection({
             </button>
             <button
               type="button"
-              className="sp-btn sp-btn--ghost"
-              style={{ justifyContent: 'flex-start', padding: '10px 14px', borderRadius: '10px' }}
+              className="sp-btn sp-btn--ghost sp-tutorial-btn"
               onClick={() => {
                 pushToast?.(t('tutorial.launchingProfile'), 'info')
                 navigateToTour('profile', onChangeView)
@@ -421,8 +368,7 @@ export function SessionsSettingsSection({
             </button>
             <button
               type="button"
-              className="sp-btn sp-btn--ghost"
-              style={{ justifyContent: 'flex-start', padding: '10px 14px', borderRadius: '10px' }}
+              className="sp-btn sp-btn--ghost sp-tutorial-btn"
               onClick={() => {
                 pushToast?.(t('tutorial.launchingSettings'), 'info')
                 navigateToTour('settings', onChangeView)
@@ -433,11 +379,10 @@ export function SessionsSettingsSection({
             </button>
           </div>
 
-          <div style={{ marginTop: '4px', paddingTop: '12px', borderTop: '1px solid var(--border-color, rgba(255,255,255,0.08))' }}>
+          <div className="sp-tutorial-reset-wrap">
             <button
               type="button"
-              className="sp-btn sp-btn--danger"
-              style={{ padding: '8px 14px', fontSize: '0.85rem' }}
+              className="sp-btn sp-btn--danger sp-btn--sm"
               onClick={() => {
                 stopActiveTour()
                 useTutorialStore.getState().resetAllTours()

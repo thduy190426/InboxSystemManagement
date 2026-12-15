@@ -1,4 +1,4 @@
-import { Check, Info, Lock, Menu, Phone, Video, WifiOff, X } from 'lucide-react'
+import { Check, Info, Lock, Menu, Phone, PictureInPicture2, Video, WifiOff, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { MessageSearchType } from '../../services/api/chatApi'
 import type { CallSession, Conversation, ConversationMember } from '../../types'
@@ -23,6 +23,7 @@ export type ChatHeaderProps = {
   onToggleDetails: () => void
   onStartCall: (type: 'audio' | 'video') => void
   onJoinActiveCall?: () => void
+  onOpenChatBubble?: (conversationId: string) => void
   onAcceptMessageRequest?: (conversationId: string) => Promise<void> | void
   onDeclineMessageRequest?: (conversationId: string) => Promise<void> | void
   messageSearch: string
@@ -62,6 +63,7 @@ export function ChatHeader({
   onToggleDetails,
   onStartCall,
   onJoinActiveCall,
+  onOpenChatBubble,
   onAcceptMessageRequest,
   onDeclineMessageRequest,
   messageSearch,
@@ -196,6 +198,18 @@ export function ChatHeader({
               <Phone size={20} />
             </button>
           )}
+
+          {onOpenChatBubble ? (
+            <button
+              aria-label={t('minimizeToBubbleBtn', { defaultValue: 'Mở dạng bong bóng chat' })}
+              className="icon-button"
+              onClick={() => onOpenChatBubble(activeConversation.id)}
+              title={t('minimizeToBubbleBtn', { defaultValue: 'Mở dạng bong bóng chat' })}
+              type="button"
+            >
+              <PictureInPicture2 size={19} />
+            </button>
+          ) : null}
 
           <button
             aria-label={t('chatInfoBtn')}

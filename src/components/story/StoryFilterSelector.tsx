@@ -70,7 +70,7 @@ export function StoryFilterSelector({
                   style={{
                     width: '100%',
                     height: '100%',
-                    background: 'linear-gradient(135deg, #f43f5e 0%, #8b5cf6 50%, #0ea5e9 100%)',
+                    background: '#2d7a78',
                   }}
                 />
               ) : (

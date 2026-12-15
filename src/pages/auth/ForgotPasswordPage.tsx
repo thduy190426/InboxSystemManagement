@@ -1,10 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Lock, Mail, ArrowLeft, EyeOff, Eye, KeyRound, RefreshCw } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react'
 import ReCAPTCHA from 'react-google-recaptcha'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import loginBg from '../../bg-images/LoginBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
+import { OtpCodeInput } from '../../components/auth/OtpCodeInput'
 import { useTheme } from '../../components/providers/ThemeProvider'
 import { forgotPassword, resetPassword } from '../../services/api/authApi'
 
@@ -13,6 +30,8 @@ export interface ForgotPasswordPageProps {
   recaptchaEnabled?: boolean
   onBackToLogin: (email?: string) => void
 }
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function getNewPasswordErrors(password: string, t: (key: string) => string) {
   const requirements = [
@@ -41,10 +60,12 @@ export function ForgotPasswordPage({
   const [email, setEmail] = useState(initialEmail)
   const [resetCode, setResetCode] = useState('')
   const [devResetCode, setDevResetCode] = useState<string | null>(null)
+  const [copiedDevOtp, setCopiedDevOtp] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [passwordError, setPasswordError] = useState('')
   const [confirmError, setConfirmError] = useState('')
+  const [formError, setFormError] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isResending, setIsResending] = useState(false)
@@ -52,10 +73,13 @@ export function ForgotPasswordPage({
   const [cooldownEmail, setCooldownEmail] = useState('')
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
   const recaptchaRef = useRef<ReCAPTCHA>(null)
+  const copyTimerRef = useRef<number | null>(null)
   const recaptchaSiteKey = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? '').trim()
   const isRecaptchaEnabled = import.meta.env.VITE_RECAPTCHA_ENABLED === 'true' && recaptchaEnabled && Boolean(recaptchaSiteKey)
 
   const normalizedEmail = email.trim().toLowerCase()
+  const isEmailValid = EMAIL_PATTERN.test(normalizedEmail)
+  const normalizedResetCode = resetCode.replace(/\D/g, '').slice(0, 6)
   const activeCooldown = cooldownEmail === normalizedEmail ? countdown : 0
 
   const passwordStrengthScore = (() => {
@@ -67,6 +91,15 @@ export function ForgotPasswordPage({
     if (/[^A-Za-z0-9]/.test(newPassword)) score += 1
     return score
   })()
+
+  const passwordStrengthLabel =
+    passwordStrengthScore <= 1
+      ? t('register.strength.weak')
+      : passwordStrengthScore === 2
+        ? t('register.strength.fair')
+        : passwordStrengthScore === 3
+          ? t('register.strength.good')
+          : t('register.strength.strong')
 
   const passwordStrengthColor =
     passwordStrengthScore <= 1 ? '#f87171' :
@@ -80,14 +113,25 @@ export function ForgotPasswordPage({
     return () => window.clearTimeout(timer)
   }, [countdown])
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
   async function requestResetOtp(isFromResend = false) {
-    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      toast.error(t('forgotPassword.errorInvalidEmail'))
+    if (!isEmailValid) {
+      const msg = t('forgotPassword.errorInvalidEmail')
+      setFormError(msg)
+      toast.error(msg)
       return
     }
     if (isRecaptchaEnabled && !recaptchaToken && !isFromResend) {
       return
     }
+    setFormError('')
     if (isFromResend) {
       setIsResending(true)
     } else {
@@ -101,7 +145,7 @@ export function ForgotPasswordPage({
       toast.success(res.message)
       if (res.resetCode) {
         setDevResetCode(res.resetCode)
-        setResetCode(res.resetCode)
+        setResetCode(res.resetCode.replace(/\D/g, '').slice(0, 6))
       } else {
         setDevResetCode(null)
       }
@@ -109,7 +153,9 @@ export function ForgotPasswordPage({
       setCooldownEmail(normalizedEmail)
       setCountdown(60)
     } catch (err: any) {
-      toast.error(err.message || t('forgotPassword.errorGeneric'))
+      const msg = err.message || t('forgotPassword.errorGeneric')
+      setFormError(msg)
+      toast.error(msg)
       if (recaptchaRef.current) {
         recaptchaRef.current.reset()
         setRecaptchaToken(null)
@@ -124,6 +170,19 @@ export function ForgotPasswordPage({
     }
   }
 
+  function handleUseDevOtp() {
+    if (!devResetCode) return
+    const clean = devResetCode.replace(/\D/g, '').slice(0, 6)
+    setResetCode(clean)
+    setFormError('')
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(clean).catch(() => undefined)
+    }
+    setCopiedDevOtp(true)
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopiedDevOtp(false), 1800)
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
@@ -136,30 +195,38 @@ export function ForgotPasswordPage({
     const cfmErr = newPassword !== confirmNewPassword ? t('forgotPassword.errorMismatch') : ''
     setPasswordError(pwdErr)
     setConfirmError(cfmErr)
-    if (!resetCode || pwdErr || cfmErr) {
-      toast.error(pwdErr || cfmErr || t('forgotPassword.errorGeneric'))
+    if (normalizedResetCode.length !== 6 || pwdErr || cfmErr) {
+      const msg =
+        normalizedResetCode.length !== 6
+          ? t('verifyAccount.invalidOtp', { defaultValue: 'Vui lòng nhập đủ mã OTP 6 chữ số!' })
+          : pwdErr || cfmErr || t('forgotPassword.errorGeneric')
+      setFormError(msg)
+      toast.error(msg)
       return
     }
 
     setIsSubmitting(true)
+    setFormError('')
     try {
       const res = await resetPassword({
         email: normalizedEmail,
-        token: resetCode.replace(/\D/g, '').slice(0, 6),
+        token: normalizedResetCode,
         password: newPassword,
         confirmPassword: confirmNewPassword,
       })
       toast.success(res.message)
       onBackToLogin(normalizedEmail)
     } catch (err: any) {
-      toast.error(err.message || t('forgotPassword.errorGeneric'))
+      const msg = err.message || t('forgotPassword.errorGeneric')
+      setFormError(msg)
+      toast.error(msg)
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
-    <main 
+    <main
       className="auth-shell"
       style={{
         backgroundImage: `url(${loginBg})`,
@@ -169,232 +236,310 @@ export function ForgotPasswordPage({
       }}
     >
       <AuthLanguageSwitcher />
-      <section 
-        className="auth-card forgot-password-card" 
+      <section
+        className="auth-card auth-card--split auth-card--otp"
         aria-labelledby="forgot-password-title"
       >
-        <div className="auth-card-header">
-          <span className="section-kicker" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <KeyRound size={14} />
-            {t('forgotPassword.kicker')}
-          </span>
-          <h1 id="forgot-password-title">{t('forgotPassword.title')}</h1>
-          <p>
-            {step === 1 
-              ? t('forgotPassword.step1Subtitle')
-              : t('forgotPassword.step2Subtitle').replace('{{email}}', email)}
-          </p>
-        </div>
+        <AuthShowcasePanel
+          mode="forgot-password"
+          onSwitchMode={() => onBackToLogin(normalizedEmail || undefined)}
+          switchLabel={t('forgotPassword.backToLogin')}
+          switchPrompt={t('showcase.switchToLoginPrompt')}
+          isSwitchDisabled={isSubmitting}
+        />
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {step === 1 ? (
-            <>
-              <label className="auth-field" htmlFor="email">
-                <span>{t('forgotPassword.emailLabel')}</span>
-                <div className="auth-input-row">
-                  <Mail size={18} />
-                  <input
-                    id="email"
-                    autoComplete="email"
-                    placeholder={t('forgotPassword.emailPlaceholder')}
-                    required
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-              </label>
-
-              {isRecaptchaEnabled ? (
-                <div className="auth-recaptcha-wrap">
-                  <ReCAPTCHA
-                    key={theme}
-                    ref={recaptchaRef}
-                    sitekey={recaptchaSiteKey}
-                    onChange={(token) => setRecaptchaToken(token)}
-                    theme={theme}
-                    hl={i18n.language}
-                  />
-                </div>
-              ) : null}
-
-              <button 
-                className="auth-primary" 
-                disabled={isSubmitting || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || activeCooldown > 0 || (isRecaptchaEnabled && !recaptchaToken)} 
-                type="submit" 
-              >
-                {isSubmitting 
-                  ? t('forgotPassword.sending')
-                  : activeCooldown > 0 
-                    ? t('forgotPassword.resendAfter', { seconds: activeCooldown })
-                    : t('forgotPassword.getOtp')}
-                <ArrowRight size={18} />
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="auth-step-indicator">
-                {t('forgotPassword.stepTwoBadge', { defaultValue: 'Bước 2 / 2 • Xác nhận OTP' })}
+        <div className="auth-form-pane auth-otp-pane">
+          <div key={step} className="auth-pane-transition auth-otp-shell">
+            {/* 1. Đầu (Head) */}
+            <header className="auth-otp-head">
+              <div className="auth-otp-head-top">
+                <button
+                  type="button"
+                  className="auth-back-link auth-otp-back-btn"
+                  disabled={isSubmitting}
+                  onClick={() => onBackToLogin(normalizedEmail || undefined)}
+                >
+                  <ArrowLeft size={15} />
+                  <span>{t('forgotPassword.backToLogin')}</span>
+                </button>
+                <span className="section-kicker">
+                  <KeyRound size={13} />
+                  <span>
+                    {step === 2
+                      ? t('forgotPassword.stepTwoBadge', { defaultValue: 'Bước 2 / 2 • Xác nhận OTP' })
+                      : t('forgotPassword.kicker')}
+                  </span>
+                </span>
               </div>
 
-              {devResetCode ? (
-                <p className="auth-reset-code" role="status">
-                  <span>{t('verifyAccount.devCodeLabel', { defaultValue: 'Mã OTP (Dev):' })}</span>
-                  <strong>{devResetCode}</strong>
+              <div className="auth-card-header auth-otp-header-copy">
+                <h1 id="forgot-password-title">{t('forgotPassword.title')}</h1>
+                <p>
+                  {step === 1
+                    ? t('forgotPassword.step1Subtitle')
+                    : t('forgotPassword.step2Subtitle', { email: normalizedEmail || email })}
                 </p>
-              ) : null}
+              </div>
+            </header>
 
-              <label className="auth-field" htmlFor="reset-code">
-                <span>{t('forgotPassword.otpLabel')}</span>
-                <div className="auth-input-row">
-                  <Lock size={18} />
-                  <input
-                    id="reset-code"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder={t('forgotPassword.otpPlaceholder')}
-                    required
-                    type="text"
-                    value={resetCode}
-                    onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  />
-                </div>
-              </label>
-
-              <label className="auth-field" htmlFor="new-password">
-                <span>{t('forgotPassword.newPasswordLabel')}</span>
-                <div className="auth-input-row">
-                  <Lock size={18} />
-                  <input
-                    id="new-password"
-                    autoComplete="new-password"
-                    maxLength={72}
-                    placeholder={t('register.passwordPlaceholder')}
-                    required
-                    minLength={8}
-                    type={showPassword ? 'text' : 'password'}
-                    value={newPassword}
-                    onChange={(e) => {
-                      setNewPassword(e.target.value)
-                      if (passwordError) setPasswordError('')
-                    }}
-                  />
-                  <button
-                    aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
-                    className="password-toggle"
-                    onClick={() => setShowPassword((current) => !current)}
-                    type="button"
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-                {newPassword.length > 0 ? (
-                  <div className="auth-pwd-strength" aria-live="polite">
-                    <div className="auth-pwd-strength-bars">
-                      {[1, 2, 3, 4].map((level) => (
-                        <span
-                          key={level}
-                          className="auth-pwd-strength-bar"
-                          style={passwordStrengthScore >= level ? { backgroundColor: passwordStrengthColor } : undefined}
-                        />
-                      ))}
-                    </div>
+            {/* 2. Thân (Body) */}
+            <form className="auth-form auth-otp-form" onSubmit={handleSubmit} noValidate>
+              <div className="auth-otp-body">
+                {formError ? (
+                  <div className="auth-error-notice" role="alert">
+                    <AlertCircle size={16} />
+                    <span>{formError}</span>
                   </div>
                 ) : null}
-                {passwordError ? <span className="auth-field-error">{passwordError}</span> : null}
-              </label>
 
-              <label className="auth-field" htmlFor="confirm-new-password">
-                <span>{t('forgotPassword.confirmPasswordLabel')}</span>
-                <div className="auth-input-row">
-                  <Lock size={18} />
-                  <input
-                    id="confirm-new-password"
-                    autoComplete="new-password"
-                    maxLength={72}
-                    placeholder={t('forgotPassword.confirmPasswordPlaceholder')}
-                    required
-                    minLength={8}
-                    type={showPassword ? 'text' : 'password'}
-                    value={confirmNewPassword}
-                    onChange={(e) => {
-                      setConfirmNewPassword(e.target.value)
-                      if (confirmError) setConfirmError('')
-                    }}
-                  />
-                </div>
-                {confirmError ? <span className="auth-field-error">{confirmError}</span> : null}
-              </label>
+                {step === 1 ? (
+                  <>
+                    <label className="auth-field" htmlFor="email">
+                      <span>{t('forgotPassword.emailLabel')}</span>
+                      <div className="auth-input-row">
+                        <Mail size={18} />
+                        <input
+                          id="email"
+                          autoComplete="email"
+                          autoFocus
+                          placeholder={t('forgotPassword.emailPlaceholder')}
+                          required
+                          type="email"
+                          value={email}
+                          onChange={(e) => {
+                            setEmail(e.target.value)
+                            if (formError) setFormError('')
+                          }}
+                        />
+                      </div>
+                    </label>
 
-              <div className="auth-form-row" style={{ fontSize: '13px', gap: '12px', flexWrap: 'wrap' }}>
-                <button
-                  className="auth-link-btn"
-                  type="button"
-                  disabled={isSubmitting || isResending || activeCooldown > 0}
-                  onClick={() => void requestResetOtp(true)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    fontWeight: 600,
-                    cursor: activeCooldown > 0 || isResending ? 'not-allowed' : 'pointer',
-                    padding: 0,
-                    opacity: activeCooldown > 0 || isResending ? 0.6 : 1,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <RefreshCw size={13} className={isResending ? 'animate-spin' : undefined} />
-                  {isResending
-                    ? t('forgotPassword.sending')
-                    : activeCooldown > 0
-                      ? t('forgotPassword.resendAfter', { seconds: activeCooldown })
-                      : t('forgotPassword.resendOtpOnly', { defaultValue: 'Gửi lại mã OTP' })}
-                </button>
-                <button
-                  className="auth-link-btn"
-                  type="button"
-                  disabled={isSubmitting || isResending}
-                  onClick={() => setStep(1)}
-                  style={{ background: 'none', border: 'none', fontWeight: 600, cursor: 'pointer', padding: 0 }}
-                >
-                  {t('forgotPassword.changeEmail', { defaultValue: 'Đổi email' })}
-                </button>
+                    {isRecaptchaEnabled ? (
+                      <div className="auth-recaptcha-wrap">
+                        <ReCAPTCHA
+                          key={theme}
+                          ref={recaptchaRef}
+                          sitekey={recaptchaSiteKey}
+                          onChange={(token) => setRecaptchaToken(token)}
+                          theme={theme}
+                          hl={i18n.language}
+                        />
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    {devResetCode ? (
+                      <div className="auth-dev-otp-banner" role="status">
+                        <div className="auth-dev-otp-info">
+                          <span>{t('verifyAccount.devCodeLabel', { defaultValue: 'Mã OTP (Dev):' })}</span>
+                          <strong>{devResetCode}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          className="auth-dev-otp-btn"
+                          onClick={handleUseDevOtp}
+                          disabled={isSubmitting}
+                        >
+                          {copiedDevOtp ? <Check size={13} /> : <Copy size={13} />}
+                          <span>
+                            {copiedDevOtp
+                              ? t('verifyAccount.copiedDevOtp', { defaultValue: 'Đã điền' })
+                              : t('verifyAccount.fillDevOtp', { defaultValue: 'Điền nhanh' })}
+                          </span>
+                        </button>
+                      </div>
+                    ) : null}
+
+                    <div className="auth-target-email-card">
+                      <span className="auth-target-email-icon" aria-hidden="true">
+                        <Mail size={16} />
+                      </span>
+                      <div className="auth-target-email-meta">
+                        <small>{t('verifyAccount.targetEmailLabel', { defaultValue: 'Hộp thư nhận mã' })}</small>
+                        <strong>{normalizedEmail}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="auth-selected-banner-switch"
+                        disabled={isSubmitting || isResending}
+                        onClick={() => {
+                          setStep(1)
+                          setFormError('')
+                        }}
+                      >
+                        <Pencil size={12} />
+                        <span>{t('forgotPassword.changeEmail', { defaultValue: 'Đổi email' })}</span>
+                      </button>
+                    </div>
+
+                    <div className="auth-field">
+                      <label htmlFor="reset-code">{t('forgotPassword.otpLabel')}</label>
+                      <OtpCodeInput
+                        idPrefix="reset-code"
+                        value={resetCode}
+                        onChange={(next) => {
+                          setResetCode(next)
+                          if (formError) setFormError('')
+                        }}
+                        disabled={isSubmitting}
+                        hasError={Boolean(formError) && normalizedResetCode.length < 6}
+                        autoFocus
+                        describedBy="reset-otp-hint"
+                      />
+                      <span id="reset-otp-hint" className="auth-otp-hint-text">
+                        {t('verifyAccount.otpHint', { defaultValue: 'Nhập hoặc dán trực tiếp mã 6 chữ số từ email' })}
+                      </span>
+                    </div>
+
+                    <div className="auth-otp-resend-bar">
+                      <button
+                        className="auth-otp-resend-btn"
+                        type="button"
+                        disabled={isSubmitting || isResending || activeCooldown > 0}
+                        onClick={() => void requestResetOtp(true)}
+                      >
+                        <RefreshCw size={14} className={isResending ? 'animate-spin' : undefined} />
+                        <span>
+                          {isResending
+                            ? t('forgotPassword.sending')
+                            : activeCooldown > 0
+                              ? t('forgotPassword.resendAfter', { seconds: activeCooldown })
+                              : t('forgotPassword.resendOtpOnly', { defaultValue: 'Gửi lại mã OTP' })}
+                        </span>
+                      </button>
+                    </div>
+
+                    <label className="auth-field" htmlFor="new-password">
+                      <span>{t('forgotPassword.newPasswordLabel')}</span>
+                      <div className={`auth-input-row${passwordError ? ' is-error' : ''}`}>
+                        <Lock size={18} />
+                        <input
+                          id="new-password"
+                          autoComplete="new-password"
+                          maxLength={72}
+                          placeholder={t('register.passwordPlaceholder')}
+                          required
+                          minLength={8}
+                          type={showPassword ? 'text' : 'password'}
+                          value={newPassword}
+                          onChange={(e) => {
+                            setNewPassword(e.target.value)
+                            if (passwordError) setPasswordError('')
+                            if (formError) setFormError('')
+                          }}
+                        />
+                        <button
+                          aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
+                          className="password-toggle"
+                          onClick={() => setShowPassword((current) => !current)}
+                          type="button"
+                        >
+                          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                      {newPassword.length > 0 ? (
+                        <div className="auth-pwd-strength-meta" aria-live="polite">
+                          <div className="auth-pwd-strength-bars">
+                            {[1, 2, 3, 4].map((level) => (
+                              <span
+                                key={level}
+                                className="auth-pwd-strength-bar"
+                                style={passwordStrengthScore >= level ? { backgroundColor: passwordStrengthColor } : undefined}
+                              />
+                            ))}
+                          </div>
+                          <span className="auth-pwd-strength-label" style={{ color: passwordStrengthColor }}>
+                            {passwordStrengthLabel}
+                          </span>
+                        </div>
+                      ) : null}
+                      {passwordError ? <span className="auth-field-error">{passwordError}</span> : null}
+                    </label>
+
+                    <label className="auth-field" htmlFor="confirm-new-password">
+                      <span>{t('forgotPassword.confirmPasswordLabel')}</span>
+                      <div className={`auth-input-row${confirmError ? ' is-error' : ''}`}>
+                        <Lock size={18} />
+                        <input
+                          id="confirm-new-password"
+                          autoComplete="new-password"
+                          maxLength={72}
+                          placeholder={t('forgotPassword.confirmPasswordPlaceholder')}
+                          required
+                          minLength={8}
+                          type={showPassword ? 'text' : 'password'}
+                          value={confirmNewPassword}
+                          onChange={(e) => {
+                            setConfirmNewPassword(e.target.value)
+                            if (confirmError) setConfirmError('')
+                            if (formError) setFormError('')
+                          }}
+                        />
+                      </div>
+                      {confirmNewPassword.length > 0 ? (
+                        <span
+                          className={`auth-pwd-match-pill ${
+                            newPassword === confirmNewPassword ? 'is-matched' : 'is-mismatch'
+                          }`}
+                        >
+                          {newPassword === confirmNewPassword ? (
+                            <>
+                              <Check size={12} />
+                              <span>{t('register.strength.matched')}</span>
+                            </>
+                          ) : (
+                            <span>{t('register.strength.mismatch')}</span>
+                          )}
+                        </span>
+                      ) : null}
+                      {confirmError ? <span className="auth-field-error">{confirmError}</span> : null}
+                    </label>
+                  </>
+                )}
               </div>
 
-              <button 
-                className="auth-primary" 
-                disabled={isSubmitting || resetCode.replace(/\D/g, '').length !== 6 || !newPassword || !confirmNewPassword} 
-                type="submit" 
-              >
-                {isSubmitting ? t('forgotPassword.processing') : t('forgotPassword.submitBtn')}
-                <ArrowRight size={18} />
-              </button>
-            </>
-          )}
+              {/* 3. Cuối (Footer) */}
+              <footer className="auth-otp-footer">
+                {step === 1 ? (
+                  <button
+                    className="auth-primary"
+                    disabled={isSubmitting || !isEmailValid || activeCooldown > 0 || (isRecaptchaEnabled && !recaptchaToken)}
+                    type="submit"
+                  >
+                    <span>
+                      {isSubmitting
+                        ? t('forgotPassword.sending')
+                        : activeCooldown > 0
+                          ? t('forgotPassword.resendAfter', { seconds: activeCooldown })
+                          : t('forgotPassword.getOtp')}
+                    </span>
+                    <ArrowRight size={18} />
+                  </button>
+                ) : (
+                  <button
+                    className="auth-primary"
+                    disabled={isSubmitting || normalizedResetCode.length !== 6 || !newPassword || !confirmNewPassword}
+                    type="submit"
+                  >
+                    <CheckCircle2 size={18} />
+                    <span>{isSubmitting ? t('forgotPassword.processing') : t('forgotPassword.submitBtn')}</span>
+                    <ArrowRight size={18} />
+                  </button>
+                )}
 
-          <div style={{ textAlign: 'center', marginTop: '8px' }}>
-            <button 
-              className="auth-link-btn"
-              type="button" 
-              onClick={() => onBackToLogin(normalizedEmail || undefined)} 
-              style={{ 
-                background: 'none', 
-                border: 'none', 
-                fontSize: '14px', 
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
-            >
-              <ArrowLeft size={16} />
-              {t('forgotPassword.backToLogin')}
-            </button>
+                <div className="auth-otp-security-note">
+                  <ShieldCheck size={14} />
+                  <span>
+                    {t('verifyAccount.securityFooter', {
+                      defaultValue: 'Mã xác thực chỉ dùng một lần và được giới hạn số lần thử để bảo vệ tài khoản.',
+                    })}
+                  </span>
+                </div>
+              </footer>
+            </form>
           </div>
-        </form>
+        </div>
       </section>
     </main>
   )

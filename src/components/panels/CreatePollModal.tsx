@@ -100,7 +100,7 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
   return (
     <div className={`forward-dialog-backdrop ${isExiting ? 'is-exiting' : ''}`} role="presentation">
       <section aria-modal="true" className={`forward-dialog create-poll-dialog ${isExiting ? 'is-exiting' : ''}`} role="dialog" style={{ border: '1px solid var(--border-color)', boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.3)' }}>
-        <header style={{ flexShrink: 0, padding: '20px 24px', background: 'linear-gradient(135deg, var(--accent-color) 0%, #a855f7 100%)', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <header style={{ flexShrink: 0, padding: '20px 24px', background: 'var(--chat-theme-color, var(--accent-color, #0f9f8e))', color: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ background: 'rgba(255, 255, 255, 0.2)', padding: '8px', borderRadius: '10px' }}>
               <ListPlus size={20} color="white" />
@@ -237,7 +237,7 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
             <button type="button" onClick={handleClose} disabled={isSubmitting} style={{ flex: 1, padding: '12px', borderRadius: '12px', background: 'var(--input-bg)', border: '1px solid var(--border-color)', cursor: 'pointer', color: 'var(--text-color)', fontWeight: 600, fontSize: '15px', transition: 'all 0.2s' }} onMouseOver={(e) => e.currentTarget.style.background = 'var(--border-color)'} onMouseOut={(e) => e.currentTarget.style.background = 'var(--input-bg)'}>
               {t('cancelBtn')}
             </button>
-            <button type="submit" disabled={isSubmitting} style={{ flex: 2, padding: '12px', borderRadius: '12px', background: 'linear-gradient(135deg, var(--accent-color) 0%, #a855f7 100%)', color: 'white', border: 'none', cursor: isSubmitting ? 'wait' : 'pointer', fontWeight: 600, fontSize: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px rgba(147, 51, 234, 0.3)', transition: 'all 0.2s', opacity: isSubmitting ? 0.7 : 1 }} onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}>
+            <button type="submit" disabled={isSubmitting} style={{ flex: 2, padding: '12px', borderRadius: '12px', background: 'var(--chat-theme-color, var(--accent-color, #0f9f8e))', color: 'white', border: 'none', cursor: isSubmitting ? 'wait' : 'pointer', fontWeight: 600, fontSize: '15px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 4px 12px color-mix(in srgb, var(--chat-theme-color, var(--accent-color, #0f9f8e)) 24%, transparent)', transition: 'all 0.2s', opacity: isSubmitting ? 0.7 : 1 }} onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}>
               <ListPlus size={18} />
               <span>{t('createPollTitle')}</span>
             </button>

@@ -8,6 +8,7 @@ import { MutualFriendsModal } from '../ui/MutualFriendsModal'
 const AdminPage = lazy(() => import('./AdminPage').then(m => ({ default: m.AdminPage })))
 const CallOverlay = lazy(() => import('../media/CallOverlay').then(m => ({ default: m.CallOverlay })))
 import { ChatPanel } from '../panels/ChatPanel'
+import { FloatingChatHeads } from '../chat/FloatingChatHeads'
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
 const UserQrModal = lazy(() => import('../modals/UserQrModal').then(m => ({ default: m.UserQrModal })))
 const ForbiddenPage = lazy(() => import('../../pages/errors/ForbiddenPage').then(m => ({ default: m.ForbiddenPage })))
@@ -137,6 +138,14 @@ export function ChatApp(props: ChatAppProps) {
           onSelectMessageFromSearch={ctrl.handleSelectConversationMessage}
           onStartDirectMessage={ctrl.handleStartDirectMessage}
           onTogglePinConversation={ctrl.handleTogglePinConversation}
+          bubbleIds={ctrl.floatingChatHeads.bubbleIds}
+          onToggleChatBubble={(conversationId) => {
+            if (ctrl.floatingChatHeads.bubbleIds.includes(conversationId)) {
+              ctrl.floatingChatHeads.closeChatBubble(conversationId)
+            } else {
+              ctrl.floatingChatHeads.openChatBubble(conversationId, { openPopup: true })
+            }
+          }}
           onOpenQrScanner={() => setIsInboxQrOpen(true)}
           query={ctrl.query}
           pushToast={ctrl.pushToast}
@@ -556,6 +565,9 @@ export function ChatApp(props: ChatAppProps) {
           onSubmit={ctrl.handleSubmit}
           onSendSticker={ctrl.handleSendSticker}
           onResetE2eeSession={ctrl.handleResetE2eeSession}
+          onOpenChatBubble={(conversationId) => {
+            ctrl.floatingChatHeads.openChatBubble(conversationId, { openPopup: true })
+          }}
         />
         {ctrl.isDetailOpen ? (
           <button
@@ -652,6 +664,32 @@ export function ChatApp(props: ChatAppProps) {
       )}
       {renderCallOverlay()}
       {renderConfirmDialog()}
+      <FloatingChatHeads
+        conversations={ctrl.conversations}
+        currentUserId={props.currentUser?.id}
+        bubbleIds={ctrl.floatingChatHeads.bubbleIds}
+        activeBubbleId={ctrl.floatingChatHeads.activeBubbleId}
+        dockPosition={ctrl.floatingChatHeads.dockPosition}
+        messagesByConversation={ctrl.messagesByConversation}
+        membersByConversation={ctrl.membersByConversation}
+        typingUsersByConversation={ctrl.typingUsersByConversation}
+        isVaultUnlocked={ctrl.isVaultUnlocked}
+        isSending={ctrl.isSending}
+        hasActiveCall={Boolean(ctrl.activeCall)}
+        onToggleBubble={ctrl.floatingChatHeads.toggleChatBubble}
+        onCloseBubble={ctrl.floatingChatHeads.closeChatBubble}
+        onCloseAllBubbles={ctrl.floatingChatHeads.closeAllChatBubbles}
+        onMinimizePopup={ctrl.floatingChatHeads.collapseActiveBubblePopup}
+        onSetDockPosition={ctrl.floatingChatHeads.setDockPosition}
+        onSendMessage={ctrl.handleSendBubbleMessage}
+        onExpandConversation={(conversationId) => {
+          ctrl.floatingChatHeads.collapseActiveBubblePopup()
+          ctrl.handleSelectConversation(conversationId)
+        }}
+        onMarkRead={(conversationId) => {
+          void ctrl.markConversationReadDeduped(conversationId)
+        }}
+      />
       {isInboxQrOpen && (
         <Suspense fallback={null}>
           <UserQrModal

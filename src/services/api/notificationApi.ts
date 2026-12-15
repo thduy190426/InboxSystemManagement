@@ -1,10 +1,42 @@
-import type { AppNotification } from '../../types'
+import type {
+  AppNotification,
+  MilestonePreferences,
+  UpcomingMilestone,
+} from '../../types'
 import { requestJson } from './apiClient'
 
 export type NotificationsPageResponse = {
   notifications: AppNotification[]
   hasMore?: boolean
   unreadCount?: number
+}
+
+export async function fetchMilestonePreferences() {
+  const response = await requestJson<{ preferences: MilestonePreferences }>(
+    '/notifications/milestones/preferences',
+  )
+  return response.preferences
+}
+
+export async function updateMilestonePreferences(
+  patch: Partial<MilestonePreferences>,
+) {
+  const response = await requestJson<{
+    message: string
+    preferences: MilestonePreferences
+  }>('/notifications/milestones/preferences', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+  return response
+}
+
+export async function fetchUpcomingMilestones(days = 30) {
+  const params = new URLSearchParams({ days: String(days) })
+  const response = await requestJson<{ milestones: UpcomingMilestone[] }>(
+    `/notifications/milestones/upcoming?${params.toString()}`,
+  )
+  return response.milestones
 }
 
 export async function fetchNotificationsPage(limit = 50, offset = 0) {

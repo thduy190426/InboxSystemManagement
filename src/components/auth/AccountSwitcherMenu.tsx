@@ -149,7 +149,8 @@ export function AccountSwitcherMenu({
           inset: 0,
           zIndex: 99998,
           background: 'rgba(0, 0, 0, 0.25)',
-          backdropFilter: 'blur(2px)',
+          backdropFilter: 'var(--app-blur)',
+          WebkitBackdropFilter: 'var(--app-blur)',
         }}
       />
 
@@ -259,7 +260,7 @@ export function AccountSwitcherMenu({
                       width: '40px',
                       height: '40px',
                       borderRadius: '50%',
-                      background: 'linear-gradient(135deg, #14b8a6, #2563eb)',
+                      background: 'var(--chat-theme-color, var(--primary, #0f9f8e))',
                       color: '#fff',
                       display: 'grid',
                       placeItems: 'center',
@@ -419,7 +420,7 @@ export function AccountSwitcherMenu({
                         width: '36px',
                         height: '36px',
                         borderRadius: '50%',
-                        background: 'linear-gradient(135deg, #6366f1, #3b82f6)',
+                        background: '#0d766e',
                         color: '#fff',
                         display: 'grid',
                         placeItems: 'center',
@@ -595,7 +596,7 @@ export function AccountSwitcherMenu({
               gap: '8px',
               padding: '9px 14px',
               borderRadius: '10px',
-              background: 'linear-gradient(135deg, rgba(20, 184, 166, 0.15), rgba(37, 99, 235, 0.15))',
+              background: 'color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 12%, transparent)',
               border: '1px dashed rgba(20, 184, 166, 0.4)',
               color: 'var(--color-text-main, #e2e8f0)',
               fontSize: '13px',

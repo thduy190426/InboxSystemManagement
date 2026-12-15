@@ -1,4 +1,4 @@
-import { Bell, BellOff, Lock, Volume2 } from 'lucide-react'
+import { Bell, BellOff, Lock, MessageCircle, Volume2 } from 'lucide-react'
 import type { BrowserNotificationPermission } from '../../services/core/browserNotifications'
 import type { NotificationPreferences } from '../../services/storage/notificationPrefs'
 import { Card, ToggleRow } from './SettingsPrimitives'
@@ -12,6 +12,7 @@ type NotificationsSettingsSectionProps = {
   handleToggleSound: (value: boolean) => void
   handleToggleHidePreview: (value: boolean) => void
   handleToggleDnd: (value: boolean) => void
+  handleToggleAutoChatHeads?: (value: boolean) => void
   t: any
 }
 
@@ -24,6 +25,7 @@ export function NotificationsSettingsSection({
   handleToggleSound,
   handleToggleHidePreview,
   handleToggleDnd,
+  handleToggleAutoChatHeads,
   t,
 }: NotificationsSettingsSectionProps) {
   return (
@@ -70,6 +72,15 @@ export function NotificationsSettingsSection({
           checked={notificationPrefs.doNotDisturb}
           onChange={handleToggleDnd}
         />
+        {handleToggleAutoChatHeads ? (
+          <ToggleRow
+            icon={<MessageCircle size={15} />}
+            label={t('autoChatHeadsLabel', { defaultValue: 'Tự bật bong bóng chat khi có tin mới' })}
+            description={t('autoChatHeadsDesc', { defaultValue: 'Tự động nổi bong bóng hội thoại khi nhận tin nhắn từ cuộc trò chuyện bạn chưa mở.' })}
+            checked={notificationPrefs.autoOpenChatHeads}
+            onChange={handleToggleAutoChatHeads}
+          />
+        ) : null}
       </div>
     </Card>
   )

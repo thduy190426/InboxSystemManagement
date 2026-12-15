@@ -190,9 +190,9 @@ export function CreateGroupModal({
                 width: '46px',
                 height: '46px',
                 borderRadius: '50%',
-                background: 'linear-gradient(135deg, var(--primary) 0%, var(--primary-strong, #4f46e5) 100%)',
+                background: 'var(--chat-theme-color, var(--primary, #0f9f8e))',
                 color: '#fff',
-                boxShadow: '0 4px 12px rgba(var(--primary-rgb, 79, 70, 229), 0.3)',
+                boxShadow: '0 4px 12px color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 24%, transparent)',
               }}
             >
               <Users size={22} />
@@ -582,12 +582,12 @@ export function CreateGroupModal({
             fontWeight: 700,
             borderRadius: '10px',
             background: canSubmit
-              ? 'linear-gradient(135deg, var(--primary) 0%, var(--primary-strong, #4f46e5) 100%)'
+              ? 'var(--chat-theme-color, var(--primary, #0f9f8e))'
               : 'var(--surface-strong)',
             color: canSubmit ? '#fff' : 'var(--muted)',
             border: 'none',
             cursor: canSubmit ? 'pointer' : 'not-allowed',
-            boxShadow: canSubmit ? '0 4px 14px rgba(var(--primary-rgb, 79, 70, 229), 0.35)' : 'none',
+            boxShadow: canSubmit ? '0 4px 14px color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 26%, transparent)' : 'none',
             transition: 'all 0.2s',
             marginTop: '4px',
           }}

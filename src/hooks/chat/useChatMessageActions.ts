@@ -215,35 +215,53 @@ export function useChatMessageActions({
     window.setTimeout(() => setFocusedMessageId(''), 1600)
   }
 
-  async function sendActiveConversationMessage(
+  async function sendConversationMessage(
+    targetConversation: Conversation,
     textValue: string,
-    clearDraft = false,
-    retryMessage?: Message,
-  ) {
-    if (!activeConversation) return
+    options: {
+      clearDraft?: boolean
+      retryMessage?: Message
+      useReplyContext?: boolean
+      scrollMainToLatest?: boolean
+    } = {},
+  ): Promise<boolean> {
+    const {
+      clearDraft = false,
+      retryMessage,
+      useReplyContext = false,
+      scrollMainToLatest = false,
+    } = options
 
-    if (activeConversation.blocked) {
+    if (!targetConversation) return false
+
+    if (targetConversation.blocked) {
       pushToast(t('blockedUser'))
-      return
+      return false
+    }
+
+    if (targetConversation.restricted || targetConversation.messageRequestStatus === 'pending') {
+      pushToast(t('restrictedOrPendingSendErr', { defaultValue: 'Không thể gửi tin nhắn trong hội thoại này lúc này.' }), 'error')
+      return false
     }
 
     let text = textValue.trim()
 
-    if (!text) return
+    if (!text) return false
 
     const { modified: moderatedText, isBlocked } = applyModerationToText(text)
     if (isBlocked) {
       pushToast(t('moderationBlocked'), 'error')
-      return
+      return false
     }
     text = moderatedText
 
-    const rawParentId = retryMessage?.replyTo?.id ?? replyingTo?.id ?? undefined
+    const activeReply = useReplyContext ? replyingTo : null
+    const rawParentId = retryMessage?.replyTo?.id ?? activeReply?.id ?? undefined
     const parentMessageId =
       rawParentId && !String(rawParentId).startsWith('temp-') ? rawParentId : undefined
 
     if (retryMessage && isQueueItemFlushing(retryMessage.id)) {
-      return
+      return false
     }
 
     const temporaryMessage: Message =
@@ -255,14 +273,14 @@ export function useChatMessageActions({
         createdAt: new Date().toISOString(),
         type: 'text',
         state: 'sending',
-        isE2ee: activeConversation.type === 'secret',
-        replyTo: replyingTo
+        isE2ee: targetConversation.type === 'secret',
+        replyTo: activeReply
           ? {
-            id: replyingTo.id,
-            author: replyingTo.author,
-            text: replyingTo.text,
-            type: replyingTo.type,
-            senderName: replyingTo.senderName,
+            id: activeReply.id,
+            author: activeReply.author,
+            text: activeReply.text,
+            type: activeReply.type,
+            senderName: activeReply.senderName,
           }
           : null,
         mentions: [],
@@ -270,8 +288,8 @@ export function useChatMessageActions({
         attachments: [],
       }
     const accountId = currentUser?.id
-    if (!accountId || currentUserIdRef.current !== accountId) return
-    const isSecret = activeConversation.type === 'secret'
+    if (!accountId || currentUserIdRef.current !== accountId) return false
+    const isSecret = targetConversation.type === 'secret'
     let secretSnapshot: SecretOutboxSnapshot | undefined
     let secretPrepared = false
     const isCurrentOperation = () => {
@@ -289,8 +307,8 @@ export function useChatMessageActions({
       setMessagesByConversation((current: any) => isCurrentOperation() ? updater(current) : current)
     }
     const queuedMessage: QueuedMessage = {
-      conversationId: activeConversation.id,
-      conversationType: activeConversation.type,
+      conversationId: targetConversation.id,
+      conversationType: targetConversation.type,
       message: temporaryMessage,
       parentMessageId,
       userId: accountId,
@@ -306,22 +324,22 @@ export function useChatMessageActions({
         markQueueItemFlushing(temporaryMessage.id, true)
         if (retryMessage) {
           const pending = await getSecretOutboxEntry(vault, secretSnapshot!, temporaryMessage.id)
-          if (!pending || pending.conversationId !== activeConversation.id) {
+          if (!pending || pending.conversationId !== targetConversation.id) {
             throw new Error('Encrypted outbox record is missing')
           }
         } else {
-          let activeMembers = membersByConversation[activeConversation.id] || []
-          if (activeMembers.length === 0) {
-            activeMembers = await fetchConversationMembers(activeConversation.id)
+          let targetMembers = membersByConversation[targetConversation.id] || []
+          if (targetMembers.length === 0) {
+            targetMembers = await fetchConversationMembers(targetConversation.id)
           }
           vault.assertSnapshot(secretSnapshot!)
-          const remoteUser = activeMembers.find((member: any) => String(member.id ?? '') !== accountId)
+          const remoteUser = targetMembers.find((member: any) => String(member.id ?? '') !== accountId)
           if (!remoteUser?.userId) throw new Error('Secret conversation peer is missing')
           const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
           vault.assertSnapshot(secretSnapshot!)
           await e2eeEngine.encryptMessage(remoteUser.userId, text, {
             clientMessageId: temporaryMessage.id,
-            conversationId: activeConversation.id,
+            conversationId: targetConversation.id,
             outbox: { ...queuedMessage, createdAt: temporaryMessage.createdAt },
           })
         }
@@ -333,23 +351,25 @@ export function useChatMessageActions({
           { scheduleBackgroundSync: false },
         )
       }
-      if (!isCurrentOperation()) return
+      if (!isCurrentOperation()) return false
 
       updateOperationMessages((current: any) => ({
         ...current,
-        [activeConversation.id]: retryMessage
-          ? (current[activeConversation.id] ?? []).map((message: Message) =>
+        [targetConversation.id]: retryMessage
+          ? (current[targetConversation.id] ?? []).map((message: Message) =>
             message.id === retryMessage.id
               ? { ...message, createdAt: message.createdAt || new Date().toISOString(), state: 'sending', time: t('now') }
               : message,
           )
-          : [...(current[activeConversation.id] ?? []), temporaryMessage],
+          : [...(current[targetConversation.id] ?? []), temporaryMessage],
       }))
-      setShouldAutoScrollToLatest(true)
+      if (scrollMainToLatest) {
+        setShouldAutoScrollToLatest(true)
+      }
 
       setConversations((current: Conversation[] = []) =>
         isCurrentOperation() ? current.map((conversation) =>
-          conversation.id === activeConversation.id
+          conversation.id === targetConversation.id
             ? {
               ...conversation,
               lastMessage:
@@ -368,20 +388,22 @@ export function useChatMessageActions({
       if (clearDraft) {
         setDraft('')
       }
-      setReplyingTo(null)
+      if (useReplyContext) {
+        setReplyingTo(null)
+      }
 
       const createdMessage = isSecret
         ? await deliverSecretOutbox(vault, secretSnapshot!, temporaryMessage.id, (entry) =>
           sendMessage(entry.conversationId, entry.ciphertext, entry.parentMessageId, true, entry.type, entry.clientMessageId),
         )
-        : await sendMessage(activeConversation.id, text, parentMessageId, false, undefined, temporaryMessage.id)
-      if (!isCurrentOperation()) return
+        : await sendMessage(targetConversation.id, text, parentMessageId, false, undefined, temporaryMessage.id)
+      if (!isCurrentOperation()) return false
       if (!isSecret) await removeQueuedMessage(temporaryMessage.id, accountId)
-      if (!isCurrentOperation()) return
-      emitTypingStop(activeConversation.id)
-      updateTypingStatus(activeConversation.id, false).catch(() => undefined)
+      if (!isCurrentOperation()) return false
+      emitTypingStop(targetConversation.id)
+      updateTypingStatus(targetConversation.id, false).catch(() => undefined)
       lastSentTypingRef.current = {
-        conversationId: activeConversation.id,
+        conversationId: targetConversation.id,
         isTyping: false,
       }
 
@@ -392,12 +414,13 @@ export function useChatMessageActions({
 
       updateOperationMessages((current: any) => ({
         ...current,
-        [activeConversation.id]: dedupeMessagesById(
-          (current[activeConversation.id] ?? []).map((message: Message) =>
+        [targetConversation.id]: dedupeMessagesById(
+          (current[targetConversation.id] ?? []).map((message: Message) =>
             message.id === temporaryMessage.id ? createdMessage : message,
           ),
         ),
       }))
+      return true
     } catch (error) {
       if (isSecret) {
         if (!secretSnapshot && currentUserIdRef.current === accountId) {
@@ -407,21 +430,21 @@ export function useChatMessageActions({
               ? 'Unlock your encrypted vault to send secret messages.'
               : 'Mở khóa kho mã hóa để gửi tin nhắn bí mật.',
           }), 'error')
-          return
+          return false
         }
-        if (!isCurrentOperation()) return
+        if (!isCurrentOperation()) return false
         if (secretPrepared) {
           setMessagesByConversation((current: any) => isCurrentOperation() ? ({
             ...current,
-            [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
+            [targetConversation.id]: (current[targetConversation.id] ?? []).map((message: Message) =>
               message.id === temporaryMessage.id ? { ...message, state: 'failed' } : message,
             ),
           }) : current)
         }
         pushToast(t(secretPrepared ? 'sendRetainedErr' : 'secretChatEncryptErr'), 'error')
-        return
+        return false
       }
-      if (!isCurrentOperation()) return
+      if (!isCurrentOperation()) return false
       const isPermanentError =
         error instanceof ApiRequestError &&
         error.status >= 400 &&
@@ -432,7 +455,7 @@ export function useChatMessageActions({
 
       updateOperationMessages((current: any) => ({
         ...current,
-        [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
+        [targetConversation.id]: (current[targetConversation.id] ?? []).map((message: Message) =>
           message.id === temporaryMessage.id ? { ...message, state: 'failed' } : message,
         ),
       }))
@@ -454,10 +477,25 @@ export function useChatMessageActions({
             : t('sendRetainedErr'),
         )
       }
+      return false
     } finally {
       if (isSecret) markQueueItemFlushing(temporaryMessage.id, false)
       if (currentUserIdRef.current === accountId) setIsSending(false)
     }
+  }
+
+  async function sendActiveConversationMessage(
+    textValue: string,
+    clearDraft = false,
+    retryMessage?: Message,
+  ) {
+    if (!activeConversation) return
+    await sendConversationMessage(activeConversation, textValue, {
+      clearDraft,
+      retryMessage,
+      useReplyContext: true,
+      scrollMainToLatest: true,
+    })
   }
 
   async function handleSendQuickMessage(text: string) {
@@ -1050,6 +1088,7 @@ export function useChatMessageActions({
     handleLoadOlderMessages,
     handleSearchMessages,
     handleJumpToMessage,
+    sendConversationMessage,
     sendActiveConversationMessage,
     handleSendQuickMessage,
     handleSendPoll,

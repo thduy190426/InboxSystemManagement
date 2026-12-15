@@ -3,6 +3,16 @@ import type { AppNotification } from '../types'
 const notificationTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
 const notificationDateTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
 
+const POST_LIKE_TITLE_RE = /^(.*?)\s+(?:đã thích bài viết của bạn!?|liked your post!?)$/i
+const POST_COMMENT_TITLE_RE = /^(.*?)\s+(?:đã bình luận bài viết của bạn!?|commented on your post!?)$/i
+const GROUP_JOIN_REQUEST_RE = /^(.*?)\s+(?:yêu cầu tham gia nhóm|requested to join(?:\s+group)?)(?:\s+(.*))?$/i
+const GROUP_JOIN_APPROVED_RE = /^(?:Bạn đã được duyệt tham gia|You were approved to join)\s+(.+)$/i
+const MISSED_CALL_TITLE_RE =
+  /^(.*?)\s*[—–-]\s*(Cuộc gọi video nhỡ|Cuộc gọi thoại nhỡ|Cuộc gọi nhỡ|Missed video call|Missed voice call|Missed call)$/i
+const GENERIC_ACTOR_TITLE_RE =
+  /^(.*?)\s+(?:đã gửi lời mời kết bạn!?|sent you a friend request!?|đã chấp nhận lời mời kết bạn!?|accepted your friend request!?|đã nhắc đến bạn!?|mentioned you!?|đã thả cảm xúc vào tin nhắn!?|đã thả cảm xúc vào tin của bạn!?|đã thả cảm xúc|reacted to your story!?|reacted to your message!?|reacted to|đã trả lời tin của bạn!?|replied to your story!?)/i
+const SHORT_REACTION_ONLY_RE = /^[\p{Extended_Pictographic}\p{Emoji_Component}\uFE0F\u200D\s]{1,12}$/u
+
 function getCachedTimeFormatter(locale: string) {
   let formatter = notificationTimeFormatCache.get(locale)
   if (!formatter) {
@@ -26,6 +36,15 @@ function getCachedDateTimeFormatter(locale: string) {
   return formatter
 }
 
+function normalizeExtractedActor(rawActor: string | undefined | null, t: (key: string, options?: Record<string, unknown>) => string) {
+  const trimmed = (rawActor || '').trim()
+  if (!trimmed) return ''
+  if (trimmed === 'Ai đó' || trimmed === 'Someone') {
+    return t('someoneFallback', { defaultValue: 'Someone' })
+  }
+  return trimmed
+}
+
 export function formatNotificationTimestamp(createdAt: string | undefined, fallbackTime: string, language: string) {
   if (!createdAt) return fallbackTime || ''
   const date = new Date(createdAt)
@@ -46,25 +65,51 @@ export function formatNotificationDisplay(
   notification: AppNotification,
   t: (key: string, options?: Record<string, unknown>) => string,
 ) {
-  let actorName = notification.actor?.fullName?.trim() || ''
-  if (!actorName && notification.title) {
-    const match = notification.title.match(
-      /^(.*?)(?:\s+(?:đã gửi lời mời kết bạn!|sent you a friend request!|đã chấp nhận lời mời kết bạn!|accepted your friend request!|đã nhắc đến bạn!|mentioned you!|đã thả cảm xúc|reacted to|đã trả lời tin của bạn|replied to your story))/i,
+  const rawTitle = (notification.title || '').trim()
+  const rawBody = (notification.body || '').trim()
+
+  const postLikeMatch = rawTitle.match(POST_LIKE_TITLE_RE)
+  const postCommentMatch = rawTitle.match(POST_COMMENT_TITLE_RE)
+  const groupJoinReqMatch = rawTitle.match(GROUP_JOIN_REQUEST_RE)
+  const groupJoinApprovedMatch = rawTitle.match(GROUP_JOIN_APPROVED_RE)
+  const missedCallMatch = rawTitle.match(MISSED_CALL_TITLE_RE)
+  const genericActorMatch = rawTitle.match(GENERIC_ACTOR_TITLE_RE)
+
+  let actorName = normalizeExtractedActor(notification.actor?.fullName, t)
+  if (!actorName) {
+    actorName = normalizeExtractedActor(
+      missedCallMatch?.[1] ||
+        postLikeMatch?.[1] ||
+        postCommentMatch?.[1] ||
+        groupJoinReqMatch?.[1] ||
+        genericActorMatch?.[1],
+      t,
     )
-    if (match && match[1]) {
-      actorName = match[1].trim()
-    }
   }
 
   const isContactReq = notification.type === 'contact_request'
   const isContactAccepted = notification.type === 'contact_accepted'
   const isMention = notification.type === 'mention'
-  const isReaction = notification.type === 'reaction'
+  const isPostReaction =
+    Boolean(postLikeMatch) || (notification.type === 'reaction' && !notification.conversationId)
+  const isMessageReaction = notification.type === 'reaction' && !isPostReaction
+  const isPostComment = Boolean(postCommentMatch)
+  const isGroupJoinRequest = Boolean(groupJoinReqMatch)
+  const isGroupJoinApproved = Boolean(groupJoinApprovedMatch)
   const isStoryReply = notification.type === 'story_reply'
   const isStoryReaction = notification.type === 'story_reaction'
-  const isCallNotification = notification.type === 'call'
+  const isCallNotification = notification.type === 'call' || Boolean(missedCallMatch)
+  const isBirthday = notification.type === 'birthday'
+  const isAnniversary = notification.type === 'friendship_anniversary'
 
-  let title = notification.title
+  const resolvedConversationName =
+    notification.conversationName === 'Nhóm chat'
+      ? t('defaultGroupName', { defaultValue: 'Nhóm chat' })
+      : notification.conversationName && notification.conversationName !== 'Hội thoại'
+      ? notification.conversationName
+      : ''
+
+  let title = rawTitle
   if (isContactReq) {
     title = actorName ? t('contactRequestTitle', { name: actorName }) : t('friendRequestsTitle')
   } else if (isContactAccepted) {
@@ -76,40 +121,194 @@ export function formatNotificationDisplay(
       : t('contactAcceptedGeneric', { defaultValue: 'Lời mời kết bạn đã được chấp nhận!' })
   } else if (isMention) {
     title = actorName ? t('mentionTitle', { name: actorName }) : t('mentionsTitle')
-  } else if (isReaction) {
+  } else if (isPostReaction) {
+    title = actorName
+      ? t('postReactionTitle', {
+          name: actorName,
+          defaultValue: `${actorName} đã thích bài viết của bạn!`,
+        })
+      : t('postReactionGenericTitle', { defaultValue: 'Ai đó đã thích bài viết của bạn!' })
+  } else if (isMessageReaction) {
     title = actorName
       ? t('reactionTitle', { name: actorName })
-      : notification.title
+      : t('reactionGenericTitle', { defaultValue: 'Ai đó đã thả cảm xúc vào tin nhắn!' })
+  } else if (isPostComment) {
+    title = actorName
+      ? t('postCommentTitle', {
+          name: actorName,
+          defaultValue: `${actorName} đã bình luận bài viết của bạn!`,
+        })
+      : t('postCommentGenericTitle', { defaultValue: 'Ai đó đã bình luận bài viết của bạn!' })
+  } else if (isGroupJoinRequest) {
+    const groupName =
+      groupJoinReqMatch?.[2]?.trim() ||
+      resolvedConversationName ||
+      t('defaultGroupName', { defaultValue: 'Nhóm chat' })
+    title = t('groupJoinRequestTitle', {
+      name: actorName || t('someoneFallback', { defaultValue: 'Ai đó' }),
+      group: groupName,
+      defaultValue: `${actorName || 'Ai đó'} yêu cầu tham gia nhóm ${groupName}`,
+    })
+  } else if (isGroupJoinApproved) {
+    const groupName =
+      groupJoinApprovedMatch?.[1]?.trim() ||
+      resolvedConversationName ||
+      t('defaultGroupName', { defaultValue: 'Nhóm chat' })
+    title = t('groupJoinApprovedTitle', {
+      group: groupName,
+      defaultValue: `Bạn đã được duyệt tham gia ${groupName}`,
+    })
   } else if (isStoryReply) {
     title = actorName
       ? t('storyReplyTitle', { name: actorName, defaultValue: `${actorName} đã trả lời tin của bạn!` })
-      : notification.title
+      : t('storyReplyGenericTitle', { defaultValue: 'Ai đó đã trả lời tin của bạn!' })
   } else if (isStoryReaction) {
     title = actorName
       ? t('storyReactionTitle', { name: actorName, defaultValue: `${actorName} đã thả cảm xúc vào tin của bạn!` })
-      : notification.title
+      : t('storyReactionGenericTitle', { defaultValue: 'Ai đó đã thả cảm xúc vào tin của bạn!' })
   } else if (isCallNotification) {
-    title = actorName
-      ? t('missedCallNotifTitle', { name: actorName, defaultValue: `${actorName} — Cuộc gọi nhỡ` })
-      : notification.title
+    const isVideoCall = /video/i.test(rawTitle) || /video/i.test(rawBody)
+    const isVoiceCall = /thoại|voice|audio/i.test(rawTitle) || /thoại|voice|audio/i.test(rawBody)
+    const callerLabel = actorName || t('someoneFallback', { defaultValue: 'Ai đó' })
+    if (isVideoCall) {
+      title = t('missedVideoCallNotifTitle', {
+        name: callerLabel,
+        defaultValue: `${callerLabel} — Cuộc gọi video nhỡ`,
+      })
+    } else if (isVoiceCall) {
+      title = t('missedVoiceCallNotifTitle', {
+        name: callerLabel,
+        defaultValue: `${callerLabel} — Cuộc gọi thoại nhỡ`,
+      })
+    } else {
+      title = t('missedCallNotifTitle', {
+        name: callerLabel,
+        defaultValue: `${callerLabel} — Cuộc gọi nhỡ`,
+      })
+    }
+  } else if (isBirthday) {
+    const friendLabel = actorName || t('someoneFallback', { defaultValue: 'Ai đó' })
+    const lead = notification.leadDays ?? (/hôm nay|today/i.test(rawTitle) ? 0 : 1)
+    title =
+      lead === 0
+        ? t('birthdayTodayTitle', {
+            name: friendLabel,
+            defaultValue: `Hôm nay là sinh nhật của ${friendLabel}!`,
+          })
+        : t('birthdayUpcomingTitle', {
+            name: friendLabel,
+            defaultValue: `Sắp tới sinh nhật của ${friendLabel}!`,
+          })
+  } else if (isAnniversary) {
+    const friendLabel = actorName || t('someoneFallback', { defaultValue: 'Ai đó' })
+    const years = Math.max(
+      1,
+      Number((rawTitle.match(/(\d+)\s*(?:năm|year)/i) || rawBody.match(/(\d+)\s*(?:năm|year)/i) || [])[1] || 1),
+    )
+    const lead = notification.leadDays ?? (/sắp tới|upcoming|in \d+/i.test(rawTitle) ? 1 : 0)
+    title =
+      lead === 0
+        ? t('anniversaryTodayTitle', {
+            name: friendLabel,
+            years,
+            defaultValue: `Kỷ niệm ${years} năm kết bạn với ${friendLabel}!`,
+          })
+        : t('anniversaryUpcomingTitle', {
+            name: friendLabel,
+            years,
+            defaultValue: `Sắp tới kỷ niệm ${years} năm kết bạn với ${friendLabel}!`,
+          })
   }
 
-  let body = notification.body
+  let body = rawBody
   if (isContactReq) {
     body = t('wantsToConnect')
   } else if (isContactAccepted && (!body || body === 'Hai bạn đã trở thành bạn bè.')) {
     body = t('nowFriendsDesc', { defaultValue: 'Hai bạn đã trở thành bạn bè.' })
-  } else if (isCallNotification && (!body || body === 'Cuộc gọi nhỡ')) {
-    body = t('missedCallBody', { defaultValue: 'Cuộc gọi nhỡ' })
+  } else if (isPostReaction && !body) {
+    body = t('postReactionDefaultBody', { defaultValue: 'Đã thích bài viết của bạn' })
+  } else if (isPostComment && !body) {
+    body = t('postCommentDefaultBody', { defaultValue: 'Đã bình luận bài viết của bạn' })
+  } else if (isMessageReaction && SHORT_REACTION_ONLY_RE.test(body)) {
+    body = t('reactionEmojiBody', {
+      emoji: body,
+      defaultValue: `Đã thả cảm xúc ${body} vào tin nhắn`,
+    })
+  } else if (isStoryReaction && SHORT_REACTION_ONLY_RE.test(body)) {
+    body = t('storyReactionEmojiBody', {
+      emoji: body,
+      defaultValue: `Đã thả cảm xúc ${body} vào tin của bạn`,
+    })
+  } else if (isStoryReply && (!body || body === 'Đã phản hồi tin của bạn')) {
+    body = t('storyReplyDefaultBody', { defaultValue: 'Đã phản hồi tin của bạn' })
+  } else if (isGroupJoinRequest && (!body || body === 'Nhóm chat')) {
+    body = t('defaultGroupName', { defaultValue: 'Nhóm chat' })
+  } else if (isGroupJoinApproved && (!body || body === 'Nhấn để mở cuộc trò chuyện.')) {
+    body = t('groupJoinApprovedBody', { defaultValue: 'Nhấn để mở cuộc trò chuyện.' })
+  } else if (
+    isCallNotification &&
+    (!body || /^(Cuộc gọi nhỡ|Cuộc gọi video nhỡ|Cuộc gọi thoại nhỡ)$/i.test(body))
+  ) {
+    const isVideoCall = /video/i.test(rawTitle) || /video/i.test(body)
+    const isVoiceCall = /thoại|voice|audio/i.test(rawTitle) || /thoại|voice|audio/i.test(body)
+    body = isVideoCall
+      ? t('missedVideoCallBody', { defaultValue: 'Cuộc gọi video nhỡ' })
+      : isVoiceCall
+      ? t('missedVoiceCallBody', { defaultValue: 'Cuộc gọi thoại nhỡ' })
+      : t('missedCallBody', { defaultValue: 'Cuộc gọi nhỡ' })
+  } else if (isBirthday) {
+    const friendLabel = actorName || t('someoneFallback', { defaultValue: 'Ai đó' })
+    const lead = notification.leadDays ?? (/hôm nay|today/i.test(rawTitle) ? 0 : 1)
+    const dateMatch = notification.eventDate?.match(/^\d{4}-(\d{2})-(\d{2})$/)
+    const shortDate = dateMatch ? `${dateMatch[2]}/${dateMatch[1]}` : (rawBody.match(/\((\d{2}\/\d{2})\)/)?.[1] || '')
+    body =
+      lead === 0
+        ? t('birthdayTodayBody', {
+            name: friendLabel,
+            defaultValue: 'Hãy gửi một lời chúc ấm áp tới bạn của bạn ngay nhé.',
+          })
+        : t('birthdayUpcomingBody', {
+            name: friendLabel,
+            days: lead,
+            date: shortDate,
+            defaultValue: `Còn ${lead} ngày nữa (${shortDate}) là sinh nhật của ${friendLabel}.`,
+          })
+  } else if (isAnniversary) {
+    const friendLabel = actorName || t('someoneFallback', { defaultValue: 'Ai đó' })
+    const lead = notification.leadDays ?? (/sắp tới|upcoming|in \d+/i.test(rawTitle) ? 1 : 0)
+    const years = Math.max(
+      1,
+      Number((rawTitle.match(/(\d+)\s*(?:năm|year)/i) || rawBody.match(/(\d+)\s*(?:năm|year)/i) || [])[1] || 1),
+    )
+    const dateMatch = notification.eventDate?.match(/^\d{4}-(\d{2})-(\d{2})$/)
+    const shortDate = dateMatch ? `${dateMatch[2]}/${dateMatch[1]}` : (rawBody.match(/\((\d{2}\/\d{2})\)/)?.[1] || '')
+    body =
+      lead === 0
+        ? t('anniversaryTodayBody', {
+            name: friendLabel,
+            years,
+            defaultValue: `Hôm nay đánh dấu ${years} năm hai bạn trở thành bạn bè trên TDuyyMessage.`,
+          })
+        : t('anniversaryUpcomingBody', {
+            name: friendLabel,
+            years,
+            days: lead,
+            date: shortDate,
+            defaultValue: `Còn ${lead} ngày nữa (${shortDate}) là tròn ${years} năm hai bạn kết nối cùng nhau.`,
+          })
   }
 
   let category = ''
-  if (isContactReq || isContactAccepted) {
+  if (isBirthday || isAnniversary) {
+    category = t('milestoneCategoryLabel', { defaultValue: 'Sự kiện & Cột mốc' })
+  } else if (isContactReq || isContactAccepted) {
     category = t('contactRequestNotificationLabel')
   } else if (isStoryReply || isStoryReaction) {
     category = t('storyCategoryLabel', { defaultValue: 'Tin 24h' })
-  } else if (notification.conversationName && notification.conversationName !== 'Hội thoại') {
-    category = notification.conversationName
+  } else if (!notification.conversationId && (isPostReaction || isPostComment)) {
+    category = t('profileActivityCategory', { defaultValue: 'Trang cá nhân' })
+  } else if (resolvedConversationName) {
+    category = resolvedConversationName
   } else if (notification.conversationId || isMention) {
     category = t('defaultConversation')
   } else {
@@ -117,7 +316,7 @@ export function formatNotificationDisplay(
   }
 
   return {
-    actorName: actorName || notification.actor?.fullName || notification.conversationName || '?',
+    actorName: actorName || notification.actor?.fullName || resolvedConversationName || '?',
     title,
     body,
     category,

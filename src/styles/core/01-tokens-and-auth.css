@@ -36,6 +36,7 @@
   --shadow: 0 16px 40px rgba(25, 41, 54, 0.12);
   --modal-motion-duration: 180ms;
   --modal-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --app-blur: blur(10px);
   --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --text-color: var(--text);
   --background-color: var(--bg);
@@ -243,9 +244,7 @@ img {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   padding: calc(76px + env(safe-area-inset-top, 0px)) 24px 36px;
-  background: linear-gradient(-45deg, #0f9f8e, #042f2e, #0d9488, #115e59);
-  background-size: 400% 400%;
-  animation: auth-bg-flow 15s ease infinite;
+  background: #092226;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -274,8 +273,8 @@ img {
   max-width: 520px;
   padding: 34px;
   background: rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3);
 }
@@ -622,15 +621,15 @@ img {
 
 .auth-primary {
   margin-top: 4px;
-  background: linear-gradient(135deg, #0d9488, #0f766e);
+  background: #0d9488;
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 4px 15px rgba(13, 148, 136, 0.4);
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.28);
 }
 
 .auth-primary:hover {
-  background: linear-gradient(135deg, #14b8a6, #0d9488);
-  box-shadow: 0 8px 25px rgba(20, 184, 166, 0.6);
+  background: #0f766e;
+  box-shadow: 0 6px 18px rgba(13, 148, 136, 0.36);
   transform: translateY(-2px);
 }
 
@@ -753,10 +752,7 @@ img {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   padding: calc(56px + env(safe-area-inset-top, 0px)) 24px 36px;
-  background:
-    linear-gradient(135deg, rgba(15, 159, 142, 0.1), transparent 34%),
-    linear-gradient(315deg, rgba(37, 99, 235, 0.1), transparent 32%),
-    var(--bg);
+  background: var(--bg);
 }
 
 .not-found-panel {
@@ -792,7 +788,7 @@ img {
   width: 100%;
   min-height: 220px;
   border-radius: 12px;
-  background: linear-gradient(145deg, rgba(16, 32, 39, 0.94), rgba(15, 117, 107, 0.86)), #102027;
+  background: #102a2e;
   position: relative;
   overflow: hidden;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
@@ -931,10 +927,7 @@ img {
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   padding: calc(76px + env(safe-area-inset-top, 0px)) 24px 48px;
-  background:
-    linear-gradient(135deg, rgba(15, 159, 142, 0.1), transparent 34%),
-    linear-gradient(315deg, rgba(37, 99, 235, 0.1), transparent 32%),
-    var(--bg);
+  background: var(--bg);
 }
 
 .legal-document {
@@ -1102,7 +1095,8 @@ img {
   place-items: center;
   padding: 24px;
   background: rgba(238, 243, 245, 0.58);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -1190,7 +1184,7 @@ img {
   left: 0;
   height: 3px;
   width: 100%;
-  background: linear-gradient(90deg, var(--primary), var(--blue), var(--primary));
+  background: var(--primary);
   transform: scaleX(0);
   transform-origin: left;
 }

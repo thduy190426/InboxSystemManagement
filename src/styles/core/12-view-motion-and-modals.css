@@ -1104,8 +1104,8 @@ html.dark .group-join-avatar-fallback {
   place-items: center;
   padding: 18px;
   background: rgba(15, 23, 42, 0.54);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   animation: modal-backdrop-in var(--modal-motion-duration, 180ms) var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
 }
 
@@ -1322,6 +1322,31 @@ html.dark .group-join-avatar-fallback {
 
 .qr-modal-card .cp-btn {
   justify-content: center;
+}
+
+.qr-modal-card .cp-btn--primary {
+  background: var(--chat-theme-color, var(--primary, #0f9f8e));
+  border-color: var(--chat-theme-color, var(--primary, #0f9f8e));
+  color: #ffffff;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 28%, transparent);
+}
+
+.qr-modal-card .cp-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 86%, #000000);
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 86%, #000000);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 36%, transparent);
+}
+
+.qr-modal-card .cp-btn:focus,
+.qr-modal-close:focus,
+.qr-mode-tab:focus {
+  outline: none;
+}
+
+.qr-modal-card .cp-btn:focus-visible,
+.qr-modal-close:focus-visible,
+.qr-mode-tab:focus-visible {
+  box-shadow: 0 0 0 2.5px var(--chat-theme-color, var(--primary, #0f9f8e));
 }
 
 .qr-action-row > .cp-btn {

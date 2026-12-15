@@ -360,7 +360,8 @@
   place-items: center;
   padding: 18px;
   background: rgba(8, 13, 18, 0.58);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
 }
 
 .call-overlay.is-minimized {
@@ -983,10 +984,9 @@
   display: grid;
   place-items: center;
   padding: 18px;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(15, 159, 142, 0.12), transparent 34%),
-    rgba(15, 23, 42, 0.32);
-  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
 }
 
 .confirm-dialog {
@@ -998,7 +998,7 @@
   padding: 20px;
   border: 1px solid rgba(203, 213, 220, 0.94);
   border-radius: 8px;
-  background: var(--surface); backdrop-filter: blur(12px);
+  background: var(--surface); backdrop-filter: var(--app-blur); -webkit-backdrop-filter: var(--app-blur);
   box-shadow: 0 24px 70px rgba(22, 35, 43, 0.24);
 }
 
@@ -1896,7 +1896,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    z-index: 40;
+    z-index: 62;
     width: min(420px, 100vw);
     background: var(--surface);
     border-left: 1px solid var(--line);
@@ -1915,7 +1915,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 39;
+    z-index: 61;
     background: rgba(15, 23, 42, 0.28);
     border: 0;
     padding: 0;
@@ -2293,10 +2293,9 @@
     min-width: 0 !important;
     height: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
-    background:
-      linear-gradient(180deg, rgba(13, 33, 40, 0.94), rgba(10, 26, 32, 0.98)) !important;
-    backdrop-filter: blur(20px) saturate(180%) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+    background: rgba(13, 33, 40, 0.96) !important;
+    backdrop-filter: var(--app-blur) !important;
+    -webkit-backdrop-filter: var(--app-blur) !important;
     border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
     border-right: 0 !important;
     box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.35) !important;
@@ -2305,7 +2304,7 @@
 
   html:not(.dark) .nav-rail,
   html:not(.dark) .nav-rail.is-open {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.98)) !important;
+    background: rgba(255, 255, 255, 0.96) !important;
     border-top: 1px solid rgba(0, 0, 0, 0.08) !important;
     box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.08) !important;
   }

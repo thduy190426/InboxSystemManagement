@@ -48,6 +48,7 @@ export type UseChatRealtimeProps = {
   setTypingByConversation?: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   setTypingUsersByConversation?: React.Dispatch<React.SetStateAction<Record<string, TypingUser[]>>>
   onGroupJoinRequestsChanged?: (conversationId: string) => void
+  onIncomingConversationMessage?: (conversationId: string, nextConversations: Conversation[]) => void
   onSocketStatusChange?: (status: 'connected' | 'reconnecting' | 'disconnected') => void
   isChatAtBottomRef?: React.MutableRefObject<boolean>
 }
@@ -80,6 +81,7 @@ export function useChatRealtime({
   setTypingByConversation,
   setTypingUsersByConversation,
   onGroupJoinRequestsChanged,
+  onIncomingConversationMessage,
   onSocketStatusChange,
   isChatAtBottomRef,
 }: UseChatRealtimeProps) {
@@ -93,7 +95,10 @@ export function useChatRealtime({
 
     const realtimeSocket = socket
 
-    async function refreshActiveConversation(conversationId: string) {
+    async function refreshActiveConversation(
+      conversationId: string,
+      notifyBubbleOnUpdate = false,
+    ) {
       const [nextConversations, nextMessagePage] = await Promise.all([
         fetchConversations(),
         fetchMessagesPage(conversationId, { limit: MESSAGE_PAGE_LIMIT }),
@@ -101,6 +106,9 @@ export function useChatRealtime({
 
       setConversations(nextConversations)
       notifyConversationUpdate(conversationId, nextConversations)
+      if (notifyBubbleOnUpdate) {
+        onIncomingConversationMessage?.(conversationId, nextConversations)
+      }
       setMessagesByConversation((current) => ({
         ...current,
         [conversationId]: mergeLatestMessages(current[conversationId] ?? [], nextMessagePage.messages),
@@ -252,7 +260,10 @@ export function useChatRealtime({
       }
 
       if (conversationId && conversationId === activeIdRef.current) {
-        refreshActiveConversation(conversationId).catch(() => undefined)
+        const shouldNotifyBubble =
+          !isFromCurrentUser &&
+          (payload.eventType === 'message:created' || payload.eventType === 'message:forwarded')
+        refreshActiveConversation(conversationId, shouldNotifyBubble).catch(() => undefined)
         return
       }
 
@@ -264,6 +275,9 @@ export function useChatRealtime({
             payload.eventType === 'message:forwarded'
           ) {
             notifyConversationUpdate(conversationId, nextConversations)
+            if (!isFromCurrentUser && conversationId) {
+              onIncomingConversationMessage?.(conversationId, nextConversations)
+            }
           }
         })
         .catch(() => undefined)
@@ -651,6 +665,7 @@ export function useChatRealtime({
     setTypingByConversation,
     setTypingUsersByConversation,
     onGroupJoinRequestsChanged,
+    onIncomingConversationMessage,
     onSocketStatusChange,
     isChatAtBottomRef,
   ])

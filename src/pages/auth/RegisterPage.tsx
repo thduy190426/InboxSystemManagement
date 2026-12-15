@@ -10,11 +10,14 @@ import {
   Lock,
   LogIn,
   Mail,
+  Mars,
+  NonBinary,
   Phone,
   RefreshCw,
   ShieldCheck,
   User,
   UserPlus,
+  Venus,
 } from 'lucide-react'
 import ReCAPTCHA from 'react-google-recaptcha'
 import { useTranslation } from 'react-i18next'
@@ -386,18 +389,19 @@ export function RegisterPage({
                   <span id="register-gender-label">{t('register.genderLabel')}</span>
                   <div className={`auth-gender-group${fieldErrors.gender ? ' is-error' : ''}`}>
                     {[
-                      { value: 'male', label: t('register.genderMale') },
-                      { value: 'female', label: t('register.genderFemale') },
-                      { value: 'other', label: t('register.genderOther') },
-                    ].map((opt) => (
-                      <label key={opt.value} className="auth-gender-option">
+                      { value: 'male', label: t('register.genderMale'), Icon: Mars },
+                      { value: 'female', label: t('register.genderFemale'), Icon: Venus },
+                      { value: 'other', label: t('register.genderOther'), Icon: NonBinary },
+                    ].map(({ value, label, Icon }) => (
+                      <label key={value} className="auth-gender-option">
                         <input
                           className="auth-gender-input"
                           name="gender"
                           type="radio"
-                          value={opt.value}
+                          value={value}
                         />
-                        <span>{opt.label}</span>
+                        <Icon size={14} strokeWidth={2.1} aria-hidden="true" />
+                        <span>{label}</span>
                       </label>
                     ))}
                   </div>

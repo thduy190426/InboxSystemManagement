@@ -4,6 +4,7 @@ import { getNotificationPrefs, persistWorkerNotificationPrefs, type Notification
 
 type BrowserNotificationPayload = {
   body?: string
+  hiddenBody?: string
   tag?: string
   url?: string
   requireInteraction?: boolean
@@ -54,7 +55,7 @@ export function showBrowserNotification(title: string, payload: BrowserNotificat
   const prefs = getNotificationPrefs()
   if (prefs.doNotDisturb) return
   const notification = new Notification(prefs.hidePreviewOnLockScreen ? 'Inbox' : title, {
-    body: prefs.hidePreviewOnLockScreen ? 'Bạn có thông báo mới' : payload.body,
+    body: prefs.hidePreviewOnLockScreen ? payload.hiddenBody || 'Bạn có thông báo mới' : payload.body,
     icon: '/Favicon.png',
     badge: '/Favicon.png',
     tag: payload.tag,

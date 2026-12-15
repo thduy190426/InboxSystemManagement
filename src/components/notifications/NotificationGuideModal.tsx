@@ -31,7 +31,7 @@ export function NotificationGuideModal({
           <div className="np-guide-header-icon">
             <BellRing size={22} />
           </div>
-          <div style={{ flex: 1, minWidth: 0, paddingRight: '24px' }}>
+          <div className="np-guide-header-copy">
             <h3 id="np-guide-title">{t('guideModalTitle')}</h3>
             <p>{t('guideModalDesc')}</p>
           </div>

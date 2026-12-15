@@ -75,7 +75,8 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        backdropFilter: 'blur(4px)',
+        backdropFilter: 'var(--app-blur)',
+        WebkitBackdropFilter: 'var(--app-blur)',
       }}
     >
       <div

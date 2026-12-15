@@ -18,8 +18,10 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { fetchUpcomingMilestones } from '../../services/api/notificationApi'
 import {
   isIosNonStandaloneBrowser,
   showBrowserNotification,
@@ -28,9 +30,15 @@ import {
 import type { AppNotification, ContactUser, Conversation } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
+import {
+  formatConversationLastTime,
+  getConversationPreview,
+  getResolvedConversationName,
+} from '../../utils/inboxFormatters'
 import { NotificationSection } from '../notifications/NotificationSection'
 import { NotificationRowItem } from '../notifications/NotificationRowItem'
 import { NotificationGuideModal } from '../notifications/NotificationGuideModal'
+import { MilestoneHighlightsCard } from '../notifications/MilestoneHighlightsCard'
 
 export type NotificationTab = 'all' | 'unread' | 'messages' | 'requests'
 
@@ -86,6 +94,16 @@ export function NotificationsPanel({
   onDeclineFriendRequest,
 }: NotificationsPanelProps) {
   const { t, i18n } = useTranslation('notifications')
+  const { t: tPanels } = useTranslation('panels')
+  const localeLanguage = i18n.resolvedLanguage || i18n.language || 'vi'
+  const dateLocale = localeLanguage.startsWith('en') ? 'en-US' : 'vi-VN'
+
+  const { data: upcomingMilestones = [] } = useQuery({
+    queryKey: ['upcomingMilestones'],
+    queryFn: () => fetchUpcomingMilestones(30),
+    staleTime: 30_000,
+    refetchOnMount: 'always',
+  })
 
   const [activeTab, setActiveTab] = useState<NotificationTab>('all')
   const [isSyncing, setIsSyncing] = useState(false)
@@ -195,6 +213,7 @@ export function NotificationsPanel({
         if (!result) {
           showBrowserNotification(t('testNotificationTitle'), {
             body: t('testNotificationBody'),
+            hiddenBody: t('hiddenPreviewBody'),
             tag: 'test-notification-' + Date.now(),
           })
         }
@@ -302,9 +321,11 @@ export function NotificationsPanel({
     (activeTab === 'all' || activeTab === 'unread') &&
     displayedOtherNotifications.length > 0
 
+  const showUpcomingMilestonesSection = activeTab === 'all' && upcomingMilestones.length > 0
+
   const isCurrentTabEmpty =
     (activeTab === 'unread' && totalUnreadCount === 0) ||
-    (activeTab === 'all' && totalNotifications === 0) ||
+    (activeTab === 'all' && totalNotifications === 0 && upcomingMilestones.length === 0) ||
     (activeTab === 'messages' && unreadConversations.length === 0 && mentionNotifications.length === 0) ||
     (activeTab === 'requests' && uniquePendingFriendRequests.length === 0 && contactRequestNotifications.length === 0)
 
@@ -330,7 +351,7 @@ export function NotificationsPanel({
       <NotificationRowItem
         key={notification.id}
         notification={notification}
-        language={i18n.language}
+        language={localeLanguage}
         matchingFriendReq={matchingFriendReq}
         busyRequestId={busyRequestId}
         deletingId={deletingId}
@@ -363,17 +384,26 @@ export function NotificationsPanel({
   const iosNeedsInstall =
     browserNotificationPermission === 'unsupported' && isIosNonStandaloneBrowser()
 
+  const pageRef = useRef<HTMLElement | null>(null)
+
   return (
-    <section className="np-page" aria-labelledby="notifications-title">
-      <header className="np-page-header">
-        <div>
-          <div className="np-page-kicker">
-            <Bell size={12} />
-            {t('kicker')}
-          </div>
-          <h1 id="notifications-title">{t('title')}</h1>
-        </div>
-        <div className="np-header-aside">
+    <section ref={pageRef} className="np-page" aria-labelledby="notifications-title">
+      <div className="np-page-shell">
+        <div className="np-page-head">
+          <header className="np-page-header">
+            <div className="np-hero-copy">
+              <div className="np-page-kicker">
+                <Bell size={12} />
+                {t('kicker')}
+              </div>
+              <h1 id="notifications-title">{t('title')}</h1>
+              <p className="np-page-subtitle">
+                {totalUnreadCount > 0
+                  ? t('summarySubtitle', { unread: totalUnreadCount, total: totalNotifications })
+                  : t('summaryAllCaughtUp')}
+              </p>
+            </div>
+            <div className="np-header-aside">
           {browserNotificationPermission === 'granted' ? (
             <div className="np-push-badge-card is-granted" role="region" aria-label={t('browserGranted')}>
               <div className="np-push-status-wrap">
@@ -536,14 +566,16 @@ export function NotificationsPanel({
           </button>
         </div>
       </div>
+    </div>
 
-      <div
-        key={activeTab}
-        aria-labelledby={`np-tab-${activeTab}`}
-        className="ui-tab-pane-enter"
-        id="np-tabpanel"
-        role="tabpanel"
-      >
+      <main className="np-page-body">
+        <div
+          key={activeTab}
+          aria-labelledby={`np-tab-${activeTab}`}
+          className="ui-tab-pane-enter"
+          id="np-tabpanel"
+          role="tabpanel"
+        >
         {isLoading && notifications.length === 0 ? (
           <div className="np-empty-card">
             <div className="np-empty-card-icon">
@@ -559,9 +591,8 @@ export function NotificationsPanel({
             <h3>{t('loadError', { defaultValue: 'Không thể tải danh sách thông báo!' })}</h3>
             {onRetry && (
               <button
-                className="np-toolbar-btn np-toolbar-btn--primary"
+                className="np-toolbar-btn np-toolbar-btn--primary np-retry-btn"
                 onClick={() => void onRetry()}
-                style={{ marginTop: '12px' }}
                 type="button"
               >
                 <RotateCw size={14} />
@@ -595,6 +626,13 @@ export function NotificationsPanel({
         ) : (
           <>
             <div className="np-grid">
+              {showUpcomingMilestonesSection && (
+                <MilestoneHighlightsCard
+                  milestones={upcomingMilestones}
+                  onOpenConversation={onOpenConversation}
+                  onOpenContacts={onOpenContacts}
+                />
+              )}
               {showUnreadConversationsSection && (
                 <NotificationSection
                   icon={<MessageCircle size={15} />}
@@ -610,12 +648,12 @@ export function NotificationsPanel({
                       type="button"
                     >
                       <div className="np-row-avatar">
-                        <AvatarFallback name={conversation.name} src={conversation.avatar} />
+                        <AvatarFallback name={getResolvedConversationName(conversation, tPanels)} src={conversation.avatar} />
                       </div>
                       <div className="np-row-content">
-                        <strong>{conversation.name}</strong>
-                        <span>{conversation.lastMessage}</span>
-                        <small>{conversation.lastTime}</small>
+                        <strong>{getResolvedConversationName(conversation, tPanels)}</strong>
+                        <span>{getConversationPreview(conversation, tPanels, localeLanguage)}</span>
+                        <small>{formatConversationLastTime(conversation, dateLocale)}</small>
                       </div>
                       <span className="np-badge">{conversation.unread}</span>
                     </button>
@@ -708,28 +746,30 @@ export function NotificationsPanel({
                 </NotificationSection>
               )}
             </div>
-
-            {hasMore && onLoadMore && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '18px' }}>
-                <button
-                  className="np-toolbar-btn"
-                  disabled={isLoadingMore}
-                  onClick={() => void onLoadMore()}
-                  type="button"
-                >
-                  {isLoadingMore ? (
-                    <>
-                      <Loader2 size={14} className="np-spin" />
-                      <span>{t('loading', { defaultValue: 'Đang tải...' })}</span>
-                    </>
-                  ) : (
-                    <span>{t('loadMore', { defaultValue: 'Xem thêm thông báo' })}</span>
-                  )}
-                </button>
-              </div>
-            )}
           </>
         )}
+        </div>
+      </main>
+
+      {hasMore && onLoadMore ? (
+        <div className="np-footer-actions" style={{ display: 'flex', justifyContent: 'center', marginTop: '4px' }}>
+          <button
+            className="np-toolbar-btn np-footer-load-more"
+            disabled={isLoadingMore}
+            onClick={() => void onLoadMore()}
+            type="button"
+          >
+            {isLoadingMore ? (
+              <>
+                <Loader2 size={14} className="np-spin" />
+                <span>{t('loading', { defaultValue: 'Đang tải...' })}</span>
+              </>
+            ) : (
+              <span>{t('loadMore', { defaultValue: 'Xem thêm thông báo' })}</span>
+            )}
+          </button>
+        </div>
+      ) : null}
       </div>
 
       <NotificationGuideModal

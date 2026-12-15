@@ -62,6 +62,8 @@ type InboxPanelProps = {
   onSelectConversation: (conversationId: string) => void
   onSelectMessageFromSearch?: (conversationId: string, messageId: string) => Promise<void> | void
   onTogglePinConversation: (conversationId: string, pinned: boolean) => void
+  onToggleChatBubble?: (conversationId: string) => void
+  bubbleIds?: string[]
   onOpenQrScanner?: () => void
   onResizeStart?: (e: React.MouseEvent) => void
   pushToast?: (text: string, tone?: 'info' | 'error') => void
@@ -92,6 +94,8 @@ export function InboxPanel({
   onSelectConversation,
   onSelectMessageFromSearch,
   onTogglePinConversation,
+  onToggleChatBubble,
+  bubbleIds = [],
   onOpenQrScanner,
   pushToast,
 }: InboxPanelProps) {
@@ -430,6 +434,8 @@ export function InboxPanel({
           activeFilter={activeFilter}
           onCloseMenu={() => setConversationMenu(null)}
           onTogglePinConversation={onTogglePinConversation}
+          onToggleChatBubble={onToggleChatBubble}
+          isBubbleOpen={bubbleIds.includes(conversationMenu.conversationId)}
           onToggleMuteConversation={onToggleMuteConversation}
           onToggleMarkUnread={onToggleMarkUnread}
           onArchiveConversation={onArchiveConversation}

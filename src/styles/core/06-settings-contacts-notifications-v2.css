@@ -1075,7 +1075,7 @@ html.dark {
   left: 0;
   right: 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent, rgba(99, 130, 255, 0.7), transparent);
+  background: rgba(99, 130, 255, 0.7);
   opacity: 0;
   transition: opacity 0.25s ease;
 }
@@ -1418,7 +1418,8 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
   position: fixed;
   inset: 0;
   background: rgba(0,0,0,0.6);
-  backdrop-filter: blur(4px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   z-index: 200;
   display: flex;
   align-items: center;
@@ -1475,7 +1476,7 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
   align-items: center;
   gap: 18px;
   text-align: left;
-  background: linear-gradient(180deg, rgba(99,130,255,0.08) 0%, transparent 100%);
+  background: rgba(99, 130, 255, 0.06);
   border-bottom: 1px solid var(--sp-border, rgba(255,255,255,0.07));
 }
 
@@ -2112,7 +2113,7 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
   gap: 8px;
   padding: 8px 18px;
   border-radius: 9999px;
-  background: linear-gradient(135deg, #6382ff 0%, #4f46e5 100%);
+  background: #4f46e5;
   border: 1px solid rgba(255, 255, 255, 0.15);
   color: #ffffff;
   font-size: 13px;
@@ -2154,7 +2155,8 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
   inset: 0;
   z-index: 9999;
   background: rgba(7, 10, 19, 0.72);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2306,7 +2308,7 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
   gap: 8px;
   padding: 9px 18px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: #059669;
   border: none;
   color: #ffffff;
   font-size: 13px;
@@ -2664,14 +2666,14 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
   justify-content: flex-end;
   padding-right: 22px;
   border-radius: 14px;
-  background: linear-gradient(90deg, rgba(239, 68, 68, 0.2) 0%, rgba(239, 68, 68, 0.88) 70%, #ef4444 100%);
+  background: #ef4444;
   color: #ffffff;
   pointer-events: none;
   transition: background-color 160ms ease;
 }
 
 .np-swipe-backdrop.is-armed {
-  background: linear-gradient(90deg, rgba(220, 38, 38, 0.45) 0%, #dc2626 65%, #b91c1c 100%);
+  background: #dc2626;
 }
 
 .np-swipe-backdrop-content {
@@ -3439,13 +3441,13 @@ html.dark .pp-unsaved-badge {
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
 }
 
-.conversation-seen-avatar { width: 14px !important; height: 14px !important; font-size: 8px !important; border-radius: 50%; overflow: hidden; object-fit: cover; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #14b8a6, #2563eb); color: #fff; }
+.conversation-seen-avatar { width: 14px !important; height: 14px !important; font-size: 8px !important; border-radius: 50%; overflow: hidden; object-fit: cover; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #0f9f8e; color: #fff; }
 
 .message-bubble {
   border: 1px solid rgba(255, 255, 255, 0.4) !important;
   background: rgba(255, 255, 255, 0.85) !important;
-  backdrop-filter: blur(16px) !important;
-  -webkit-backdrop-filter: blur(16px) !important;
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08) !important;
   color: #1c1c1e !important;
 }
@@ -3547,7 +3549,7 @@ html.dark .outgoing .message-bubble {
   display: inline-grid;
   place-items: center;
   border-radius: 50%;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  background: #0f9f8e;
   color: #fff;
   font-weight: 900;
   font-size: 18px;
@@ -3846,7 +3848,7 @@ span.avatar-fallback {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: linear-gradient(135deg, #14b8a6, #2563eb);
+  background: #0f9f8e;
   color: #ffffff;
   font-weight: 800;
   letter-spacing: 0;

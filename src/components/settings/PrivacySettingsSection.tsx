@@ -1,4 +1,6 @@
+import type { MouseEvent } from 'react'
 import type { i18n as I18nInstance } from 'i18next'
+import { switchAppLanguage, type SupportedLanguage } from '../../services/core/languageTransition'
 import {
   Activity,
   AlignLeft,
@@ -159,28 +161,57 @@ export function PrivacySettingsSection({
             checked={theme === 'dark'}
             onChange={() => toggleTheme()}
           />
-          <label className="sp-toggle-row">
+          <div className="sp-toggle-row sp-toggle-row--language">
             <div className="sp-toggle-text">
               <strong>
-                <span className="sp-label-icon"><Globe size={15} /></span>
+                <span className="sp-label-icon">
+                  <Globe size={15} className="sp-label-globe" />
+                </span>
                 <span>{t('language')}</span>
               </strong>
               <small>{t('languageDesc')}</small>
             </div>
-            <div className="sp-toggle-select">
-              <select
-                className="sp-select"
-                value={i18n.language?.startsWith('vi') ? 'vi' : 'en'}
-                onChange={(e) => {
-                  i18n.changeLanguage(e.target.value)
-                  localStorage.setItem('language', e.target.value)
-                }}
-              >
-                <option value="en">English (US)</option>
-                <option value="vi">Tiếng Việt (VN)</option>
-              </select>
+            <div
+              aria-label={t('language')}
+              className="sp-lang-segmented"
+              data-lang={i18n.language?.startsWith('vi') ? 'vi' : 'en'}
+              role="radiogroup"
+            >
+              <span className="sp-lang-thumb" aria-hidden="true" />
+              {(['vi', 'en'] as SupportedLanguage[]).map((langOption) => {
+                const isSelected = (i18n.language?.startsWith('vi') ? 'vi' : 'en') === langOption
+                const optionLabel = langOption === 'vi' ? 'Tiếng Việt' : 'English'
+                return (
+                  <button
+                    key={langOption}
+                    aria-checked={isSelected}
+                    className={`sp-lang-option${isSelected ? ' is-active' : ''}`}
+                    onClick={(event: MouseEvent<HTMLButtonElement>) => {
+                      if (!isSelected) {
+                        void switchAppLanguage(langOption, {
+                          clientX: event.clientX,
+                          clientY: event.clientY,
+                          originEl: event.currentTarget,
+                        })
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                        event.preventDefault()
+                        const nextLang: SupportedLanguage = langOption === 'vi' ? 'en' : 'vi'
+                        void switchAppLanguage(nextLang, { originEl: event.currentTarget })
+                      }
+                    }}
+                    role="radio"
+                    type="button"
+                  >
+                    <span className="sp-lang-code">{langOption.toUpperCase()}</span>
+                    <span>{optionLabel}</span>
+                  </button>
+                )
+              })}
             </div>
-          </label>
+          </div>
         </div>
       </Card>
 

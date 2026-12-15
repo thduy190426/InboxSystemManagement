@@ -17,6 +17,22 @@ import {
   syncWebPushPreferences,
   unregisterWebPushSubscription,
 } from '../../services/core/browserNotifications'
+import {
+  fetchMilestonePreferences,
+  updateMilestonePreferences,
+} from '../../services/api/notificationApi'
+import type { MilestonePreferences } from '../../types'
+
+const DEFAULT_MILESTONE_PREFS: MilestonePreferences = {
+  birthdayNotificationsEnabled: true,
+  anniversaryNotificationsEnabled: true,
+  notifyOnDay: true,
+  daysBefore: 1,
+  reminderHour: 9,
+  timezone: 'Asia/Ho_Chi_Minh',
+  shareBirthdayMilestone: true,
+  shareFriendshipAnniversary: true,
+}
 
 interface UseSettingsNotificationsProps {
   t: TFunction<'settings'>
@@ -28,6 +44,50 @@ export function useSettingsNotifications({ t, pushToast }: UseSettingsNotificati
   const [allowMicrophone, setAllowMicrophone] = useState(() => getDevicePermissions().allowMicrophone)
   const [notificationPrefs, setNotificationPrefs] = useState(() => getNotificationPrefs())
   const [isUpdatingPushPref, setIsUpdatingPushPref] = useState(false)
+  const [milestonePrefs, setMilestonePrefs] = useState<MilestonePreferences>(DEFAULT_MILESTONE_PREFS)
+  const [isLoadingMilestonePrefs, setIsLoadingMilestonePrefs] = useState(true)
+  const [isSavingMilestonePrefs, setIsSavingMilestonePrefs] = useState(false)
+
+  useEffect(() => {
+    let mounted = true
+    setIsLoadingMilestonePrefs(true)
+    fetchMilestonePreferences()
+      .then((prefs) => {
+        if (mounted && prefs) setMilestonePrefs(prefs)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (mounted) setIsLoadingMilestonePrefs(false)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  async function handleUpdateMilestonePreferences(patch: Partial<MilestonePreferences>) {
+    const previous = milestonePrefs
+    const optimistic = { ...previous, ...patch }
+    setMilestonePrefs(optimistic)
+    setIsSavingMilestonePrefs(true)
+    try {
+      const result = await updateMilestonePreferences(patch)
+      setMilestonePrefs(result.preferences)
+      pushToast(
+        t('toastMilestonePrefsSaved', { defaultValue: 'Đã lưu tùy chọn sự kiện & cột mốc.' }),
+        'info',
+      )
+    } catch (err) {
+      setMilestonePrefs(previous)
+      pushToast(
+        err instanceof Error
+          ? err.message
+          : t('toastMilestonePrefsErr', { defaultValue: 'Không thể lưu tùy chọn cột mốc.' }),
+        'error',
+      )
+    } finally {
+      setIsSavingMilestonePrefs(false)
+    }
+  }
   const [browserPushPermission, setBrowserPushPermission] = useState(() =>
     getBrowserNotificationPermission(),
   )
@@ -156,17 +216,32 @@ export function useSettingsNotifications({ t, pushToast }: UseSettingsNotificati
     )
   }
 
+  function handleToggleAutoChatHeads(enabled: boolean) {
+    updateNotificationPrefs({ autoOpenChatHeads: enabled })
+    pushToast(
+      enabled
+        ? t('toastAutoChatHeadsOn', { defaultValue: 'Đã bật tự động hiện bong bóng chat khi có tin mới.' })
+        : t('toastAutoChatHeadsOff', { defaultValue: 'Đã tắt tự động mở bong bóng chat.' }),
+      'info',
+    )
+  }
+
   return {
     allowCamera,
     allowMicrophone,
     browserPushPermission,
     handleAllowCameraChange,
     handleAllowMicrophoneChange,
+    handleToggleAutoChatHeads,
     handleToggleDnd,
     handleToggleHidePreview,
     handleToggleSound,
     handleToggleWebPush,
+    handleUpdateMilestonePreferences,
+    isLoadingMilestonePrefs,
+    isSavingMilestonePrefs,
     isUpdatingPushPref,
+    milestonePrefs,
     notificationPrefs,
     setAllowCamera,
     setAllowMicrophone,

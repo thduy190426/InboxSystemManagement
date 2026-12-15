@@ -1,0 +1,748 @@
+/* ==========================================================================
+   Modern ContactPage UI/UX Redesign (Uniform Card Heights, Compact Small-Screen
+   Actions, Full Dark/Light + --chat-theme-color Sync)
+   ========================================================================== */
+
+.cp-page {
+  --cp-accent: var(--chat-theme-color, #14b8a6);
+  --cp-accent-deep: color-mix(in srgb, var(--cp-accent) 78%, #020617);
+  --cp-accent-soft: color-mix(in srgb, var(--cp-accent) 14%, transparent);
+  --cp-accent-border: color-mix(in srgb, var(--cp-accent) 36%, rgba(255, 255, 255, 0.12));
+  --cp-ring-offset: #0f1621;
+  --cp-bg-canvas: #0d131d;
+  --cp-surface: rgba(19, 28, 42, 0.84);
+  --cp-surface-elevated: rgba(25, 36, 54, 0.94);
+  --cp-surface-subtle: rgba(255, 255, 255, 0.045);
+  --cp-surface-card: rgba(255, 255, 255, 0.032);
+  --cp-surface-card-hover: color-mix(in srgb, var(--cp-accent) 8%, rgba(255, 255, 255, 0.048));
+  --cp-border: rgba(255, 255, 255, 0.09);
+  --cp-border-subtle: rgba(255, 255, 255, 0.065);
+  --cp-text: #f1f5f9;
+  --cp-text-muted: #94a3b8;
+  --cp-shadow-card: 0 12px 30px rgba(2, 8, 20, 0.34);
+
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none !important;
+  margin: 0 !important;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 26px 28px 40px !important;
+  background: var(--cp-bg-canvas) !important;
+  color: var(--cp-text);
+  box-sizing: border-box;
+}
+
+html:not(.dark) .cp-page {
+  --cp-accent: var(--chat-theme-color, #0f9f8e);
+  --cp-accent-deep: color-mix(in srgb, var(--cp-accent) 82%, #042f2e);
+  --cp-accent-soft: color-mix(in srgb, var(--cp-accent) 11%, #ffffff);
+  --cp-accent-border: color-mix(in srgb, var(--cp-accent) 30%, #e2e8f0);
+  --cp-ring-offset: #f8fafc;
+  --cp-bg-canvas: #f3f6fb;
+  --cp-surface: #ffffff;
+  --cp-surface-elevated: #ffffff;
+  --cp-surface-subtle: #f1f5f9;
+  --cp-surface-card: #f8fafc;
+  --cp-surface-card-hover: color-mix(in srgb, var(--cp-accent) 7%, #ffffff);
+  --cp-border: #e2e8f0;
+  --cp-border-subtle: #edf2f7;
+  --cp-text: #0f172a;
+  --cp-text-muted: #64748b;
+  --cp-shadow-card: 0 10px 28px rgba(15, 23, 42, 0.055), 0 1px 2px rgba(15, 23, 42, 0.035);
+}
+
+/* Explicit 3-tier vertical layout matching NotificationsPage & SettingsPage */
+.cp-page-shell {
+  width: 100%;
+  max-width: 1120px;
+  min-height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.cp-page-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Enforce single outer focus ring across all Contacts controls (no 2-line focus) */
+.cp-page :is(button, input, select, [role='tab'], [role='button']):focus {
+  outline: none !important;
+}
+
+.cp-page :is(button, select, [role='tab'], [role='button']):focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px var(--cp-ring-offset), 0 0 0 4px color-mix(in srgb, var(--cp-accent) 72%, transparent) !important;
+}
+
+/* 1. Head (Đầu): Frosted Hero Card matching NotificationsPage & SettingsPage */
+.cp-page-head {
+  position: relative;
+  border-radius: 22px;
+  padding: 20px 22px 16px;
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  box-shadow: var(--cp-shadow-card);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
+  overflow: hidden;
+  animation: cpFadeSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cp-page-head::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--cp-accent);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.cp-page .cp-page-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.cp-hero-copy {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.cp-page .cp-page-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--cp-accent-soft);
+  border: 1px solid var(--cp-accent-border);
+  color: var(--cp-accent) !important;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.cp-page .cp-page-header h1 {
+  margin: 0;
+  font-size: clamp(22px, 2.4vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--cp-text);
+}
+
+.cp-page-subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--cp-text-muted);
+}
+
+.cp-page .cp-header-aside {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cp-page .cp-qr-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Integrated Tabs Dock Inside Head Card */
+.cp-page .cp-tabs-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 14px 0 0 !important;
+  margin: 16px 0 0 !important;
+  border-top: 1px solid var(--cp-border-subtle);
+  border-radius: 0 !important;
+  background: transparent !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  box-shadow: none !important;
+  overflow: visible;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-tab-btn,
+.cp-page .cp-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 11px;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--cp-text-muted) !important;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  scroll-snap-align: start;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.cp-page .cp-tab-btn:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--cp-accent) 10%, transparent) !important;
+  color: var(--cp-text) !important;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-tab-btn.is-active,
+.cp-page .cp-tab-btn.is-active {
+  background: var(--cp-accent-deep) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--cp-accent) 28%, transparent) !important;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-tab-badge,
+.cp-page .cp-tab-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: var(--cp-accent-soft) !important;
+  border: 1px solid var(--cp-accent-border) !important;
+  color: color-mix(in srgb, var(--cp-accent) 85%, var(--cp-text)) !important;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-tab-btn.is-active .cp-tab-badge,
+.cp-page .cp-tab-btn.is-active .cp-tab-badge {
+  background: rgba(15, 23, 42, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+}
+
+/* Search & Toolbar */
+.cp-page .cp-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-search,
+.cp-page .cp-search {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap !important;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 14px;
+  background: var(--cp-surface) !important;
+  border: 1px solid var(--cp-border) !important;
+  box-shadow: var(--cp-shadow-card);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-search:focus-within,
+.cp-page .cp-search:focus-within {
+  border-color: var(--cp-accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cp-accent) 22%, transparent) !important;
+}
+
+.cp-page .cp-search-input {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--cp-text);
+  font-size: 13.5px;
+}
+
+.cp-page .cp-search-submit-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.cp-page .cp-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cp-page .cp-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cp-page .cp-filter-chip {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--cp-surface) !important;
+  border: 1px solid var(--cp-border) !important;
+  color: var(--cp-text-muted) !important;
+}
+
+.cp-page .cp-filter-chip.is-active {
+  background: var(--cp-accent-soft) !important;
+  border-color: var(--cp-accent-border) !important;
+  color: color-mix(in srgb, var(--cp-accent) 88%, var(--cp-text)) !important;
+}
+
+.cp-page .cp-sort-select {
+  min-height: 34px;
+  background: var(--cp-surface) !important;
+  border: 1px solid var(--cp-border) !important;
+  color: var(--cp-text) !important;
+  border-radius: 10px;
+}
+
+/* Section Container */
+.cp-page .cp-section {
+  background: var(--cp-surface) !important;
+  border: 1px solid var(--cp-border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--cp-shadow-card) !important;
+  overflow: hidden;
+}
+
+.cp-page .cp-section-header {
+  padding: 14px 18px !important;
+  border-bottom: 1px solid var(--cp-border-subtle) !important;
+  background: color-mix(in srgb, var(--cp-accent) 4%, transparent);
+}
+
+.cp-page .cp-section-icon {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  width: auto !important;
+  height: auto !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--cp-accent) !important;
+}
+
+.cp-page .cp-section-icon svg {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.cp-page .cp-section-header h2 {
+  color: var(--cp-text);
+  font-size: 15px;
+}
+
+.cp-page .cp-section-count {
+  background: var(--cp-accent-soft) !important;
+  border: 1px solid var(--cp-accent-border);
+  color: var(--cp-accent) !important;
+}
+
+.cp-page .cp-section-body {
+  padding: 14px !important;
+}
+
+/* Uniform Grid & Card Heights */
+.cp-page .cp-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-card,
+.cp-page .cp-card {
+  height: 100%;
+  min-height: 158px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 16px 13px !important;
+  border-radius: 16px !important;
+  background: var(--cp-surface-card) !important;
+  border: 1px solid var(--cp-border-subtle) !important;
+  box-shadow: none !important;
+  box-sizing: border-box;
+  transition: transform 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-card::before,
+.cp-page .cp-card::before {
+  background: var(--cp-accent) !important;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-card:hover,
+.cp-page .cp-card:hover {
+  transform: translateY(-2px);
+  background: var(--cp-surface-card-hover) !important;
+  border-color: var(--cp-accent-border) !important;
+  box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--cp-accent) 26%, transparent) !important;
+}
+
+.cp-page .cp-card-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cp-page .cp-card-avatar-wrap {
+  width: 46px;
+  height: 46px;
+}
+
+.cp-page .cp-card-info {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cp-page .cp-card-name {
+  color: var(--cp-text);
+  font-size: 14.5px;
+}
+
+.cp-page .cp-card-name:hover {
+  color: var(--cp-accent) !important;
+}
+
+.cp-page .cp-card-badge {
+  background: var(--cp-surface-subtle) !important;
+  border: 1px solid var(--cp-border) !important;
+  color: var(--cp-text-muted) !important;
+  font-size: 10.5px;
+  padding: 2px 6px;
+}
+
+.cp-page .cp-card-bio {
+  color: var(--cp-text-muted);
+  font-size: 12px;
+}
+
+/* Action Row: Strictly 1 uniform row across all cards */
+.cp-page .cp-card-actions {
+  display: flex !important;
+  align-items: center;
+  flex-wrap: nowrap !important;
+  gap: 6px;
+  padding-top: 11px;
+  margin-top: auto;
+  border-top: 1px solid var(--cp-border-subtle);
+  min-height: 48px;
+}
+
+.cp-page .cp-card-actions .cp-btn {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 10px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.cp-page .cp-card-actions .cp-btn--icon {
+  flex: 0 0 34px !important;
+  width: 34px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 !important;
+}
+
+/* Theme-Synced Buttons inside Contacts */
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-btn--primary,
+.cp-page .cp-btn--primary {
+  background: var(--cp-accent-deep) !important;
+  border: 0 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--cp-accent) 28%, transparent) !important;
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-btn--secondary,
+.cp-page .cp-btn--secondary {
+  background: var(--cp-accent-soft) !important;
+  border: 1px solid var(--cp-accent-border) !important;
+  color: color-mix(in srgb, var(--cp-accent) 88%, var(--cp-text)) !important;
+}
+
+.cp-page .cp-btn--ghost,
+.cp-page .cp-card-actions .cp-btn--icon {
+  background: var(--cp-surface-elevated) !important;
+  border: 1px solid var(--cp-border) !important;
+  color: var(--cp-text) !important;
+}
+
+.cp-page .cp-btn--ghost:hover:not(:disabled),
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-card-actions .cp-btn--icon:hover:not(:disabled),
+:is(.app-shell, .app-shell.has-custom-theme) .cp-page .cp-card-actions .cp-btn--icon.is-open {
+  background: var(--cp-accent-soft) !important;
+  border-color: var(--cp-accent-border) !important;
+  color: var(--cp-accent) !important;
+}
+
+.cp-page .cp-more-menu {
+  background: var(--cp-surface-elevated) !important;
+  border: 1px solid var(--cp-border) !important;
+  box-shadow: 0 18px 40px rgba(2, 8, 20, 0.35) !important;
+}
+
+/* Compact Breakpoints: Streamline buttons & text, keep single-row actions */
+@media (max-width: 1040px) {
+  .cp-page {
+    padding: 20px 18px 28px !important;
+  }
+
+  .cp-page .cp-cards-grid {
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .cp-page {
+    padding: 14px 12px calc(var(--mobile-nav-h, 68px) + 28px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .cp-page-shell {
+    gap: 14px;
+  }
+
+  .cp-page-head {
+    padding: 16px 14px 14px;
+    border-radius: 18px;
+  }
+
+  .cp-page .cp-page-header-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .cp-hero-copy {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .cp-page .cp-header-aside {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .cp-page .cp-section-body {
+    padding: 10px !important;
+  }
+
+  .cp-page .cp-cards-grid {
+    grid-template-columns: 1fr;
+    grid-auto-rows: auto;
+    gap: 10px;
+  }
+
+  .cp-page .cp-card {
+    min-height: 0;
+    padding: 13px 13px 11px !important;
+  }
+
+  .cp-page-footer {
+    padding: 14px 16px;
+    border-radius: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Fold secondary Profile text into compact 34x34 icon button to guarantee 1-row fit */
+  .cp-page .cp-btn--compact-mobile {
+    flex: 0 0 34px !important;
+    width: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
+    justify-content: center;
+  }
+
+  .cp-page .cp-btn--compact-mobile .cp-btn-compact-label {
+    display: none !important;
+  }
+
+  .cp-page .cp-card-badge {
+    display: none;
+  }
+
+  .cp-page .cp-sort-container {
+    width: 100%;
+    justify-content: flex-start !important;
+    gap: 8px;
+  }
+
+  .cp-page .cp-sort-select {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .cp-page .cp-tab-btn {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+
+  .cp-page .cp-qr-actions {
+    width: 100%;
+  }
+
+  .cp-page .cp-qr-actions .cp-btn {
+    flex: 1 1 0;
+  }
+
+  .cp-page .cp-search {
+    padding: 5px 6px 5px 12px;
+  }
+
+  .cp-page .cp-search-submit-btn {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 !important;
+    justify-content: center;
+  }
+
+  .cp-page .cp-search-submit-btn .cp-search-submit-label {
+    display: none !important;
+  }
+
+  .cp-page .cp-card-actions .cp-btn {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .cp-page-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cp-footer-top-btn {
+    width: 100%;
+  }
+}
+
+/* 3. Footer (Cuối): Synced Status + Back to Top matching Settings & Notifications */
+.cp-page-footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-radius: 18px;
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  box-shadow: var(--cp-shadow-card);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
+}
+
+.cp-footer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cp-text-muted);
+}
+
+.cp-footer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--cp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cp-accent) 22%, transparent);
+}
+
+.cp-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-footer-top-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 11px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-subtle);
+  color: var(--cp-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.cp-footer-top-btn:hover {
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent);
+  transform: translateY(-1px);
+}
+
+@keyframes cpFadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-page-head,
+  .cp-page .cp-card,
+  .cp-page .cp-tab-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import {
   Ban,
   BookUser,
@@ -133,38 +133,46 @@ export function ContactsPanel({
   })
 
   const totalBlockedCount = blockedUsers.length + restrictedUsers.length
+  const pageRef = useRef<HTMLElement | null>(null)
 
   return (
-    <section className="cp-page" aria-labelledby="contacts-title">
-      <header className="cp-page-header cp-page-header-row">
-        <div>
-          <div className="cp-page-kicker">
-            <BookUser size={12} />
-            {t('contactsTitle')}
-          </div>
-          <h1 id="contacts-title">{t('contactsHeader')}</h1>
-        </div>
-        <div className="cp-qr-actions">
-          <button
-            className="cp-btn cp-btn--secondary cp-btn--sm"
-            onClick={() => setQrModalMode('scan')}
-            type="button"
-          >
-            <ScanLine size={15} />
-            <span>{t('qrScanBtn', { defaultValue: 'Quét mã QR' })}</span>
-          </button>
-          <button
-            className="cp-btn cp-btn--ghost cp-btn--sm"
-            onClick={() => setQrModalMode('my-qr')}
-            type="button"
-          >
-            <QrCode size={15} />
-            <span>{t('qrMyBtn', { defaultValue: 'QR của tôi' })}</span>
-          </button>
-        </div>
-      </header>
+    <section ref={pageRef} className="cp-page" aria-labelledby="contacts-title">
+      <div className="cp-page-shell">
+        <div className="cp-page-head">
+          <header className="cp-page-header cp-page-header-row">
+            <div className="cp-hero-copy">
+              <div className="cp-page-kicker">
+                <BookUser size={12} />
+                {t('contactsTitle')}
+              </div>
+              <h1 id="contacts-title">{t('contactsHeader')}</h1>
+              <p className="cp-page-subtitle">
+                {t('contactsSubtitle', { friends: friends.length, requests: requests.length })}
+              </p>
+            </div>
+            <div className="cp-header-aside">
+              <div className="cp-qr-actions">
+                <button
+                  className="cp-btn cp-btn--secondary cp-btn--sm"
+                  onClick={() => setQrModalMode('scan')}
+                  type="button"
+                >
+                  <ScanLine size={15} />
+                  <span>{t('qrScanBtn', { defaultValue: 'Quét mã QR' })}</span>
+                </button>
+                <button
+                  className="cp-btn cp-btn--ghost cp-btn--sm"
+                  onClick={() => setQrModalMode('my-qr')}
+                  type="button"
+                >
+                  <QrCode size={15} />
+                  <span>{t('qrMyBtn', { defaultValue: 'QR của tôi' })}</span>
+                </button>
+              </div>
+            </div>
+          </header>
 
-      <div className="cp-tabs-bar" role="tablist">
+          <div className="cp-tabs-bar" role="tablist">
         <button
           aria-controls="cp-tabpanel"
           aria-selected={activeTab === 'friends'}
@@ -251,7 +259,9 @@ export function ContactsPanel({
           )}
         </button>
       </div>
+    </div>
 
+    <main className="cp-page-body">
       <div className="cp-toolbar">
         <form className="cp-search" onSubmit={handleSearch}>
           <span className="cp-search-icon"><Search size={16} /></span>
@@ -287,12 +297,15 @@ export function ContactsPanel({
           )}
           <button
             aria-label={t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
-            className="cp-btn cp-btn--primary cp-btn--sm"
+            className="cp-btn cp-btn--primary cp-btn--sm cp-search-submit-btn"
             disabled={isLoading || query.trim().length < 2}
             title={t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
             type="submit"
           >
-            {isLoading ? t('searchingBtn') : t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
+            <Search size={14} />
+            <span className="cp-search-submit-label">
+              {isLoading ? t('searchingBtn') : t('searchGlobalBtn', { defaultValue: 'Tìm kiếm toàn hệ thống' })}
+            </span>
           </button>
         </form>
 
@@ -478,7 +491,9 @@ export function ContactsPanel({
                         >
                           {requestDisplayName}
                         </strong>
-                        <span className="cp-card-badge">{getGenderLabel(request.gender, t)}</span>
+                        {request.gender && request.gender !== 'unknown' && (
+                          <span className="cp-card-badge">{getGenderLabel(request.gender, t)}</span>
+                        )}
                       </div>
                       <MutualFriendsBadge
                         mutualCount={request.mutualCount}
@@ -500,9 +515,14 @@ export function ContactsPanel({
                     </div>
                   </div>
                   <div className="cp-card-actions">
-                    <button className="cp-btn cp-btn--ghost cp-btn--sm" onClick={() => openContactProfile(request)} type="button">
-                      <IdCard size={14} />
-                      <span>{t('profileBtn')}</span>
+                    <button
+                      aria-label={`${t('profileBtn')}: ${requestDisplayName}`}
+                      className="cp-btn cp-btn--ghost cp-btn--sm cp-btn--icon"
+                      onClick={() => openContactProfile(request)}
+                      title={t('profileBtn')}
+                      type="button"
+                    >
+                      <IdCard size={15} />
                     </button>
                     <button className="cp-btn cp-btn--primary cp-btn--sm" disabled={busyId === request.id} onClick={() => handleAcceptRequest(request)} type="button">
                       <Check size={14} />
@@ -683,6 +703,8 @@ export function ContactsPanel({
           </div>
         )}
       </div>
+    </main>
+    </div>
 
       {selectedUser && (
         <ContactProfile

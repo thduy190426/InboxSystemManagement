@@ -5,14 +5,12 @@
 .inbox-panel {
   gap: 12px;
   padding: 20px 16px 12px;
-  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%) !important;
+  background: #f8fafc !important;
   border-right: 1px solid #e2e8f0;
 }
 
 html.dark .inbox-panel {
-  background:
-    radial-gradient(circle at 20% 0%, color-mix(in srgb, var(--chat-theme-color, #14b8a6) 9%, transparent), transparent 36%),
-    linear-gradient(180deg, #101722 0%, #0c121b 100%) !important;
+  background: #0e1520 !important;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -44,10 +42,11 @@ html.dark .inbox-panel .section-kicker {
 }
 
 html:not(.dark) .inbox-panel .inbox-brand-title {
-  background: linear-gradient(135deg, #0f172a 0%, var(--chat-theme-color, #0d766e) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  color: var(--chat-theme-color, #0f172a);
 }
 
 html.dark .inbox-panel .inbox-brand-title {
@@ -240,7 +239,7 @@ html.dark .inbox-panel .story-feed {
 
 .inbox-panel .story-circle {
   width: 60px;
-  gap: 5px;
+  gap: 8px;
 }
 
 .inbox-panel .manage-close-friends-btn {
@@ -259,15 +258,15 @@ html.dark .inbox-panel .story-feed {
 
 /* Friend Status Strip */
 .inbox-panel .friend-status-strip {
-  min-height: 76px;
+  min-height: 92px;
   gap: 10px;
-  padding: 2px 2px 4px;
+  padding: 8px 6px 8px;
 }
 
 .inbox-panel .friend-status-card {
   min-width: 56px;
   max-width: 62px;
-  gap: 5px;
+  gap: 10px;
 }
 
 .inbox-panel .friend-avatar-frame,
@@ -286,8 +285,16 @@ html.dark .inbox-panel .story-feed {
 }
 
 .inbox-panel .friend-status-card.is-active .friend-avatar-frame {
-  outline: 2px solid var(--chat-theme-color, #10b981);
-  outline-offset: 2px;
+  outline: none !important;
+  box-shadow:
+    0 0 0 2px #0f1621,
+    0 0 0 4px var(--chat-theme-color, #10b981);
+}
+
+html:not(.dark) .inbox-panel .friend-status-card.is-active .friend-avatar-frame {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--chat-theme-color, #0f9f8e);
 }
 
 .inbox-panel .friend-status-card > span:last-child {
@@ -538,7 +545,8 @@ html.dark .inbox-panel .conversation-row.is-active .conversation-preview {
   }
 
   .inbox-panel .friend-status-strip {
-    min-height: 70px;
+    min-height: 86px;
+    padding: 8px 6px 8px;
   }
 
   .inbox-panel .friend-avatar-frame,

@@ -115,7 +115,9 @@ export function ContactCard({
             >
               {displayTitle}
             </strong>
-            <span className="cp-card-badge">{getGenderLabel(user.gender, t)}</span>
+            {user.gender && user.gender !== 'unknown' && (
+              <span className="cp-card-badge">{getGenderLabel(user.gender, t)}</span>
+            )}
           </div>
 
           {safePresence === 'online' && (
@@ -149,13 +151,14 @@ export function ContactCard({
       <div className="cp-card-actions">
         {!action && (
           <button
-            className="cp-btn cp-btn--ghost cp-btn--sm"
+            aria-label={`${t('profileBtn')}: ${displayTitle}`}
+            className="cp-btn cp-btn--ghost cp-btn--sm cp-btn--compact-mobile"
             onClick={() => onProfile(user)}
             title={t('profileBtn')}
             type="button"
           >
             <IdCard size={14} />
-            <span>{t('profileBtn')}</span>
+            <span className="cp-btn-compact-label">{t('profileBtn')}</span>
           </button>
         )}
 

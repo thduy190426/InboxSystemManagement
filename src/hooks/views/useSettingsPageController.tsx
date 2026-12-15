@@ -81,7 +81,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
 
   function getStickyScrollOffset() {
     if (typeof window !== 'undefined' && window.innerWidth <= 1024 && navRef.current) {
-      return navRef.current.offsetHeight + 20
+      return navRef.current.offsetHeight + 28
     }
     return 28
   }

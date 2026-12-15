@@ -1,12 +1,14 @@
 import { ArrowRight, Layers, Lock, ShieldCheck, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-export type AuthShowcaseMode = 'login' | 'register'
+export type AuthShowcaseMode = 'login' | 'register' | 'verify-account' | 'forgot-password'
 
 type AuthShowcasePanelProps = {
   mode: AuthShowcaseMode
   allowRegistration?: boolean
   onSwitchMode?: () => void
+  switchLabel?: string
+  switchPrompt?: string
   isSwitchDisabled?: boolean
 }
 
@@ -14,10 +16,34 @@ export function AuthShowcasePanel({
   mode,
   allowRegistration = true,
   onSwitchMode,
+  switchLabel,
+  switchPrompt,
   isSwitchDisabled = false,
 }: AuthShowcasePanelProps) {
   const { t } = useTranslation('auth')
   const isLogin = mode === 'login'
+
+  const headline =
+    mode === 'login'
+      ? t('showcase.loginHeadline')
+      : mode === 'register'
+        ? t('showcase.registerHeadline')
+        : mode === 'verify-account'
+          ? t('showcase.verifyHeadline', { defaultValue: 'Xác thực email chỉ trong vài giây' })
+          : t('showcase.forgotHeadline', { defaultValue: 'Khôi phục quyền truy cập an toàn' })
+
+  const description =
+    mode === 'login'
+      ? t('showcase.loginDesc')
+      : mode === 'register'
+        ? t('showcase.registerDesc')
+        : mode === 'verify-account'
+          ? t('showcase.verifyDesc', {
+              defaultValue: 'Nhập mã OTP 6 chữ số đã gửi về hộp thư của bạn để kích hoạt và bảo vệ tài khoản.',
+            })
+          : t('showcase.forgotDesc', {
+              defaultValue: 'Xác nhận quyền sở hữu bằng mã OTP qua email và thiết lập mật khẩu mới an toàn.',
+            })
 
   const features = [
     {
@@ -55,8 +81,8 @@ export function AuthShowcasePanel({
         </div>
 
         <div className="auth-showcase-hero">
-          <h2>{isLogin ? t('showcase.loginHeadline') : t('showcase.registerHeadline')}</h2>
-          <p>{isLogin ? t('showcase.loginDesc') : t('showcase.registerDesc')}</p>
+          <h2>{headline}</h2>
+          <p>{description}</p>
         </div>
       </div>
 
@@ -77,10 +103,11 @@ export function AuthShowcasePanel({
         })}
       </ul>
 
-      {onSwitchMode && (isLogin ? allowRegistration : true) ? (
+      {onSwitchMode && (mode !== 'login' || allowRegistration) ? (
         <div className="auth-showcase-footer">
           <span>
-            {isLogin ? t('showcase.switchToRegisterPrompt') : t('showcase.switchToLoginPrompt')}
+            {switchPrompt ||
+              (isLogin ? t('showcase.switchToRegisterPrompt') : t('showcase.switchToLoginPrompt'))}
           </span>
           <button
             className="auth-showcase-switch-btn"
@@ -88,7 +115,7 @@ export function AuthShowcasePanel({
             onClick={onSwitchMode}
             type="button"
           >
-            <span>{isLogin ? t('login.createNewAccount') : t('register.loginNow')}</span>
+            <span>{switchLabel || (isLogin ? t('login.createNewAccount') : t('register.loginNow'))}</span>
             <ArrowRight size={15} />
           </button>
         </div>

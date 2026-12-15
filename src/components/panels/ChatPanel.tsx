@@ -98,6 +98,7 @@ export type ChatPanelProps = {
   onAtBottomChange?: (atBottom: boolean) => void
   onOpenMemberProfile?: (mention: { id: string; fullName: string; handle?: string | null; avatarUrl?: string | null }) => void
   onResetE2eeSession?: (peerNumericId?: string | number) => Promise<void> | void
+  onOpenChatBubble?: (conversationId: string) => void
 }
 
 
@@ -509,6 +510,7 @@ export function ChatPanel(props: ChatPanelProps) {
         onToggleDetails={onToggleDetails}
         onStartCall={onStartCall}
         onJoinActiveCall={onJoinActiveCall}
+        onOpenChatBubble={props.onOpenChatBubble}
         onAcceptMessageRequest={onAcceptMessageRequest}
         onDeclineMessageRequest={onDeclineMessageRequest}
         messageSearch={messageSearch}

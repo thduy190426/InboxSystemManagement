@@ -288,12 +288,12 @@ export function NavRail({
                 strokeWidth={isActive ? 2.25 : 1.95}
                 className={item.value === 'notifications' && isRinging ? 'animate-ring' : undefined}
               />
+              <span>{t(item.value)}</span>
               {badgeCount > 0 ? (
                 <strong className="nav-count-badge" aria-label={t('newNotifications', { count: badgeCount })}>
                   {badgeCount > 99 ? '99+' : badgeCount}
                 </strong>
               ) : null}
-              <span>{t(item.value)}</span>
             </button>
           )
         })}

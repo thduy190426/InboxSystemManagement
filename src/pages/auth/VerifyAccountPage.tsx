@@ -1,9 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, Lock, Mail, RefreshCw, ShieldCheck } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Mail,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import loginBg from '../../bg-images/LoginBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
+import { OtpCodeInput } from '../../components/auth/OtpCodeInput'
 import { resendVerification, verifyAccount } from '../../services/api/authApi'
 
 export type VerifyAccountPageProps = {
@@ -14,6 +27,8 @@ export type VerifyAccountPageProps = {
   onBackToLogin: (email?: string) => void
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 export function VerifyAccountPage({
   initialEmail = '',
   initialDevCode = null,
@@ -23,24 +38,28 @@ export function VerifyAccountPage({
 }: VerifyAccountPageProps) {
   const { t } = useTranslation('auth')
   const [email, setEmail] = useState(initialEmail)
-  const [code, setCode] = useState(initialDevCode || '')
+  const [isEditingEmail, setIsEditingEmail] = useState(!initialEmail)
+  const [code, setCode] = useState((initialDevCode || '').replace(/\D/g, '').slice(0, 6))
   const [devCode, setDevCode] = useState<string | null>(initialDevCode)
+  const [copiedDevOtp, setCopiedDevOtp] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isResending, setIsResending] = useState(false)
   const [countdown, setCountdown] = useState(initialEmail && !autoSendOnMount ? 60 : 0)
   const [errorMessage, setErrorMessage] = useState('')
   const hasAutoSentRef = useRef(false)
+  const copyTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (initialEmail) {
       setEmail((prev) => prev || initialEmail)
+      setIsEditingEmail(false)
     }
   }, [initialEmail])
 
   useEffect(() => {
     if (initialDevCode) {
       setDevCode(initialDevCode)
-      setCode((prev) => prev || initialDevCode)
+      setCode((prev) => prev || initialDevCode.replace(/\D/g, '').slice(0, 6))
     }
   }, [initialDevCode])
 
@@ -51,15 +70,28 @@ export function VerifyAccountPage({
   }, [countdown])
 
   useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     if (!autoSendOnMount || !initialEmail || hasAutoSentRef.current) return
     hasAutoSentRef.current = true
     void handleResend(initialEmail)
   }, [autoSendOnMount, initialEmail])
 
+  const normalizedEmail = email.trim().toLowerCase()
+  const isEmailValid = EMAIL_PATTERN.test(normalizedEmail)
+  const normalizedCode = code.replace(/\D/g, '').slice(0, 6)
+
   async function handleResend(targetEmailInput?: string) {
     const targetEmail = (targetEmailInput ?? email).trim().toLowerCase()
-    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+    if (!targetEmail || !EMAIL_PATTERN.test(targetEmail)) {
       toast.error(t('forgotPassword.errorInvalidEmail'))
+      setIsEditingEmail(true)
       return
     }
     if (countdown > 0 || isResending) return
@@ -71,7 +103,7 @@ export function VerifyAccountPage({
       toast.success(res.message)
       if (res.verificationCode) {
         setDevCode(res.verificationCode)
-        setCode(res.verificationCode)
+        setCode(res.verificationCode.replace(/\D/g, '').slice(0, 6))
       }
       setCountdown(60)
     } catch (err: any) {
@@ -86,12 +118,24 @@ export function VerifyAccountPage({
     }
   }
 
+  function handleUseDevOtp() {
+    if (!devCode) return
+    const clean = devCode.replace(/\D/g, '').slice(0, 6)
+    setCode(clean)
+    setErrorMessage('')
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(clean).catch(() => undefined)
+    }
+    setCopiedDevOtp(true)
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = window.setTimeout(() => setCopiedDevOtp(false), 1800)
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const normalizedEmail = email.trim().toLowerCase()
-    const normalizedCode = code.replace(/\D/g, '').slice(0, 6)
-    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    if (!isEmailValid) {
       setErrorMessage(t('forgotPassword.errorInvalidEmail'))
+      setIsEditingEmail(true)
       return
     }
     if (!/^[0-9]{6}$/.test(normalizedCode)) {
@@ -129,139 +173,194 @@ export function VerifyAccountPage({
       }}
     >
       <AuthLanguageSwitcher />
-      <section className="auth-card" aria-labelledby="verify-account-title">
-        <div className="auth-card-header">
-          <span className="section-kicker" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <ShieldCheck size={14} />
-            {t('verifyAccount.kicker', { defaultValue: 'Xác thực Email' })}
-          </span>
-          <h1 id="verify-account-title">
-            {t('verifyAccount.title', { defaultValue: 'Kích hoạt tài khoản' })}
-          </h1>
-          <p>
-            {email
-              ? t('verifyAccount.subtitleWithEmail', {
-                  email,
-                  defaultValue: `Nhập mã OTP 6 số đã được gửi tới ${email}.`,
-                })
-              : t('verifyAccount.subtitle', {
-                  defaultValue: 'Nhập email và mã OTP 6 số để xác thực tài khoản của bạn.',
-                })}
-          </p>
+      <section className="auth-card auth-card--split auth-card--otp" aria-labelledby="verify-account-title">
+        <AuthShowcasePanel
+          mode="verify-account"
+          onSwitchMode={() => onBackToLogin(normalizedEmail || undefined)}
+          switchLabel={t('forgotPassword.backToLogin')}
+          switchPrompt={t('showcase.switchToLoginPrompt')}
+          isSwitchDisabled={isSubmitting}
+        />
+
+        <div className="auth-form-pane auth-otp-pane">
+          <div className="auth-pane-transition auth-otp-shell">
+            {/* 1. Đầu (Head) */}
+            <header className="auth-otp-head">
+              <div className="auth-otp-head-top">
+                <button
+                  type="button"
+                  className="auth-back-link auth-otp-back-btn"
+                  disabled={isSubmitting}
+                  onClick={() => onBackToLogin(normalizedEmail || undefined)}
+                >
+                  <ArrowLeft size={15} />
+                  <span>{t('forgotPassword.backToLogin')}</span>
+                </button>
+                <span className="section-kicker">
+                  <ShieldCheck size={13} />
+                  <span>{t('verifyAccount.kicker', { defaultValue: 'Xác thực Email' })}</span>
+                </span>
+              </div>
+
+              <div className="auth-card-header auth-otp-header-copy">
+                <h1 id="verify-account-title">
+                  {t('verifyAccount.title', { defaultValue: 'Kích hoạt tài khoản' })}
+                </h1>
+                <p>
+                  {email && !isEditingEmail
+                    ? t('verifyAccount.subtitleWithEmail', {
+                        email: normalizedEmail,
+                        defaultValue: `Nhập mã OTP 6 số đã được gửi tới ${normalizedEmail}.`,
+                      })
+                    : t('verifyAccount.subtitle', {
+                        defaultValue: 'Nhập email và mã OTP 6 số để xác thực tài khoản của bạn.',
+                      })}
+                </p>
+              </div>
+            </header>
+
+            {/* 2. Thân (Body) */}
+            <form className="auth-form auth-otp-form" onSubmit={handleSubmit} noValidate>
+              <div className="auth-otp-body">
+                {errorMessage ? (
+                  <div className="auth-error-notice" role="alert">
+                    <AlertCircle size={16} />
+                    <span>{errorMessage}</span>
+                  </div>
+                ) : null}
+
+                {devCode ? (
+                  <div className="auth-dev-otp-banner" role="status">
+                    <div className="auth-dev-otp-info">
+                      <span>{t('verifyAccount.devCodeLabel', { defaultValue: 'Mã OTP (Dev):' })}</span>
+                      <strong>{devCode}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="auth-dev-otp-btn"
+                      onClick={handleUseDevOtp}
+                      disabled={isSubmitting}
+                    >
+                      {copiedDevOtp ? <Check size={13} /> : <Copy size={13} />}
+                      <span>
+                        {copiedDevOtp
+                          ? t('verifyAccount.copiedDevOtp', { defaultValue: 'Đã điền' })
+                          : t('verifyAccount.fillDevOtp', { defaultValue: 'Điền nhanh' })}
+                      </span>
+                    </button>
+                  </div>
+                ) : null}
+
+                {!isEditingEmail && email ? (
+                  <div className="auth-target-email-card">
+                    <span className="auth-target-email-icon" aria-hidden="true">
+                      <Mail size={16} />
+                    </span>
+                    <div className="auth-target-email-meta">
+                      <small>{t('verifyAccount.targetEmailLabel', { defaultValue: 'Hộp thư nhận mã' })}</small>
+                      <strong>{normalizedEmail}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="auth-selected-banner-switch"
+                      disabled={isSubmitting || isResending}
+                      onClick={() => setIsEditingEmail(true)}
+                    >
+                      <Pencil size={12} />
+                      <span>{t('verifyAccount.editEmailBtn', { defaultValue: 'Đổi' })}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <label className="auth-field" htmlFor="verify-email">
+                    <span>{t('forgotPassword.emailLabel')}</span>
+                    <div className="auth-input-row">
+                      <Mail size={18} />
+                      <input
+                        id="verify-email"
+                        autoComplete="email"
+                        placeholder={t('forgotPassword.emailPlaceholder')}
+                        required
+                        type="email"
+                        value={email}
+                        onChange={(e) => {
+                          setEmail(e.target.value)
+                          if (errorMessage) setErrorMessage('')
+                        }}
+                      />
+                    </div>
+                  </label>
+                )}
+
+                <div className="auth-field">
+                  <div className="auth-otp-label-row">
+                    <label htmlFor="verify-otp">
+                      {t('verifyAccount.otpLabel', { defaultValue: 'Mã OTP Email (6 chữ số)' })}
+                    </label>
+                  </div>
+                  <OtpCodeInput
+                    idPrefix="verify-otp"
+                    value={code}
+                    onChange={(next) => {
+                      setCode(next)
+                      if (errorMessage) setErrorMessage('')
+                    }}
+                    disabled={isSubmitting}
+                    hasError={Boolean(errorMessage) && normalizedCode.length < 6}
+                    autoFocus={!isEditingEmail || Boolean(initialEmail)}
+                    describedBy="verify-otp-hint"
+                  />
+                  <span id="verify-otp-hint" className="auth-otp-hint-text">
+                    {t('verifyAccount.otpHint', { defaultValue: 'Nhập hoặc dán trực tiếp mã 6 chữ số từ email' })}
+                  </span>
+                </div>
+
+                <div className="auth-otp-resend-bar">
+                  <button
+                    className="auth-otp-resend-btn"
+                    type="button"
+                    disabled={isResending || countdown > 0 || !isEmailValid || isSubmitting}
+                    onClick={() => void handleResend()}
+                  >
+                    <RefreshCw size={14} className={isResending ? 'animate-spin' : undefined} />
+                    <span>
+                      {isResending
+                        ? t('forgotPassword.sending')
+                        : countdown > 0
+                          ? t('forgotPassword.resendAfter', { seconds: countdown })
+                          : t('verifyAccount.resendBtn', { defaultValue: 'Gửi lại mã OTP' })}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Cuối (Footer) */}
+              <footer className="auth-otp-footer">
+                <button
+                  className="auth-primary"
+                  disabled={isSubmitting || normalizedCode.length !== 6 || !isEmailValid}
+                  type="submit"
+                >
+                  <CheckCircle2 size={18} />
+                  <span>
+                    {isSubmitting
+                      ? t('verifyAccount.verifying', { defaultValue: 'Đang xác thực...' })
+                      : t('verifyAccount.submitBtn', { defaultValue: 'Xác nhận kích hoạt' })}
+                  </span>
+                  <ArrowRight size={18} />
+                </button>
+
+                <div className="auth-otp-security-note">
+                  <ShieldCheck size={14} />
+                  <span>
+                    {t('verifyAccount.securityFooter', {
+                      defaultValue: 'Mã xác thực chỉ dùng một lần và được giới hạn số lần thử để bảo vệ tài khoản.',
+                    })}
+                  </span>
+                </div>
+              </footer>
+            </form>
+          </div>
         </div>
-
-        {errorMessage ? (
-          <div className="auth-error-notice" role="alert">
-            {errorMessage}
-          </div>
-        ) : null}
-
-        {devCode ? (
-          <p className="auth-reset-code" role="status">
-            <span>{t('verifyAccount.devCodeLabel', { defaultValue: 'Mã OTP (Dev):' })}</span>
-            <strong>{devCode}</strong>
-          </p>
-        ) : null}
-
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <label className="auth-field" htmlFor="verify-email">
-            <span>{t('forgotPassword.emailLabel')}</span>
-            <div className="auth-input-row">
-              <Mail size={18} />
-              <input
-                id="verify-email"
-                autoComplete="email"
-                placeholder={t('forgotPassword.emailPlaceholder')}
-                required
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-          </label>
-
-          <label className="auth-field" htmlFor="verify-otp">
-            <span>{t('verifyAccount.otpLabel', { defaultValue: 'Mã OTP Email (6 chữ số)' })}</span>
-            <div className="auth-input-row">
-              <Lock size={18} />
-              <input
-                id="verify-otp"
-                autoComplete="one-time-code"
-                autoFocus
-                inputMode="numeric"
-                maxLength={6}
-                minLength={6}
-                placeholder={t('forgotPassword.otpPlaceholder')}
-                required
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              />
-            </div>
-          </label>
-
-          <div className="auth-form-row" style={{ fontSize: '13px' }}>
-            <button
-              className="auth-link-btn"
-              type="button"
-              disabled={isResending || countdown > 0 || !email.trim()}
-              onClick={() => void handleResend()}
-              style={{
-                background: 'none',
-                border: 'none',
-                fontWeight: 600,
-                cursor: countdown > 0 || isResending ? 'not-allowed' : 'pointer',
-                padding: 0,
-                opacity: countdown > 0 || isResending ? 0.6 : 1,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <RefreshCw size={13} className={isResending ? 'animate-spin' : undefined} />
-              {isResending
-                ? t('forgotPassword.sending')
-                : countdown > 0
-                  ? t('forgotPassword.resendAfter', { seconds: countdown })
-                  : t('verifyAccount.resendBtn', { defaultValue: 'Gửi lại mã OTP' })}
-            </button>
-          </div>
-
-          <button
-            className="auth-primary"
-            disabled={isSubmitting || code.replace(/\D/g, '').length !== 6 || !email.trim()}
-            type="submit"
-          >
-            <CheckCircle2 size={18} />
-            <span>
-              {isSubmitting
-                ? t('verifyAccount.verifying', { defaultValue: 'Đang xác thực...' })
-                : t('verifyAccount.submitBtn', { defaultValue: 'Xác nhận kích hoạt' })}
-            </span>
-            <ArrowRight size={18} />
-          </button>
-
-          <div style={{ textAlign: 'center', marginTop: '8px' }}>
-            <button
-              className="auth-link-btn"
-              type="button"
-              onClick={() => onBackToLogin(email.trim().toLowerCase() || undefined)}
-              style={{
-                background: 'none',
-                border: 'none',
-                fontSize: '14px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-              }}
-            >
-              <ArrowLeft size={16} />
-              {t('forgotPassword.backToLogin')}
-            </button>
-          </div>
-        </form>
       </section>
     </main>
   )

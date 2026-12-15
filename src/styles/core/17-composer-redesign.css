@@ -22,11 +22,18 @@ html.dark .composer {
   border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
 
-.chat-panel.has-custom-bg .composer {
+html.dark .chat-panel.has-custom-bg .composer {
   background: rgba(12, 18, 29, 0.84) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .composer {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-top: 1px solid rgba(15, 23, 42, 0.1) !important;
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
 }
 
 /* 1. Head (Đầu — Context / Reply / Recording / Error / Mentions) */
@@ -58,10 +65,19 @@ html.dark .composer {
 }
 
 html.dark .composer .composer-reply-preview,
-.chat-panel.has-custom-bg .composer .composer-reply-preview {
+html.dark .chat-panel.has-custom-bg .composer .composer-reply-preview {
   border-color: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 32%, rgba(255, 255, 255, 0.08));
   border-left: 3.5px solid var(--chat-theme-color, #14b8a6);
   background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 14%, rgba(255, 255, 255, 0.03));
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .composer-reply-preview strong {
+  color: #0f172a !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .composer-reply-preview small,
+html:not(.dark) .chat-panel.has-custom-bg .composer-reply-preview button {
+  color: #475569 !important;
 }
 
 .composer .composer-error {
@@ -80,7 +96,7 @@ html.dark .composer .composer-reply-preview,
 }
 
 html.dark .composer .composer-error,
-.chat-panel.has-custom-bg .composer .composer-error {
+html.dark .chat-panel.has-custom-bg .composer .composer-error {
   background: rgba(239, 68, 68, 0.14);
   border-color: rgba(248, 113, 113, 0.3);
   color: #fca5a5;
@@ -102,7 +118,7 @@ html.dark .composer .composer-error,
 }
 
 html.dark .composer .mention-suggestions,
-.chat-panel.has-custom-bg .composer .mention-suggestions {
+html.dark .chat-panel.has-custom-bg .composer .mention-suggestions {
   background: #172030;
   border-color: rgba(255, 255, 255, 0.12);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
@@ -160,15 +176,31 @@ html.dark .composer-dock:focus-within {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 22%, transparent) !important;
 }
 
-.chat-panel.has-custom-bg .composer-dock {
+html.dark .chat-panel.has-custom-bg .composer-dock {
   background: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.2);
 }
 
-.chat-panel.has-custom-bg .composer-dock:focus-within {
+html.dark .chat-panel.has-custom-bg .composer-dock:focus-within {
   background: rgba(255, 255, 255, 0.14);
   border-color: var(--chat-theme-color, #2dd4bf) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 26%, transparent) !important;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .composer-dock {
+  background: rgba(248, 250, 252, 0.9);
+  border-color: #cbd5e1;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .composer-dock:hover:not(:focus-within) {
+  background: #ffffff;
+  border-color: #94a3b8;
+}
+
+html:not(.dark) .chat-panel.has-custom-bg .composer-dock:focus-within {
+  background: #ffffff;
+  border-color: var(--chat-theme-color, #0f9f8e) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 18%, transparent) !important;
 }
 
 .composer.is-disabled .composer-dock {
@@ -197,7 +229,8 @@ html.dark .composer-dock:focus-within {
   box-shadow: none !important;
 }
 
-.composer-dock .composer-input textarea {
+.composer-dock .composer-input textarea,
+html:not(.dark) .chat-panel.has-custom-bg .composer-dock .composer-input textarea {
   width: 100%;
   min-height: 22px;
   max-height: 128px;
@@ -209,11 +242,12 @@ html.dark .composer-dock:focus-within {
   outline: none !important;
   font-size: 14px;
   line-height: 1.45;
-  color: #0f172a;
+  color: #0f172a !important;
 }
 
-.composer-dock .composer-input textarea::placeholder {
-  color: #64748b;
+.composer-dock .composer-input textarea::placeholder,
+html:not(.dark) .chat-panel.has-custom-bg .composer-dock .composer-input textarea::placeholder {
+  color: #64748b !important;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -257,13 +291,15 @@ html.dark .composer-dock .composer-input textarea::placeholder {
 }
 
 html.dark .composer-dock .attachment-picker,
-html.dark .composer-dock .composer-extra {
+html.dark .composer-dock .composer-extra,
+html.dark .chat-panel.has-custom-bg .composer-dock .attachment-picker,
+html.dark .chat-panel.has-custom-bg .composer-dock .composer-extra {
   color: #cbd5e1;
 }
 
-.chat-panel.has-custom-bg .composer-dock .attachment-picker,
-.chat-panel.has-custom-bg .composer-dock .composer-extra {
-  color: #e2e8f0;
+html:not(.dark) .chat-panel.has-custom-bg .composer-dock .attachment-picker,
+html:not(.dark) .chat-panel.has-custom-bg .composer-dock .composer-extra {
+  color: #475569;
 }
 
 .composer-dock .attachment-picker:hover:not(.is-disabled),
@@ -274,8 +310,8 @@ html.dark .composer-dock .composer-extra {
 
 html.dark .composer-dock .attachment-picker:hover:not(.is-disabled),
 html.dark .composer-dock .composer-extra:hover:not(:disabled),
-.chat-panel.has-custom-bg .composer-dock .attachment-picker:hover:not(.is-disabled),
-.chat-panel.has-custom-bg .composer-dock .composer-extra:hover:not(:disabled) {
+html.dark .chat-panel.has-custom-bg .composer-dock .attachment-picker:hover:not(.is-disabled),
+html.dark .chat-panel.has-custom-bg .composer-dock .composer-extra:hover:not(:disabled) {
   background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 20%, transparent) !important;
   color: color-mix(in srgb, var(--chat-theme-color, #5eead4) 85%, #ffffff) !important;
 }
@@ -337,7 +373,7 @@ html.dark .composer-dock .composer-extra.is-active {
 }
 
 html.dark .composer .quick-emoji-button.composer-cta-btn,
-.chat-panel.has-custom-bg .composer .quick-emoji-button.composer-cta-btn {
+html.dark .chat-panel.has-custom-bg .composer .quick-emoji-button.composer-cta-btn {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
@@ -361,8 +397,8 @@ html.dark .composer .quick-emoji-button.composer-cta-btn:hover:not(:disabled) {
 
 html.dark .composer .composer-emoji-picker,
 html.dark .composer .composer-more-menu,
-.chat-panel.has-custom-bg .composer .composer-emoji-picker,
-.chat-panel.has-custom-bg .composer .composer-more-menu {
+html.dark .chat-panel.has-custom-bg .composer .composer-emoji-picker,
+html.dark .chat-panel.has-custom-bg .composer .composer-more-menu {
   background: #172030 !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48) !important;
@@ -394,7 +430,7 @@ html.dark .composer .composer-more-menu,
 }
 
 html.dark .composer .composer-more-actions button,
-.chat-panel.has-custom-bg .composer .composer-more-actions button {
+html.dark .chat-panel.has-custom-bg .composer .composer-more-actions button {
   background: rgba(255, 255, 255, 0.05) !important;
   border-color: rgba(255, 255, 255, 0.09) !important;
   color: #f1f5f9 !important;
@@ -453,12 +489,13 @@ html.dark .composer .composer-more-actions button.is-active {
   color: #64748b;
 }
 
-html.dark .composer-tail-hint {
+html.dark .composer-tail-hint,
+html.dark .chat-panel.has-custom-bg .composer-tail-hint {
   color: #94a3b8;
 }
 
-.chat-panel.has-custom-bg .composer-tail-hint {
-  color: rgba(255, 255, 255, 0.72);
+html:not(.dark) .chat-panel.has-custom-bg .composer-tail-hint {
+  color: #475569;
 }
 
 .composer-tail-hint svg {

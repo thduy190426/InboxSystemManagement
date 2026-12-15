@@ -10,15 +10,13 @@
   min-width: 0;
   padding: 0;
   overflow: hidden;
-  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%) !important;
+  background: #f8fafc !important;
   border-left: 1px solid #e2e8f0;
   color: #0f172a;
 }
 
 html.dark .detail-panel {
-  background:
-    radial-gradient(circle at 80% 0%, color-mix(in srgb, var(--chat-theme-color, #14b8a6) 9%, transparent), transparent 36%),
-    linear-gradient(180deg, #101722 0%, #0c121b 100%) !important;
+  background: #0e1520 !important;
   border-left: 1px solid rgba(255, 255, 255, 0.08);
   color: #f8fafc;
 }
@@ -170,18 +168,14 @@ html.dark .detail-panel .detail-close:hover {
   gap: 14px;
   padding: 20px 14px 14px;
   border-radius: 18px;
-  background:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 10%, transparent), transparent 62%),
-    #ffffff;
+  background: #ffffff;
   border: 1px solid #e2e8f0;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
   overflow: visible;
 }
 
 html.dark .detail-hero-card {
-  background:
-    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--chat-theme-color, #14b8a6) 14%, transparent), transparent 62%),
-    rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: none;
 }
@@ -196,20 +190,12 @@ html.dark .detail-hero-card {
   height: 82px;
   padding: 3px;
   border-radius: 50%;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 70%, #ffffff),
-    color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 30%, #e2e8f0)
-  );
+  background: color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 35%, #e2e8f0);
   margin-bottom: 2px;
 }
 
 html.dark .detail-panel .profile-avatar-shell {
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--chat-theme-color, #14b8a6) 80%, #ffffff),
-    rgba(255, 255, 255, 0.14)
-  );
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 45%, rgba(255, 255, 255, 0.14));
 }
 
 .detail-panel .profile-avatar-shell > img,

@@ -19,8 +19,8 @@
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   opacity: 0;
   transition: opacity 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -33,7 +33,7 @@
   position: fixed;
   inset: auto 0 0 0;
   z-index: 1;
-  background: linear-gradient(180deg, #131d2e 0%, #0c1422 100%);
+  background: #111a29;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 24px 24px 0 0;
   box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.55);
@@ -48,7 +48,7 @@
 }
 
 html:not(.dark) .nav-mobile-sheet {
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  background: #ffffff;
   border-top: 1px solid rgba(0, 0, 0, 0.08);
   box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.15);
 }
@@ -139,7 +139,8 @@ html:not(.dark) .nav-sheet-close-btn:hover {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
 }
 
 html:not(.dark) .nav-sheet-user-card {
@@ -158,7 +159,7 @@ html:not(.dark) .nav-sheet-user-card {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  background: #0d766e;
   color: #ffffff;
   font-weight: 800;
   font-size: 17px;
@@ -1416,9 +1417,7 @@ html:not(.dark) .nav-sheet-divider {
   align-items: center;
   gap: 16px;
   padding: 24px 24px 20px;
-  background:
-    linear-gradient(135deg, rgba(15, 159, 142, 0.12), rgba(37, 99, 235, 0.08)),
-    var(--surface);
+  background: var(--surface-soft, var(--surface));
   border-bottom: 1px solid var(--line);
 }
 
@@ -2379,10 +2378,7 @@ html.dark .message-search-button.is-active {
 }
 .inbox-brand-title {
   font-family: "Outfit", "Inter", system-ui, sans-serif;
-  background: linear-gradient(135deg, #34d399 0%, #3b82f6 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #0f766e;
   font-weight: 800;
   letter-spacing: -0.5px;
   font-size: 28px;

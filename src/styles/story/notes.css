@@ -94,7 +94,8 @@ html:not(.dark) .story-note-bubble.is-empty {
   inset: 0;
   z-index: 10025;
   background: rgba(5, 7, 11, 0.86);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -127,11 +128,11 @@ html:not(.dark) .story-note-bubble.is-empty {
 
 @keyframes noteBackdropIn {
   from { opacity: 0; backdrop-filter: blur(0px); }
-  to { opacity: 1; backdrop-filter: blur(10px); }
+  to { opacity: 1; backdrop-filter: var(--app-blur); -webkit-backdrop-filter: var(--app-blur); }
 }
 
 @keyframes noteBackdropOut {
-  from { opacity: 1; backdrop-filter: blur(10px); }
+  from { opacity: 1; backdrop-filter: var(--app-blur); -webkit-backdrop-filter: var(--app-blur); }
   to { opacity: 0; backdrop-filter: blur(0px); }
 }
 
@@ -888,7 +889,7 @@ html:not(.dark) .note-reply-input {
   padding: 24px 16px;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.02) 100%);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--text, #f8fafc);
   display: flex;
   flex-direction: column;
@@ -901,7 +902,7 @@ html:not(.dark) .note-reply-input {
 }
 
 html:not(.dark) .story-source-card {
-  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  background: #f8fafc;
   border-color: rgba(15, 23, 42, 0.1);
   color: #0f172a;
 }
@@ -917,12 +918,12 @@ html:not(.dark) .story-source-card:hover {
 
 .story-source-card--camera:hover {
   border-color: rgba(99, 102, 241, 0.55);
-  background: linear-gradient(180deg, rgba(99, 102, 241, 0.12) 0%, rgba(99, 102, 241, 0.03) 100%);
+  background: rgba(99, 102, 241, 0.1);
 }
 
 .story-source-card--gallery:hover {
   border-color: rgba(20, 184, 166, 0.55);
-  background: linear-gradient(180deg, rgba(20, 184, 166, 0.12) 0%, rgba(20, 184, 166, 0.03) 100%);
+  background: rgba(20, 184, 166, 0.1);
 }
 
 .story-source-icon {
@@ -975,11 +976,7 @@ html:not(.dark) .story-source-icon--gallery {
 
 .app-shell.has-custom-theme .story-source-card--gallery:hover {
   border-color: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 55%, transparent);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--chat-theme-color, #14b8a6) 14%, transparent) 0%,
-    color-mix(in srgb, var(--chat-theme-color, #14b8a6) 3%, transparent) 100%
-  );
+  background: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 11%, transparent);
 }
 
 .app-shell.has-custom-theme .story-source-icon--gallery {
