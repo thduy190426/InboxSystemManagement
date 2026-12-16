@@ -24,6 +24,7 @@ const {
 const { authenticate } = require('../../middleware/auth.middleware')
 const {
   forgotPasswordRateLimit,
+  login2FARateLimit,
   loginRateLimit,
   oauthRateLimit,
   presenceRateLimit,
@@ -39,7 +40,7 @@ const router = express.Router()
 router.get('/config', getAuthConfig)
 router.post('/register', registerRateLimit, register)
 router.post('/login', loginRateLimit, login)
-router.post('/login-2fa', loginRateLimit, login2FA)
+router.post('/login-2fa', login2FARateLimit, login2FA)
 router.post('/google', oauthRateLimit, googleLogin)
 router.post('/facebook', oauthRateLimit, facebookLogin)
 router.post('/verify', verificationRateLimit, verifyAccount)

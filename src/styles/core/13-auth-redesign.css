@@ -689,10 +689,27 @@ html:not(.dark) .auth-card--split .password-toggle:hover {
   margin-bottom: 14px;
 }
 
-.auth-card--split .auth-warning-notice svg,
+.auth-card--split .auth-warning-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.auth-card--split .auth-error-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
 .auth-card--split .auth-error-notice svg {
   flex-shrink: 0;
-  margin-top: 1px;
+  display: block;
+  margin-top: 0;
+}
+
+.auth-card--split .auth-error-notice > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.4;
 }
 
 .auth-card--split .auth-field-error {

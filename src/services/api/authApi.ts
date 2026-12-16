@@ -64,6 +64,10 @@ export type VerificationChannel = 'email'
 export type VerificationState = {
   requiredChannels: VerificationChannel[]
   emailCode?: string | null
+  expiresInSeconds?: number
+  resendCooldownSeconds?: number
+  cooldownSecondsRemaining?: number
+  emailDeliveryFailed?: boolean
 }
 
 export type LoginPayload = {
@@ -90,6 +94,8 @@ export type ForgotPasswordPayload = {
 export type ForgotPasswordResponse = {
   message: string
   resetCode?: string | null
+  expiresInSeconds?: number
+  resendCooldownSeconds?: number
 }
 
 export type ResetPasswordPayload = {
@@ -123,11 +129,11 @@ export type ResendVerificationPayload = {
 export type ResendVerificationResponse = {
   message: string
   verificationCode?: string | null
+  expiresInSeconds?: number
+  resendCooldownSeconds?: number
 }
 
 export class ApiError extends ApiRequestError {
-  email?: string
-
   constructor(
     message: string,
     status: number,
@@ -135,9 +141,14 @@ export class ApiError extends ApiRequestError {
     retryAfterSeconds?: number,
     code?: string,
     email?: string,
+    remainingAttempts?: number,
+    cooldownSecondsRemaining?: number,
   ) {
-    super(message, status, errors, retryAfterSeconds, code)
-    this.email = email
+    super(message, status, errors, retryAfterSeconds, code, {
+      email,
+      remainingAttempts,
+      cooldownSecondsRemaining,
+    })
   }
 }
 
@@ -153,7 +164,16 @@ async function requestAuth(path: string, payload: LoginPayload | RegisterPayload
     )
   } catch (error) {
     if (error instanceof ApiRequestError) {
-      throw new ApiError(error.message, error.status, error.errors, error.retryAfterSeconds, error.code)
+      throw new ApiError(
+        error.message,
+        error.status,
+        error.errors,
+        error.retryAfterSeconds,
+        error.code,
+        error.email,
+        error.remainingAttempts,
+        error.cooldownSecondsRemaining,
+      )
     }
 
     throw error
@@ -179,7 +199,16 @@ async function requestAuthJson<T>(
     )
   } catch (error) {
     if (error instanceof ApiRequestError) {
-      throw new ApiError(error.message, error.status, error.errors, error.retryAfterSeconds, error.code)
+      throw new ApiError(
+        error.message,
+        error.status,
+        error.errors,
+        error.retryAfterSeconds,
+        error.code,
+        error.email,
+        error.remainingAttempts,
+        error.cooldownSecondsRemaining,
+      )
     }
 
     throw error

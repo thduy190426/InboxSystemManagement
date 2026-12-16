@@ -43,6 +43,9 @@ async function setup2FA(req, res, next) {
 }
 
 async function verifySetup2FA(req, res, next) {
+  let connection = null
+  let transactionOpen = false
+
   try {
     const { token } = req.body || {}
     if (typeof token !== 'string' || !token.trim()) {
@@ -50,35 +53,76 @@ async function verifySetup2FA(req, res, next) {
     }
 
     await ensureTwoFactorChallengesTable()
+    await ensureUserProfileColumns()
     const challengeKey = `setup:${req.user.id}`
-    const [challengeRows] = await pool.execute(
-      `SELECT challenge_key, secret, expires_at
+
+    connection = await pool.getConnection()
+    await connection.beginTransaction()
+    transactionOpen = true
+
+    const [challengeRows] = await connection.execute(
+      `SELECT challenge_key, secret, attempts, expires_at
        FROM two_factor_challenges
        WHERE challenge_key = ? AND kind = 'setup' AND user_id = ?
-       LIMIT 1`,
+       LIMIT 1 FOR UPDATE`,
       [challengeKey, req.user.id],
     )
     const pending = challengeRows[0]
     if (!pending || !pending.secret || new Date(pending.expires_at).getTime() <= Date.now()) {
-      await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
+      await connection.commit()
+      transactionOpen = false
       return res.status(400).json({
         success: false,
         message: 'Phiên thiết lập 2FA đã hết hạn. Vui lòng tạo lại mã QR!',
       })
     }
 
+    if (Number(pending.attempts || 0) >= MAX_TWO_FACTOR_ATTEMPTS) {
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
+      await connection.commit()
+      transactionOpen = false
+      return res.status(429).json({
+        success: false,
+        code: 'OTP_ATTEMPTS_EXHAUSTED',
+        message: 'Bạn đã nhập sai mã 2FA quá nhiều lần. Vui lòng tạo lại mã QR!',
+      })
+    }
+
     const isValid = authenticator.verify({ token: token.trim(), secret: pending.secret })
     if (!isValid) {
+      const nextAttempts = Number(pending.attempts || 0) + 1
+      if (nextAttempts >= MAX_TWO_FACTOR_ATTEMPTS) {
+        await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
+        await connection.commit()
+        transactionOpen = false
+        return res.status(429).json({
+          success: false,
+          code: 'OTP_ATTEMPTS_EXHAUSTED',
+          message: 'Bạn đã nhập sai mã 2FA quá 5 lần. Vui lòng tạo lại mã QR!',
+        })
+      }
+      await connection.execute('UPDATE two_factor_challenges SET attempts = ? WHERE challenge_key = ?', [
+        nextAttempts,
+        challengeKey,
+      ])
+      await connection.commit()
+      transactionOpen = false
       return res.status(400).json({ success: false, message: 'Mã xác thực không đúng!' })
     }
 
-    await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
+    await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
     const { plainCodes, hashedCodes } = generateBackupCodePairs()
-    await ensureUserProfileColumns()
-    await pool.execute(
+    await connection.execute(
       'UPDATE users SET two_factor_secret = ?, two_factor_enabled = 1, two_factor_backup_codes = ? WHERE id = ?',
       [pending.secret, JSON.stringify(hashedCodes), req.user.id],
     )
+
+    await connection.commit()
+    transactionOpen = false
+    connection.release()
+    connection = null
+
     invalidateUserSessionCache(req.user.id)
     if (req.user?.email) {
       sendSecurityAlertEmail({
@@ -96,7 +140,17 @@ async function verifySetup2FA(req, res, next) {
       backupCodesRemaining: plainCodes.length,
     })
   } catch (e) {
+    if (connection && transactionOpen) {
+      try {
+        await connection.rollback()
+      } catch {
+        connection.destroy()
+        connection = null
+      }
+    }
     next(e)
+  } finally {
+    if (connection) connection.release()
   }
 }
 
@@ -207,6 +261,9 @@ async function disable2FA(req, res, next) {
 }
 
 async function login2FA(req, res, next) {
+  let connection = null
+  let transactionOpen = false
+
   try {
     const { tempToken, token } = req.body || {}
     if (typeof tempToken !== 'string' || typeof token !== 'string' || !tempToken.trim() || !token.trim()) {
@@ -216,37 +273,53 @@ async function login2FA(req, res, next) {
     const trimmedToken = token.trim()
 
     await ensureTwoFactorChallengesTable()
-    const [challengeRows] = await pool.execute(
+    await ensureUserProfileColumns()
+
+    connection = await pool.getConnection()
+    await connection.beginTransaction()
+    transactionOpen = true
+
+    const [challengeRows] = await connection.execute(
       `SELECT challenge_key, user_id, attempts, expires_at
        FROM two_factor_challenges
        WHERE challenge_key = ? AND kind = 'login'
-       LIMIT 1`,
+       LIMIT 1 FOR UPDATE`,
       [trimmedTempToken],
     )
     const cached = challengeRows[0]
     if (!cached || new Date(cached.expires_at).getTime() <= Date.now()) {
-      await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+      await connection.commit()
+      transactionOpen = false
       return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn!' })
     }
     if (Number(cached.attempts || 0) >= MAX_TWO_FACTOR_ATTEMPTS) {
-      await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
-      return res.status(429).json({ message: 'Nhập sai mã 2FA quá nhiều lần. Vui lòng đăng nhập lại!' })
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+      await connection.commit()
+      transactionOpen = false
+      return res.status(429).json({
+        code: 'OTP_ATTEMPTS_EXHAUSTED',
+        message: 'Nhập sai mã 2FA quá nhiều lần. Vui lòng đăng nhập lại!',
+      })
     }
 
-    await ensureUserProfileColumns()
-    const [userRow] = await pool.execute(
-      'SELECT * FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1',
+    const [userRow] = await connection.execute(
+      'SELECT * FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1 FOR UPDATE',
       [cached.user_id],
     )
     const user = userRow[0]
     if (!user || !user.two_factor_enabled) {
-      await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+      await connection.commit()
+      transactionOpen = false
       return res.status(400).json({ message: 'Lỗi xác thực!' })
     }
 
     const twoFaSysSettings = await getSystemSettings()
     if (twoFaSysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
-      await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+      await connection.commit()
+      transactionOpen = false
       return res.status(503).json({
         code: 'MAINTENANCE_MODE',
         message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
@@ -260,7 +333,7 @@ async function login2FA(req, res, next) {
       const backupMatch = verifyBackupCodeAgainstList(user.two_factor_backup_codes, trimmedToken)
       if (backupMatch.matched) {
         isValid = true
-        await pool.execute('UPDATE users SET two_factor_backup_codes = ? WHERE id = ?', [
+        await connection.execute('UPDATE users SET two_factor_backup_codes = ? WHERE id = ?', [
           JSON.stringify(backupMatch.remainingCodes),
           user.id,
         ])
@@ -271,20 +344,47 @@ async function login2FA(req, res, next) {
     if (!isValid) {
       const nextAttempts = Number(cached.attempts || 0) + 1
       if (nextAttempts >= MAX_TWO_FACTOR_ATTEMPTS) {
-        await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
-      } else {
-        await pool.execute('UPDATE two_factor_challenges SET attempts = ? WHERE challenge_key = ?', [
-          nextAttempts,
-          trimmedTempToken,
-        ])
+        await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+        await connection.commit()
+        transactionOpen = false
+        return res.status(429).json({
+          code: 'OTP_ATTEMPTS_EXHAUSTED',
+          remainingAttempts: 0,
+          message: 'Bạn đã nhập sai mã 2FA quá 5 lần. Vui lòng đăng nhập lại!',
+        })
       }
-      return res.status(400).json({ message: 'Mã xác thực không đúng!' })
+      await connection.execute('UPDATE two_factor_challenges SET attempts = ? WHERE challenge_key = ?', [
+        nextAttempts,
+        trimmedTempToken,
+      ])
+      await connection.commit()
+      transactionOpen = false
+      const remainingAttempts = MAX_TWO_FACTOR_ATTEMPTS - nextAttempts
+      return res.status(400).json({
+        remainingAttempts,
+        message: `Mã xác thực không đúng! Bạn còn ${remainingAttempts} lần thử.`,
+      })
     }
 
-    await pool.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+    await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
+    await connection.commit()
+    transactionOpen = false
+    connection.release()
+    connection = null
+
     return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!' })
   } catch (e) {
+    if (connection && transactionOpen) {
+      try {
+        await connection.rollback()
+      } catch {
+        connection.destroy()
+        connection = null
+      }
+    }
     next(e)
+  } finally {
+    if (connection) connection.release()
   }
 }
 

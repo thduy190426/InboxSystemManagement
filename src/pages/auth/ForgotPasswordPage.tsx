@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Eye,
   EyeOff,
@@ -24,6 +25,15 @@ import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
 import { OtpCodeInput } from '../../components/auth/OtpCodeInput'
 import { useTheme } from '../../components/providers/ThemeProvider'
 import { forgotPassword, resetPassword } from '../../services/api/authApi'
+import {
+  DEFAULT_OTP_EXPIRES_SECONDS,
+  DEFAULT_OTP_RESEND_COOLDOWN_SECONDS,
+  FORGOT_COOLDOWN_STORAGE_KEY,
+  FORGOT_EXPIRES_STORAGE_KEY,
+  formatOtpCountdown,
+  readCooldownSecondsFromStorage,
+  writeCooldownSecondsToStorage,
+} from '../../utils/otpUtils'
 
 export interface ForgotPasswordPageProps {
   initialEmail?: string
@@ -69,8 +79,12 @@ export function ForgotPasswordPage({
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isResending, setIsResending] = useState(false)
-  const [countdown, setCountdown] = useState(0)
-  const [cooldownEmail, setCooldownEmail] = useState('')
+  const [cooldownEmail, setCooldownEmail] = useState(() => initialEmail.trim().toLowerCase())
+  const [countdown, setCountdown] = useState(() => {
+    const clean = initialEmail.trim().toLowerCase()
+    return clean ? readCooldownSecondsFromStorage(FORGOT_COOLDOWN_STORAGE_KEY, clean) : 0
+  })
+  const [otpExpiresIn, setOtpExpiresIn] = useState(0)
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
   const recaptchaRef = useRef<ReCAPTCHA>(null)
   const copyTimerRef = useRef<number | null>(null)
@@ -108,10 +122,25 @@ export function ForgotPasswordPage({
     '#34d399'
 
   useEffect(() => {
+    if (!normalizedEmail) return
+    const persisted = readCooldownSecondsFromStorage(FORGOT_COOLDOWN_STORAGE_KEY, normalizedEmail)
+    if (persisted > 0 && cooldownEmail !== normalizedEmail) {
+      setCooldownEmail(normalizedEmail)
+      setCountdown(persisted)
+    }
+  }, [normalizedEmail, cooldownEmail])
+
+  useEffect(() => {
     if (countdown <= 0) return undefined
     const timer = window.setTimeout(() => setCountdown((prev) => Math.max(0, prev - 1)), 1000)
     return () => window.clearTimeout(timer)
   }, [countdown])
+
+  useEffect(() => {
+    if (otpExpiresIn <= 0) return undefined
+    const timer = window.setTimeout(() => setOtpExpiresIn((prev) => Math.max(0, prev - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [otpExpiresIn])
 
   useEffect(() => {
     return () => {
@@ -128,7 +157,7 @@ export function ForgotPasswordPage({
       toast.error(msg)
       return
     }
-    if (isRecaptchaEnabled && !recaptchaToken && !isFromResend) {
+    if (isRecaptchaEnabled && !recaptchaToken) {
       return
     }
     setFormError('')
@@ -143,6 +172,10 @@ export function ForgotPasswordPage({
         ...(recaptchaToken ? { recaptchaToken } : {}),
       })
       toast.success(res.message)
+      if (recaptchaRef.current) {
+        recaptchaRef.current.reset()
+      }
+      setRecaptchaToken(null)
       if (res.resetCode) {
         setDevResetCode(res.resetCode)
         setResetCode(res.resetCode.replace(/\D/g, '').slice(0, 6))
@@ -150,8 +183,13 @@ export function ForgotPasswordPage({
         setDevResetCode(null)
       }
       setStep(2)
+      const nextCooldown = res.resendCooldownSeconds ?? DEFAULT_OTP_RESEND_COOLDOWN_SECONDS
+      const nextExpires = res.expiresInSeconds ?? DEFAULT_OTP_EXPIRES_SECONDS
       setCooldownEmail(normalizedEmail)
-      setCountdown(60)
+      setCountdown(nextCooldown)
+      setOtpExpiresIn(nextExpires)
+      writeCooldownSecondsToStorage(FORGOT_COOLDOWN_STORAGE_KEY, normalizedEmail, nextCooldown)
+      writeCooldownSecondsToStorage(FORGOT_EXPIRES_STORAGE_KEY, normalizedEmail, nextExpires)
     } catch (err: any) {
       const msg = err.message || t('forgotPassword.errorGeneric')
       setFormError(msg)
@@ -161,8 +199,10 @@ export function ForgotPasswordPage({
         setRecaptchaToken(null)
       }
       if (err.status === 429) {
+        const waitSeconds = err.retryAfterSeconds || DEFAULT_OTP_RESEND_COOLDOWN_SECONDS
         setCooldownEmail(normalizedEmail)
-        setCountdown(err.retryAfterSeconds || 60)
+        setCountdown(waitSeconds)
+        writeCooldownSecondsToStorage(FORGOT_COOLDOWN_STORAGE_KEY, normalizedEmail, waitSeconds)
       }
     } finally {
       setIsSubmitting(false)
@@ -214,12 +254,18 @@ export function ForgotPasswordPage({
         password: newPassword,
         confirmPassword: confirmNewPassword,
       })
+      writeCooldownSecondsToStorage(FORGOT_COOLDOWN_STORAGE_KEY, normalizedEmail, 0)
+      writeCooldownSecondsToStorage(FORGOT_EXPIRES_STORAGE_KEY, normalizedEmail, 0)
       toast.success(res.message)
       onBackToLogin(normalizedEmail)
     } catch (err: any) {
       const msg = err.message || t('forgotPassword.errorGeneric')
       setFormError(msg)
       toast.error(msg)
+      if (err?.status === 429 && !err?.retryAfterSeconds) {
+        setResetCode('')
+        setDevResetCode(null)
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -365,7 +411,15 @@ export function ForgotPasswordPage({
                         disabled={isSubmitting || isResending}
                         onClick={() => {
                           setStep(1)
+                          setResetCode('')
+                          setDevResetCode(null)
+                          setNewPassword('')
+                          setConfirmNewPassword('')
+                          setPasswordError('')
+                          setConfirmError('')
                           setFormError('')
+                          setOtpExpiresIn(0)
+                          setRecaptchaToken(null)
                         }}
                       >
                         <Pencil size={12} />
@@ -383,7 +437,7 @@ export function ForgotPasswordPage({
                           if (formError) setFormError('')
                         }}
                         disabled={isSubmitting}
-                        hasError={Boolean(formError) && normalizedResetCode.length < 6}
+                        hasError={Boolean(formError)}
                         autoFocus
                         describedBy="reset-otp-hint"
                       />
@@ -392,11 +446,45 @@ export function ForgotPasswordPage({
                       </span>
                     </div>
 
+                    {isRecaptchaEnabled ? (
+                      <div className="auth-recaptcha-wrap">
+                        <ReCAPTCHA
+                          key={`${theme}-step2`}
+                          ref={recaptchaRef}
+                          sitekey={recaptchaSiteKey}
+                          onChange={(token) => setRecaptchaToken(token)}
+                          theme={theme}
+                          hl={i18n.language}
+                        />
+                      </div>
+                    ) : null}
+
                     <div className="auth-otp-resend-bar">
+                      {otpExpiresIn > 0 ? (
+                        <span className="auth-otp-expiry-pill">
+                          <Clock size={12} />
+                          <span>
+                            {t('verifyAccount.expiresIn', {
+                              time: formatOtpCountdown(otpExpiresIn),
+                              defaultValue: `Mã hết hạn sau ${formatOtpCountdown(otpExpiresIn)}`,
+                            })}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="auth-otp-expiry-pill is-expired">
+                          <Clock size={12} />
+                          <span>{t('verifyAccount.expiredNotice', { defaultValue: 'Mã OTP đã hết hạn. Vui lòng yêu cầu gửi lại mã mới.' })}</span>
+                        </span>
+                      )}
                       <button
                         className="auth-otp-resend-btn"
                         type="button"
-                        disabled={isSubmitting || isResending || activeCooldown > 0}
+                        disabled={
+                          isSubmitting ||
+                          isResending ||
+                          activeCooldown > 0 ||
+                          (isRecaptchaEnabled && !recaptchaToken)
+                        }
                         onClick={() => void requestResetOtp(true)}
                       >
                         <RefreshCw size={14} className={isResending ? 'animate-spin' : undefined} />

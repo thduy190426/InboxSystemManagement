@@ -180,6 +180,10 @@ html:not(.dark) .auth-otp-head {
   min-width: 0;
 }
 
+.auth-otp-body .auth-error-notice {
+  margin-bottom: 0;
+}
+
 /* Dev OTP Quick-Fill Banner */
 .auth-dev-otp-banner {
   display: flex;
@@ -407,12 +411,33 @@ html:not(.dark) .auth-otp-slot:focus-visible {
   background: #ffffff;
 }
 
-.auth-otp-grid.is-error .auth-otp-slot:not(.is-filled) {
+.auth-otp-grid.is-error .auth-otp-slot {
   border-color: #fb7185;
 }
 
-html:not(.dark) .auth-otp-grid.is-error .auth-otp-slot:not(.is-filled) {
+html:not(.dark) .auth-otp-grid.is-error .auth-otp-slot {
   border-color: #e11d48;
+}
+
+.auth-otp-expiry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.auth-otp-expiry-pill.is-expired {
+  color: #fb7185;
+}
+
+html:not(.dark) .auth-otp-expiry-pill {
+  color: #475569;
+}
+
+html:not(.dark) .auth-otp-expiry-pill.is-expired {
+  color: #e11d48;
 }
 
 .auth-otp-meta-row {

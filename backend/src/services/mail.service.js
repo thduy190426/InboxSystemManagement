@@ -85,12 +85,22 @@ async function sendMailWrapper(mailOptions, devMeta = null) {
     return { skipped: true };
   }
 
-  logger.debug(`[MAIL_SERVICE] Gửi email đến: ${mailOptions.to}, Tiêu đề: "${mailOptions.subject}"`);
+  const maskedRecipient = typeof logger.maskEmail === 'function'
+    ? logger.maskEmail(mailOptions.to)
+    : '[REDACTED_EMAIL]';
+  logger.debug('[MAIL_SERVICE] Chuẩn bị gửi email', {
+    to: maskedRecipient,
+    transport: useNodemailer ? 'smtp' : 'resend',
+  });
 
   try {
     if (useNodemailer) {
       const info = await nodemailerTransporter.sendMail(mailOptions);
-      logger.info(`[MAIL_SERVICE] Đã gửi email thành công (Nodemailer) đến ${mailOptions.to}. MessageId: ${info.messageId}`);
+      logger.info('[MAIL_SERVICE] Đã gửi email thành công', {
+        transport: 'smtp',
+        to: maskedRecipient,
+        messageId: info.messageId,
+      });
       return { skipped: false };
     } else {
       const { data, error } = await resendClient.emails.send(mailOptions);
@@ -98,7 +108,11 @@ async function sendMailWrapper(mailOptions, devMeta = null) {
         logger.error('[MAIL_SERVICE] Resend API trả về lỗi', error);
         throw error;
       }
-      logger.info(`[MAIL_SERVICE] Đã gửi email thành công (Resend) đến ${mailOptions.to}. ID: ${data?.id}`);
+      logger.info('[MAIL_SERVICE] Đã gửi email thành công', {
+        transport: 'resend',
+        to: maskedRecipient,
+        id: data?.id,
+      });
       return { skipped: false };
     }
   } catch (error) {

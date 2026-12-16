@@ -1,4 +1,4 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { TFunction } from 'i18next'
 import type { RegisterErrors } from '../../pages/auth/RegisterPage'
 import {
@@ -36,6 +36,15 @@ import { unregisterWebPushSubscription } from '../../services/core/browserNotifi
 import { clearAllUserCaches, queryClient } from '../../services/core/queryClient'
 import { stopActiveTour, useTutorialStore } from '../../features/tutorial'
 import type { AuthScreen } from '../../types'
+import {
+  DEFAULT_OTP_EXPIRES_SECONDS,
+  DEFAULT_OTP_RESEND_COOLDOWN_SECONDS,
+  readPendingVerifyEmail,
+  VERIFY_COOLDOWN_STORAGE_KEY,
+  VERIFY_EXPIRES_STORAGE_KEY,
+  writeCooldownSecondsToStorage,
+  writePendingVerifyEmail,
+} from '../../utils/otpUtils'
 import { vault } from '../../lib/e2ee/vault'
 import { keyManager } from '../../lib/e2ee/KeyManager'
 import { disconnectRealtimeSocket } from '../../services/realtime/realtime'
@@ -79,12 +88,16 @@ export function useAuthSessionActions({
   const [authError, setAuthError] = useState<string>('')
   const [registerFieldErrors, setRegisterFieldErrors] = useState<RegisterErrors>({})
   const [prefilledLoginEmail, setPrefilledLoginEmail] = useState<string>('')
-  const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string>('')
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string>(() => readPendingVerifyEmail())
   const [pendingVerifyDevCode, setPendingVerifyDevCode] = useState<string | null>(null)
   const [autoSendVerifyOnMount, setAutoSendVerifyOnMount] = useState(false)
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
   const twoFactorRememberRef = useRef<boolean>(true)
   const [pausedUnrememberedSession, setPausedUnrememberedSession] = useState<StoredAuthSession | null>(null)
+
+  useEffect(() => {
+    writePendingVerifyEmail(pendingVerifyEmail)
+  }, [pendingVerifyEmail])
 
   function navigateAuth(nextScreen: AuthScreen) {
     setAuthError('')
@@ -357,10 +370,16 @@ export function useAuthSessionActions({
       await handleAuthSuccess(response, payload.rememberLogin === 'true')
     } catch (error) {
       if (error instanceof ApiError && error.code === 'EMAIL_VERIFICATION_REQUIRED') {
-        const emailToVerify = (payload.email || '').trim().toLowerCase()
+        const emailToVerify = (error.email || payload.email || '').trim().toLowerCase()
+        const cooldown = Math.max(0, Number(error.cooldownSecondsRemaining || 0))
         setPendingVerifyEmail(emailToVerify)
         setPendingVerifyDevCode(null)
-        setAutoSendVerifyOnMount(true)
+        if (cooldown > 0) {
+          writeCooldownSecondsToStorage(VERIFY_COOLDOWN_STORAGE_KEY, emailToVerify, cooldown)
+          setAutoSendVerifyOnMount(false)
+        } else {
+          setAutoSendVerifyOnMount(true)
+        }
         navigateAuth('verify-account')
         pushToast(error.message, 'info')
         return
@@ -382,6 +401,9 @@ export function useAuthSessionActions({
       setTwoFactorToken(null)
       await handleAuthSuccess(response, twoFactorRememberRef.current)
     } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.code === 'OTP_ATTEMPTS_EXHAUSTED')) {
+        setTwoFactorToken(null)
+      }
       const message = error instanceof ApiError ? error.message : t('loginErr')
       setAuthError(message)
       pushToast(message, 'error')
@@ -453,6 +475,15 @@ export function useAuthSessionActions({
       if (response.requiresVerification || response.verification?.requiredChannels?.includes('email')) {
         setPendingVerifyEmail(registeredEmail)
         setPendingVerifyDevCode(response.verification?.emailCode ?? null)
+        const deliveryFailed = Boolean(response.verification?.emailDeliveryFailed)
+        const initialCooldown = deliveryFailed
+          ? 0
+          : (response.verification?.resendCooldownSeconds ?? DEFAULT_OTP_RESEND_COOLDOWN_SECONDS)
+        const initialExpires = deliveryFailed
+          ? 0
+          : (response.verification?.expiresInSeconds ?? DEFAULT_OTP_EXPIRES_SECONDS)
+        writeCooldownSecondsToStorage(VERIFY_COOLDOWN_STORAGE_KEY, registeredEmail, initialCooldown)
+        writeCooldownSecondsToStorage(VERIFY_EXPIRES_STORAGE_KEY, registeredEmail, initialExpires)
         setAutoSendVerifyOnMount(false)
         navigateAuth('verify-account')
       } else {

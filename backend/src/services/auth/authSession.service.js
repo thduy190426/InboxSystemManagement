@@ -1,6 +1,8 @@
 const {
   createHash,
   randomBytes,
+  randomInt,
+  timingSafeEqual,
 } = require('crypto')
 const { pool } = require('../../config/db')
 const {
@@ -14,6 +16,8 @@ const logger = require('../../utils/logger')
 
 let otpAttemptColumnsReadyPromise = null
 const MAX_OTP_ATTEMPTS = 5
+const OTP_TTL_MS = 15 * 60 * 1000
+const OTP_RESEND_COOLDOWN_SECONDS = 60
 
 async function ensureOtpAttemptColumnsOnce() {
   if (!otpAttemptColumnsReadyPromise) {
@@ -160,24 +164,44 @@ function hashToken(token) {
   return createHash('sha256').update(token).digest('hex')
 }
 
+function hashesEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) {
+    return false
+  }
+  if (a.length !== b.length) {
+    return false
+  }
+  const bytesA = new Uint8Array(a.length * 2)
+  const bytesB = new Uint8Array(b.length * 2)
+  for (let i = 0; i < a.length; i += 1) {
+    const ca = a.charCodeAt(i)
+    const cb = b.charCodeAt(i)
+    bytesA[i * 2] = ca >> 8
+    bytesA[i * 2 + 1] = ca & 0xff
+    bytesB[i * 2] = cb >> 8
+    bytesB[i * 2 + 1] = cb & 0xff
+  }
+  return timingSafeEqual(bytesA, bytesB)
+}
+
 function createRefreshToken() {
   return randomBytes(48).toString('hex')
 }
 
 function createPasswordResetCode() {
-  return String(randomBytes(4).readUInt32BE(0) % 1000000).padStart(6, '0')
+  return String(randomInt(0, 1000000)).padStart(6, '0')
 }
 
 function createVerificationCode() {
-  return String(randomBytes(4).readUInt32BE(0) % 1000000).padStart(6, '0')
+  return String(randomInt(0, 1000000)).padStart(6, '0')
 }
 
 function hashPasswordResetCode(email, code) {
-  return hashToken(`${email}:${code}`)
+  return hashToken(`${String(email || '').trim().toLowerCase()}:${String(code || '').trim()}`)
 }
 
 function hashVerificationCode(email, channel, code) {
-  return hashToken(`${email}:${channel}:${code}`)
+  return hashToken(`${String(email || '').trim().toLowerCase()}:${channel}:${String(code || '').trim()}`)
 }
 
 function getUnverifiedChannels(user) {
@@ -218,7 +242,7 @@ async function deliverPasswordResetCode(payload) {
 
 async function createVerificationToken({ userId, email, channel, code, connection = pool }) {
   const tokenHash = hashVerificationCode(email, channel, code)
-  const expiresAt = new Date(Date.now() + 1000 * 60 * 30)
+  const expiresAt = new Date(Date.now() + OTP_TTL_MS)
 
   await connection.execute(
     `UPDATE user_verification_tokens
@@ -238,6 +262,42 @@ async function createVerificationToken({ userId, email, channel, code, connectio
   )
 
   return expiresAt
+}
+
+async function getLatestTokenCooldownSeconds(executor, query, params, cooldownSeconds = OTP_RESEND_COOLDOWN_SECONDS) {
+  const [rows] = await executor.execute(query, params)
+  const latest = rows?.[0]
+  if (!latest?.created_at) return 0
+  const createdMs = new Date(latest.created_at).getTime()
+  if (Number.isNaN(createdMs)) return 0
+  const elapsedMs = Date.now() - createdMs
+  const cooldownMs = cooldownSeconds * 1000
+  if (elapsedMs >= cooldownMs) return 0
+  return Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000))
+}
+
+function getVerificationCooldownSeconds(userId, channel = 'email', executor = pool) {
+  return getLatestTokenCooldownSeconds(
+    executor,
+    `SELECT created_at
+    FROM user_verification_tokens
+    WHERE user_id = ? AND channel = ? AND used_at IS NULL
+    ORDER BY id DESC
+    LIMIT 1`,
+    [userId, channel],
+  )
+}
+
+function getPasswordResetCooldownSeconds(userId, executor = pool) {
+  return getLatestTokenCooldownSeconds(
+    executor,
+    `SELECT created_at
+    FROM password_reset_tokens
+    WHERE user_id = ? AND used_at IS NULL
+    ORDER BY id DESC
+    LIMIT 1`,
+    [userId],
+  )
 }
 
 function getTokenFromRequest(request) {
@@ -312,6 +372,7 @@ async function issueTwoFactorLoginChallenge(user, response) {
     success: true,
     requires2FA: true,
     tempToken,
+    expiresInSeconds: Math.floor(TWO_FACTOR_LOGIN_TTL_MS / 1000),
     message: 'Yêu cầu xác thực 2 bước.',
   })
 }
@@ -415,7 +476,7 @@ function verifyBackupCodeAgainstList(rawListJson, inputCode) {
   const normalized = String(inputCode || '').trim().toLowerCase()
   const hashedNormalized = hashToken(normalized)
   const matchedIndex = backupCodes.findIndex(
-    (entry) => entry === hashedNormalized || entry === normalized,
+    (entry) => hashesEqual(entry, hashedNormalized) || hashesEqual(entry, normalized),
   )
 
   if (matchedIndex === -1) {
@@ -431,6 +492,8 @@ function verifyBackupCodeAgainstList(rawListJson, inputCode) {
 module.exports = {
   MAX_OTP_ATTEMPTS,
   MAX_TWO_FACTOR_ATTEMPTS,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  OTP_TTL_MS,
   TWO_FACTOR_LOGIN_TTL_MS,
   TWO_FACTOR_SETUP_TTL_MS,
   buildUniqueOAuthHandle,
@@ -447,13 +510,16 @@ module.exports = {
   ensureTwoFactorChallengesTable,
   findExistingUser,
   generateBackupCodePairs,
+  getPasswordResetCooldownSeconds,
   getTokenFromRequest,
   getUnverifiedChannels,
   getUserByEmail,
   getUserById,
+  getVerificationCooldownSeconds,
   hashPasswordResetCode,
   hashToken,
   hashVerificationCode,
+  hashesEqual,
   isVerificationRequired,
   issueTwoFactorLoginChallenge,
   verifyBackupCodeAgainstList,

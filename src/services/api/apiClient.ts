@@ -9,13 +9,25 @@ export const MAINTENANCE_MODE_EVENT = 'system:maintenance-mode'
 
 type ApiErrorBody = {
   code?: string
+  email?: string
   message?: string
   errors?: Record<string, string>
   retryAfterSeconds?: number
+  remainingAttempts?: number
+  verification?: {
+    requiredChannels?: string[]
+    cooldownSecondsRemaining?: number
+  }
 }
 
 type ApiFetchOptions = RequestInit & {
   auth?: boolean
+}
+
+export type ApiErrorMeta = {
+  email?: string
+  remainingAttempts?: number
+  cooldownSecondsRemaining?: number
 }
 
 export class ApiRequestError extends Error {
@@ -23,6 +35,9 @@ export class ApiRequestError extends Error {
   code?: string
   errors?: Record<string, string>
   retryAfterSeconds?: number
+  email?: string
+  remainingAttempts?: number
+  cooldownSecondsRemaining?: number
 
   constructor(
     message: string,
@@ -30,6 +45,7 @@ export class ApiRequestError extends Error {
     errors?: Record<string, string>,
     retryAfterSeconds?: number,
     code?: string,
+    meta?: ApiErrorMeta,
   ) {
     super(message)
     this.name = 'ApiRequestError'
@@ -37,6 +53,9 @@ export class ApiRequestError extends Error {
     this.code = code
     this.errors = errors
     this.retryAfterSeconds = retryAfterSeconds
+    this.email = meta?.email
+    this.remainingAttempts = meta?.remainingAttempts
+    this.cooldownSecondsRemaining = meta?.cooldownSecondsRemaining
   }
 }
 
@@ -143,12 +162,14 @@ export async function requestJson<T>(
 
     let message = errorBody.message ?? defaultErrorMessage
     if (response.status === 429) {
-      if (retryAfterSeconds) {
+      if (errorBody.code === 'OTP_ATTEMPTS_EXHAUSTED' && errorBody.message) {
+        message = errorBody.message
+      } else if (retryAfterSeconds) {
         message = i18n.t('api.rateLimitWithWait', {
           defaultValue: `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${retryAfterSeconds} giây!`,
           seconds: retryAfterSeconds,
         })
-      } else {
+      } else if (!errorBody.message) {
         message = i18n.t('api.rateLimitDefault', {
           defaultValue: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng chờ trong giây lát!',
         })
@@ -161,6 +182,15 @@ export async function requestJson<T>(
       errorBody.errors,
       retryAfterSeconds,
       errorBody.code,
+      {
+        email: errorBody.email,
+        remainingAttempts:
+          typeof errorBody.remainingAttempts === 'number' ? errorBody.remainingAttempts : undefined,
+        cooldownSecondsRemaining:
+          typeof errorBody.verification?.cooldownSecondsRemaining === 'number'
+            ? errorBody.verification.cooldownSecondsRemaining
+            : undefined,
+      },
     )
   }
 

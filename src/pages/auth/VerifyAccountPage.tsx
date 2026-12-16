@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Mail,
   Pencil,
@@ -18,6 +19,15 @@ import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher
 import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
 import { OtpCodeInput } from '../../components/auth/OtpCodeInput'
 import { resendVerification, verifyAccount } from '../../services/api/authApi'
+import {
+  DEFAULT_OTP_EXPIRES_SECONDS,
+  DEFAULT_OTP_RESEND_COOLDOWN_SECONDS,
+  VERIFY_COOLDOWN_STORAGE_KEY,
+  VERIFY_EXPIRES_STORAGE_KEY,
+  formatOtpCountdown,
+  readCooldownSecondsFromStorage,
+  writeCooldownSecondsToStorage,
+} from '../../utils/otpUtils'
 
 export type VerifyAccountPageProps = {
   initialEmail?: string
@@ -44,17 +54,55 @@ export function VerifyAccountPage({
   const [copiedDevOtp, setCopiedDevOtp] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isResending, setIsResending] = useState(false)
-  const [countdown, setCountdown] = useState(initialEmail && !autoSendOnMount ? 60 : 0)
+  const [cooldownEmail, setCooldownEmail] = useState(() => initialEmail.trim().toLowerCase())
+  const [countdown, setCountdown] = useState(() => {
+    const clean = initialEmail.trim().toLowerCase()
+    if (!clean) return 0
+    return readCooldownSecondsFromStorage(VERIFY_COOLDOWN_STORAGE_KEY, clean)
+  })
+  const [otpExpiresIn, setOtpExpiresIn] = useState(() => {
+    const clean = initialEmail.trim().toLowerCase()
+    if (!clean) return 0
+    return readCooldownSecondsFromStorage(VERIFY_EXPIRES_STORAGE_KEY, clean)
+  })
+  const [hadOtpWindow, setHadOtpWindow] = useState(() => {
+    const clean = initialEmail.trim().toLowerCase()
+    return Boolean(initialDevCode) || (clean ? readCooldownSecondsFromStorage(VERIFY_EXPIRES_STORAGE_KEY, clean) > 0 : false)
+  })
   const [errorMessage, setErrorMessage] = useState('')
   const hasAutoSentRef = useRef(false)
   const copyTimerRef = useRef<number | null>(null)
+
+  const normalizedEmail = email.trim().toLowerCase()
+  const isEmailValid = EMAIL_PATTERN.test(normalizedEmail)
+  const normalizedCode = code.replace(/\D/g, '').slice(0, 6)
+  const activeCooldown = cooldownEmail === normalizedEmail ? countdown : 0
 
   useEffect(() => {
     if (initialEmail) {
       setEmail((prev) => prev || initialEmail)
       setIsEditingEmail(false)
+      const clean = initialEmail.trim().toLowerCase()
+      const persistedCooldown = readCooldownSecondsFromStorage(VERIFY_COOLDOWN_STORAGE_KEY, clean)
+      const persistedExpires = readCooldownSecondsFromStorage(VERIFY_EXPIRES_STORAGE_KEY, clean)
+      setCooldownEmail(clean)
+      setCountdown(persistedCooldown)
+      setOtpExpiresIn(persistedExpires)
+      if (persistedExpires > 0) setHadOtpWindow(true)
     }
   }, [initialEmail])
+
+  useEffect(() => {
+    if (!normalizedEmail) return
+    if (cooldownEmail !== normalizedEmail) {
+      const persistedCooldown = readCooldownSecondsFromStorage(VERIFY_COOLDOWN_STORAGE_KEY, normalizedEmail)
+      const persistedExpires = readCooldownSecondsFromStorage(VERIFY_EXPIRES_STORAGE_KEY, normalizedEmail)
+      setCooldownEmail(normalizedEmail)
+      setCountdown(persistedCooldown)
+      setOtpExpiresIn(persistedExpires)
+      setHadOtpWindow(persistedExpires > 0)
+    }
+  }, [normalizedEmail, cooldownEmail])
 
   useEffect(() => {
     if (initialDevCode) {
@@ -70,6 +118,12 @@ export function VerifyAccountPage({
   }, [countdown])
 
   useEffect(() => {
+    if (otpExpiresIn <= 0) return undefined
+    const timer = window.setTimeout(() => setOtpExpiresIn((prev) => Math.max(0, prev - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [otpExpiresIn])
+
+  useEffect(() => {
     return () => {
       if (copyTimerRef.current) {
         window.clearTimeout(copyTimerRef.current)
@@ -83,10 +137,6 @@ export function VerifyAccountPage({
     void handleResend(initialEmail)
   }, [autoSendOnMount, initialEmail])
 
-  const normalizedEmail = email.trim().toLowerCase()
-  const isEmailValid = EMAIL_PATTERN.test(normalizedEmail)
-  const normalizedCode = code.replace(/\D/g, '').slice(0, 6)
-
   async function handleResend(targetEmailInput?: string) {
     const targetEmail = (targetEmailInput ?? email).trim().toLowerCase()
     if (!targetEmail || !EMAIL_PATTERN.test(targetEmail)) {
@@ -94,7 +144,11 @@ export function VerifyAccountPage({
       setIsEditingEmail(true)
       return
     }
-    if (countdown > 0 || isResending) return
+    const targetCooldown =
+      targetEmail === cooldownEmail
+        ? countdown
+        : readCooldownSecondsFromStorage(VERIFY_COOLDOWN_STORAGE_KEY, targetEmail)
+    if (targetCooldown > 0 || isResending) return
 
     setIsResending(true)
     setErrorMessage('')
@@ -104,14 +158,26 @@ export function VerifyAccountPage({
       if (res.verificationCode) {
         setDevCode(res.verificationCode)
         setCode(res.verificationCode.replace(/\D/g, '').slice(0, 6))
+      } else {
+        setDevCode(null)
       }
-      setCountdown(60)
+      const nextCooldown = res.resendCooldownSeconds ?? DEFAULT_OTP_RESEND_COOLDOWN_SECONDS
+      const nextExpires = res.expiresInSeconds ?? DEFAULT_OTP_EXPIRES_SECONDS
+      setCooldownEmail(targetEmail)
+      setCountdown(nextCooldown)
+      setOtpExpiresIn(nextExpires)
+      setHadOtpWindow(true)
+      writeCooldownSecondsToStorage(VERIFY_COOLDOWN_STORAGE_KEY, targetEmail, nextCooldown)
+      writeCooldownSecondsToStorage(VERIFY_EXPIRES_STORAGE_KEY, targetEmail, nextExpires)
     } catch (err: any) {
       const msg = err?.message || t('verifyAccount.errorGeneric', { defaultValue: 'Không thể gửi lại mã xác thực!' })
       setErrorMessage(msg)
       toast.error(msg)
       if (err?.status === 429) {
-        setCountdown(err.retryAfterSeconds || 60)
+        const waitSeconds = err.retryAfterSeconds || DEFAULT_OTP_RESEND_COOLDOWN_SECONDS
+        setCooldownEmail(targetEmail)
+        setCountdown(waitSeconds)
+        writeCooldownSecondsToStorage(VERIFY_COOLDOWN_STORAGE_KEY, targetEmail, waitSeconds)
       }
     } finally {
       setIsResending(false)
@@ -151,12 +217,18 @@ export function VerifyAccountPage({
         channel: 'email',
         code: normalizedCode,
       })
+      writeCooldownSecondsToStorage(VERIFY_COOLDOWN_STORAGE_KEY, normalizedEmail, 0)
+      writeCooldownSecondsToStorage(VERIFY_EXPIRES_STORAGE_KEY, normalizedEmail, 0)
       toast.success(res.message)
       onVerified(normalizedEmail)
     } catch (err: any) {
       const msg = err?.message || t('verifyAccount.errorGeneric', { defaultValue: 'Xác thực Email thất bại!' })
       setErrorMessage(msg)
       toast.error(msg)
+      if (err?.code === 'OTP_ATTEMPTS_EXHAUSTED' || err?.status === 429) {
+        setCode('')
+        setDevCode(null)
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -305,7 +377,7 @@ export function VerifyAccountPage({
                       if (errorMessage) setErrorMessage('')
                     }}
                     disabled={isSubmitting}
-                    hasError={Boolean(errorMessage) && normalizedCode.length < 6}
+                    hasError={Boolean(errorMessage)}
                     autoFocus={!isEditingEmail || Boolean(initialEmail)}
                     describedBy="verify-otp-hint"
                   />
@@ -315,18 +387,34 @@ export function VerifyAccountPage({
                 </div>
 
                 <div className="auth-otp-resend-bar">
+                  {otpExpiresIn > 0 ? (
+                    <span className="auth-otp-expiry-pill">
+                      <Clock size={12} />
+                      <span>
+                        {t('verifyAccount.expiresIn', {
+                          time: formatOtpCountdown(otpExpiresIn),
+                          defaultValue: `Mã hết hạn sau ${formatOtpCountdown(otpExpiresIn)}`,
+                        })}
+                      </span>
+                    </span>
+                  ) : hadOtpWindow ? (
+                    <span className="auth-otp-expiry-pill is-expired">
+                      <Clock size={12} />
+                      <span>{t('verifyAccount.expiredNotice', { defaultValue: 'Mã OTP đã hết hạn. Vui lòng yêu cầu gửi lại mã mới.' })}</span>
+                    </span>
+                  ) : null}
                   <button
                     className="auth-otp-resend-btn"
                     type="button"
-                    disabled={isResending || countdown > 0 || !isEmailValid || isSubmitting}
+                    disabled={isResending || activeCooldown > 0 || !isEmailValid || isSubmitting}
                     onClick={() => void handleResend()}
                   >
                     <RefreshCw size={14} className={isResending ? 'animate-spin' : undefined} />
                     <span>
                       {isResending
                         ? t('forgotPassword.sending')
-                        : countdown > 0
-                          ? t('forgotPassword.resendAfter', { seconds: countdown })
+                        : activeCooldown > 0
+                          ? t('forgotPassword.resendAfter', { seconds: activeCooldown })
                           : t('verifyAccount.resendBtn', { defaultValue: 'Gửi lại mã OTP' })}
                     </span>
                   </button>

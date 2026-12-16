@@ -27,6 +27,8 @@ const { toPublicUser } = require('../../utils/userDto')
 const logger = require('../../utils/logger')
 const {
   MAX_OTP_ATTEMPTS,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  OTP_TTL_MS,
   completeAuthenticatedLogin,
   createPasswordResetCode,
   createVerificationCode,
@@ -35,16 +37,44 @@ const {
   deliverPasswordResetCode,
   ensureOtpAttemptColumnsOnce,
   findExistingUser,
+  getPasswordResetCooldownSeconds,
   getTokenFromRequest,
   getUnverifiedChannels,
   getUserByEmail,
   getUserById,
+  getVerificationCooldownSeconds,
   hashPasswordResetCode,
   hashToken,
   hashVerificationCode,
+  hashesEqual,
   isVerificationRequired,
   issueTwoFactorLoginChallenge,
 } = require('../../services/auth/authSession.service')
+
+const forgotPasswordCooldownUntil = new Map()
+
+function getTrackedForgotCooldownSeconds(email) {
+  const now = Date.now()
+  if (forgotPasswordCooldownUntil.size > 5000) {
+    for (const [key, until] of forgotPasswordCooldownUntil.entries()) {
+      if (until <= now) forgotPasswordCooldownUntil.delete(key)
+    }
+  }
+  const until = forgotPasswordCooldownUntil.get(email) || 0
+  if (until <= now) {
+    forgotPasswordCooldownUntil.delete(email)
+    return 0
+  }
+  return Math.max(1, Math.ceil((until - now) / 1000))
+}
+
+function recordForgotCooldown(email) {
+  forgotPasswordCooldownUntil.set(email, Date.now() + OTP_RESEND_COOLDOWN_SECONDS * 1000)
+}
+
+function isDevMailFallbackExposed(mailResult) {
+  return Boolean(mailResult?.skipped && process.env.NODE_ENV !== 'production')
+}
 
 async function verifyRecaptchaToken(recaptchaToken, remoteIp) {
   // Tạm thời vô hiệu hóa reCAPTCHA mặc định; bật lại bằng RECAPTCHA_ENABLED=true + RECAPTCHA_SECRET_KEY
@@ -162,18 +192,22 @@ async function register(request, response, next) {
       email,
       fullName,
     })
+    const devEmailCode = isDevMailFallbackExposed(mailResult) ? verificationCode : null
 
     return response.status(201).json({
       message: mailResult.failed
         ? 'Đăng ký tài khoản thành công, nhưng chưa gửi được Email xác thực. Vui lòng thử gửi lại mã OTP!'
-        : mailResult.skipped
+        : devEmailCode
           ? 'Đăng ký thành công! Vui lòng nhập mã xác thực Email (đang hiển thị ở môi trường phát triển).'
           : 'Đăng ký thành công! Vui lòng kiểm tra Email để nhập mã OTP kích hoạt tài khoản.',
       requiresVerification: true,
       user: toPublicUser(createdUser),
       verification: {
         requiredChannels: ['email'],
-        emailCode: mailResult.skipped ? verificationCode : null,
+        emailCode: devEmailCode,
+        expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+        resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+        emailDeliveryFailed: Boolean(mailResult.failed),
       },
     })
   } catch (error) {
@@ -243,12 +277,15 @@ async function login(request, response, next) {
     }
 
     if (isVerificationRequired(user)) {
+      await ensureOtpAttemptColumnsOnce()
+      const cooldownSecondsRemaining = await getVerificationCooldownSeconds(user.id, 'email')
       return response.status(403).json({
         code: 'EMAIL_VERIFICATION_REQUIRED',
         email: user.email,
         message: 'Tài khoản chưa xác thực Email. Vui lòng nhập mã OTP để kích hoạt tài khoản!',
         verification: {
           requiredChannels: getUnverifiedChannels(user),
+          cooldownSecondsRemaining,
         },
       })
     }
@@ -266,6 +303,9 @@ async function login(request, response, next) {
 }
 
 async function verifyAccount(request, response, next) {
+  let connection = null
+  let transactionOpen = false
+
   try {
     const validation = validateVerificationPayload(request.body)
 
@@ -294,51 +334,71 @@ async function verifyAccount(request, response, next) {
     }
 
     await ensureOtpAttemptColumnsOnce()
-    const tokenHash = hashVerificationCode(email, channel, code)
-    const [rows] = await pool.execute(
+    const normalizedEmail = String(user.email || email).trim().toLowerCase()
+    const tokenHash = hashVerificationCode(normalizedEmail, channel, code)
+
+    connection = await pool.getConnection()
+    await connection.beginTransaction()
+    transactionOpen = true
+
+    const [rows] = await connection.execute(
       `SELECT id, token_hash, failed_attempts, expires_at, used_at
       FROM user_verification_tokens
       WHERE user_id = ? AND channel = ? AND used_at IS NULL
       ORDER BY id DESC
-      LIMIT 1`,
+      LIMIT 1 FOR UPDATE`,
       [user.id, channel],
     )
     const latestToken = rows[0] || null
 
     if (!latestToken || latestToken.used_at || new Date(latestToken.expires_at).getTime() <= Date.now()) {
+      await connection.rollback()
+      transactionOpen = false
       return response.status(400).json({
         message: 'Mã xác thực không hợp lệ hoặc đã hết hạn!',
       })
     }
 
     if (Number(latestToken.failed_attempts || 0) >= MAX_OTP_ATTEMPTS) {
-      await pool.execute('UPDATE user_verification_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?', [latestToken.id])
+      await connection.execute('UPDATE user_verification_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ?', [latestToken.id])
+      await connection.commit()
+      transactionOpen = false
       return response.status(429).json({
+        code: 'OTP_ATTEMPTS_EXHAUSTED',
+        remainingAttempts: 0,
         message: 'Bạn đã nhập sai mã xác thực quá nhiều lần. Vui lòng yêu cầu gửi lại mã mới!',
       })
     }
 
-    if (latestToken.token_hash !== tokenHash) {
+    if (!hashesEqual(latestToken.token_hash, tokenHash)) {
       const nextAttempts = Number(latestToken.failed_attempts || 0) + 1
       if (nextAttempts >= MAX_OTP_ATTEMPTS) {
-        await pool.execute(
+        await connection.execute(
           'UPDATE user_verification_tokens SET failed_attempts = ?, used_at = CURRENT_TIMESTAMP WHERE id = ?',
           [nextAttempts, latestToken.id],
         )
+        await connection.commit()
+        transactionOpen = false
         return response.status(429).json({
+          code: 'OTP_ATTEMPTS_EXHAUSTED',
+          remainingAttempts: 0,
           message: 'Bạn đã nhập sai mã xác thực quá 5 lần. Vui lòng yêu cầu gửi lại mã mới!',
         })
       }
-      await pool.execute(
+      await connection.execute(
         'UPDATE user_verification_tokens SET failed_attempts = ? WHERE id = ?',
         [nextAttempts, latestToken.id],
       )
+      await connection.commit()
+      transactionOpen = false
+      const remainingAttempts = MAX_OTP_ATTEMPTS - nextAttempts
       return response.status(400).json({
-        message: 'Mã xác thực không đúng!',
+        remainingAttempts,
+        message: `Mã xác thực không đúng! Bạn còn ${remainingAttempts} lần thử.`,
       })
     }
 
-    await pool.execute(
+    await connection.execute(
       `UPDATE users
       SET is_email_verified = 1,
         updated_at = CURRENT_TIMESTAMP
@@ -346,14 +406,19 @@ async function verifyAccount(request, response, next) {
       [user.id],
     )
 
-    await pool.execute(
+    await connection.execute(
       `UPDATE user_verification_tokens
       SET used_at = CURRENT_TIMESTAMP
-      WHERE id = ?`,
-      [latestToken.id],
+      WHERE user_id = ? AND channel = ? AND used_at IS NULL`,
+      [user.id, channel],
     )
 
-    const updatedUser = await getUserByEmail(email)
+    await connection.commit()
+    transactionOpen = false
+    connection.release()
+    connection = null
+
+    const updatedUser = await getUserByEmail(normalizedEmail)
 
     return response.json({
       message: 'Xác thực Email thành công! Bạn có thể đăng nhập ngay.',
@@ -363,7 +428,17 @@ async function verifyAccount(request, response, next) {
       },
     })
   } catch (error) {
+    if (connection && transactionOpen) {
+      try {
+        await connection.rollback()
+      } catch {
+        connection.destroy()
+        connection = null
+      }
+    }
     next(error)
+  } finally {
+    if (connection) connection.release()
   }
 }
 
@@ -394,27 +469,46 @@ async function resendVerification(request, response, next) {
     }
 
     await ensureOtpAttemptColumnsOnce()
-    const code = createVerificationCode()
-    await createVerificationToken({
-      channel,
-      code,
-      email,
-      userId: user.id,
-    })
+    const cooldownSeconds = await getVerificationCooldownSeconds(user.id, channel)
+    if (cooldownSeconds > 0) {
+      response.setHeader('Retry-After', String(cooldownSeconds))
+      return response.status(429).json({
+        code: 'OTP_RESEND_COOLDOWN',
+        retryAfterSeconds: cooldownSeconds,
+        message: `Vui lòng đợi ${cooldownSeconds} giây trước khi yêu cầu gửi lại mã mới!`,
+      })
+    }
 
+    const normalizedEmail = String(user.email || email).trim().toLowerCase()
+    const code = createVerificationCode()
     const mailResult = await deliverEmailVerificationCode({
       code,
-      email,
+      email: user.email,
       fullName: user.full_name,
     })
 
+    if (mailResult.failed) {
+      return response.status(503).json({
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Chưa gửi được Email chứa mã xác thực. Vui lòng thử lại sau ít phút!',
+      })
+    }
+
+    await createVerificationToken({
+      channel,
+      code,
+      email: normalizedEmail,
+      userId: user.id,
+    })
+
+    const devCode = isDevMailFallbackExposed(mailResult) ? code : null
     return response.json({
-      message: mailResult.failed
-        ? 'Chưa gửi được mã xác thực Email. Vui lòng thử lại sau ít phút!'
-        : mailResult.skipped
-          ? 'Đã tạo lại mã xác thực Email! Mã đang hiển thị ở môi trường phát triển!'
-          : 'Đã gửi lại mã xác thực Email! Vui lòng kiểm tra Email của bạn!',
-      verificationCode: mailResult.skipped ? code : null,
+      message: devCode
+        ? 'Đã tạo lại mã xác thực Email! Mã đang hiển thị ở môi trường phát triển!'
+        : 'Đã gửi lại mã xác thực Email! Vui lòng kiểm tra Email của bạn!',
+      verificationCode: devCode,
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
     })
   } catch (error) {
     next(error)
@@ -422,6 +516,9 @@ async function resendVerification(request, response, next) {
 }
 
 async function forgotPassword(request, response, next) {
+  let connection = null
+  let transactionOpen = false
+
   try {
     const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
     if (!recaptchaOk) {
@@ -442,22 +539,52 @@ async function forgotPassword(request, response, next) {
     await ensureOtpAttemptColumnsOnce()
     const { email } = validation.data
     const user = await getUserByEmail(email)
+    const dbCooldown = user && user.is_active ? await getPasswordResetCooldownSeconds(user.id) : 0
+    const trackedCooldown = getTrackedForgotCooldownSeconds(email)
+    const cooldownSeconds = Math.max(dbCooldown, trackedCooldown)
+    if (cooldownSeconds > 0) {
+      response.setHeader('Retry-After', String(cooldownSeconds))
+      return response.status(429).json({
+        code: 'OTP_RESEND_COOLDOWN',
+        retryAfterSeconds: cooldownSeconds,
+        message: `Vui lòng đợi ${cooldownSeconds} giây trước khi yêu cầu mã mới!`,
+      })
+    }
+
     let devResetCode = null
     let mailResult = { skipped: true, failed: false }
 
     if (user && user.is_active) {
+      const normalizedUserEmail = String(user.email || email).trim().toLowerCase()
       const code = createPasswordResetCode()
-      const tokenHash = hashPasswordResetCode(email, code)
-      const expiresAt = new Date(Date.now() + 1000 * 60 * 30)
+      const tokenHash = hashPasswordResetCode(normalizedUserEmail, code)
+      const expiresAt = new Date(Date.now() + OTP_TTL_MS)
 
-      await pool.execute(
+      mailResult = await deliverPasswordResetCode({
+        email: user.email,
+        fullName: user.full_name,
+        code,
+      })
+
+      if (mailResult.failed) {
+        return response.status(503).json({
+          code: 'EMAIL_DELIVERY_FAILED',
+          message: 'Chưa gửi được email đặt lại mật khẩu. Vui lòng thử lại sau ít phút!',
+        })
+      }
+
+      connection = await pool.getConnection()
+      await connection.beginTransaction()
+      transactionOpen = true
+
+      await connection.execute(
         `UPDATE password_reset_tokens
         SET used_at = CURRENT_TIMESTAMP
         WHERE user_id = ? AND used_at IS NULL`,
         [user.id],
       )
 
-      await pool.execute(
+      await connection.execute(
         `INSERT INTO password_reset_tokens (
           user_id,
           token_hash,
@@ -466,27 +593,38 @@ async function forgotPassword(request, response, next) {
         [user.id, tokenHash, expiresAt],
       )
 
-      mailResult = await deliverPasswordResetCode({
-        email: user.email,
-        fullName: user.full_name,
-        code,
-      })
+      await connection.commit()
+      transactionOpen = false
+      connection.release()
+      connection = null
 
-      if (mailResult.skipped) {
+      if (isDevMailFallbackExposed(mailResult)) {
         devResetCode = code
       }
     }
 
+    recordForgotCooldown(email)
+
     return response.json({
-      message: mailResult.failed
-        ? 'Chưa gửi được mã đặt lại mật khẩu. Vui lòng thử lại sau ít phút!'
-        : mailResult.skipped && devResetCode
-          ? 'Đã tạo mã đặt lại mật khẩu! Mã đang hiển thị ở môi trường phát triển!'
-          : 'Nếu Email tồn tại, hệ thống đã gửi mã đặt lại mật khẩu!',
+      message: devResetCode
+        ? 'Đã tạo mã đặt lại mật khẩu! Mã đang hiển thị ở môi trường phát triển!'
+        : 'Nếu Email tồn tại, hệ thống đã gửi mã đặt lại mật khẩu!',
       resetCode: devResetCode,
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
     })
   } catch (error) {
+    if (connection && transactionOpen) {
+      try {
+        await connection.rollback()
+      } catch {
+        connection.destroy()
+        connection = null
+      }
+    }
     next(error)
+  } finally {
+    if (connection) connection.release()
   }
 }
 
@@ -563,7 +701,7 @@ async function resetPassword(request, response, next) {
       })
     }
 
-    if (resetToken.token_hash !== tokenHash) {
+    if (!hashesEqual(resetToken.token_hash, tokenHash)) {
       const nextAttempts = Number(resetToken.failed_attempts || 0) + 1
       if (nextAttempts >= MAX_OTP_ATTEMPTS) {
         await connection.execute(
