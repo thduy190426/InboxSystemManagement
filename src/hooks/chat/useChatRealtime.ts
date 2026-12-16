@@ -49,6 +49,9 @@ export type UseChatRealtimeProps = {
   setTypingUsersByConversation?: React.Dispatch<React.SetStateAction<Record<string, TypingUser[]>>>
   onGroupJoinRequestsChanged?: (conversationId: string) => void
   onIncomingConversationMessage?: (conversationId: string, nextConversations: Conversation[]) => void
+  onProfileRealtimeEvent?: (eventType: string) => void
+  onContactsRealtimeEvent?: (payload?: { eventType?: string; actorUserId?: string }) => void
+  onAdminAlertsChanged?: (payload?: { source?: string }) => void
   onSocketStatusChange?: (status: 'connected' | 'reconnecting' | 'disconnected') => void
   isChatAtBottomRef?: React.MutableRefObject<boolean>
 }
@@ -82,6 +85,9 @@ export function useChatRealtime({
   setTypingUsersByConversation,
   onGroupJoinRequestsChanged,
   onIncomingConversationMessage,
+  onProfileRealtimeEvent,
+  onContactsRealtimeEvent,
+  onAdminAlertsChanged,
   onSocketStatusChange,
   isChatAtBottomRef,
 }: UseChatRealtimeProps) {
@@ -283,7 +289,7 @@ export function useChatRealtime({
         .catch(() => undefined)
     }
 
-    function handleContactsChanged() {
+    function handleContactsChanged(payload?: { eventType?: string; actorUserId?: string }) {
       realtimeSocket.emit('realtime:refresh-conversations')
       Promise.all([fetchFriends(), fetchIncomingRequests(), fetchConversations()])
         .then(([nextFriends, nextFriendRequests, nextConversations]) => {
@@ -292,6 +298,7 @@ export function useChatRealtime({
           setConversations(nextConversations)
         })
         .catch(() => undefined)
+      onContactsRealtimeEvent?.(payload)
     }
 
     function handlePresenceChanged(payload: { userId: string; presence: string }) {
@@ -350,13 +357,37 @@ export function useChatRealtime({
       })
     }
 
-    function handleNotificationsChanged() {
+    function handleNotificationsChanged(payload?: { eventType?: string; actorUserId?: string }) {
       fetchNotifications()
         .then((nextNotifications) => {
           setNotifications(nextNotifications)
           notifyAppNotifications(nextNotifications)
         })
         .catch(() => undefined)
+
+      if (payload?.eventType) {
+        const myPublicId = currentUserIdRef.current ? String(currentUserIdRef.current) : ''
+        const myNumId = currentUserNumericIdRef?.current ? String(currentUserNumericIdRef.current) : ''
+        const actorId = payload.actorUserId ? String(payload.actorUserId) : ''
+        const isSelfActor = Boolean(actorId && ((myPublicId && actorId === myPublicId) || (myNumId && actorId === myNumId)))
+        if (!isSelfActor) {
+          onProfileRealtimeEvent?.(payload.eventType)
+        }
+      }
+    }
+
+    function handleStoryViewed(payload?: { viewerId?: string | number }) {
+      const viewerId = payload?.viewerId !== undefined && payload?.viewerId !== null ? String(payload.viewerId) : ''
+      const myPublicId = currentUserIdRef.current ? String(currentUserIdRef.current) : ''
+      const myNumId = currentUserNumericIdRef?.current ? String(currentUserNumericIdRef.current) : ''
+      const isSelfViewer = Boolean(viewerId && ((myPublicId && viewerId === myPublicId) || (myNumId && viewerId === myNumId)))
+      if (!isSelfViewer) {
+        onProfileRealtimeEvent?.('story:viewed')
+      }
+    }
+
+    function handleAdminAlertsChanged(payload?: { source?: string }) {
+      onAdminAlertsChanged?.(payload)
     }
 
     function toCallSession(payload: Omit<CallSession, 'direction'>, direction: CallSession['direction']) {
@@ -492,6 +523,8 @@ export function useChatRealtime({
     realtimeSocket.on('contacts:changed', handleContactsChanged)
     realtimeSocket.on('presence:changed', handlePresenceChanged)
     realtimeSocket.on('notifications:changed', handleNotificationsChanged)
+    realtimeSocket.on('story:viewed', handleStoryViewed)
+    realtimeSocket.on('admin:alerts-changed', handleAdminAlertsChanged)
     realtimeSocket.on('call:incoming', handleIncomingCall)
     realtimeSocket.on('call:ringing', handleRingingCall)
     realtimeSocket.on('call:accepted', handleAcceptedCall)
@@ -629,6 +662,8 @@ export function useChatRealtime({
       realtimeSocket.off('contacts:changed', handleContactsChanged)
       realtimeSocket.off('presence:changed', handlePresenceChanged)
       realtimeSocket.off('notifications:changed', handleNotificationsChanged)
+      realtimeSocket.off('story:viewed', handleStoryViewed)
+      realtimeSocket.off('admin:alerts-changed', handleAdminAlertsChanged)
       realtimeSocket.off('call:incoming', handleIncomingCall)
       realtimeSocket.off('call:ringing', handleRingingCall)
       realtimeSocket.off('call:accepted', handleAcceptedCall)

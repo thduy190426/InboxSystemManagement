@@ -96,6 +96,7 @@ export function ChatApp(props: ChatAppProps) {
         currentUser={props.currentUser}
         isOpen={ctrl.isSidebarOpen}
         notificationCount={ctrl.notificationBadgeCount}
+        badgeCounts={ctrl.navBadgeCounts}
         onChangeView={ctrl.handleChangeView}
         onLogout={ctrl.handleLogout}
         onToggleOpen={() => ctrl.setIsSidebarOpen((current) => !current)}

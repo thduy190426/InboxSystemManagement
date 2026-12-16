@@ -706,6 +706,13 @@ html:not(.dark) .nav-rail .nav-button.nav-settings:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-ring,
+  .nav-button.is-ringing > svg,
+  .nav-count-badge.is-ringing,
+  .nav-sheet-badge.is-ringing {
+    animation: none !important;
+  }
+
   .app-shell,
   .nav-rail,
   .nav-rail-header,

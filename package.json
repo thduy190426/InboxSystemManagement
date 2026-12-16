@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test:i18n": "node --test tests/i18nParity.test.mjs",
-    "test:frontend": "node --test tests/appRoutes.test.ts tests/audioTrimmer.test.ts tests/detailPanelDrag.test.ts tests/floatingChatHeads.test.ts tests/messageGrouping.test.ts tests/musicApi.test.ts tests/notificationFormatters.test.ts tests/otpUtils.test.ts tests/pollAnalytics.test.ts tests/postShare.test.ts tests/seoMetadata.test.ts tests/systemMessageFormatters.test.ts tests/urlExtract.test.ts tests/userQr.test.ts",
+    "test:frontend": "node --test tests/appRoutes.test.ts tests/audioTrimmer.test.ts tests/detailPanelDrag.test.ts tests/floatingChatHeads.test.ts tests/messageGrouping.test.ts tests/musicApi.test.ts tests/navBadges.test.ts tests/notificationFormatters.test.ts tests/otpUtils.test.ts tests/pollAnalytics.test.ts tests/postShare.test.ts tests/seoMetadata.test.ts tests/systemMessageFormatters.test.ts tests/urlExtract.test.ts tests/userQr.test.ts",
     "test:frontend:all": "npm run test:i18n && npm run test:frontend && node --test tests/e2eeRatchetVault.test.ts tests/pushP0Browser.test.mjs tests/pushP0Worker.test.mjs tests/timelineMediaClientP0.test.ts tests/vaultCore.test.ts tests/vaultCoreStorage.test.ts tests/vaultLegacyMigration.test.ts tests/vaultOutboxDelivery.test.ts tests/vaultPersistenceSanitization.test.ts tests/vaultPersistenceStores.test.ts tests/vaultSessionBoundary.test.ts",
     "test:backend": "npm --prefix backend test",
     "test": "npm run test:i18n && npm run test:frontend && npm run test:backend"

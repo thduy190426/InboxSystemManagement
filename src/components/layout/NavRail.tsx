@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Bell,
@@ -22,6 +22,15 @@ import type { AppView } from '../../types'
 import type { SavedAccount } from '../../services/storage/authStorage'
 import { AccountSwitcherMenu } from '../auth/AccountSwitcherMenu'
 import { useTranslation } from 'react-i18next'
+import {
+  detectIncreasedNavKeys,
+  formatNavBadgeCount,
+  type NavBadgeCounts,
+  type NavBadgeKey,
+} from '../../utils/navBadges'
+
+const RING_DURATION_MS = 2500
+const INITIAL_HYDRATION_GRACE_MS = 900
 
 type NavItemDef = {
   value: AppView | 'more'
@@ -45,6 +54,7 @@ type NavRailProps = {
   currentUser: AuthUser | null
   isOpen: boolean
   notificationCount?: number
+  badgeCounts?: Partial<NavBadgeCounts>
   onChangeView: (view: AppView) => void
   onToggleOpen: () => void
   onLogout: () => void
@@ -58,6 +68,7 @@ export function NavRail({
   currentUser,
   isOpen,
   notificationCount = 0,
+  badgeCounts,
   onChangeView,
   onToggleOpen,
   onLogout,
@@ -66,21 +77,95 @@ export function NavRail({
 }: NavRailProps) {
   const { t } = useTranslation('nav')
   const { theme, toggleTheme } = useTheme()
-  const [isRinging, setIsRinging] = useState(false)
+  const [ringingItems, setRingingItems] = useState<Partial<Record<NavBadgeKey, boolean>>>({})
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false)
   const avatarButtonRef = useRef<HTMLButtonElement>(null)
-  const prevCountRef = useRef(notificationCount)
+  const isAdminOrOwner = currentUser?.role === 'admin' || currentUser?.role === 'owner'
+
+  const resolvedCounts = useMemo<Record<NavBadgeKey, number>>(
+    () => ({
+      chat: Math.max(0, Number(badgeCounts?.chat ?? 0)),
+      contacts: Math.max(0, Number(badgeCounts?.contacts ?? 0)),
+      profile: Math.max(0, Number(badgeCounts?.profile ?? 0)),
+      admin: isAdminOrOwner ? Math.max(0, Number(badgeCounts?.admin ?? 0)) : 0,
+      notifications: Math.max(0, Number(badgeCounts?.notifications ?? notificationCount ?? 0)),
+      settings: Math.max(0, Number(badgeCounts?.settings ?? 0)),
+      more:
+        (isAdminOrOwner ? Math.max(0, Number(badgeCounts?.admin ?? 0)) : 0) +
+        Math.max(0, Number(badgeCounts?.settings ?? 0)),
+    }),
+    [
+      badgeCounts?.admin,
+      badgeCounts?.chat,
+      badgeCounts?.contacts,
+      badgeCounts?.notifications,
+      badgeCounts?.profile,
+      badgeCounts?.settings,
+      isAdminOrOwner,
+      notificationCount,
+    ],
+  )
+
+  const prevCountsRef = useRef<Record<NavBadgeKey, number>>(resolvedCounts)
+  const ringTimersRef = useRef<Partial<Record<NavBadgeKey, number>>>({})
+  const isHydratedRef = useRef(false)
 
   useEffect(() => {
-    if (notificationCount > prevCountRef.current) {
-      prevCountRef.current = notificationCount
-      setIsRinging(true)
-      const timer = setTimeout(() => setIsRinging(false), 2500)
-      return () => clearTimeout(timer)
+    isHydratedRef.current = false
+    prevCountsRef.current = resolvedCounts
+    setRingingItems({})
+    const hydrationTimer = window.setTimeout(() => {
+      isHydratedRef.current = true
+    }, INITIAL_HYDRATION_GRACE_MS)
+    return () => {
+      window.clearTimeout(hydrationTimer)
     }
-    prevCountRef.current = notificationCount
-  }, [notificationCount])
+    // Reset hydration baseline whenever authenticated user switches
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id])
+
+  useEffect(() => {
+    const prevCounts = prevCountsRef.current
+    prevCountsRef.current = resolvedCounts
+    if (!isHydratedRef.current) return
+
+    const increasedKeys = detectIncreasedNavKeys(prevCounts, resolvedCounts)
+    if (!increasedKeys.length) return
+
+    setRingingItems((current) => {
+      const next = { ...current }
+      increasedKeys.forEach((key) => {
+        next[key] = true
+      })
+      return next
+    })
+
+    increasedKeys.forEach((key) => {
+      const existingTimer = ringTimersRef.current[key]
+      if (existingTimer) {
+        window.clearTimeout(existingTimer)
+      }
+      ringTimersRef.current[key] = window.setTimeout(() => {
+        setRingingItems((current) => {
+          if (!current[key]) return current
+          const next = { ...current }
+          delete next[key]
+          return next
+        })
+        delete ringTimersRef.current[key]
+      }, RING_DURATION_MS)
+    })
+  }, [resolvedCounts])
+
+  useEffect(() => {
+    const timers = ringTimersRef.current
+    return () => {
+      Object.values(timers).forEach((timerId) => {
+        if (timerId) window.clearTimeout(timerId)
+      })
+    }
+  }, [])
 
   useEffect(() => {
     if (!isMoreSheetOpen) return
@@ -245,15 +330,37 @@ export function NavRail({
 
       <nav className="nav-items" aria-label={t('mainNav')}>
         {navItemsConfig.map((item) => {
-          if (item.value === 'admin' && currentUser?.role !== 'admin' && currentUser?.role !== 'owner') {
+          if (item.value === 'admin' && !isAdminOrOwner) {
             return null
           }
 
           const Icon = item.icon
-          const badgeCount = item.value === 'notifications' ? notificationCount : 0
+          const itemKey = item.value as NavBadgeKey
+          const badgeCount = resolvedCounts[itemKey] || 0
+          const isItemRinging = Boolean(ringingItems[itemKey])
           const isActive = item.value === 'more'
             ? (activeView === 'admin' || activeView === 'settings' || isMoreSheetOpen)
             : activeView === item.value
+
+          const badgeAriaLabel = (() => {
+            if (badgeCount <= 0) return undefined
+            switch (itemKey) {
+              case 'chat':
+                return t('unreadMessages', { count: badgeCount, defaultValue: '{{count}} tin nhắn chưa đọc' })
+              case 'contacts':
+                return t('pendingContactUpdates', { count: badgeCount, defaultValue: '{{count}} cập nhật danh bạ mới' })
+              case 'profile':
+                return t('newProfileUpdates', { count: badgeCount, defaultValue: '{{count}} tương tác hồ sơ mới' })
+              case 'admin':
+                return t('pendingAdminAlerts', { count: badgeCount, defaultValue: '{{count}} cảnh báo cần xử lý' })
+              case 'settings':
+                return t('newSettingsUpdates', { count: badgeCount, defaultValue: '{{count}} cập nhật cài đặt mới' })
+              case 'more':
+                return t('pendingMoreItems', { count: badgeCount, defaultValue: '{{count}} mục cần chú ý' })
+              default:
+                return t('newNotifications', { count: badgeCount })
+            }
+          })()
 
           const itemClasses = [
             'nav-button',
@@ -261,9 +368,17 @@ export function NavRail({
             item.desktopOnly ? 'nav-item--desktop-only' : '',
             item.mobileOnly ? 'nav-item--mobile-only' : '',
             isActive ? 'is-active' : '',
+            isItemRinging ? 'is-ringing' : '',
           ].filter(Boolean).join(' ')
 
           const handleClick = () => {
+            if (isItemRinging) {
+              setRingingItems((current) => {
+                const next = { ...current }
+                delete next[itemKey]
+                return next
+              })
+            }
             if (item.value === 'more') {
               setIsMoreSheetOpen((prev) => !prev)
               return
@@ -277,8 +392,8 @@ export function NavRail({
               className={itemClasses}
               key={item.value}
               onClick={handleClick}
-              title={t(item.value)}
-              aria-label={t(item.value)}
+              title={badgeAriaLabel ? `${t(item.value)} • ${badgeAriaLabel}` : t(item.value)}
+              aria-label={badgeAriaLabel ? `${t(item.value)} (${badgeAriaLabel})` : t(item.value)}
               aria-current={isActive ? 'page' : undefined}
               type="button"
               aria-expanded={item.value === 'more' ? isMoreSheetOpen : undefined}
@@ -286,12 +401,15 @@ export function NavRail({
               <Icon
                 size={20}
                 strokeWidth={isActive ? 2.25 : 1.95}
-                className={item.value === 'notifications' && isRinging ? 'animate-ring' : undefined}
+                className={isItemRinging ? 'animate-ring' : undefined}
               />
               <span>{t(item.value)}</span>
               {badgeCount > 0 ? (
-                <strong className="nav-count-badge" aria-label={t('newNotifications', { count: badgeCount })}>
-                  {badgeCount > 99 ? '99+' : badgeCount}
+                <strong
+                  className={isItemRinging ? 'nav-count-badge is-ringing' : 'nav-count-badge'}
+                  aria-label={badgeAriaLabel}
+                >
+                  {formatNavBadgeCount(badgeCount)}
                 </strong>
               ) : null}
             </button>
@@ -427,14 +545,21 @@ export function NavRail({
                 >
                   <div className="nav-sheet-menu-item-left">
                     <span className="nav-sheet-menu-icon is-admin">
-                      <Shield size={20} />
+                      <Shield size={20} className={ringingItems.admin ? 'animate-ring' : undefined} />
                     </span>
                     <div className="nav-sheet-menu-text">
                       <span className="nav-sheet-menu-title">{t('admin')}</span>
                       <span className="nav-sheet-menu-desc">{t('adminDesc', { defaultValue: 'Quản trị hệ thống & phân quyền' })}</span>
                     </div>
                   </div>
-                  <ChevronRight size={18} className="nav-sheet-chevron" />
+                  <div className="nav-sheet-menu-item-right">
+                    {resolvedCounts.admin > 0 ? (
+                      <strong className={ringingItems.admin ? 'nav-sheet-badge is-ringing' : 'nav-sheet-badge'}>
+                        {formatNavBadgeCount(resolvedCounts.admin)}
+                      </strong>
+                    ) : null}
+                    <ChevronRight size={18} className="nav-sheet-chevron" />
+                  </div>
                 </button>
               )}
 
@@ -448,14 +573,21 @@ export function NavRail({
               >
                 <div className="nav-sheet-menu-item-left">
                   <span className="nav-sheet-menu-icon is-settings">
-                    <Settings size={20} />
+                    <Settings size={20} className={ringingItems.settings ? 'animate-ring' : undefined} />
                   </span>
                   <div className="nav-sheet-menu-text">
                     <span className="nav-sheet-menu-title">{t('settings')}</span>
                     <span className="nav-sheet-menu-desc">{t('settingsDesc', { defaultValue: 'Bảo mật tài khoản & cài đặt' })}</span>
                   </div>
                 </div>
-                <ChevronRight size={18} className="nav-sheet-chevron" />
+                <div className="nav-sheet-menu-item-right">
+                  {resolvedCounts.settings > 0 ? (
+                    <strong className={ringingItems.settings ? 'nav-sheet-badge is-ringing' : 'nav-sheet-badge'}>
+                      {formatNavBadgeCount(resolvedCounts.settings)}
+                    </strong>
+                  ) : null}
+                  <ChevronRight size={18} className="nav-sheet-chevron" />
+                </div>
               </button>
 
               <div className="nav-sheet-divider" />

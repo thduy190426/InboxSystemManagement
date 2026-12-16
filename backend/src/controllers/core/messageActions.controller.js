@@ -1,6 +1,6 @@
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
-const { emitToUsers } = require('../../realtime/socket')
+const { emitToAdmins, emitToUsers } = require('../../realtime/socket')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 const {
@@ -950,6 +950,9 @@ async function reportMessage(request, response, next) {
     )
 
     await connection.commit()
+    if (typeof emitToAdmins === 'function') {
+      emitToAdmins('admin:alerts-changed', { source: 'message_report' })
+    }
 
     response.status(201).json({
       message: 'Đã gửi báo cáo đến Admin!',

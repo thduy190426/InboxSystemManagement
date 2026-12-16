@@ -1,5 +1,6 @@
 const { randomBytes } = require('crypto')
 const { pool } = require('../../config/db')
+const { emitToAdmins } = require('../../realtime/socket')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 
 const ALLOWED_CATEGORIES = new Set([
@@ -68,6 +69,10 @@ async function createSupportTicket(request, response, next) {
       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [ticketCode, userId, name, email, category, subject, message],
     )
+
+    if (typeof emitToAdmins === 'function') {
+      emitToAdmins('admin:alerts-changed', { source: 'support_ticket', ticketCode })
+    }
 
     return response.status(201).json({
       ticketCode,

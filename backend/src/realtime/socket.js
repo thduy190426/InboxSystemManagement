@@ -15,15 +15,18 @@ const {
   disconnectUserSessions,
   disconnectUserSockets,
   emitBroadcast,
+  emitToAdmins,
   emitToConversation,
   emitToConversationExceptUser,
   emitToUsers,
   evictUsersFromConversation,
+  getAdminAlertsRoom,
   getConversationRoom,
   getIO,
   getUserRoom,
   joinUsersToConversation,
   setIO,
+  syncAdminRoomMembership,
 } = require('./socketEmitters')
 
 function initRealtime(server, corsOrigin) {
@@ -35,26 +38,40 @@ function initRealtime(server, corsOrigin) {
   })
   setIO(io)
 
+  io.engine.on('connection_error', (err) => {
+    logger.warn('[BE][SOCKET][ENGINE_ERROR]', {
+      code: err?.code,
+      message: err?.message,
+    })
+  })
+
   io.use(authenticateSocket)
 
   io.on('connection', async (socket) => {
+    const debugEnabled = typeof logger.isDebugEnabled === 'function' && logger.isDebugEnabled()
     logger.info('[BE][SOCKET][CONNECTED]', {
       socketId: socket.id,
       user: getSocketUserContext(socket),
-      ip: socket.handshake.address,
-      userAgent: socket.handshake.headers['user-agent'],
+      ...(debugEnabled
+        ? {
+            ip: socket.handshake.address,
+            userAgent: socket.handshake.headers['user-agent'],
+          }
+        : {}),
     })
 
     try {
       socket.join(getUserRoom(socket.user.id))
+      if (socket.user?.role === 'admin' || socket.user?.role === 'owner') {
+        socket.join(getAdminAlertsRoom())
+      }
       await joinConversationRooms(socket)
     } catch (error) {
       logger.error('[BE][SOCKET][ERROR]', {
         socketId: socket.id,
         event: 'connection:join-rooms',
         user: getSocketUserContext(socket),
-        message: error.message,
-        stack: error.stack,
+        error: typeof logger.sanitizeError === 'function' ? logger.sanitizeError(error) : { message: error?.message },
       })
     }
 
@@ -117,6 +134,7 @@ module.exports = {
   disconnectUserSessions,
   disconnectUserSockets,
   emitBroadcast,
+  emitToAdmins,
   emitToConversation,
   emitToConversationExceptUser,
   emitToUsers,
@@ -124,4 +142,5 @@ module.exports = {
   getIO,
   initRealtime,
   joinUsersToConversation,
+  syncAdminRoomMembership,
 }

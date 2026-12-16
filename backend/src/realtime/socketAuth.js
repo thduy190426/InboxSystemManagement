@@ -18,7 +18,10 @@ function getSocketUserContext(socket) {
 function logSocketEvent(socket, eventName, payload, ack) {
   const startedAt = process.hrtime.bigint()
   const isProduction = process.env.NODE_ENV === 'production'
-  const isDebug = process.env.DEBUG === 'true' || process.env.LOG_LEVEL === 'debug'
+  const isDebug =
+    typeof logger.isDebugEnabled === 'function'
+      ? logger.isDebugEnabled()
+      : process.env.DEBUG === 'true' || process.env.LOG_LEVEL === 'debug'
 
   logger.debug('[BE][SOCKET][START]', {
     socketId: socket.id,
@@ -66,6 +69,7 @@ async function authenticateSocket(socket, next) {
         users.full_name,
         users.display_name,
         users.avatar_url,
+        users.role,
         user_sessions.id AS session_id
       FROM user_sessions
       INNER JOIN users ON users.id = user_sessions.user_id

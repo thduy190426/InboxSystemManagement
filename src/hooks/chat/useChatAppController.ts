@@ -41,6 +41,14 @@ import type { ConversationFilter } from '../../components/panels/InboxPanel'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { useTutorialStore } from '../../features/tutorial'
+import { fetchAdminStats } from '../../services/api/adminApi'
+import {
+  countPendingFriendRequests,
+  countUnreadChatMessages,
+  countUnreadNotifications,
+  isProfileRealtimeEventType,
+  type NavBadgeCounts,
+} from '../../utils/navBadges'
 
 type ChatAppProps = {
   currentUser: AuthUser | null
@@ -634,6 +642,89 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     [],
   )
 
+  const isAdminOrOwner = currentUser?.role === 'admin' || currentUser?.role === 'owner'
+  const [unseenProfileCount, setUnseenProfileCount] = useState(0)
+  const [unseenContactsCount, setUnseenContactsCount] = useState(0)
+  const [unseenSettingsCount, setUnseenSettingsCount] = useState(0)
+  const [adminAlertBadgeCount, setAdminAlertBadgeCount] = useState(0)
+
+  const refreshAdminBadgeCount = useCallback(async () => {
+    const role = currentUser?.role
+    if (role !== 'admin' && role !== 'owner') {
+      setAdminAlertBadgeCount(0)
+      return
+    }
+    try {
+      const adminStats = await fetchAdminStats('7days')
+      const nextTotal = (Number(adminStats.alertCount) || 0) + (Number(adminStats.openSupportTickets) || 0)
+      setAdminAlertBadgeCount(nextTotal)
+    } catch {
+      // Non-fatal: nav badge keeps previous count on transient failure
+    }
+  }, [currentUser?.role])
+
+  useEffect(() => {
+    setUnseenProfileCount(0)
+    setUnseenContactsCount(0)
+    setUnseenSettingsCount(0)
+    if (!isAdminOrOwner) {
+      setAdminAlertBadgeCount(0)
+      return
+    }
+    void refreshAdminBadgeCount()
+  }, [currentUser?.id, isAdminOrOwner, refreshAdminBadgeCount])
+
+  useEffect(() => {
+    const handleAdminAlertsWindow = (event: Event) => {
+      const detail = (event as CustomEvent<{ count?: number }>).detail
+      if (typeof detail?.count === 'number') {
+        setAdminAlertBadgeCount(Math.max(0, detail.count))
+        return
+      }
+      void refreshAdminBadgeCount()
+    }
+    const handleSettingsRealtime = () => {
+      if (activeViewRef.current !== 'settings') {
+        setUnseenSettingsCount((prev) => prev + 1)
+      }
+    }
+    window.addEventListener('admin:alerts-changed', handleAdminAlertsWindow)
+    window.addEventListener('system:settings-updated', handleSettingsRealtime)
+    window.addEventListener('auth:role-updated', handleSettingsRealtime)
+    return () => {
+      window.removeEventListener('admin:alerts-changed', handleAdminAlertsWindow)
+      window.removeEventListener('system:settings-updated', handleSettingsRealtime)
+      window.removeEventListener('auth:role-updated', handleSettingsRealtime)
+    }
+  }, [refreshAdminBadgeCount])
+
+  const handleProfileRealtimeEvent = useCallback((eventType: string) => {
+    if (activeViewRef.current === 'profile') return
+    if (isProfileRealtimeEventType(eventType)) {
+      setUnseenProfileCount((prev) => prev + 1)
+    }
+  }, [])
+
+  const handleContactsRealtimeEvent = useCallback(
+    (payload?: { eventType?: string; actorUserId?: string }) => {
+      if (activeViewRef.current === 'contacts') return
+      if (payload?.eventType === 'contact:accepted') {
+        const myPublicId = currentUserIdRef.current ? String(currentUserIdRef.current) : ''
+        const myNumId = currentUserNumericIdRef?.current ? String(currentUserNumericIdRef.current) : ''
+        const actorId = payload.actorUserId ? String(payload.actorUserId) : ''
+        const isSelfActor = Boolean(actorId && ((myPublicId && actorId === myPublicId) || (myNumId && actorId === myNumId)))
+        if (!isSelfActor) {
+          setUnseenContactsCount((prev) => prev + 1)
+        }
+      }
+    },
+    [],
+  )
+
+  const handleAdminAlertsChangedRealtime = useCallback(() => {
+    void refreshAdminBadgeCount()
+  }, [refreshAdminBadgeCount])
+
   useChatRealtime({
     activeIdRef,
     activeCallRef,
@@ -663,6 +754,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     setTypingUsersByConversation,
     onGroupJoinRequestsChanged: handleGroupJoinRequestsChanged,
     onIncomingConversationMessage: handleIncomingConversationMessageStable,
+    onProfileRealtimeEvent: handleProfileRealtimeEvent,
+    onContactsRealtimeEvent: handleContactsRealtimeEvent,
+    onAdminAlertsChanged: handleAdminAlertsChangedRealtime,
     onSocketStatusChange: setSocketStatus,
     isChatAtBottomRef,
   })
@@ -684,6 +778,15 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   )
 
 
+
+  useEffect(() => {
+    if (activeView === 'profile') setUnseenProfileCount(0)
+    if (activeView === 'contacts') setUnseenContactsCount(0)
+    if (activeView === 'settings') setUnseenSettingsCount(0)
+    if (activeView === 'admin' && isAdminOrOwner) {
+      void refreshAdminBadgeCount()
+    }
+  }, [activeView, isAdminOrOwner, refreshAdminBadgeCount])
 
   useEffect(() => {
     if (activeView !== 'chat') {
@@ -1266,8 +1369,29 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   }, [archivedConversations, conversationFilter, conversations, deferredQuery])
 
   const notificationBadgeCount = useMemo(
-    () => notifications.filter((notification) => !notification.readAt).length,
+    () => countUnreadNotifications(notifications),
     [notifications],
+  )
+
+  const navBadgeCounts = useMemo<NavBadgeCounts>(
+    () => ({
+      chat: countUnreadChatMessages(conversations),
+      contacts: countPendingFriendRequests(friendRequests) + unseenContactsCount,
+      profile: unseenProfileCount,
+      admin: isAdminOrOwner ? adminAlertBadgeCount : 0,
+      notifications: notificationBadgeCount,
+      settings: unseenSettingsCount,
+    }),
+    [
+      adminAlertBadgeCount,
+      conversations,
+      friendRequests,
+      isAdminOrOwner,
+      notificationBadgeCount,
+      unseenContactsCount,
+      unseenProfileCount,
+      unseenSettingsCount,
+    ],
   )
 
   async function handleAcceptedFriend(conversationId: string) {
@@ -1716,7 +1840,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     readSyncKey, pageErrorMessage, typingByConversation, typingUsersByConversation, socketStatus, isChatAtBottomRef, restrictedContacts, unreadAnchorMessageId, activeCall, activeConversationCall, setActiveCall, shouldAutoScrollToLatest, setShouldAutoScrollToLatest, handleJoinActiveCall,
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
     activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
-    isLoading, notificationBadgeCount,
+    isLoading, notificationBadgeCount, navBadgeCounts,
     handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenProfile, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,

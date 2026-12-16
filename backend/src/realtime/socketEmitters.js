@@ -9,6 +9,10 @@ function getConversationRoom(conversationId) {
   return `conversation:${conversationId}`
 }
 
+function getAdminAlertsRoom() {
+  return 'admin:alerts'
+}
+
 let io = null
 
 function setIO(instance) {
@@ -53,6 +57,25 @@ function emitBroadcast(eventName, payload = {}) {
   }
 
   io.emit(eventName, payload)
+}
+
+function emitToAdmins(eventName, payload = {}) {
+  if (!io) {
+    return
+  }
+
+  io.to(getAdminAlertsRoom()).emit(eventName, payload)
+}
+
+function syncAdminRoomMembership(userId, role) {
+  if (!io || !userId) return
+  const room = getAdminAlertsRoom()
+  const isAdminRole = role === 'admin' || role === 'owner'
+  if (isAdminRole) {
+    io.in(getUserRoom(userId)).socketsJoin(room)
+  } else {
+    io.in(getUserRoom(userId)).socketsLeave(room)
+  }
 }
 
 async function disconnectUserSockets(userIds = [], payload = {}) {
@@ -134,13 +157,16 @@ module.exports = {
   disconnectUserSessions,
   disconnectUserSockets,
   emitBroadcast,
+  emitToAdmins,
   emitToConversation,
   emitToConversationExceptUser,
   emitToUsers,
   evictUsersFromConversation,
+  getAdminAlertsRoom,
   getConversationRoom,
   getIO,
   getUserRoom,
   joinUsersToConversation,
   setIO,
+  syncAdminRoomMembership,
 }

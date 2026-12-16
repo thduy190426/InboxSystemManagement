@@ -3,6 +3,7 @@ const { pool } = require('../../config/db')
 const { deleteStoredMedia } = require('../../config/upload')
 const {
   disconnectUserSockets,
+  emitToAdmins,
   emitToUsers,
   evictUsersFromConversation,
   joinUsersToConversation,
@@ -489,6 +490,9 @@ async function reportUser(request, response, next) {
           reason: rawReason,
         },
       )
+      if (typeof emitToAdmins === 'function') {
+        emitToAdmins('admin:alerts-changed', { source: 'user_report' })
+      }
     } catch {
       // Non-blocking admin alert
     }
