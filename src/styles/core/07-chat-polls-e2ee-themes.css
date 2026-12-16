@@ -149,21 +149,14 @@ html.dark, [data-theme='dark'] {
   border-radius: 6px;
 }
 
-@media (max-width: 768px) {
-  .admin-dashboard-cards {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-chart-grid {
-    grid-template-columns: 1fr;
-  }
-
+@media (max-width: 900px) {
   .admin-table,
   .admin-table tbody,
   .admin-table tr,
   .admin-table td {
     display: block;
     width: 100%;
+    box-sizing: border-box;
   }
 
   .admin-table thead {
@@ -175,17 +168,19 @@ html.dark, [data-theme='dark'] {
     border: 1px solid var(--line);
     border-radius: 12px;
     margin-bottom: 16px;
-    padding: 16px;
+    padding: 14px;
     box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
   }
 
   .admin-table td {
     border: none;
-    padding: 8px 0;
+    padding: 7px 0;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    overflow-wrap: anywhere;
   }
 
   .admin-table td::before {
@@ -208,6 +203,7 @@ html.dark, [data-theme='dark'] {
 
   .admin-table td .user-cell {
     width: auto;
+    max-width: 100%;
     justify-content: flex-end;
     text-align: right;
   }
@@ -218,21 +214,59 @@ html.dark, [data-theme='dark'] {
     margin-top: 0;
     gap: 8px;
   }
+}
+
+@media (max-width: 768px) {
+  .admin-dashboard-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-chart-grid {
+    grid-template-columns: 1fr;
+  }
 
   .admin-user-toolbar {
     align-items: stretch;
+    padding: 12px 16px;
+    gap: 12px;
+  }
+
+  .section-header {
+    padding: 16px;
+  }
+
+  .message-report-row {
+    padding: 14px 16px;
+  }
+
+  .admin-pagination {
+    padding: 14px 16px;
   }
 
   .admin-user-filters,
   .admin-bulk-actions {
     width: 100%;
+    gap: 8px;
   }
 
-  .admin-user-filters label,
-  .admin-user-filters select,
+  .admin-user-filters label {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .admin-user-filters select {
+    flex: 0 1 200px;
+    width: 58%;
+    max-width: 100%;
+    height: 38px;
+    min-height: 38px;
+    max-height: 38px;
+  }
+
   .admin-user-filters button,
   .admin-bulk-actions button {
-    flex: 1 1 160px;
+    flex: 1 1 130px;
   }
 
   .admin-select-cell {

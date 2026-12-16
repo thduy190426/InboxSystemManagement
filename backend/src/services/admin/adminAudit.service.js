@@ -97,7 +97,7 @@ async function ensureAdminAuditLogsTable() {
     )
     auditLogsTableEnsured = true
   } catch (err) {
-    console.error('ensureAdminAuditLogsTable error:', err)
+    logger.error('ensureAdminAuditLogsTable error:', err)
   }
 }
 
@@ -122,7 +122,7 @@ async function logAdminAction(connection, adminUser, action, targetType, targetI
   const adminId = adminUser?.public_id || String(adminUser?.id || 'admin')
   // Actor/target IDs provide attribution without copying names, email, notes or IPs.
   const metadata = {}
-  for (const key of ['role', 'status', 'actionTaken', 'sessionId', 'revokedCount', 'scope', 'changedFields']) {
+  for (const key of ['role', 'status', 'actionTaken', 'sessionId', 'revokedCount', 'scope', 'changedFields', 'ticketCode', 'ticketStatus', 'twoFactorReset', 'emailVerified']) {
     if (details[key] !== undefined) metadata[key] = details[key]
   }
   await connection.execute(

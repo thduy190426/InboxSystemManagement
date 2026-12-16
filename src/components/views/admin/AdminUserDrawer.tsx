@@ -23,14 +23,17 @@ import {
   LogOut,
   MailCheck,
   MailWarning,
+  ShieldOff,
   History,
 } from 'lucide-react'
 import {
   type AdminUser,
   type AdminUserDetail,
   fetchAdminUserDetails,
+  resetAdminUserTwoFactor,
   revokeAdminUserSession,
   revokeAllAdminUserSessions,
+  verifyAdminUserEmail,
 } from '../../../services/api/adminApi'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import {
@@ -77,6 +80,8 @@ export function AdminUserDrawer({
   const [isLoading, setIsLoading] = useState(false)
   const [activeTab, setActiveTab] = useState<'overview' | 'security' | 'sessions'>('overview')
   const [busySessionId, setBusySessionId] = useState<number | 'all' | null>(null)
+  const [busySecurityAction, setBusySecurityAction] = useState<'verify-email' | 'reset-2fa' | null>(null)
+  const [confirmReset2FA, setConfirmReset2FA] = useState(false)
 
   const targetUserId = user?.id
 
@@ -108,6 +113,7 @@ export function AdminUserDrawer({
 
   useEffect(() => {
     setActiveTab('overview')
+    setConfirmReset2FA(false)
   }, [targetUserId])
 
   useEffect(() => {
@@ -174,6 +180,35 @@ export function AdminUserDrawer({
       pushToast?.(getErrorMessage(error, t('actionErr')), 'error')
     } finally {
       setBusySessionId(null)
+    }
+  }
+
+  const handleVerifyUserEmail = async () => {
+    setBusySecurityAction('verify-email')
+    try {
+      const res = await verifyAdminUserEmail(currentUser.id)
+      pushToast?.(res.message || t('emailVerifiedSuccess', { defaultValue: 'Đã xác minh email cho tài khoản thành công!' }), 'info')
+      await loadUserDetails()
+      onSessionsRevoked?.()
+    } catch (error) {
+      pushToast?.(getErrorMessage(error, t('actionErr')), 'error')
+    } finally {
+      setBusySecurityAction(null)
+    }
+  }
+
+  const handleResetTwoFactor = async () => {
+    setBusySecurityAction('reset-2fa')
+    try {
+      const res = await resetAdminUserTwoFactor(currentUser.id)
+      setConfirmReset2FA(false)
+      pushToast?.(res.message || t('twoFactorResetSuccess', { defaultValue: 'Đã gỡ xác thực 2 bước (2FA)!' }), 'info')
+      await loadUserDetails()
+      onSessionsRevoked?.()
+    } catch (error) {
+      pushToast?.(getErrorMessage(error, t('actionErr')), 'error')
+    } finally {
+      setBusySecurityAction(null)
     }
   }
 
@@ -399,6 +434,23 @@ export function AdminUserDrawer({
                           : t('emailUnverifiedBadge', { defaultValue: 'Chưa xác thực' })}
                       </span>
                     </div>
+                    {!details?.isEmailVerified && canEditTarget ? (
+                      <div className="security-card-action">
+                        <button
+                          type="button"
+                          className="btn-security-recovery verify"
+                          disabled={busySecurityAction !== null}
+                          onClick={() => void handleVerifyUserEmail()}
+                        >
+                          {busySecurityAction === 'verify-email' ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <MailCheck size={14} />
+                          )}
+                          <span>{t('verifyEmailNowBtn', { defaultValue: 'Xác minh Email' })}</span>
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="admin-drawer-security-card">
@@ -415,6 +467,45 @@ export function AdminUserDrawer({
                         {twoFactor ? t('twoFactorActive') : t('twoFactorInactive')}
                       </span>
                     </div>
+                    {twoFactor && canMutateTarget ? (
+                      <div className="security-card-action">
+                        {confirmReset2FA ? (
+                          <div className="security-inline-confirm">
+                            <button
+                              type="button"
+                              className="btn-security-recovery danger"
+                              disabled={busySecurityAction !== null}
+                              onClick={() => void handleResetTwoFactor()}
+                            >
+                              {busySecurityAction === 'reset-2fa' ? (
+                                <Loader2 size={14} className="animate-spin" />
+                              ) : (
+                                <ShieldOff size={14} />
+                              )}
+                              <span>{t('confirmReset2FABtn', { defaultValue: 'Xác nhận gỡ' })}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-security-recovery cancel"
+                              disabled={busySecurityAction !== null}
+                              onClick={() => setConfirmReset2FA(false)}
+                            >
+                              {t('cancelBtn')}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-security-recovery danger-outline"
+                            disabled={busySecurityAction !== null}
+                            onClick={() => setConfirmReset2FA(true)}
+                          >
+                            <ShieldOff size={14} />
+                            <span>{t('reset2FABtn', { defaultValue: 'Gỡ 2FA khẩn cấp' })}</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="admin-drawer-security-card">

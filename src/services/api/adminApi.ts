@@ -11,6 +11,7 @@ export type AdminStats = {
   onlineUsers: number
   pendingMessageReports?: number
   pendingUserReports?: number
+  openSupportTickets?: number
   alertCount: number
   userGrowth: AdminChartPoint[]
   messageVolume: AdminChartPoint[]
@@ -533,5 +534,93 @@ export function updateAdminModerationSettings(payload: Partial<AdminPlatformMode
       body: JSON.stringify(payload),
     },
     i18n.t('api.error', { defaultValue: 'Không thể cập nhật cấu hình kiểm duyệt!' }),
+  )
+}
+
+export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved'
+export type SupportTicketCategory =
+  | '2fa_recovery'
+  | 'e2ee_verify'
+  | 'account_appeal'
+  | 'bug_report'
+  | 'other'
+
+export type AdminSupportTicket = {
+  id: number
+  ticketCode: string
+  userId: number | null
+  name: string
+  email: string
+  category: SupportTicketCategory
+  subject: string
+  message: string
+  status: SupportTicketStatus
+  createdAt: string
+  matchedUser: {
+    publicId: string
+    role: AdminUserRole
+    isActive: boolean
+    twoFactorEnabled: boolean
+    isEmailVerified: boolean
+  } | null
+}
+
+export type FetchAdminSupportTicketsResponse = {
+  tickets: AdminSupportTicket[]
+  statusCounts: Record<SupportTicketStatus, number>
+  pagination: AdminUsersPagination
+}
+
+export function fetchAdminSupportTickets(
+  params: {
+    page?: number
+    limit?: number
+    status?: SupportTicketStatus | 'all'
+    category?: SupportTicketCategory | 'all'
+    search?: string
+  } = {},
+) {
+  const query = new URLSearchParams()
+  if (params.page) query.set('page', String(params.page))
+  if (params.limit) query.set('limit', String(params.limit))
+  if (params.status && params.status !== 'all') query.set('status', params.status)
+  if (params.category && params.category !== 'all') query.set('category', params.category)
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+
+  return requestJson<FetchAdminSupportTicketsResponse>(
+    `/admin/support-tickets${suffix}`,
+    {},
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ!' }),
+  )
+}
+
+export function updateAdminSupportTicketStatus(
+  ticketCode: string,
+  status: SupportTicketStatus,
+) {
+  return requestJson<{ message: string; ticket: AdminSupportTicket }>(
+    `/admin/support-tickets/${encodeURIComponent(ticketCode)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    },
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật trạng thái phiếu hỗ trợ!' }),
+  )
+}
+
+export function verifyAdminUserEmail(userId: string) {
+  return requestJson<{ message: string; isEmailVerified: boolean; alreadyVerified?: boolean }>(
+    `/admin/users/${encodeURIComponent(userId)}/verify-email`,
+    { method: 'PATCH' },
+    i18n.t('api.error', { defaultValue: 'Không thể xác minh email người dùng!' }),
+  )
+}
+
+export function resetAdminUserTwoFactor(userId: string) {
+  return requestJson<{ message: string; twoFactorEnabled: boolean; alreadyDisabled?: boolean }>(
+    `/admin/users/${encodeURIComponent(userId)}/reset-2fa`,
+    { method: 'POST' },
+    i18n.t('api.error', { defaultValue: 'Không thể gỡ 2FA cho người dùng!' }),
   )
 }

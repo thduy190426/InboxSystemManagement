@@ -236,6 +236,51 @@ export function getAuditDetailEntries(
     return entries
   }
 
+  if ('ticketCode' in parsed || 'ticketStatus' in parsed) {
+    const entries: AuditDetailEntry[] = []
+    if (parsed.ticketCode) {
+      entries.push({
+        key: 'ticketCode',
+        label: t('supportColTicket', { defaultValue: 'Mã phiếu' }),
+        value: String(parsed.ticketCode),
+        tone: 'primary',
+      })
+    }
+    if (parsed.ticketStatus) {
+      const statusMap: Record<string, { label: string; tone: AuditDetailChipTone }> = {
+        open: { label: t('supportStatusOpen', { defaultValue: 'Mới tiếp nhận' }), tone: 'warning' },
+        in_progress: { label: t('supportStatusInProgress', { defaultValue: 'Đang xử lý' }), tone: 'primary' },
+        resolved: { label: t('supportStatusResolved', { defaultValue: 'Đã giải quyết' }), tone: 'success' },
+      }
+      const mapped = statusMap[String(parsed.ticketStatus)]
+      entries.push({
+        key: 'ticketStatus',
+        label: t('supportColStatus', { defaultValue: 'Trạng thái' }),
+        value: mapped ? mapped.label : String(parsed.ticketStatus),
+        tone: mapped ? mapped.tone : 'neutral',
+      })
+    }
+    return entries
+  }
+
+  if ('twoFactorReset' in parsed) {
+    return [{
+      key: 'twoFactorReset',
+      label: '2FA',
+      value: t('twoFactorResetChip', { defaultValue: 'Đã gỡ khẩn cấp' }),
+      tone: 'danger',
+    }]
+  }
+
+  if ('emailVerified' in parsed) {
+    return [{
+      key: 'emailVerified',
+      label: 'Email',
+      value: t('emailVerifiedBadge', { defaultValue: 'Đã xác thực' }),
+      tone: 'success',
+    }]
+  }
+
   return Object.entries(parsed).map(([key, val]) => ({
     key,
     label: key,

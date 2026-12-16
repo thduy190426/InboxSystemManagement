@@ -9,10 +9,12 @@ const {
   getAdminUserDetails,
   getAdminUsers,
   lockAdminUser,
+  resetAdminUserTwoFactor,
   revokeAdminUserSession,
   revokeAllAdminUserSessions,
   unlockAdminUser,
   updateAdminUser,
+  verifyAdminUserEmail,
 } = require('../../controllers/system/adminUsers.controller')
 const {
   getMessageReports,
@@ -26,6 +28,10 @@ const {
   updateAdminSystemSettings,
   updateModerationSettings,
 } = require('../../controllers/system/adminSettings.controller')
+const {
+  getAdminSupportTickets,
+  updateAdminSupportTicket,
+} = require('../../controllers/system/adminSupport.controller')
 
 const router = express.Router()
 
@@ -47,6 +53,10 @@ router.patch('/message-reports/:id', updateMessageReport)
 router.patch('/user-reports/:id', updateUserReport)
 router.patch('/users/:id/lock', lockAdminUser)
 router.patch('/users/:id/unlock', unlockAdminUser)
+router.patch('/users/:id/verify-email', verifyAdminUserEmail)
+router.post('/users/:id/reset-2fa', resetAdminUserTwoFactor)
 router.delete('/users/:id', deleteAdminUser)
+router.get('/support-tickets', getAdminSupportTickets)
+router.patch('/support-tickets/:ticketCode', updateAdminSupportTicket)
 
 module.exports = router

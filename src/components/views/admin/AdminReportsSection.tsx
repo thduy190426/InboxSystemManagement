@@ -157,7 +157,13 @@ export function AdminReportsSection({
         action,
       })
       setMsgReports((current) =>
-        current.map((item) => (item.id === response.report.id ? response.report : item)),
+        current.map((item) => {
+          if (item.id === response.report.id) return response.report
+          if (action === 'lock_user' && item.reportedUser.id === report.reportedUser.id) {
+            return { ...item, reportedUser: { ...item.reportedUser, isActive: false } }
+          }
+          return item
+        }),
       )
       setResolutionNotes((prev) => {
         const next = { ...prev }
@@ -165,6 +171,13 @@ export function AdminReportsSection({
         return next
       })
       if (action === 'lock_user') {
+        setUsrReports((current) =>
+          current.map((item) =>
+            item.reportedUser.id === report.reportedUser.id
+              ? { ...item, reportedUser: { ...item.reportedUser, isActive: false } }
+              : item,
+          ),
+        )
         onUserLocked?.(report.reportedUser.id)
       }
       pushToast?.(
@@ -193,7 +206,13 @@ export function AdminReportsSection({
         action,
       })
       setUsrReports((current) =>
-        current.map((item) => (item.id === response.report.id ? response.report : item)),
+        current.map((item) => {
+          if (item.id === response.report.id) return response.report
+          if (action === 'lock_user' && item.reportedUser.id === report.reportedUser.id) {
+            return { ...item, reportedUser: { ...item.reportedUser, isActive: false } }
+          }
+          return item
+        }),
       )
       setResolutionNotes((prev) => {
         const next = { ...prev }
@@ -201,6 +220,13 @@ export function AdminReportsSection({
         return next
       })
       if (action === 'lock_user') {
+        setMsgReports((current) =>
+          current.map((item) =>
+            item.reportedUser.id === report.reportedUser.id
+              ? { ...item, reportedUser: { ...item.reportedUser, isActive: false } }
+              : item,
+          ),
+        )
         onUserLocked?.(report.reportedUser.id)
       }
       pushToast?.(

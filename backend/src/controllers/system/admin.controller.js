@@ -48,7 +48,8 @@ async function getAdminStats(request, response, next) {
       pool.execute(
         `SELECT
           (SELECT COUNT(*) FROM message_reports WHERE status = 'pending') AS pending_message_reports,
-          (SELECT COUNT(*) FROM user_reports WHERE status = 'pending') AS pending_user_reports`,
+          (SELECT COUNT(*) FROM user_reports WHERE status = 'pending') AS pending_user_reports,
+          (SELECT COUNT(*) FROM support_tickets WHERE status IN ('open', 'in_progress')) AS open_support_tickets`,
       ),
       pool.execute(
         `SELECT
@@ -100,6 +101,7 @@ async function getAdminStats(request, response, next) {
     const alerts = alertStats[0] || {}
     const pendingMessageReports = Number(alerts.pending_message_reports || 0)
     const pendingUserReports = Number(alerts.pending_user_reports || 0)
+    const openSupportTickets = Number(alerts.open_support_tickets || 0)
 
     response.json({
       stats: {
@@ -109,6 +111,7 @@ async function getAdminStats(request, response, next) {
         onlineUsers: Number(stats.online_users || 0),
         pendingMessageReports,
         pendingUserReports,
+        openSupportTickets,
         alertCount: pendingMessageReports + pendingUserReports,
         userGrowth: fillDays(userGrowthRows, 'created_users', numDays),
         messageVolume: fillDays(messageVolumeRows, 'sent_messages', numDays),

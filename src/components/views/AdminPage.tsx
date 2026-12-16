@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react'
-import { BarChart3, FileText, Filter, Flag, Search, Users } from 'lucide-react'
+import { BarChart3, FileText, Filter, Flag, LifeBuoy, Search, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { formatNumber } from './admin/AdminUtils'
@@ -21,6 +21,7 @@ export type { AdminTab }
 const AdminUserDrawer = lazy(() => import('./admin/AdminUserDrawer').then((m) => ({ default: m.AdminUserDrawer })))
 const AdminAuditLogsTab = lazy(() => import('./admin/AdminAuditLogsTab').then((m) => ({ default: m.AdminAuditLogsTab })))
 const AdminReportsSection = lazy(() => import('./admin/AdminReportsSection').then((m) => ({ default: m.AdminReportsSection })))
+const AdminSupportTab = lazy(() => import('./admin/AdminSupportTab').then((m) => ({ default: m.AdminSupportTab })))
 const ModerationPanel = lazy(() => import('../panels/ModerationPanel').then((m) => ({ default: m.ModerationPanel })))
 
 type AdminPageProps = {
@@ -81,6 +82,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     confirmDialog,
     setConfirmDialog,
     isConfirmWorking,
+    canEditUser,
     canMutateUser,
     selectedUsers,
     selectableUserIds,
@@ -110,7 +112,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           <h1>{t('pageTitle')}</h1>
           <p>{t('welcomeMsg', { name: currentUser?.displayName || currentUser?.fullName || 'Admin' })}</p>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+        <div className="admin-header-controls">
           {activeTab === 'users' ? (
             <div className="admin-search">
               <Search size={18} className="search-icon" />
@@ -177,6 +179,18 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
         <button
           type="button"
+          className={`admin-nav-tab ${activeTab === 'support' ? 'active' : ''}`}
+          onClick={() => setActiveTab('support')}
+        >
+          <LifeBuoy size={17} />
+          <span>{t('tabSupport', { defaultValue: 'Phiếu hỗ trợ' })}</span>
+          {(stats.openSupportTickets ?? 0) > 0 && (
+            <span className="admin-tab-alert-badge">{stats.openSupportTickets}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
           className={`admin-nav-tab ${activeTab === 'audit' ? 'active' : ''}`}
           onClick={() => setActiveTab('audit')}
         >
@@ -204,6 +218,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             selectedUserIds={selectedUserIds}
             selectableUserIds={selectableUserIds}
             isAllCurrentPageSelected={isAllCurrentPageSelected}
+            canEditUser={canEditUser}
             canMutateUser={canMutateUser}
             roleFilter={roleFilter}
             statusFilter={statusFilter}
@@ -265,6 +280,18 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
               onStatsRefresh={() => void refreshStats()}
               onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
               onUserLocked={() => void refreshUsers(false)}
+              pushToast={pushToast}
+            />
+          </div>
+        </Suspense>
+      )}
+
+      {activeTab === 'support' && (
+        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+          <div className="admin-tab-pane admin-tab-support">
+            <AdminSupportTab
+              onStatsRefresh={() => void refreshStats()}
+              onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
               pushToast={pushToast}
             />
           </div>

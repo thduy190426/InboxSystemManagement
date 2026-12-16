@@ -5,8 +5,10 @@ const { validateRegisterPayload } = require('../../utils/validation')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const {
+  disconnectUserSessions,
   disconnectUserSockets,
   emitToUsers,
+  syncAdminRoomMembership,
 } = require('../../realtime/socket')
 const {
   ALLOWED_GENDERS,
@@ -447,11 +449,10 @@ async function updateAdminUser(request, response, next) {
 
     invalidateUserSessionCache(targetUser.id)
     if (role !== undefined && role !== targetUser.role) {
-      const wasAdminLike = targetUser.role === 'admin' || targetUser.role === 'owner'
-      const isNowAdminLike = role === 'admin' || role === 'owner'
-      if (wasAdminLike && !isNowAdminLike) {
-        emitToUsers([targetUser.id], 'auth:role-updated', { role })
+      if (typeof syncAdminRoomMembership === 'function') {
+        syncAdminRoomMembership(targetUser.id, role)
       }
+      emitToUsers([targetUser.id], 'auth:role-updated', { role })
     }
 
     response.json({
@@ -459,6 +460,15 @@ async function updateAdminUser(request, response, next) {
       user: toAdminUser(rows[0]),
     })
   } catch (error) {
+    if (error?.code === 'ER_DUP_ENTRY') {
+      const errorMsg = String(error.message || '').toLowerCase()
+      const field = errorMsg.includes('phone') ? 'phone' : 'email'
+      const duplicateLabel = field === 'phone' ? 'Số điện thoại này đã được sử dụng!' : 'Email này đã được sử dụng!'
+      return response.status(409).json({
+        message: 'Dữ liệu cập nhật người dùng bị trùng lặp!',
+        errors: { [field]: duplicateLabel },
+      })
+    }
     next(error)
   }
 }
@@ -623,6 +633,10 @@ async function deleteAdminUser(request, response, next) {
         presence = 'offline',
         online_since = NULL,
         is_active = 0,
+        is_email_verified = 0,
+        two_factor_enabled = 0,
+        two_factor_secret = NULL,
+        two_factor_backup_codes = NULL,
         deleted_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
@@ -835,6 +849,13 @@ async function revokeAdminUserSession(request, response, next) {
     }
 
     invalidateUserSessionCache(user.id)
+    if (typeof disconnectUserSessions === 'function') {
+      void disconnectUserSessions(user.id, {
+        targetSessionIds: [sessionId],
+        reason: 'session_revoked',
+        message: 'Phiên đăng nhập này đã bị Quản trị viên thu hồi.',
+      })
+    }
     response.json({ message: 'Đã thu hồi phiên đăng nhập!' })
   } catch (error) {
     next(error)
@@ -901,14 +922,140 @@ async function revokeAllAdminUserSessions(request, response, next) {
   }
 }
 
+async function verifyAdminUserEmail(request, response, next) {
+  try {
+    const userId = String(request.params.id || '').trim()
+    if (!userId) {
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+    }
+
+    const [userRows] = await pool.execute(
+      `SELECT id, public_id, role, is_email_verified FROM users WHERE public_id = ? AND deleted_at IS NULL LIMIT 1`,
+      [userId],
+    )
+    const user = userRows[0]
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+
+    const isSelf = Number(user.id) === Number(request.user?.id)
+    if (!isSelf && (ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền xác minh email cho tài khoản có vai trò ngang hàng hoặc cao hơn!',
+      })
+    }
+
+    if (user.is_email_verified) {
+      return response.json({
+        message: 'Email tài khoản này đã được xác minh trước đó!',
+        alreadyVerified: true,
+        isEmailVerified: true,
+      })
+    }
+
+    await runAdminTransaction(async (connection) => {
+      await connection.execute(
+        `UPDATE users
+         SET is_email_verified = 1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND deleted_at IS NULL`,
+        [user.id],
+      )
+      await logAdminAction(connection, request.user, 'verify_user_email', 'user', user.public_id, {
+        emailVerified: true,
+      })
+    })
+
+    invalidateUserSessionCache(user.id)
+    response.json({
+      message: 'Đã xác minh email cho tài khoản thành công!',
+      isEmailVerified: true,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function resetAdminUserTwoFactor(request, response, next) {
+  try {
+    const userId = String(request.params.id || '').trim()
+    if (!userId) {
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+    }
+
+    const [userRows] = await pool.execute(
+      `SELECT id, public_id, role, two_factor_enabled FROM users WHERE public_id = ? AND deleted_at IS NULL LIMIT 1`,
+      [userId],
+    )
+    const user = userRows[0]
+    if (!user) {
+      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+
+    if (Number(user.id) === Number(request.user?.id)) {
+      return response.status(403).json({
+        message: 'Không thể tự gỡ 2FA của chính mình từ trang Quản trị! Vui lòng thao tác trong Cài đặt bảo mật.',
+      })
+    }
+
+    if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền gỡ 2FA của tài khoản có vai trò ngang hàng hoặc cao hơn!',
+      })
+    }
+
+    if (!user.two_factor_enabled) {
+      return response.json({
+        message: 'Tài khoản này chưa bật xác thực 2 bước (2FA)!',
+        alreadyDisabled: true,
+        twoFactorEnabled: false,
+      })
+    }
+
+    await runAdminTransaction(async (connection) => {
+      await connection.execute(
+        `UPDATE users
+         SET two_factor_enabled = 0,
+             two_factor_secret = NULL,
+             two_factor_backup_codes = NULL,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND deleted_at IS NULL`,
+        [user.id],
+      )
+      await connection.execute(
+        `UPDATE user_sessions
+         SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE user_id = ? AND revoked_at IS NULL`,
+        [user.id],
+      )
+      await logAdminAction(connection, request.user, 'reset_2fa', 'user', user.public_id, {
+        twoFactorReset: true,
+      })
+    })
+
+    invalidateUserSessionCache(user.id)
+    void disconnectUserSockets([user.id], {
+      reason: 'two_factor_reset',
+      message: 'Xác thực 2 bước (2FA) của bạn đã được Quản trị viên đặt lại. Vui lòng đăng nhập lại.',
+    })
+    response.json({
+      message: 'Đã gỡ xác thực 2 bước (2FA) và thu hồi các phiên hiện có!',
+      twoFactorEnabled: false,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 module.exports = {
   createAdminUser,
   deleteAdminUser,
   getAdminUserDetails,
   getAdminUsers,
   lockAdminUser,
+  resetAdminUserTwoFactor,
   revokeAdminUserSession,
   revokeAllAdminUserSessions,
   unlockAdminUser,
   updateAdminUser,
+  verifyAdminUserEmail,
 }

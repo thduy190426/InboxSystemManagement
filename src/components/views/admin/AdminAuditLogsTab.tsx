@@ -17,6 +17,9 @@ import {
   UserPlus,
   LogOut,
   ShieldCheck,
+  ShieldOff,
+  MailCheck,
+  LifeBuoy,
   UserX,
 } from 'lucide-react'
 import {
@@ -261,6 +264,27 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
             {t('auditActionUpdateSettings', { defaultValue: 'Cấu hình hệ thống' })}
           </span>
         )
+      case 'verify_user_email':
+        return (
+          <span className="audit-action-badge unlock">
+            <MailCheck size={12} />
+            {t('auditActionVerifyEmail', { defaultValue: 'Xác minh email' })}
+          </span>
+        )
+      case 'reset_2fa':
+        return (
+          <span className="audit-action-badge delete">
+            <ShieldOff size={12} />
+            {t('auditActionReset2FA', { defaultValue: 'Gỡ 2FA khẩn cấp' })}
+          </span>
+        )
+      case 'resolve_support_ticket':
+        return (
+          <span className="audit-action-badge report">
+            <LifeBuoy size={12} />
+            {t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' })}
+          </span>
+        )
       default:
         return (
           <span className="audit-action-badge generic">
@@ -370,6 +394,9 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                 <option value="resolve_user_report">{t('auditActionResolveUserReport', { defaultValue: 'Xử lý báo cáo user' })}</option>
                 <option value="update_moderation">{t('auditActionUpdateModeration', { defaultValue: 'Cấu hình kiểm duyệt' })}</option>
                 <option value="update_settings">{t('auditActionUpdateSettings', { defaultValue: 'Cấu hình hệ thống' })}</option>
+                <option value="verify_user_email">{t('auditActionVerifyEmail', { defaultValue: 'Xác minh email' })}</option>
+                <option value="reset_2fa">{t('auditActionReset2FA', { defaultValue: 'Gỡ 2FA khẩn cấp' })}</option>
+                <option value="resolve_support_ticket">{t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' })}</option>
               </select>
             </div>
 

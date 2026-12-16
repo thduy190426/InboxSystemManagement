@@ -51,12 +51,12 @@ export type CreateUserState = {
   role: AdminUserRole
 }
 
-export type AdminTab = 'dashboard' | 'users' | 'moderation' | 'audit'
+export type AdminTab = 'dashboard' | 'users' | 'moderation' | 'support' | 'audit'
 
 const ROLE_RANK: Record<string, number> = { user: 1, agent: 2, admin: 3, owner: 4 }
 const USER_PAGE_SIZE = 20
 const EDIT_EXIT_DURATION_MS = 140
-const ADMIN_TABS: AdminTab[] = ['dashboard', 'users', 'moderation', 'audit']
+const ADMIN_TABS: AdminTab[] = ['dashboard', 'users', 'moderation', 'support', 'audit']
 const REPORT_STATUSES: Array<MessageReportStatus | 'all'> = ['pending', 'reviewed', 'dismissed', 'all']
 
 const emptyStats: AdminStats = {
@@ -64,6 +64,9 @@ const emptyStats: AdminStats = {
   activeUsers: 0,
   suspendedUsers: 0,
   onlineUsers: 0,
+  pendingMessageReports: 0,
+  pendingUserReports: 0,
+  openSupportTickets: 0,
   alertCount: 0,
   userGrowth: [],
   messageVolume: [],
@@ -208,6 +211,8 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
   const actorRank = ROLE_RANK[currentUser?.role || ''] || 0
   const canMutateUser = (user: AdminUser) =>
     user.id !== currentUser?.id && (ROLE_RANK[user.role] || 0) < actorRank
+  const canEditUser = (user: AdminUser) =>
+    user.id === currentUser?.id || (ROLE_RANK[user.role] || 0) < actorRank
 
   const selectedUsers = useMemo(
     () => users.filter((user) => selectedUserIds.has(user.id) && canMutateUser(user)),
@@ -399,6 +404,9 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
         const nextStats = await fetchAdminStats(timeFilter, { signal: controller.signal })
         if (isMounted && !controller.signal.aborted) {
           setStats(nextStats)
+          window.dispatchEvent(new CustomEvent('admin:alerts-changed', {
+            detail: { count: (nextStats.alertCount || 0) + (nextStats.openSupportTickets ?? 0) },
+          }))
         }
       } catch (error) {
         if (controller.signal.aborted) return
@@ -472,8 +480,12 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
 
   async function refreshStats() {
     try {
-      setStats(await fetchAdminStats(timeFilter))
+      const nextStats = await fetchAdminStats(timeFilter)
+      setStats(nextStats)
       setPageError(null)
+      window.dispatchEvent(new CustomEvent('admin:alerts-changed', {
+        detail: { count: (nextStats.alertCount || 0) + (nextStats.openSupportTickets ?? 0) },
+      }))
     } catch (error) {
       pushErrorToastDeduped(getErrorMessage(error, t('statsRefreshErr')))
     }
@@ -888,6 +900,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     confirmDialog,
     setConfirmDialog,
     isConfirmWorking,
+    canEditUser,
     canMutateUser,
     selectedUsers,
     selectableUserIds,

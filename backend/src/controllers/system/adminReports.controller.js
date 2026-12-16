@@ -2,6 +2,7 @@ const { pool } = require('../../config/db')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const {
   disconnectUserSockets,
+  emitToAdmins,
   emitToConversation,
 } = require('../../realtime/socket')
 const {
@@ -162,7 +163,8 @@ async function updateMessageReport(request, response, next) {
       `SELECT id, message_id, conversation_id, reported_user_id
        FROM message_reports
        WHERE public_id = ?
-       LIMIT 1`,
+       LIMIT 1
+       FOR UPDATE`,
       [reportId],
     )
     const reportRow = existingRows[0]
@@ -189,7 +191,7 @@ async function updateMessageReport(request, response, next) {
       }
     } else if (actionTaken === 'lock_user') {
       const [targetUserRows] = await connection.execute(
-        `SELECT id, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        `SELECT id, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE`,
         [reportRow.reported_user_id],
       )
       const targetUser = targetUserRows[0]
@@ -227,10 +229,10 @@ async function updateMessageReport(request, response, next) {
            reviewed_by = ?,
            reviewed_at = CURRENT_TIMESTAMP,
            resolution_note = COALESCE(?, resolution_note),
-           action_taken = COALESCE(?, action_taken),
+           action_taken = CASE WHEN ? = 'dismissed' THEN NULL ELSE COALESCE(?, action_taken) END,
            updated_at = CURRENT_TIMESTAMP
        WHERE public_id = ?`,
-      [status, request.user.id, resolutionNote, actionTaken, reportId],
+      [status, request.user.id, resolutionNote, status, actionTaken, reportId],
     )
 
     await logAdminAction(
@@ -253,6 +255,10 @@ async function updateMessageReport(request, response, next) {
       })
     }
 
+    if (typeof emitToAdmins === 'function') {
+      emitToAdmins('admin:alerts-changed', { source: 'message_report' })
+    }
+
     const [rows] = await pool.execute(
       `SELECT
         message_reports.public_id,
@@ -268,6 +274,7 @@ async function updateMessageReport(request, response, next) {
         messages.body AS message_text,
         messages.type AS message_type,
         messages.deleted_at AS message_deleted_at,
+        messages.is_e2ee AS message_is_e2ee,
         ma.file_name AS attachment_file_name,
         ma.original_name AS attachment_original_name,
         ma.mime_type AS attachment_mime_type,
@@ -431,7 +438,7 @@ async function updateUserReport(request, response, next) {
     await ensureAdminAuditLogsTable()
     await connection.beginTransaction()
     const [existingRows] = await connection.execute(
-      `SELECT id, reported_user_id FROM user_reports WHERE id = ? LIMIT 1`,
+      `SELECT id, reported_user_id FROM user_reports WHERE id = ? LIMIT 1 FOR UPDATE`,
       [reportId],
     )
     const reportRow = existingRows[0]
@@ -443,7 +450,7 @@ async function updateUserReport(request, response, next) {
     let lockedInternalUserId = null
     if (actionTaken === 'lock_user') {
       const [targetRows] = await connection.execute(
-        `SELECT id, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        `SELECT id, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE`,
         [reportRow.reported_user_id],
       )
       const targetUser = targetRows[0]
@@ -478,10 +485,10 @@ async function updateUserReport(request, response, next) {
            reviewed_by = ?,
            reviewed_at = CURRENT_TIMESTAMP,
            resolution_note = COALESCE(?, resolution_note),
-           action_taken = COALESCE(?, action_taken),
+           action_taken = CASE WHEN ? = 'dismissed' THEN NULL ELSE COALESCE(?, action_taken) END,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-      [status, request.user.id, resolutionNote, actionTaken, reportId],
+      [status, request.user.id, resolutionNote, status, actionTaken, reportId],
     )
 
     await logAdminAction(
@@ -495,6 +502,10 @@ async function updateUserReport(request, response, next) {
         reason: 'account_locked',
         message: 'Tài khoản của bạn đã bị khóa sau khi Quản trị viên xử lý báo cáo vi phạm.',
       })
+    }
+
+    if (typeof emitToAdmins === 'function') {
+      emitToAdmins('admin:alerts-changed', { source: 'user_report' })
     }
 
     const [rows] = await pool.execute(

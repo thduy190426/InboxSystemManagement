@@ -152,7 +152,7 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
                 t('modActionUpdated', { defaultValue: 'Đã cập nhật chế độ xử lý từ khóa cấm' }),
               )
             }}
-            style={{ padding: '8px 10px', borderRadius: '8px', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border-color)' }}
+            style={{ height: '38px', minHeight: '38px', padding: '0 12px', lineHeight: '36px', borderRadius: '8px', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}
           >
             <option value="mask">{t('actionMask')}</option>
             <option value="block">{t('actionBlock')}</option>
@@ -166,8 +166,8 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
         </div>
       ) : null}
 
-      <div className="moderation-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '20px', padding: '20px 24px 24px' }}>
-        <div className="moderation-card" style={{ background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
+      <div className="moderation-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '20px', padding: '20px 24px 24px', minWidth: 0 }}>
+        <div className="moderation-card" style={{ minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
           <h3>{t('bannedWordsTitle')}</h3>
           <p style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '16px' }}>{t('bannedWordsDesc')}</p>
 
@@ -205,7 +205,7 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
           </div>
         </div>
 
-        <div className="moderation-card" style={{ background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
+        <div className="moderation-card" style={{ minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
           <h3>{t('blockedFilesTitle')}</h3>
           <p style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '16px' }}>{t('blockedFilesDesc')}</p>
 

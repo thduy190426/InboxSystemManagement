@@ -39,6 +39,7 @@ type Props = {
   selectedUserIds: Set<string>;
   selectableUserIds: string[];
   isAllCurrentPageSelected: boolean;
+  canEditUser?: (user: AdminUser) => boolean;
   canMutateUser: (user: AdminUser) => boolean;
   roleFilter: AdminUserRole | 'all';
   statusFilter: AdminUserStatus | 'all';
@@ -82,6 +83,7 @@ export function AdminUsersTab({
   selectedUserIds,
   selectableUserIds,
   isAllCurrentPageSelected,
+  canEditUser,
   canMutateUser,
   roleFilter,
   statusFilter,
@@ -167,6 +169,7 @@ export function AdminUsersTab({
       const isLocked = !user.isActive;
       const isLockBusy = busyLockUserId === user.id;
       const mutable = canMutateUser(user);
+      const editable = canEditUser ? canEditUser(user) : true;
 
       return (
         <tr key={user.id} className="admin-user-row clickable" onClick={() => onSelectUser?.(user)} style={{ cursor: 'pointer' }}>
@@ -205,6 +208,7 @@ export function AdminUsersTab({
           <td data-label={t('colActions')} onClick={(e) => e.stopPropagation()}>
             <div className="action-buttons">
               <button
+                disabled={!editable}
                 title={t('editTitle')}
                 type="button"
                 onClick={() => setEditUser(createEditState(user))}
@@ -236,6 +240,7 @@ export function AdminUsersTab({
     });
   }, [
     busyLockUserId,
+    canEditUser,
     canMutateUser,
     createEditState,
     debouncedSearch,

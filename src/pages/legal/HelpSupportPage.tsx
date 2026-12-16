@@ -143,6 +143,9 @@ export function HelpSupportPage({
       const response = await apiFetch('/support/tickets', {
         method: 'POST',
         auth: isAuthenticated,
+        headers: {
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
