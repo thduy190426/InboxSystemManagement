@@ -54,10 +54,16 @@ function sanitizeValue(value, key = '') {
 
 function logRequest(request, _response, next) {
   const startedAt = process.hrtime.bigint()
-  const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const requestId =
+    typeof logger.createRequestId === 'function'
+      ? logger.createRequestId()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const method = LOGGED_METHODS.has(request.method) ? request.method : 'OTHER'
 
   request.requestId = requestId
+  if (typeof _response.setHeader === 'function') {
+    _response.setHeader('X-Request-Id', requestId)
+  }
 
   // Never inspect payloads, URLs, headers or user records, even for debug/errors.
   logger.debug('[BE][REQUEST][START]', { requestId, method })
@@ -79,7 +85,11 @@ function logRequest(request, _response, next) {
     logger[level](`[BE][REQUEST][${label}]`, logData)
   })
 
-  next()
+  if (typeof logger.withRequestContext === 'function') {
+    return logger.withRequestContext({ requestId }, next)
+  }
+
+  return next()
 }
 
 module.exports = {

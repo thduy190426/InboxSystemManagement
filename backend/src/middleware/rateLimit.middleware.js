@@ -100,6 +100,10 @@ function createRateLimiter({
 }
 
 const authRateLimitKey = (request) => `ip:${getClientIp(request)}`
+const authEmailRateLimitKey = (request) => {
+  const rawEmail = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : ''
+  return rawEmail ? `ip:${getClientIp(request)}:email:${rawEmail}` : `ip:${getClientIp(request)}`
+}
 const userRateLimitKey = (request) =>
   request.user?.id ? `user:${request.user.id}` : `ip:${getClientIp(request)}`
 
@@ -129,34 +133,42 @@ const oauthRateLimit = createRateLimiter({
 
 const forgotPasswordRateLimit = createRateLimiter({
   keyPrefix: 'auth:forgot-password',
-  keyGenerator: authRateLimitKey,
-  limit: 5,
+  keyGenerator: authEmailRateLimitKey,
+  limit: 6,
   windowMs: 60 * 60 * 1000,
   message: 'Yêu cầu đặt lại mật khẩu quá nhiều lần. Vui lòng thử lại sau!',
 })
 
 const resetPasswordRateLimit = createRateLimiter({
   keyPrefix: 'auth:reset-password',
-  keyGenerator: authRateLimitKey,
-  limit: 10,
+  keyGenerator: authEmailRateLimitKey,
+  limit: 12,
   windowMs: 60 * 60 * 1000,
   message: 'Thử đặt lại mật khẩu quá nhiều lần. Vui lòng thử lại sau!',
 })
 
 const verificationRateLimit = createRateLimiter({
   keyPrefix: 'auth:verification',
-  keyGenerator: authRateLimitKey,
-  limit: 10,
+  keyGenerator: authEmailRateLimitKey,
+  limit: 12,
   windowMs: 60 * 60 * 1000,
   message: 'Thử xác thực quá nhiều lần. Vui lòng thử lại sau!',
 })
 
 const resendVerificationRateLimit = createRateLimiter({
   keyPrefix: 'auth:resend-verification',
-  keyGenerator: authRateLimitKey,
-  limit: 5,
+  keyGenerator: authEmailRateLimitKey,
+  limit: 6,
   windowMs: 60 * 60 * 1000,
   message: 'Yêu cầu gửi lại mã quá nhiều lần. Vui lòng thử lại sau!',
+})
+
+const login2FARateLimit = createRateLimiter({
+  keyPrefix: 'auth:login-2fa',
+  keyGenerator: authRateLimitKey,
+  limit: 10,
+  windowMs: 15 * 60 * 1000,
+  message: 'Thử mã xác thực 2 bước quá nhiều lần. Vui lòng thử lại sau!',
 })
 
 const verify2FASetupRateLimit = createRateLimiter({
@@ -354,6 +366,7 @@ module.exports = {
   resetRateLimitBuckets,
   _buckets: buckets,
   loginRateLimit,
+  login2FARateLimit,
   registerRateLimit,
   oauthRateLimit,
   forgotPasswordRateLimit,

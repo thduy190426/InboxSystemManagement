@@ -83,12 +83,14 @@ app.use(
   }),
 )
 app.get('/api/health', async (_request, response) => {
+  const uptimeSeconds = Math.floor(process.uptime())
   try {
     await pool.query('SELECT 1')
     response.json({
       ok: true,
       db: 'up',
       service: 'inbox-system-management-api',
+      uptimeSeconds,
       timestamp: new Date().toISOString(),
     })
   } catch {
@@ -96,6 +98,7 @@ app.get('/api/health', async (_request, response) => {
       ok: false,
       db: 'down',
       service: 'inbox-system-management-api',
+      uptimeSeconds,
       timestamp: new Date().toISOString(),
     })
   }

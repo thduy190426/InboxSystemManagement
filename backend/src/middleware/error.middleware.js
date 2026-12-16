@@ -3,12 +3,23 @@ const logger = require('../utils/logger')
 const LOGGED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
 const ERROR_CATEGORIES = new Set(['Error', 'TypeError', 'RangeError', 'MulterError'])
 
+const SAFE_ERROR_CODE_PATTERN = /^[A-Z0-9_:-]{1,48}$/i
+
 function errorMetadata(request, statusCode, error) {
+  const safeCode =
+    typeof error?.code === 'string' && SAFE_ERROR_CODE_PATTERN.test(error.code)
+      ? error.code
+      : undefined
+  const sanitizedDetail =
+    typeof logger.sanitizeError === 'function' ? logger.sanitizeError(error) : undefined
+
   return {
     requestId: request.requestId,
     method: LOGGED_METHODS.has(request.method) ? request.method : 'OTHER',
     statusCode,
     category: ERROR_CATEGORIES.has(error?.name) ? error.name : 'Error',
+    ...(safeCode ? { errorCode: safeCode } : {}),
+    ...(statusCode >= 500 && sanitizedDetail?.message ? { detail: sanitizedDetail.message } : {}),
   }
 }
 
@@ -37,6 +48,7 @@ function errorHandler(error, request, response, _next) {
     message: isProd && isServerError
       ? 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau!'
       : error.message || 'Internal server error!',
+    ...(isProd && isServerError && request.requestId ? { requestId: request.requestId } : {}),
     ...(isProd && isServerError ? {} : { details: error.details }),
   })
 }

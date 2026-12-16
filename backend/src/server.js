@@ -58,10 +58,10 @@ async function gracefulShutdown(signal) {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 process.on('SIGINT', () => gracefulShutdown('SIGINT'))
 process.on('unhandledRejection', (reason) => {
-  logger.error('Unhandled Promise Rejection:', reason)
+  logger.error('Unhandled Promise Rejection', reason instanceof Error ? reason : { reason })
 })
 process.on('uncaughtException', (error) => {
-  logger.error('Uncaught Exception:', error)
+  logger.error('Uncaught Exception', error)
   gracefulShutdown('uncaughtException')
 })
 
@@ -74,12 +74,18 @@ async function startServer() {
     startMilestoneScheduler()
 
     server.listen(port, () => {
-      logger.info(`Máy chủ API đang chạy ở cổng http://127.0.0.1:${port}!`)
+      const logCfg = typeof logger.getEffectiveConfig === 'function' ? logger.getEffectiveConfig() : null
+      logger.info(`Máy chủ API đang chạy ở cổng http://127.0.0.1:${port}!`, {
+        port,
+        env: process.env.NODE_ENV || 'development',
+        pid: process.pid,
+        ...(logCfg ? { logLevel: logCfg.effectiveLevel, logFormat: logCfg.useJson ? 'json' : 'pretty' } : {}),
+      })
     })
   } catch (error) {
     logger.error('Khởi động máy chủ API thất bại!', error)
     if (error?.cause instanceof Error && error.cause.message) {
-      logger.error('Chi tiết nguyên nhân schema/startup', error.cause.message)
+      logger.error('Chi tiết nguyên nhân schema/startup', error.cause)
     }
     process.exit(1)
   }
