@@ -11,6 +11,116 @@
 
 **Inbox System Management (TDuyyMessage)** is a full-stack real-time communication and social networking platform built with **React + TypeScript + Vite**, **Node.js + Express**, **MySQL**, **Socket.IO**, and **WebRTC**. It combines 1-to-1/group messaging, Signal-based Secret Chats (E2EE), P2P voice/video calls, 24-hour Stories & Messenger Notes, social profiles & timelines, web push notifications, offline PWA sync, and role-based moderation.
 
+**Language:** **English** (default below) · Click below to toggle **Tiếng Việt**
+
+<details>
+<summary><strong>Tiếng Việt — Nhấn để mở rộng / thu gọn tài liệu Tiếng Việt</strong></summary>
+
+**Inbox System Management (TDuyyMessage)** là nền tảng nhắn tin thời gian thực và mạng xã hội full-stack được xây dựng với **React + TypeScript + Vite**, **Node.js + Express**, **MySQL**, **Socket.IO** và **WebRTC**. Hệ thống tích hợp nhắn tin 1-1/nhóm, Trò chuyện bí mật mã hóa đầu cuối theo chuẩn Signal (E2EE), gọi thoại/video P2P, Story 24 giờ & Ghi chú (Notes), trang cá nhân & dòng thời gian, thông báo đẩy Web Push, đồng bộ ngoại tuyến PWA và quản trị phân quyền.
+
+---
+
+## Điểm nổi bật
+
+- **Kiến trúc mô-đun & Giao diện làm việc hiện đại:** Tách mô-đun rõ ràng theo từng miền nghiệp vụ ở cả Express controllers/services/realtime và React components/hooks/APIs đi kèm hệ thống stylesheet phân lớp (`src/styles/core/01`–`24`, `src/styles/story/`). Trang `Đăng nhập`/`Đăng ký` chia đôi hiện đại (`AuthShowcasePanel` + icon giới tính), **xác thực OTP & khôi phục mật khẩu 6 ô** (`OtpCodeInput`, đếm ngược cooldown & số lần thử), `NavRail` thu gọn linh hoạt kèm **badge đếm & hiệu ứng rung icon thời gian thực theo từng mục**, `InboxPanel` kính mờ (`Ctrl+K`, `StoryFeed`, `FriendStatusStrip`, bộ lọc phân đoạn), `DetailPanel` 3 vùng, khung soạn thảo `MessageInput` 3 phần, `ChatHeader` thích ứng `@container`, đồng bộ Dark/Light + `--chat-theme-color` xuyên suốt `NotificationPage`, `ContactsPanel`, `SettingsPage` và chuyển đổi i18n mượt mà (`languageTransition.ts`).
+- **Nhắn tin thời gian thực, Bong bóng chat nổi & Bình chọn trực quan:** Nhắn tin trực tiếp, trạng thái đã nhận/đã xem, chỉ báo đang nhập, thẻ thông báo sự kiện hệ thống có nhận diện người thực hiện, **Bong bóng chat nổi & cửa sổ chat mini** (`FloatingChatHeads`, `MiniChatPopup`, `useFloatingChatHeads`) lưu vị trí kéo thả và hỗ trợ tự bật khi có tin nhắn mới, bình chọn tương tác kèm biểu đồ donut/cột SVG, phân quyền nhóm (`Chủ nhóm` > `Quản trị viên` > `Phó nhóm` > `Thành viên`) và thao tác vuốt cạnh trái để đóng `DetailPanel`.
+- **Mã hóa đầu cuối E2EE & Két sắt cục bộ:** Phiên Double Ratchet chuẩn Signal tuần tự hóa qua khóa bất đồng bộ theo phiên (`withSessionLock`), két sắt mã hóa cục bộ (`VaultPanel` kèm nút ẩn/thu gọn riêng cho Secret Chat), hàng đợi gửi bảo mật bền vững (`secretOutbox.ts`, `secretPersistence.ts`), mã an toàn 60 chữ số và tự động bổ sung one-time prekey.
+- **Cuộc gọi WebRTC, Story 24h, Kho nhạc thật & Ghi chú:** Cửa sổ gọi thoại/video P2P nổi hỗ trợ chia sẻ màn hình, kiểm soát quyền camera/mic, trình xem Story tối ưu GPU, tìm kiếm danh mục nhạc trực tuyến (`/api/music/*`), **công cụ cắt đoạn nhạc tương tác** (`StoryMusicTrimmer`), xóa tức thời bởi tác giả và Ghi chú 24h phong cách Messenger.
+- **Trang cá nhân, Media bảo vệ & Dòng thời gian:** Định tuyến `/profile/:slug` gọn gàng, đăng và chỉnh sửa bài viết đa phương tiện, lưu bài viết (`profile_post_saves`), phân phối media dòng thời gian qua xác thực (`TimelineProtectedMedia`), modal **Chia sẻ bài viết** trong ứng dụng, mã QR cá nhân, xem bạn chung và kiểm soát hiển thị quản trị viên với người lạ.
+- **Sự kiện cột mốc xã hội & Trung tâm thông báo:** Tự động phát hiện và nhắc lịch định kỳ hàng năm cho **Sinh nhật** (`users.birth_date`, hỗ trợ 29/02) và **Kỷ niệm ngày kết bạn** (`contacts.accepted_at`, >= 1 năm) theo múi giờ và khung giờ tùy chỉnh (`MilestoneSettingsSection`), rào riêng tư hai chiều, chống trùng lặp `UNIQUE KEY` (`milestone_notification_deliveries`), gửi qua Socket.IO + Web Push, thẻ cột mốc sắp tới (`MilestoneHighlightsCard`) kèm nút gửi lời chúc 1 chạm.
+- **Migration CSDL, Observability chuẩn Production & CI:** Cơ chế migration MySQL tường minh (`database/migrations/001`–`003`, `backup-restore.js`), logger có cấu trúc kèm `X-Request-Id` và ẩn PII/secrets (`logger.js`, `requestLogger.middleware.js`), metadata SEO theo route + `robots.txt`, hàng đợi ngoại tuyến Workbox/Web Locks, bảo mật VAPID Web Push và GitHub Actions CI 3 job (`Frontend`, `Backend`, `Isolated MySQL Migration & Restore`).
+- **Quản trị viên, Kiểm thử & Đa ngôn ngữ:** Hỗ trợ song ngữ Anh/Việt `i18next`, thống kê Recharts, kiểm duyệt từ khóa cấm & giới hạn dung lượng tệp động, **Trung tâm Phiếu hỗ trợ** (`adminSupport.controller.js`, `AdminSupportTab`), công cụ **Khôi phục tài khoản khẩn cấp** (`verify-email`, `reset-2fa`), RBAC phân cấp + khóa giao dịch `FOR UPDATE` khi xử lý báo cáo, nhật ký Audit không chứa PII và bộ unit/integration test `node --test`.
+
+---
+
+## Kiến trúc hệ thống
+
+```text
+React 19 / Vite Client (PWA + IndexedDB Offline Queue + Signal E2EE)
+  ├── REST API (/api/*) ──▶ Express 4 API Server ──▶ MySQL 8 Pool + Composite Indexes
+  ├── Socket.IO          ──▶ Realtime Broker     ──▶ Presence, Typing, Receipts, Stories, Notifications
+  └── WebRTC Peer Mesh   ──▶ Signaling Only      ──▶ Direct Browser Audio/Video/Screen Streams
+```
+
+REST API xử lý trạng thái xác thực và các thao tác thay đổi dữ liệu, trong khi Socket.IO đẩy sự kiện thời gian thực tới các phiên đang kết nối. Tệp tải lên sử dụng Cloudinary khi cấu hình, hoặc lưu cục bộ tại `backend/uploads/` trong môi trường phát triển / Docker volume.
+
+---
+
+## Các phân hệ chức năng
+
+### Xác thực, Hỗ trợ & Trang lỗi
+- Trang `LoginPage` và `RegisterPage` chia đôi (`AuthShowcasePanel`, `13-auth-redesign.css`, icon giới tính) cùng luồng **Xác thực OTP & Đặt lại mật khẩu** (`VerifyAccountPage`, `ForgotPasswordPage`, `OtpCodeInput`, `23-otp-redesign.css`) có giới hạn số lần nhập nguyên tử, đếm ngược gửi lại mã, thông báo lỗi 1 dòng căn đều, OAuth Google/Facebook, tùy chọn reCAPTCHA, TOTP 2FA kèm mã dự phòng và **Chuyển đổi đa tài khoản** cục bộ.
+- Kiểm tra và thu hồi phiên đăng nhập từ xa theo từng thiết bị (kèm ngắt kết nối Socket.IO tức thời đúng phiên).
+- Trang xem trước lời mời `/join/:token`, trung tâm gửi phiếu hỗ trợ song ngữ `/help` (`/api/support/tickets` liên kết trực tiếp sang trang Quản trị), `/terms`, `/privacy` và các trang lỗi chuẩn hóa (`/404`, `/403`, `/500`, bảo trì, ngoại tuyến).
+
+### Nhắn tin thời gian thực & Quản trị nhóm
+- Không gian làm việc 4 phần đáp ứng đa màn hình (`NavRail`, `InboxPanel`, `ChatPanel` với `ChatHeader` thích ứng `@container` + cụm tìm kiếm/lọc hợp nhất, `DetailPanel` 3 vùng dạng ngăn kéo trượt trên Tablet/Mobile), cùng **Bong bóng chat nổi & Mini Chat** (`FloatingChatHeads`, `MiniChatPopup`, `24-floating-chat-heads.css`).
+- Danh sách tin nhắn ảo hóa (`react-virtuoso`), phân trang lịch sử cũ hơn, gộp thông báo hệ thống trước khi render (`messageGrouping.ts`), cuộn nhanh đầu/cuối, vạch chia tin chưa đọc, thanh đồng bộ khi kết nối lại và vuốt cạnh trái để đóng `DetailPanel` (`detailPanelDrag.ts`).
+- **Media độc lập, Bình chọn & Composer 3 phần:** [`AudioAttachmentPlayer`](src/components/panels/AudioAttachmentPlayer.tsx) phát độc lập `1x–2x`; [`MessageInput`](src/components/panels/MessageInput.tsx) gồm phần ngữ cảnh, thanh công cụ viên thuốc (focus 1 viền chuẩn mực, picker emoji/GIF/sticker, kéo-thả/`Ctrl+V`, cắt ảnh `1:1`/`4:3`/`16:9`) và phần gợi ý chân khung; `/api/link-preview` chống SSRF, Jumbo Emoji, `@all`/`@mention`, chuyển tiếp/xóa nhiều tin và [`PollMessage`](src/components/panels/PollMessage.tsx).
+- **Phân quyền nhóm & Đồng bộ chủ đề:** Thứ bậc `Owner` > `Admin` > `Deputy` > `Member`, bật duyệt thành viên & chỉ quản trị viên nhắn tin, gọi video nhóm, đồng bộ `--chat-theme-color` toàn cục.
+- **Trò chuyện bí mật, Vault & Hàng đợi ngoại tuyến:** Tuần tự hóa Double Ratchet, `VaultPanel`, `secretOutbox.ts` / `secretPersistence.ts`, bộ đệm LRU và chống trùng lặp theo `client_message_id`.
+
+### Gọi thoại/Video, Story & Ghi chú
+- Gọi thoại/video WebRTC P2P hỗ trợ chia sẻ màn hình, chuyển camera, ghi video-note và giải phóng tài nguyên `MediaStream` / `RTCPeerConnection` sạch sẽ khi đóng.
+- Story 24h & Messenger Notes (`NoteCreatorModal`, `NoteViewerModal`, `/api/notes`) hỗ trợ bộ lọc, tìm nhạc `/api/music/*`, cắt đoạn nhạc (`StoryMusicTrimmer`), sticker, poll/slider/countdown, lưu trữ/nổi bật và nén ảnh Web Worker.
+
+### Danh bạ, Hồ sơ & Dòng thời gian
+- Danh bạ 5 tab (**Bạn bè**, **Lời mời**, **Đã gửi**, **Gợi ý**, **Đã chặn & Hạn chế**) tối ưu nút thao tác nhỏ gọn (`20-contacts-redesign.css`), tìm kiếm `useDeferredValue`, **Mã QR cá nhân** (`qrcode` + `jsqr`), xem bạn chung và rào bảo mật `adminAccessPolicy.js`.
+- Hồ sơ `/profile/:slug` với trình cắt ảnh đại diện 512x512, ảnh bìa lưu bền vững và 8 tùy chọn riêng tư `show_*`.
+- Dòng thời gian (`profile_posts`): tạo/sửa/xóa bài viết đa phương tiện, lưu bài (`profile_post_saves`), tải media bảo mật (`TimelineProtectedMedia`), modal **Chia sẻ bài viết** (`SharePostModal`), cảm xúc và bình luận CRUD.
+
+### Thông báo, Cột mốc xã hội, Cài đặt & Quản trị viên
+- Thông báo & Badge thời gian thực trên `NavRail` (`navBadges.ts`, `NavRail.tsx`, `19-notifications-redesign.css`): phân loại `Tất cả`, `Chưa đọc`, `Tin nhắn & Nhắc tên`, `Lời mời kết bạn`, thẻ **Cột mốc sắp tới** (`MilestoneHighlightsCard`), chống trùng đa tab/DND, VAPID Push và **count badge + hiệu ứng rung icon thời gian thực** cho `Chat`, `Contacts`, `Profile`, `Admin` (phòng socket `admin:alerts` & menu `Khác` trên Mobile), `Notifications` và `Settings`.
+- Cài đặt & Bảo mật (`22-settings-redesign.css`): Sáng/Tối, chuyển đổi EN/VI mượt mà (`21-i18n-transitions.css`, `languageTransition.ts`), tùy chỉnh thông báo & riêng tư cột mốc (`MilestoneSettingsSection`), bật/tắt tự mở bong bóng chat, hướng dẫn tương tác `driver.js` và khóa tự xóa với tài khoản Admin/Owner.
+- Cổng Quản trị (`AdminPage`, `AdminUsersTab`, `AdminReportsSection`, `AdminSupportTab`, `AdminAuditLogsTab`, `AdminUserDrawer`, `ModerationPanel`): quản lý người dùng theo thứ bậc RBAC, **Khôi phục tài khoản** (xác minh Email thủ công & gỡ 2FA khẩn cấp kèm thu hồi phiên/ngắt socket), **Xử lý phiếu hỗ trợ** (`open` / `in_progress` / `resolved` kèm liên kết kiểm tra tài khoản), duyệt báo cáo có khóa `FOR UPDATE` & che tin E2EE, cấu hình kiểm duyệt/bảo trì, tối ưu Responsive trên Mobile/Tablet/Desktop và nhật ký Audit không rò rỉ PII.
+
+---
+
+## Công nghệ sử dụng
+
+| Tầng | Công nghệ |
+| --- | --- |
+| **Frontend** | React 19, TypeScript 6, Vite 8, Zustand, TanStack Query, `socket.io-client`, `react-virtuoso`, `i18next`, `lucide-react`, `sonner`, Recharts, `driver.js`, `vite-plugin-pwa` (Workbox), `browser-image-compression`, `react-easy-crop`, `qrcode`, `jsqr` |
+| **Backend** | Node.js, Express, MySQL (`mysql2`), Socket.IO, Helmet, CORS, `bcryptjs`, `express-rate-limit`, `multer`, Cloudinary, Resend / Nodemailer, `web-push` (VAPID) |
+| **DevOps & QA** | `node --test` (i18n parity, frontend & backend suites), GitHub Actions CI, Docker, Docker Compose, Nginx 1.27 (unprivileged) |
+
+---
+
+## Cấu trúc dự án
+
+- `.github/workflows/ci.yml`: Pipeline CI kiểm tra Frontend, Backend và Migration/Restore MySQL độc lập.
+- `backend/`: Mã nguồn Express API (`src/config/`, `controllers/`, `middleware/`, `realtime/`, `routes/`, `services/`, `utils/`), scripts (`check-syntax.js`, `migrations.js`, `backup-restore.js`) và bộ unit/integration tests (`tests/`).
+- `database/`: Schema gốc (`schema.sql`) và các bản migration đánh số phiên bản (`migrations/001`–`003`, `contract.json`).
+- `src/`: Mã nguồn React + TypeScript (`components/`, `features/`, `hooks/`, `lib/e2ee/`, `locales/`, `pages/`, `services/`, `styles/core/01–24`, `utils/`).
+- `tests/`: Bộ kiểm thử Frontend & tính đồng bộ i18n (`node --test`).
+
+---
+
+## Cấu hình môi trường & CSDL
+
+- **Frontend (`VITE_*`):** `VITE_API_URL`, `VITE_GOOGLE_CLIENT_ID`, `VITE_FACEBOOK_APP_ID`, `VITE_RECAPTCHA_SITE_KEY`, `VITE_RECAPTCHA_ENABLED`, `VITE_GIPHY_API_KEY`, `VITE_RTC_ICE_SERVERS`.
+- **Backend:** Runtime (`NODE_ENV`, `PORT`, `TRUST_PROXY_HOPS`, `SKIP_STARTUP_DDL`), CORS (`CLIENT_ORIGIN`, `CLIENT_ORIGINS`), MySQL (`DB_*`), bảo mật & giới hạn tần suất (`BCRYPT_SALT_ROUNDS`, `GLOBAL_RATE_LIMIT`, `RECAPTCHA_*`, OAuth secrets), lưu trữ media (`PUBLIC_API_ORIGIN`, `ALLOW_LOCAL_UPLOADS`, `CLOUDINARY_*`), email OTP (`RESEND_*`, `SMTP_*`), Push (`VAPID_*`) và Logging (`LOG_LEVEL`, `LOG_FORMAT`, `DEBUG`).
+- **CSDL:** Bao gồm các bảng danh tính & phiên (`users`, `user_sessions`), mạng xã hội & dòng thời gian (`profile_posts*`, `user_follows`), tin nhắn & E2EE (`conversations`, `messages`, `message_polls*`, bảng khóa Signal), Story/Notes/Thông báo (`stories`, `user_notes`, `notifications`, `user_milestone_preferences`, `milestone_notification_deliveries`, `push_subscriptions`), và quản trị/kiểm duyệt (`support_tickets`, `message_reports`, `user_reports`, `admin_audit_logs`, `admin_platform_settings`).
+
+---
+
+## Lớp API và Thời gian thực
+
+- **Hệ thống & Hỗ trợ:** `GET /api/health`, `GET /api/system/status`, `POST /api/support/tickets`
+- **Xác thực & Quản trị:** `/api/auth/*`, `/api/admin/*` (stats, users, verify-email, reset-2fa, reports, support-tickets, moderation, audit-logs)
+- **Danh bạ, Hồ sơ & Tìm kiếm:** `/api/contacts/*`, `/api/users/*`, `/api/search/*`
+- **Hội thoại & Mã hóa:** `/api/conversations/*`, `/api/e2ee/*`, `/api/link-preview`
+- **Story, Ghi chú, Nhạc & Thông báo:** `/api/stories/*`, `/api/notes/*`, `/api/music/*`, `/api/notifications/*`, `/api/push/*`
+- **Socket.IO & WebRTC:** Trạng thái trực tuyến, đang nhập, biên nhận tin nhắn, cảm xúc, thông báo Story/Note/Thông báo, `admin:alerts-changed` thời gian thực cho Admin, thu hồi phiên tức thời và báo hiệu cuộc gọi P2P.
+
+---
+
+## Giấy phép
+
+Dự án được phát hành theo các điều khoản quy định trong file [LICENSE](LICENSE).
+
+</details>
+
 ---
 
 ## Core Highlights
@@ -121,57 +231,6 @@ InboxSystemManagement/
 ├── docker-compose.yml & Dockerfile
 └── package.json
 ```
-
----
-
-## Quick Start
-
-### Prerequisites
-- **Node.js 24+** and **npm**
-- **MySQL 8.0+** (or **Docker** + **Docker Compose**)
-
-### Local Development
-
-```bash
-cp .env.example .env
-cp backend/.env.example backend/.env
-
-# Import initial schema (PowerShell: Get-Content database/schema.sql -Raw | mysql -u root -p inbox_system_management)
-mysql -u root -p inbox_system_management < database/schema.sql
-
-# Run schema migrations explicitly before starting in strict mode
-npm --prefix backend run db:plan
-npm --prefix backend run db:migrate
-
-npm install
-npm --prefix backend install
-
-# Run Vite (:5173) and Express/Socket.IO (:4000) concurrently
-npm run dev:all
-```
-
-*(In local dev without Cloudinary/email keys, uploads fall back to `backend/uploads/` and OTP codes log to the backend console.)*
-
-### Verification
-
-```bash
-npm run typecheck
-npm --prefix backend run lint:syntax
-npm --prefix backend run test:migrations
-npm test
-npm run test:frontend:all
-npm run build
-# Optional: isolated MySQL migration/restore integration gate
-npm --prefix backend run test:integration
-```
-
-### Docker Compose
-
-```bash
-docker compose up --build
-```
-
-Launches MySQL, backend (`:4000`), and non-root Nginx frontend (`:8080`, proxying `/api/`, `/socket.io/`, and `/uploads/`).
 
 ---
 
