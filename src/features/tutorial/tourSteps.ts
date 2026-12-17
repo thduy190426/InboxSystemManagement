@@ -74,6 +74,36 @@ export const TOUR_DEFINITIONS: Record<TourKey, TourStepDef[]> = {
       drawerState: 'open',
     },
   ],
+  contacts: [
+    {
+      element: '[data-tour="contacts-qr-actions"]',
+      titleKey: 'tutorial.contacts.qrActionsTitle',
+      descKey: 'tutorial.contacts.qrActionsDesc',
+      side: 'bottom',
+      align: 'end',
+    },
+    {
+      element: '[data-tour="contacts-tabs"]',
+      titleKey: 'tutorial.contacts.tabsTitle',
+      descKey: 'tutorial.contacts.tabsDesc',
+      side: 'bottom',
+      align: 'start',
+    },
+    {
+      element: '[data-tour="contacts-search-toolbar"]',
+      titleKey: 'tutorial.contacts.searchToolbarTitle',
+      descKey: 'tutorial.contacts.searchToolbarDesc',
+      side: 'bottom',
+      align: 'center',
+    },
+    {
+      element: '[data-tour="contacts-list-pane"]',
+      titleKey: 'tutorial.contacts.listPaneTitle',
+      descKey: 'tutorial.contacts.listPaneDesc',
+      side: 'top',
+      align: 'center',
+    },
+  ],
   profile: [
     {
       element: '[data-tour="profile-avatar-cover"]',
@@ -90,6 +120,13 @@ export const TOUR_DEFINITIONS: Record<TourKey, TourStepDef[]> = {
       align: 'center',
     },
     {
+      element: '[data-tour="profile-actions"]',
+      titleKey: 'tutorial.profile.actionsTitle',
+      descKey: 'tutorial.profile.actionsDesc',
+      side: 'bottom',
+      align: 'center',
+    },
+    {
       element: '[data-tour="profile-nav-tabs"]',
       titleKey: 'tutorial.profile.tabsTitle',
       descKey: 'tutorial.profile.tabsDesc',
@@ -97,7 +134,45 @@ export const TOUR_DEFINITIONS: Record<TourKey, TourStepDef[]> = {
       align: 'center',
     },
   ],
+  notifications: [
+    {
+      element: '[data-tour="notifications-push-status"]',
+      titleKey: 'tutorial.notifications.pushStatusTitle',
+      descKey: 'tutorial.notifications.pushStatusDesc',
+      side: 'bottom',
+      align: 'end',
+    },
+    {
+      element: '[data-tour="notifications-tabs"]',
+      titleKey: 'tutorial.notifications.tabsTitle',
+      descKey: 'tutorial.notifications.tabsDesc',
+      side: 'bottom',
+      align: 'start',
+    },
+    {
+      element: '[data-tour="notifications-toolbar-actions"]',
+      titleKey: 'tutorial.notifications.toolbarActionsTitle',
+      descKey: 'tutorial.notifications.toolbarActionsDesc',
+      side: 'bottom',
+      align: 'end',
+    },
+    {
+      element: '[data-tour="notifications-feed"]',
+      titleKey: 'tutorial.notifications.feedTitle',
+      descKey: 'tutorial.notifications.feedDesc',
+      side: 'top',
+      align: 'center',
+    },
+  ],
   settings: [
+    {
+      element: '[data-tour="settings-nav"]',
+      titleKey: 'tutorial.settings.navTitle',
+      descKey: 'tutorial.settings.navDesc',
+      side: 'right',
+      mobileSide: 'bottom',
+      align: 'start',
+    },
     {
       element: '[data-tour="settings-theme"]',
       titleKey: 'tutorial.settings.themeTitle',
@@ -123,6 +198,29 @@ export const TOUR_DEFINITIONS: Record<TourKey, TourStepDef[]> = {
       element: '[data-tour="settings-tutorial-replay"]',
       titleKey: 'tutorial.settings.replayTitle',
       descKey: 'tutorial.settings.replayDesc',
+      side: 'top',
+      align: 'center',
+    },
+  ],
+  admin: [
+    {
+      element: '[data-tour="admin-nav-tabs"]',
+      titleKey: 'tutorial.admin.navTabsTitle',
+      descKey: 'tutorial.admin.navTabsDesc',
+      side: 'bottom',
+      align: 'start',
+    },
+    {
+      element: '[data-tour="admin-header-controls"]',
+      titleKey: 'tutorial.admin.headerControlsTitle',
+      descKey: 'tutorial.admin.headerControlsDesc',
+      side: 'bottom',
+      align: 'end',
+    },
+    {
+      element: '[data-tour="admin-main-content"]',
+      titleKey: 'tutorial.admin.mainContentTitle',
+      descKey: 'tutorial.admin.mainContentDesc',
       side: 'top',
       align: 'center',
     },

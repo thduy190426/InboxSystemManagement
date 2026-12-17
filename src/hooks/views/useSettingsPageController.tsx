@@ -289,7 +289,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
       if (res.user) {
         onUserChange(res.user)
       }
-      pushToast(res.message || t('toastPwdChanged'), 'info')
+      pushToast(t('toastPwdChanged'), 'info')
     } catch (err) {
       if (err instanceof ApiRequestError && err.errors) {
         setPasswordErrors(err.errors as Partial<Record<keyof ChangePasswordPayload, string>>)
@@ -326,9 +326,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
       setIsSavingPrivacy(true)
       const res = await updatePrivacy(payload)
       onUserChange(res.user)
-      pushToast(res.message || t('toastPrivacySaved'), 'info')
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : t('toastPrivacyErr'), 'error')
+      pushToast(t('toastPrivacySaved'), 'info')
+    } catch {
+      pushToast(t('toastPrivacyErr'), 'error')
       setters[key](!value)
     } finally {
       setIsSavingPrivacy(false)

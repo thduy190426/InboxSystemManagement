@@ -117,7 +117,7 @@ export function TwoFactorSettings({
       setRegenToken('')
       setBackupCodes(res.backupCodes)
       onBackupCodesRegenerated?.(res.backupCodesRemaining ?? res.backupCodes.length)
-      pushToast(res.message || t('twoFactor.regenerateSuccess', { defaultValue: 'Đã tạo lại bộ mã dự phòng mới!' }), 'info')
+      pushToast(t('twoFactor.regenerateSuccess', { defaultValue: 'Đã tạo lại bộ mã dự phòng mới!' }), 'info')
     } catch (err: any) {
       pushToast(err.message || t('twoFactor.regenerateErr', { defaultValue: 'Không thể tạo lại mã dự phòng!' }), 'error')
     } finally {

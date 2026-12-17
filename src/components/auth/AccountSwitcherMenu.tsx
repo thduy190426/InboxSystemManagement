@@ -20,6 +20,8 @@ type AccountSwitcherMenuProps = {
   onViewProfile?: () => void
 }
 
+const EXIT_ANIMATION_MS = 180
+
 export function AccountSwitcherMenu({
   isOpen,
   currentUser,
@@ -30,12 +32,29 @@ export function AccountSwitcherMenu({
   onViewProfile,
 }: AccountSwitcherMenuProps) {
   const { t } = useTranslation()
+  const [shouldRender, setShouldRender] = useState(isOpen)
+  const [isClosing, setIsClosing] = useState(false)
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   const [accountToDelete, setAccountToDelete] = useState<SavedAccount | null>(null)
   const [switchingId, setSwitchingId] = useState<string | number | null>(null)
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true)
+      setIsClosing(false)
+      return
+    }
+    if (!shouldRender) return
+    setIsClosing(true)
+    const timer = window.setTimeout(() => {
+      setShouldRender(false)
+      setIsClosing(false)
+    }, EXIT_ANIMATION_MS)
+    return () => window.clearTimeout(timer)
+  }, [isOpen, shouldRender])
 
   
   useEffect(() => {
@@ -100,7 +119,7 @@ export function AccountSwitcherMenu({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
 
-  if (!isOpen || typeof document === 'undefined') return null
+  if (!shouldRender || typeof document === 'undefined') return null
 
   const menuStyle: React.CSSProperties = {
     position: 'fixed',
@@ -142,21 +161,20 @@ export function AccountSwitcherMenu({
   return createPortal(
     <>
       <div
-        className="account-switcher-backdrop"
+        className={`account-switcher-backdrop${isClosing ? ' is-closing' : ''}`}
         onClick={onClose}
         style={{
           position: 'fixed',
           inset: 0,
           zIndex: 99998,
-          background: 'rgba(0, 0, 0, 0.25)',
-          backdropFilter: 'var(--app-blur)',
-          WebkitBackdropFilter: 'var(--app-blur)',
+          background: 'rgba(15, 23, 42, 0.16)',
+          pointerEvents: isClosing ? 'none' : 'auto',
         }}
       />
 
       <div
         ref={menuRef}
-        className="account-switcher-popover"
+        className={`account-switcher-popover${isClosing ? ' is-closing' : ''}`}
         style={{
           ...menuStyle,
           background: 'var(--surface)',
@@ -168,7 +186,7 @@ export function AccountSwitcherMenu({
           display: 'flex',
           flexDirection: 'column',
           maxHeight: '85vh',
-          animation: 'accountSwitcherFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+          pointerEvents: isClosing ? 'none' : 'auto',
         }}
         role="dialog"
         aria-modal="true"

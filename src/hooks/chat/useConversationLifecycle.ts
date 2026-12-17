@@ -83,7 +83,7 @@ export function useConversationLifecycle({
         ),
       )
       setConversationFilter('all')
-      pushToast(response.message || t('acceptRequestSuccess', { defaultValue: 'Đã chấp nhận tin nhắn chờ!' }), 'info')
+      pushToast(t('acceptRequestSuccess', { defaultValue: 'Đã chấp nhận tin nhắn chờ!' }), 'info')
     } catch (error) {
       setErrorMessage(getErrorMessage(error, t('acceptRequestErr', { defaultValue: 'Không thể chấp nhận tin nhắn chờ!' })))
     } finally {
@@ -95,7 +95,7 @@ export function useConversationLifecycle({
     if (busyConversationAction) return
     try {
       setBusyConversationAction('decline-request')
-      const response = await declineMessageRequest(conversationId)
+      await declineMessageRequest(conversationId)
       const nextConversations = conversations.filter((c) => c.id !== conversationId)
       setConversations(nextConversations)
       if (activeId === conversationId) {
@@ -107,7 +107,7 @@ export function useConversationLifecycle({
           nextId ? toAppPath({ view: 'chat', conversationId: nextId }) : toAppPath({ view: 'chat' }),
         )
       }
-      pushToast(response.message || t('declineRequestSuccess', { defaultValue: 'Đã từ chối tin nhắn chờ!' }), 'info')
+      pushToast(t('declineRequestSuccess', { defaultValue: 'Đã từ chối tin nhắn chờ!' }), 'info')
     } catch (error) {
       setErrorMessage(getErrorMessage(error, t('declineRequestErr', { defaultValue: 'Không thể từ chối tin nhắn chờ!' })))
     } finally {

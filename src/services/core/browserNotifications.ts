@@ -2,6 +2,32 @@ import { requestJson } from '../api/apiClient'
 import { getStoredRefreshToken } from '../storage/authStorage'
 import { getNotificationPrefs, persistWorkerNotificationPrefs, type NotificationPreferences } from '../storage/notificationPrefs'
 
+function isEnglishUi(): boolean {
+  try {
+    if (typeof document !== 'undefined' && document.documentElement?.lang) {
+      return document.documentElement.lang.toLowerCase().startsWith('en')
+    }
+    const ls =
+      typeof window !== 'undefined'
+        ? (window as unknown as { localStorage?: Storage }).localStorage
+        : undefined
+    const lng = ls?.getItem('i18nextLng')
+    return Boolean(lng && lng.toLowerCase().startsWith('en'))
+  } catch {
+    return false
+  }
+}
+
+function getSessionChangedErrorMessage(): string {
+  return isEnglishUi()
+    ? 'Your sign-in session changed. Please try again.'
+    : 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'
+}
+
+function getNewNotificationFallback(): string {
+  return isEnglishUi() ? 'You have a new notification' : 'Bạn có thông báo mới'
+}
+
 type BrowserNotificationPayload = {
   body?: string
   hiddenBody?: string
@@ -55,7 +81,9 @@ export function showBrowserNotification(title: string, payload: BrowserNotificat
   const prefs = getNotificationPrefs()
   if (prefs.doNotDisturb) return
   const notification = new Notification(prefs.hidePreviewOnLockScreen ? 'Inbox' : title, {
-    body: prefs.hidePreviewOnLockScreen ? payload.hiddenBody || 'Bạn có thông báo mới' : payload.body,
+    body: prefs.hidePreviewOnLockScreen
+      ? payload.hiddenBody || getNewNotificationFallback()
+      : payload.body,
     icon: '/Favicon.png',
     badge: '/Favicon.png',
     tag: payload.tag,
@@ -111,12 +139,12 @@ export function syncWebPushPreferences(preferences = getNotificationPrefs()) {
 }
 
 async function syncWebPushPreferencesForSession(preferences: NotificationPreferences, token: string | null) {
-  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+  if (getStoredRefreshToken() !== token) throw new Error(getSessionChangedErrorMessage())
   await persistWorkerNotificationPrefs(preferences)
   if (!token || !('serviceWorker' in navigator) || !('PushManager' in window)) return
   const registration = await navigator.serviceWorker.getRegistration()
   const subscription = await registration?.pushManager.getSubscription()
-  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+  if (getStoredRefreshToken() !== token) throw new Error(getSessionChangedErrorMessage())
   if (!subscription) return
   await requestJson('/push/subscriptions', {
     method: 'POST',
@@ -131,7 +159,7 @@ export function registerWebPushSubscription(preferences: NotificationPreferences
 }
 
 async function registerWebPushSubscriptionForSession(preferences: NotificationPreferences, token: string | null) {
-  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+  if (getStoredRefreshToken() !== token) throw new Error(getSessionChangedErrorMessage())
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return {
       enabled: false,
@@ -174,10 +202,10 @@ async function registerWebPushSubscriptionForSession(preferences: NotificationPr
   }
 
   if (!token || getStoredRefreshToken() !== token) {
-    throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+    throw new Error(getSessionChangedErrorMessage())
   }
   await persistWorkerNotificationPrefs(preferences)
-  if (getStoredRefreshToken() !== token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
+  if (getStoredRefreshToken() !== token) throw new Error(getSessionChangedErrorMessage())
   await requestJson('/push/subscriptions', {
     body: JSON.stringify({
       subscription: subscription.toJSON(),

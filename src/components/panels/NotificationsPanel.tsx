@@ -39,6 +39,7 @@ import { NotificationSection } from '../notifications/NotificationSection'
 import { NotificationRowItem } from '../notifications/NotificationRowItem'
 import { NotificationGuideModal } from '../notifications/NotificationGuideModal'
 import { MilestoneHighlightsCard } from '../notifications/MilestoneHighlightsCard'
+import { useAutoTour } from '../../features/tutorial'
 
 export type NotificationTab = 'all' | 'unread' | 'messages' | 'requests'
 
@@ -50,6 +51,7 @@ type EnableBrowserResult = {
 
 type NotificationsPanelProps = {
   browserNotificationPermission: BrowserNotificationPermission
+  currentUserId?: string | number | null
   conversations: Conversation[]
   friendRequests: ContactUser[]
   notifications: AppNotification[]
@@ -73,6 +75,7 @@ type NotificationsPanelProps = {
 
 export function NotificationsPanel({
   browserNotificationPermission,
+  currentUserId,
   conversations,
   friendRequests,
   notifications,
@@ -108,6 +111,7 @@ export function NotificationsPanel({
   const [activeTab, setActiveTab] = useState<NotificationTab>('all')
   const [isSyncing, setIsSyncing] = useState(false)
   const [isMarkingAll, setIsMarkingAll] = useState(false)
+  useAutoTour('notifications', !isLoading, currentUserId)
   const [isClearing, setIsClearing] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null)
@@ -403,7 +407,7 @@ export function NotificationsPanel({
                   : t('summaryAllCaughtUp')}
               </p>
             </div>
-            <div className="np-header-aside">
+            <div className="np-header-aside" data-tour="notifications-push-status">
           {browserNotificationPermission === 'granted' ? (
             <div className="np-push-badge-card is-granted" role="region" aria-label={t('browserGranted')}>
               <div className="np-push-status-wrap">
@@ -477,7 +481,7 @@ export function NotificationsPanel({
       </header>
 
       <div className="np-toolbar">
-        <div className="np-tabs" role="tablist" aria-label={t('kicker')}>
+        <div className="np-tabs" data-tour="notifications-tabs" role="tablist" aria-label={t('kicker')}>
           <button
             aria-controls="np-tabpanel"
             aria-selected={activeTab === 'all'}
@@ -542,7 +546,7 @@ export function NotificationsPanel({
           </button>
         </div>
 
-        <div className="np-toolbar-actions">
+        <div className="np-toolbar-actions" data-tour="notifications-toolbar-actions">
           <button
             className="np-toolbar-btn np-toolbar-btn--primary"
             disabled={totalUnreadNotificationsOnly === 0 || isMarkingAll}
@@ -573,6 +577,7 @@ export function NotificationsPanel({
           key={activeTab}
           aria-labelledby={`np-tab-${activeTab}`}
           className="ui-tab-pane-enter"
+          data-tour="notifications-feed"
           id="np-tabpanel"
           role="tabpanel"
         >

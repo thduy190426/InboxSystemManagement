@@ -18,6 +18,7 @@ import {
   requestGroupJoin,
   type GroupInvitePreview,
 } from '../../services/api/chatApi'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import type { Conversation } from '../../types'
 
 type GroupJoinLandingPageProps = {
@@ -105,7 +106,7 @@ export function GroupJoinLandingPage({
       const response = await requestGroupJoin(token)
       if (response.status === 'joined' && response.conversation) {
         pushToast?.(
-          response.message || t('groupJoin.joinedSuccess', { defaultValue: 'Đã tham gia nhóm thành công!' }),
+          localizeServerMessage(response.message) || t('groupJoin.joinedSuccess', { defaultValue: 'Đã tham gia nhóm thành công!' }),
           'info',
         )
         onOpenConversation(response.conversation.id, response.conversation)
@@ -117,12 +118,12 @@ export function GroupJoinLandingPage({
           ? {
               ...prev,
               status: 'pending',
-              message: response.message,
+              message: localizeServerMessage(response.message),
             }
           : prev,
       )
       pushToast?.(
-        response.message || t('groupJoin.requestSent', { defaultValue: 'Đã gửi yêu cầu tham gia nhóm!' }),
+        localizeServerMessage(response.message) || t('groupJoin.requestSent', { defaultValue: 'Đã gửi yêu cầu tham gia nhóm!' }),
         'info',
       )
     } catch (err) {

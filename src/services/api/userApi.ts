@@ -1,6 +1,7 @@
 import type { AuthUser } from './authApi'
 import { apiFetch, requestJson } from './apiClient'
 import i18n from '../../i18n'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
 type AvatarResponse = {
   message: string
@@ -214,7 +215,7 @@ export async function uploadCover(file: File) {
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh bìa!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh bìa!' }))
   }
 
   return body as AvatarResponse & { coverUrl: string }
@@ -232,7 +233,7 @@ export async function uploadAvatar(file: File) {
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh đại diện!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh đại diện!' }))
   }
 
   return body as AvatarResponse

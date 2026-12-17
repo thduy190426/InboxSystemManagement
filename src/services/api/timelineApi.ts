@@ -1,5 +1,7 @@
 import type { AuthUser } from './authApi'
 import { apiFetch, requestJson } from './apiClient'
+import i18n from '../../i18n'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { fetchPublicProfile, uploadCover } from './userApi'
 import type { ContactUser } from '../../types'
 import type {
@@ -34,7 +36,7 @@ export const timelineApi = {
     return requestJson<PaginatedPostsResponse>(
       `/users/${encodeURIComponent(userId)}/posts${qs}`,
       { signal: params?.signal },
-      'Không thể tải bài viết dòng thời gian!',
+      i18n.t('api.error'),
     )
   },
 
@@ -54,7 +56,7 @@ export const timelineApi = {
     })
     const data = await response.json().catch(() => ({}))
     if (!response.ok) {
-      throw new Error(data?.message || 'Không thể đăng bài viết!')
+      throw new Error(localizeServerMessage(data?.message) || i18n.t('profile.postCreateFailed', { defaultValue: 'Không thể đăng bài viết!' }))
     }
     return data.post as TimelinePost
   },
@@ -63,7 +65,7 @@ export const timelineApi = {
     await requestJson<{ success: boolean }>(
       `/users/posts/${encodeURIComponent(postId)}`,
       { method: 'DELETE' },
-      'Không thể xóa bài viết!',
+      i18n.t('api.error'),
     )
     return true
   },
@@ -89,7 +91,7 @@ export const timelineApi = {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error(data?.message || 'Không thể cập nhật bài viết!')
+        throw new Error(localizeServerMessage(data?.message) || i18n.t('profile.postUpdateFailed', { defaultValue: 'Không thể cập nhật bài viết!' }))
       }
       return data.post as TimelinePost
     }

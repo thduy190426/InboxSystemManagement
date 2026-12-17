@@ -272,12 +272,12 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div>
             <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', marginBottom: '4px', display: 'block' }}>
-              Câu hỏi bình chọn:
+              {t('pollQuestionLabel', { defaultValue: 'Câu hỏi bình chọn:' })}
             </label>
             <input
               type="text"
               className="cp-input"
-              placeholder="Đặt câu hỏi (ví dụ: Tối nay ăn gì?)..."
+              placeholder={t('pollQuestionPlaceholder', { defaultValue: 'Đặt câu hỏi (ví dụ: Tối nay ăn gì?)...' })}
               value={pollQuestion}
               onChange={e => setPollQuestion(e.target.value)}
               autoFocus
@@ -287,24 +287,24 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
             <div>
               <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', marginBottom: '4px', display: 'block' }}>
-                Lựa chọn 1:
+                {t('pollOption1Label', { defaultValue: 'Lựa chọn 1:' })}
               </label>
               <input
                 type="text"
                 className="cp-input"
-                placeholder="Có"
+                placeholder={t('pollDefaultYes', { defaultValue: 'Có' })}
                 value={pollOptA}
                 onChange={e => setPollOptA(e.target.value)}
               />
             </div>
             <div>
               <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', marginBottom: '4px', display: 'block' }}>
-                Lựa chọn 2:
+                {t('pollOption2Label', { defaultValue: 'Lựa chọn 2:' })}
               </label>
               <input
                 type="text"
                 className="cp-input"
-                placeholder="Không"
+                placeholder={t('pollDefaultNo', { defaultValue: 'Không' })}
                 value={pollOptB}
                 onChange={e => setPollOptB(e.target.value)}
               />
@@ -318,7 +318,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             onClick={handleAddPoll}
           >
             <Vote size={16} />
-            <span>Thêm Bình Chọn vào Story</span>
+            <span>{t('addPollBtn', { defaultValue: 'Thêm Bình Chọn vào Story' })}</span>
           </button>
         </div>
       )}
@@ -327,12 +327,12 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div>
             <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', marginBottom: '4px', display: 'block' }}>
-              Câu hỏi cảm xúc:
+              {t('sliderQuestionLabel', { defaultValue: 'Câu hỏi cảm xúc:' })}
             </label>
             <input
               type="text"
               className="cp-input"
-              placeholder="Hỏi cảm xúc (ví dụ: Bạn thấy thế nào?)..."
+              placeholder={t('sliderQuestionPlaceholder', { defaultValue: 'Hỏi cảm xúc (ví dụ: Bạn thấy thế nào?)...' })}
               value={sliderQuestion}
               onChange={e => setSliderQuestion(e.target.value)}
               autoFocus
@@ -341,7 +341,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
 
           <div>
             <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', marginBottom: '6px', display: 'block' }}>
-              Chọn Emoji thanh trượt:
+              {t('sliderEmojiLabel', { defaultValue: 'Chọn Emoji thanh trượt:' })}
             </label>
             <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', padding: '4px 0' }}>
               {SLIDER_EMOJIS.map(emoji => (
@@ -373,7 +373,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             onClick={handleAddSlider}
           >
             <SlidersHorizontal size={16} />
-            <span>Thêm Thanh Trượt Cảm Xúc</span>
+            <span>{t('addSliderBtn', { defaultValue: 'Thêm Thanh Trượt Cảm Xúc' })}</span>
           </button>
         </div>
       )}
@@ -382,12 +382,12 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div>
             <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', marginBottom: '4px', display: 'block' }}>
-              Tên sự kiện đếm ngược:
+              {t('countdownTitleLabel', { defaultValue: 'Tên sự kiện đếm ngược:' })}
             </label>
             <input
               type="text"
               className="cp-input"
-              placeholder="Tên sự kiện (ví dụ: Sinh nhật, Ra mắt sản phẩm)..."
+              placeholder={t('countdownTitlePlaceholder', { defaultValue: 'Tên sự kiện (ví dụ: Sinh nhật, Ra mắt sản phẩm)...' })}
               value={countdownTitle}
               onChange={e => setCountdownTitle(e.target.value)}
               autoFocus
@@ -396,7 +396,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
 
           <div>
             <label style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.7)', marginBottom: '4px', display: 'block' }}>
-              Thời điểm kết thúc:
+              {t('countdownTargetLabel', { defaultValue: 'Thời điểm kết thúc:' })}
             </label>
             <input
               type="datetime-local"
@@ -416,7 +416,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             disabled={!countdownTarget}
           >
             <Hourglass size={16} />
-            <span>Thêm Đồng Hồ Đếm Ngược</span>
+            <span>{t('addCountdownBtn', { defaultValue: 'Thêm Đồng Hồ Đếm Ngược' })}</span>
           </button>
         </div>
       )}
@@ -428,7 +428,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               <input
                 type="text"
                 className="cp-input"
-                placeholder="Nhập địa điểm (ví dụ: Hà Nội)..."
+                placeholder={t('locationPlaceholder', { defaultValue: 'Nhập địa điểm (ví dụ: Hà Nội)...' })}
                 value={locationInput}
                 onChange={e => setLocationInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAddLocation(locationInput)}
@@ -442,7 +442,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               disabled={!locationInput.trim()}
             >
               <Plus size={16} />
-              <span>Thêm</span>
+              <span>{t('addAction', { defaultValue: 'Thêm' })}</span>
             </button>
           </div>
 
@@ -470,7 +470,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               <input
                 type="text"
                 className="cp-input"
-                placeholder="Nhập hashtag (ví dụ: #dulich)..."
+                placeholder={t('hashtagPlaceholder', { defaultValue: 'Nhập hashtag (ví dụ: #dulich)...' })}
                 value={hashtagInput}
                 onChange={e => setHashtagInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAddHashtag(hashtagInput)}
@@ -484,7 +484,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               disabled={!hashtagInput.trim()}
             >
               <Plus size={16} />
-              <span>Thêm</span>
+              <span>{t('addAction', { defaultValue: 'Thêm' })}</span>
             </button>
           </div>
 
@@ -511,7 +511,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               <input
                 type="text"
                 className="cp-input"
-                placeholder="Nhập tên người dùng (ví dụ: linh_dan)..."
+                placeholder={t('mentionPlaceholder', { defaultValue: 'Nhập tên người dùng (ví dụ: linh_dan)...' })}
                 value={mentionInput}
                 onChange={e => setMentionInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAddMention(mentionInput)}
@@ -525,11 +525,11 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               disabled={!mentionInput.trim()}
             >
               <Plus size={16} />
-              <span>Nhắc</span>
+              <span>{t('mentionAction', { defaultValue: 'Nhắc' })}</span>
             </button>
           </div>
           <p style={{ fontSize: '0.8rem', color: 'rgba(255, 255, 255, 0.6)', margin: 0 }}>
-            Thêm thẻ nhắc tên bạn bè để họ nhận thông báo khi xem Story của bạn.
+            {t('mentionHelperText', { defaultValue: 'Thêm thẻ nhắc tên bạn bè để họ nhận thông báo khi xem Story của bạn.' })}
           </p>
         </div>
       )}

@@ -1,4 +1,6 @@
 import { apiFetch, ApiRequestError, requestJson } from './apiClient'
+import i18n from '../../i18n'
+import { localizeFieldErrors, localizeServerMessage } from '../../utils/localizeServerMessage'
 import type {
   UserStoryGroup,
   StoryViewerItem,
@@ -36,9 +38,9 @@ export const storyApi = {
               : undefined
 
         throw new ApiRequestError(
-          data?.message || 'Không thể đăng story!',
+          localizeServerMessage(data?.message) || i18n.t('api.error'),
           response.status,
-          data?.errors,
+          localizeFieldErrors(data?.errors),
           retryAfterSeconds,
         )
       }

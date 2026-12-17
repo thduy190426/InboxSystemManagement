@@ -172,7 +172,7 @@ export function useSettingsSessions({
         }
         return
       }
-      pushToast(res.message || t('toastRevokeSuccess'), 'info')
+      pushToast(t('toastRevokeSuccess'), 'info')
       await loadSessions()
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('toastRevokeErr'), 'error')
@@ -184,8 +184,8 @@ export function useSettingsSessions({
   async function revokeAllOtherSessions() {
     try {
       setIsRevokingOtherSessions(true)
-      const res = await revokeOtherSessions()
-      pushToast(res.message || t('toastRevokeAllSuccess'), 'info')
+      await revokeOtherSessions()
+      pushToast(t('toastRevokeAllSuccess'), 'info')
       await loadSessions()
     } catch (err) {
       pushToast(err instanceof Error ? err.message : t('toastRevokeAllErr'), 'error')

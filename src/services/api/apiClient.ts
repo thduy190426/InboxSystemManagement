@@ -2,6 +2,7 @@ import { clearStoredAuthSession, getStoredRefreshToken } from '../storage/authSt
 import { disconnectRealtimeSocket } from '../realtime/realtime'
 import i18n from '../../i18n'
 import { captureAuthSnapshot, assertAuthSnapshot, invalidateVaultSessionBoundary } from '../../lib/e2ee/vaultSession'
+import { localizeFieldErrors, localizeServerMessage } from '../../utils/localizeServerMessage'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4000/api'
 export const SESSION_EXPIRED_EVENT = 'auth:session-expired'
@@ -123,7 +124,7 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
         if (body?.code === 'MAINTENANCE_MODE') {
           window.dispatchEvent(
             new CustomEvent(MAINTENANCE_MODE_EVENT, {
-              detail: { active: true, message: body.message },
+              detail: { active: true, message: localizeServerMessage(body.message) },
             }),
           )
         }
@@ -160,16 +161,17 @@ export async function requestJson<T>(
           ? Number.parseInt(retryAfterHeader, 10)
           : undefined
 
-    let message = errorBody.message ?? defaultErrorMessage
+    const localizedRawMessage = errorBody.message ? localizeServerMessage(errorBody.message) : ''
+    let message = localizedRawMessage || defaultErrorMessage
     if (response.status === 429) {
-      if (errorBody.code === 'OTP_ATTEMPTS_EXHAUSTED' && errorBody.message) {
-        message = errorBody.message
+      if (errorBody.code === 'OTP_ATTEMPTS_EXHAUSTED' && localizedRawMessage) {
+        message = localizedRawMessage
       } else if (retryAfterSeconds) {
         message = i18n.t('api.rateLimitWithWait', {
           defaultValue: `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${retryAfterSeconds} giây!`,
           seconds: retryAfterSeconds,
         })
-      } else if (!errorBody.message) {
+      } else if (!localizedRawMessage) {
         message = i18n.t('api.rateLimitDefault', {
           defaultValue: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng chờ trong giây lát!',
         })
@@ -179,7 +181,7 @@ export async function requestJson<T>(
     throw new ApiRequestError(
       message,
       response.status,
-      errorBody.errors,
+      localizeFieldErrors(errorBody.errors),
       retryAfterSeconds,
       errorBody.code,
       {

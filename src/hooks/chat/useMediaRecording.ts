@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import i18n from '../../i18n'
 
 export function useMediaRecording() {
   const [recordingKind, setRecordingKind] = useState<'audio' | 'video' | null>(null)
@@ -80,18 +81,18 @@ export function useMediaRecording() {
 
   const startMediaRecording = useCallback(async (kind: 'audio' | 'video') => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setRecordingError('Trình duyệt không hỗ trợ ghi âm/ghi hình!')
+      setRecordingError(i18n.t('chatapp.mediaRecUnsupported', { defaultValue: 'Trình duyệt không hỗ trợ ghi âm/ghi hình!' }))
       return
     }
 
     const allowMic = localStorage.getItem('allowMicrophone') !== 'false'
     const allowCam = localStorage.getItem('allowCamera') !== 'false'
     if (kind === 'audio' && !allowMic) {
-      setRecordingError('Bạn đã tắt quyền sử dụng Microphone trong Cài đặt!')
+      setRecordingError(i18n.t('chatapp.mediaRecMicDisabled', { defaultValue: 'Bạn đã tắt quyền sử dụng Microphone trong Cài đặt!' }))
       return
     }
     if (kind === 'video' && !allowCam) {
-      setRecordingError('Bạn đã tắt quyền sử dụng Camera trong Cài đặt!')
+      setRecordingError(i18n.t('chatapp.mediaRecCamDisabled', { defaultValue: 'Bạn đã tắt quyền sử dụng Camera trong Cài đặt!' }))
       return
     }
 
@@ -153,7 +154,7 @@ export function useMediaRecording() {
     } catch {
       stream?.getTracks().forEach((track) => track.stop())
       if (!isUnmountedRef.current) {
-        setRecordingError('Không thể truy cập micro/camera!')
+        setRecordingError(i18n.t('chatapp.mediaRecAccessErr', { defaultValue: 'Không thể truy cập micro/camera!' }))
       }
     }
   }, [clearRecordedMedia, getSupportedAudioMimeType, getSupportedVideoMimeType, getMediaFileExtension])

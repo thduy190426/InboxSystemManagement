@@ -11,6 +11,7 @@ import type { Conversation, ConversationMember, ContactUser, AppNotification, Ca
 import type { CallSignalPayload } from '../../services/realtime/callRealtime'
 import { declineRealtimeCall } from '../../services/realtime/callRealtime'
 import { MESSAGE_PAGE_LIMIT } from '../../services/core/offlineQueue'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
 const FINISHED_CALL_STATUSES: CallSession['status'][] = ['declined', 'missed', 'cancelled', 'completed', 'failed']
 const ROOM_MEMBERSHIP_SYNC_EVENTS = new Set([
@@ -626,7 +627,7 @@ export function useChatRealtime({
 
     function handleForceLogout(payload: { reason?: string; message?: string }) {
       if (payload?.message) {
-        pushToast(payload.message)
+        pushToast(localizeServerMessage(payload.message))
       }
       expireSession()
     }

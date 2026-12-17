@@ -343,6 +343,7 @@ export function ChatApp(props: ChatAppProps) {
           <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
             <NotificationsPanel
               browserNotificationPermission={ctrl.browserNotificationPermission}
+              currentUserId={props.currentUser?.id}
             conversations={ctrl.conversations}
             friendRequests={ctrl.friendRequests}
             hasMore={ctrl.notificationsHasMore}

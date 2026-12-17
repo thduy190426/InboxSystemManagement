@@ -230,7 +230,7 @@ export function ProfileHeader({
           {user.bio && <p className="profile-bio-text">{user.bio}</p>}
         </div>
 
-        <div className="profile-actions-toolbar">
+        <div className="profile-actions-toolbar" data-tour="profile-actions">
           {isOwnProfile ? (
             <>
               <button

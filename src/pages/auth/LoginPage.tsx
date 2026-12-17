@@ -357,24 +357,26 @@ export function LoginPage({
             ) : (
               <>
                 <div className="auth-card-header">
-                  {savedAccounts.length > 0 && !twoFactorToken ? (
-                    <button
-                      type="button"
-                      className="auth-back-link"
-                      onClick={() => {
-                        setSelectedAccount(null)
-                        setPrefilledEmail('')
-                        setShowStandardForm(false)
-                      }}
-                    >
-                      <ChevronLeft size={16} />
-                      <span>{t('accountSwitcher.recentAccounts', { defaultValue: 'Tài khoản gần đây' })}</span>
-                    </button>
-                  ) : null}
-                  <span className="section-kicker">
-                    {twoFactorToken ? <KeyRound size={13} /> : <LogIn size={13} />}
-                    <span>{twoFactorToken ? t('login.twoFactorConfirm') : t('login.loginButton')}</span>
-                  </span>
+                  <div className="auth-card-header-top">
+                    {savedAccounts.length > 0 && !twoFactorToken ? (
+                      <button
+                        type="button"
+                        className="auth-back-link"
+                        onClick={() => {
+                          setSelectedAccount(null)
+                          setPrefilledEmail('')
+                          setShowStandardForm(false)
+                        }}
+                      >
+                        <ChevronLeft size={16} />
+                        <span>{t('accountSwitcher.recentAccounts', { defaultValue: 'Tài khoản gần đây' })}</span>
+                      </button>
+                    ) : null}
+                    <span className="section-kicker">
+                      {twoFactorToken ? <KeyRound size={13} /> : <LogIn size={13} />}
+                      <span>{twoFactorToken ? t('login.twoFactorConfirm') : t('login.loginButton')}</span>
+                    </span>
+                  </div>
                   <h1 id="login-title">
                     {twoFactorToken ? t('login.twoFactorLabel') : t('login.title')}
                   </h1>

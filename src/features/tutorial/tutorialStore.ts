@@ -1,7 +1,29 @@
 import { create } from 'zustand'
 
-export type TourKey = 'chat' | 'story' | 'profile' | 'settings'
+export type TourKey = 'chat' | 'story' | 'contacts' | 'profile' | 'notifications' | 'settings' | 'admin'
 export type FeatureKey = 'story' | 'emojiReaction' | 'poll' | 'pinnedMessages' | 'linkPreview'
+
+function createDefaultCompletedTours(): Record<TourKey, boolean> {
+  return {
+    chat: false,
+    story: false,
+    contacts: false,
+    profile: false,
+    notifications: false,
+    settings: false,
+    admin: false,
+  }
+}
+
+function createDefaultInteractedFeatures(): Record<FeatureKey, boolean> {
+  return {
+    story: false,
+    emojiReaction: false,
+    poll: false,
+    pinnedMessages: false,
+    linkPreview: false,
+  }
+}
 
 type TutorialState = {
   userId: string | number | null
@@ -28,14 +50,8 @@ const STORAGE_PREFIX = 'inbox_tutorial_state_'
 function loadStateFromStorage(userId: string | number | null) {
   if (!userId) {
     return {
-      completedTours: { chat: false, story: false, profile: false, settings: false },
-      interactedFeatures: {
-        story: false,
-        emojiReaction: false,
-        poll: false,
-        pinnedMessages: false,
-        linkPreview: false,
-      },
+      completedTours: createDefaultCompletedTours(),
+      interactedFeatures: createDefaultInteractedFeatures(),
     }
   }
 
@@ -45,18 +61,11 @@ function loadStateFromStorage(userId: string | number | null) {
       const parsed = JSON.parse(raw)
       return {
         completedTours: {
-          chat: false,
-          story: false,
-          profile: false,
-          settings: false,
+          ...createDefaultCompletedTours(),
           ...(parsed.completedTours || {}),
         },
         interactedFeatures: {
-          story: false,
-          emojiReaction: false,
-          poll: false,
-          pinnedMessages: false,
-          linkPreview: false,
+          ...createDefaultInteractedFeatures(),
           ...(parsed.interactedFeatures || {}),
         },
       }
@@ -66,14 +75,8 @@ function loadStateFromStorage(userId: string | number | null) {
   }
 
   return {
-    completedTours: { chat: false, story: false, profile: false, settings: false },
-    interactedFeatures: {
-      story: false,
-      emojiReaction: false,
-      poll: false,
-      pinnedMessages: false,
-      linkPreview: false,
-    },
+    completedTours: createDefaultCompletedTours(),
+    interactedFeatures: createDefaultInteractedFeatures(),
   }
 }
 
@@ -95,14 +98,8 @@ function saveStateToStorage(
 
 export const useTutorialStore = create<TutorialState>((set, get) => ({
   userId: null,
-  completedTours: { chat: false, story: false, profile: false, settings: false },
-  interactedFeatures: {
-    story: false,
-    emojiReaction: false,
-    poll: false,
-    pinnedMessages: false,
-    linkPreview: false,
-  },
+  completedTours: createDefaultCompletedTours(),
+  interactedFeatures: createDefaultInteractedFeatures(),
   isRunningTour: false,
   currentTourKey: null,
   pendingTourKey: null,
@@ -138,19 +135,8 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
 
   resetAllTours: () => {
     const { userId } = get()
-    const nextCompleted: Record<TourKey, boolean> = {
-      chat: false,
-      story: false,
-      profile: false,
-      settings: false,
-    }
-    const nextFeatures: Record<FeatureKey, boolean> = {
-      story: false,
-      emojiReaction: false,
-      poll: false,
-      pinnedMessages: false,
-      linkPreview: false,
-    }
+    const nextCompleted = createDefaultCompletedTours()
+    const nextFeatures = createDefaultInteractedFeatures()
     set({
       completedTours: nextCompleted,
       interactedFeatures: nextFeatures,
@@ -190,14 +176,8 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
     }
     set({
       userId: null,
-      completedTours: { chat: false, story: false, profile: false, settings: false },
-      interactedFeatures: {
-        story: false,
-        emojiReaction: false,
-        poll: false,
-        pinnedMessages: false,
-        linkPreview: false,
-      },
+      completedTours: createDefaultCompletedTours(),
+      interactedFeatures: createDefaultInteractedFeatures(),
       isRunningTour: false,
       currentTourKey: null,
       pendingTourKey: null,

@@ -6,6 +6,7 @@ import { assertAuthSnapshot, captureAuthSnapshot } from '../../../lib/e2ee/vault
 import { vault } from '../../../lib/e2ee/vault'
 import { cacheMessages, getCachedMessages } from '../../core/indexedDB'
 import { conversationTypes, request } from './chatApiRequest'
+import { localizeServerMessage } from '../../../utils/localizeServerMessage'
 
 type ConversationResponse = {
   conversation: Conversation
@@ -342,7 +343,7 @@ export async function uploadMessageAttachment(
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể tải file lên!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tải file lên!' }))
   }
 
   return (body as UploadAttachmentResponse).message

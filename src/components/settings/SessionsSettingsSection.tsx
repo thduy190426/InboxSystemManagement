@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import type { i18n as I18nInstance } from 'i18next'
 import {
   ArrowLeftRight,
+  Bell,
   ChevronDown,
   Compass,
   LogOut,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  Shield,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -359,12 +361,34 @@ export function SessionsSettingsSection({
               type="button"
               className="sp-btn sp-btn--ghost sp-tutorial-btn"
               onClick={() => {
+                pushToast?.(t('tutorial.launchingContacts'), 'info')
+                navigateToTour('contacts', onChangeView)
+              }}
+            >
+              <Users size={16} />
+              <span>{t('tutorial.replayContacts')}</span>
+            </button>
+            <button
+              type="button"
+              className="sp-btn sp-btn--ghost sp-tutorial-btn"
+              onClick={() => {
                 pushToast?.(t('tutorial.launchingProfile'), 'info')
                 navigateToTour('profile', onChangeView)
               }}
             >
               <UserRound size={16} />
               <span>{t('tutorial.replayProfile')}</span>
+            </button>
+            <button
+              type="button"
+              className="sp-btn sp-btn--ghost sp-tutorial-btn"
+              onClick={() => {
+                pushToast?.(t('tutorial.launchingNotifications'), 'info')
+                navigateToTour('notifications', onChangeView)
+              }}
+            >
+              <Bell size={16} />
+              <span>{t('tutorial.replayNotifications')}</span>
             </button>
             <button
               type="button"
@@ -377,6 +401,19 @@ export function SessionsSettingsSection({
               <Settings size={16} />
               <span>{t('tutorial.replaySettings')}</span>
             </button>
+            {(currentUser?.role === 'admin' || currentUser?.role === 'owner') && (
+              <button
+                type="button"
+                className="sp-btn sp-btn--ghost sp-tutorial-btn"
+                onClick={() => {
+                  pushToast?.(t('tutorial.launchingAdmin'), 'info')
+                  navigateToTour('admin', onChangeView)
+                }}
+              >
+                <Shield size={16} />
+                <span>{t('tutorial.replayAdmin')}</span>
+              </button>
+            )}
           </div>
 
           <div className="sp-tutorial-reset-wrap">

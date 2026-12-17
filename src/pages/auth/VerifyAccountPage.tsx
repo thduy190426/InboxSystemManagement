@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { useTranslation } from 'react-i18next'
 import loginBg from '../../bg-images/LoginBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
@@ -154,7 +155,7 @@ export function VerifyAccountPage({
     setErrorMessage('')
     try {
       const res = await resendVerification({ email: targetEmail, channel: 'email' })
-      toast.success(res.message)
+      toast.success(localizeServerMessage(res.message))
       if (res.verificationCode) {
         setDevCode(res.verificationCode)
         setCode(res.verificationCode.replace(/\D/g, '').slice(0, 6))
@@ -219,7 +220,7 @@ export function VerifyAccountPage({
       })
       writeCooldownSecondsToStorage(VERIFY_COOLDOWN_STORAGE_KEY, normalizedEmail, 0)
       writeCooldownSecondsToStorage(VERIFY_EXPIRES_STORAGE_KEY, normalizedEmail, 0)
-      toast.success(res.message)
+      toast.success(localizeServerMessage(res.message))
       onVerified(normalizedEmail)
     } catch (err: any) {
       const msg = err?.message || t('verifyAccount.errorGeneric', { defaultValue: 'Xác thực Email thất bại!' })

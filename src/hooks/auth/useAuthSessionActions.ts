@@ -13,6 +13,7 @@ import {
   type AuthUser,
 } from '../../services/api/authApi'
 import { API_BASE_URL } from '../../services/api/apiClient'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import {
   isAppRoute,
   PENDING_GROUP_JOIN_TOKEN_KEY,
@@ -471,7 +472,7 @@ export function useAuthSessionActions({
       })
 
       const registeredEmail = payload.email.trim().toLowerCase()
-      pushToast(response.message, 'info')
+      pushToast(localizeServerMessage(response.message) || t('registerSuccess'), 'info')
       if (response.requiresVerification || response.verification?.requiredChannels?.includes('email')) {
         setPendingVerifyEmail(registeredEmail)
         setPendingVerifyDevCode(response.verification?.emailCode ?? null)

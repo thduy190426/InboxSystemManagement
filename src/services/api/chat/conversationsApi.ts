@@ -4,6 +4,7 @@ import { cacheConversations, getCachedConversations } from '../../core/indexedDB
 import { assertAuthSnapshot, captureAuthSnapshot } from '../../../lib/e2ee/vaultSession'
 import { apiFetch } from '../apiClient'
 import { conversationTypes, request } from './chatApiRequest'
+import { localizeServerMessage } from '../../../utils/localizeServerMessage'
 
 type ConversationsResponse = {
   conversations: Conversation[]
@@ -210,7 +211,7 @@ export async function updateConversationBackground(
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Cập nhật ảnh nền thất bại!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Cập nhật ảnh nền thất bại!' }))
   }
 
   return (body as ConversationResponse).conversation

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { ServerErrorPage } from '../../pages/errors/ServerErrorPage'
+import i18n from '../../i18n'
 
 type ErrorBoundaryProps = {
   children: ReactNode
@@ -21,7 +22,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      errorMessage: error?.message || 'Đã xảy ra lỗi không mong muốn.',
+      errorMessage: error?.message || i18n.t('app.unexpectedError', { defaultValue: 'Đã xảy ra lỗi không mong muốn.' }),
     }
   }
 

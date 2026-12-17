@@ -4,6 +4,7 @@ import { X, Sparkles, Check, Image as ImageIcon, Loader2, Play } from 'lucide-re
 import { storyApi } from '../../services/api/storyApi'
 import type { Story, StoryHighlightSummary } from '../../types'
 import { useTranslation } from 'react-i18next'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
 interface StoryHighlightModalProps {
   isOpen: boolean
@@ -113,7 +114,7 @@ export function StoryHighlightModal({
           onSuccess()
           onClose()
         } else {
-          setErrorMsg((res as any).message || t('updateHighlightError', { defaultValue: 'Không thể cập nhật Tin nổi bật.' }))
+          setErrorMsg(localizeServerMessage((res as any).message) || t('updateHighlightError', { defaultValue: 'Không thể cập nhật Tin nổi bật.' }))
         }
       } else {
         const res = await storyApi.createHighlight({
@@ -125,12 +126,12 @@ export function StoryHighlightModal({
           onSuccess()
           onClose()
         } else {
-          setErrorMsg((res as any).message || t('createHighlightError', { defaultValue: 'Không thể tạo Tin nổi bật.' }))
+          setErrorMsg(localizeServerMessage((res as any).message) || t('createHighlightError', { defaultValue: 'Không thể tạo Tin nổi bật.' }))
         }
       }
     } catch (err: any) {
       console.warn('[StoryHighlightModal] Save error:', err)
-      setErrorMsg(err.message || t('saveHighlightNetworkError', { defaultValue: 'Lỗi kết nối khi lưu Tin nổi bật.' }))
+      setErrorMsg(localizeServerMessage(err?.message) || t('saveHighlightNetworkError', { defaultValue: 'Lỗi kết nối khi lưu Tin nổi bật.' }))
     } finally {
       setIsSubmitting(false)
     }

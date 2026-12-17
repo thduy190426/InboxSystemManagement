@@ -156,7 +156,7 @@ export function SettingsPage(props: SettingsPageProps) {
 
         <main className="sp-page-body">
           <div className="sp-layout">
-        <nav ref={navRef} className="sp-nav" aria-label={t('navSettings')}>
+        <nav ref={navRef} className="sp-nav" data-tour="settings-nav" aria-label={t('navSettings')}>
           <button
             data-section-id="privacy-activity"
             aria-current={activeSection === 'privacy-activity' ? 'location' : undefined}

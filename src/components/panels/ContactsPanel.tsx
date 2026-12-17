@@ -31,6 +31,7 @@ import { ContactProfile } from '../contacts/ContactProfile'
 import { ContactCard } from '../contacts/ContactCard'
 import { ContactSection } from '../contacts/ContactSection'
 import { useContactsController } from '../../hooks/views/useContactsController'
+import { useAutoTour } from '../../features/tutorial'
 import {
   getActionLabel,
   getContactDisplayTitle,
@@ -134,6 +135,7 @@ export function ContactsPanel({
 
   const totalBlockedCount = blockedUsers.length + restrictedUsers.length
   const pageRef = useRef<HTMLElement | null>(null)
+  useAutoTour('contacts', true, currentUser?.id)
 
   return (
     <section ref={pageRef} className="cp-page" aria-labelledby="contacts-title">
@@ -151,7 +153,7 @@ export function ContactsPanel({
               </p>
             </div>
             <div className="cp-header-aside">
-              <div className="cp-qr-actions">
+              <div className="cp-qr-actions" data-tour="contacts-qr-actions">
                 <button
                   className="cp-btn cp-btn--secondary cp-btn--sm"
                   onClick={() => setQrModalMode('scan')}
@@ -172,7 +174,7 @@ export function ContactsPanel({
             </div>
           </header>
 
-          <div className="cp-tabs-bar" role="tablist">
+          <div className="cp-tabs-bar" data-tour="contacts-tabs" role="tablist">
         <button
           aria-controls="cp-tabpanel"
           aria-selected={activeTab === 'friends'}
@@ -262,7 +264,7 @@ export function ContactsPanel({
     </div>
 
     <main className="cp-page-body">
-      <div className="cp-toolbar">
+      <div className="cp-toolbar" data-tour="contacts-search-toolbar">
         <form className="cp-search" onSubmit={handleSearch}>
           <span className="cp-search-icon"><Search size={16} /></span>
           <input
@@ -361,6 +363,7 @@ export function ContactsPanel({
         key={activeTab}
         aria-labelledby={`cp-tab-${activeTab}`}
         className="cp-tab-pane ui-tab-pane-enter"
+        data-tour="contacts-list-pane"
         id="cp-tabpanel"
         role="tabpanel"
       >

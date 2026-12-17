@@ -271,8 +271,11 @@ export function stopActiveTour() {
 export const TOUR_VIEW_MAP: Record<TourKey, AppView> = {
   chat: 'chat',
   story: 'chat',
+  contacts: 'contacts',
   profile: 'profile',
+  notifications: 'notifications',
   settings: 'settings',
+  admin: 'admin',
 }
 
 function waitForTourElements(selectors: string[], timeout = 4000, launchId?: number): Promise<boolean> {

@@ -58,10 +58,10 @@ const TEXT_COLORS = [
 ]
 
 const FONT_OPTIONS = [
-  { id: 'modern', label: 'Hiện đại', class: 'story-font-modern' },
-  { id: 'handwritten', label: 'Viết tay', class: 'story-font-handwritten' },
-  { id: 'impact', label: 'Nổi bật', class: 'story-font-impact' },
-  { id: 'typewriter', label: 'Máy chữ', class: 'story-font-typewriter' },
+  { id: 'modern', labelKey: 'fontModern', defaultLabel: 'Hiện đại', class: 'story-font-modern' },
+  { id: 'handwritten', labelKey: 'fontHandwritten', defaultLabel: 'Viết tay', class: 'story-font-handwritten' },
+  { id: 'impact', labelKey: 'fontImpact', defaultLabel: 'Nổi bật', class: 'story-font-impact' },
+  { id: 'typewriter', labelKey: 'fontTypewriter', defaultLabel: 'Máy chữ', class: 'story-font-typewriter' },
 ]
 
 export function StoryStudioEditor({
@@ -389,7 +389,7 @@ export function StoryStudioEditor({
             className="story-camera-circle-btn"
             style={{ width: '38px', height: '38px' }}
             onClick={onClose}
-            title="Đóng / Hủy"
+            title={t('closeCancel', { defaultValue: 'Đóng / Hủy' })}
           >
             <X size={20} />
           </button>
@@ -399,7 +399,7 @@ export function StoryStudioEditor({
               type="button"
               className={`story-studio-tool-btn ${activeDrawer === 'text' ? 'is-active' : ''}`}
               onClick={() => handleOpenTextEditor()}
-              title="Thêm văn bản"
+              title={t('addTextTool', { defaultValue: 'Thêm văn bản' })}
             >
               <Type size={18} />
             </button>
@@ -408,7 +408,7 @@ export function StoryStudioEditor({
               type="button"
               className={`story-studio-tool-btn ${activeDrawer === 'stickers' ? 'is-active' : ''}`}
               onClick={() => setActiveDrawer(d => (d === 'stickers' ? 'none' : 'stickers'))}
-              title="Nhãn dán & Emoji"
+              title={t('stickersEmojiTool', { defaultValue: 'Nhãn dán & Emoji' })}
             >
               <Smile size={18} />
             </button>
@@ -417,7 +417,7 @@ export function StoryStudioEditor({
               type="button"
               className={`story-studio-tool-btn ${selectedMusic ? 'is-active' : ''}`}
               onClick={() => setActiveDrawer(d => (d === 'music' ? 'none' : 'music'))}
-              title="Nhạc nền"
+              title={t('musicTool', { defaultValue: 'Nhạc nền' })}
             >
               <Music size={18} />
             </button>
@@ -426,7 +426,7 @@ export function StoryStudioEditor({
               type="button"
               className={`story-studio-tool-btn ${selectedFilter !== 'normal' ? 'is-active' : ''}`}
               onClick={() => setActiveDrawer(d => (d === 'filters' ? 'none' : 'filters'))}
-              title="Bộ lọc màu"
+              title={t('colorFilterTool', { defaultValue: 'Bộ lọc màu' })}
             >
               <Sliders size={18} />
             </button>
@@ -672,7 +672,10 @@ export function StoryStudioEditor({
                   setTextFont(FONT_OPTIONS[nextIndex].id)
                 }}
               >
-                {FONT_OPTIONS.find(f => f.id === textFont)?.label}
+                {(() => {
+                  const activeFont = FONT_OPTIONS.find(f => f.id === textFont)
+                  return activeFont ? t(activeFont.labelKey, { defaultValue: activeFont.defaultLabel }) : ''
+                })()}
               </button>
 
               <button
@@ -685,7 +688,12 @@ export function StoryStudioEditor({
                   else setTextBgStyle('box')
                 }}
               >
-                Nền chữ: {textBgStyle === 'box' ? 'Mờ' : textBgStyle === 'solid' ? 'Đặc' : 'Trong suốt'}
+                {t('textBgLabel', { defaultValue: 'Nền chữ:' })}{' '}
+                {textBgStyle === 'box'
+                  ? t('textBgBox', { defaultValue: 'Mờ' })
+                  : textBgStyle === 'solid'
+                    ? t('textBgSolid', { defaultValue: 'Đặc' })
+                    : t('textBgNone', { defaultValue: 'Trong suốt' })}
               </button>
 
               <button
@@ -694,7 +702,7 @@ export function StoryStudioEditor({
                 style={{ padding: '6px 16px', fontWeight: 700 }}
                 onClick={handleSaveTextOverlay}
               >
-                Xong
+                {t('done', { defaultValue: 'Xong' })}
               </button>
             </div>
 

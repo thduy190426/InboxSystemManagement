@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import ReCAPTCHA from 'react-google-recaptcha'
 import { toast } from 'sonner'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { useTranslation } from 'react-i18next'
 import loginBg from '../../bg-images/LoginBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
@@ -171,7 +172,7 @@ export function ForgotPasswordPage({
         email: normalizedEmail,
         ...(recaptchaToken ? { recaptchaToken } : {}),
       })
-      toast.success(res.message)
+      toast.success(localizeServerMessage(res.message))
       if (recaptchaRef.current) {
         recaptchaRef.current.reset()
       }
@@ -256,7 +257,7 @@ export function ForgotPasswordPage({
       })
       writeCooldownSecondsToStorage(FORGOT_COOLDOWN_STORAGE_KEY, normalizedEmail, 0)
       writeCooldownSecondsToStorage(FORGOT_EXPIRES_STORAGE_KEY, normalizedEmail, 0)
-      toast.success(res.message)
+      toast.success(localizeServerMessage(res.message))
       onBackToLogin(normalizedEmail)
     } catch (err: any) {
       const msg = err.message || t('forgotPassword.errorGeneric')

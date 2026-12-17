@@ -28,7 +28,7 @@ export function AudioAttachmentPlayer({
   instanceKey,
   onPlayInstance,
 }: AudioAttachmentPlayerProps) {
-  const { t } = useTranslation('chat')
+  const { t } = useTranslation('panels')
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [current, setCurrent] = useState(0)
   const [duration, setDuration] = useState(0)

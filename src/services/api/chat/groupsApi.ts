@@ -3,6 +3,7 @@ import i18n from '../../../i18n'
 import { apiFetch } from '../apiClient'
 import { getStoredRefreshToken } from '../../storage/authStorage'
 import { request } from './chatApiRequest'
+import { localizeServerMessage } from '../../../utils/localizeServerMessage'
 
 type ConversationResponse = {
   conversation: Conversation
@@ -51,7 +52,7 @@ export async function createGroupConversation(payload: {
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể tạo nhóm!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tạo nhóm!' }))
   }
 
   return (body as ConversationResponse).conversation
@@ -111,7 +112,7 @@ export async function fetchGroupInvitePreview(token: string): Promise<GroupInvit
   if (!response.ok) {
     return {
       status: 'invalid',
-      message: payload?.message || i18n.t('chat.groupJoinReqErr'),
+      message: localizeServerMessage(payload?.message) || i18n.t('chatapp.groupJoinReqErr'),
     }
   }
   return payload as GroupInvitePreview
@@ -168,7 +169,7 @@ export async function updateGroupConversation(
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể cập nhật nhóm!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật nhóm!' }))
   }
 
   return (body as ConversationResponse).conversation
