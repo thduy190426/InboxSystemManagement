@@ -66,3 +66,6 @@ Thumbs.db
 *.ps1
 *.psm1
 *.psd1
+
+# Graphify generated knowledge graph & cache
+graphify-out/

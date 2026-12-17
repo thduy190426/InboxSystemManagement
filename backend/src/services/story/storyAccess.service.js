@@ -195,8 +195,6 @@ async function ensureStorySchema() {
   return storySchemaReadyPromise;
 }
 
-ensureStorySchema().catch(() => {});
-
 async function isBlockedBetween(userA, userB) {
   if (Number(userA) === Number(userB)) return false;
   const [rows] = await pool.query(
