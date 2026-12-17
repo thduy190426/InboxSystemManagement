@@ -5,11 +5,18 @@ import type { AuthUser } from '../../services/api/authApi'
 import type { PostPrivacy, TimelinePost } from '../../types/timeline'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import {
+  buildPostSubmissionContent,
+  findPostFeelingById,
+  type PostFeelingId,
+} from '../../utils/postComposer'
+import {
   PROFILE_LIMITS,
   validateCommentContent,
   validateImageFile,
   validatePostContent,
 } from '../../utils/profileValidation'
+
+export type ComposerFocusSection = 'default' | 'media' | 'feeling' | 'emoji'
 
 export type PendingMediaItem = {
   file: File
@@ -127,6 +134,9 @@ export function useTimelineTabController({
   const selectedMediaRef = useRef<PendingMediaItem[]>([])
   selectedMediaRef.current = selectedMedia
   const [privacy, setPrivacy] = useState<PostPrivacy>('public')
+  const [selectedFeelingId, setSelectedFeelingId] = useState<PostFeelingId | null>(null)
+  const [isComposerOpen, setIsComposerOpen] = useState(false)
+  const [composerSection, setComposerSection] = useState<ComposerFocusSection>('default')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [composerError, setComposerError] = useState<string | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -317,21 +327,53 @@ export function useTimelineTabController({
     }
   }
 
-  function handleMediaSelect(event: ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files
-    if (!files || files.length === 0) return
+  const selectedFeelingOption = findPostFeelingById(selectedFeelingId)
+  const feelingSubmissionTag = selectedFeelingOption
+    ? selectedFeelingOption.category === 'feeling'
+      ? t('composerFeelingSubmission', {
+          emoji: selectedFeelingOption.emoji,
+          label: t(selectedFeelingOption.i18nKey, { defaultValue: selectedFeelingOption.defaultVi }),
+          defaultValue: `Đang cảm thấy ${selectedFeelingOption.emoji} ${selectedFeelingOption.defaultVi}`,
+        })
+      : t('composerActivitySubmission', {
+          emoji: selectedFeelingOption.emoji,
+          label: t(selectedFeelingOption.i18nKey, { defaultValue: selectedFeelingOption.defaultVi }),
+          defaultValue: `${selectedFeelingOption.emoji} ${selectedFeelingOption.defaultVi}`,
+        })
+    : null
+
+  function openComposer(section: ComposerFocusSection = 'default') {
+    setComposerSection(section)
+    setComposerError(null)
+    setIsComposerOpen(true)
+  }
+
+  function closeComposer() {
+    if (isSubmitting) return
+    setIsComposerOpen(false)
+  }
+
+  function addComposerMediaFiles(incomingFiles: File[]) {
+    if (incomingFiles.length === 0) return false
     setComposerError(null)
     const { items, error } = validatePendingMediaFiles(
-      Array.from(files),
-      selectedMedia.length,
+      incomingFiles,
+      selectedMediaRef.current.length,
       t('postMediaPhotoLabel', { defaultValue: 'ảnh đính kèm' }),
       t,
     )
     if (error) {
       setComposerError(error)
-    } else {
-      setSelectedMedia((prev) => [...prev, ...items])
+      return false
     }
+    setSelectedMedia((prev) => [...prev, ...items])
+    return true
+  }
+
+  function handleMediaSelect(event: ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files
+    if (!files || files.length === 0) return
+    addComposerMediaFiles(Array.from(files))
     event.target.value = ''
   }
 
@@ -344,31 +386,50 @@ export function useTimelineTabController({
     setComposerError(null)
   }
 
-  async function handleComposerSubmit(event: FormEvent) {
-    event.preventDefault()
+  function clearAllComposerMedia() {
+    selectedMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    setSelectedMedia([])
+    setComposerError(null)
+  }
+
+  function clearComposerDraft() {
+    selectedMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    setContent('')
+    setSelectedMedia([])
+    setSelectedFeelingId(null)
+    setComposerError(null)
+  }
+
+  async function handleComposerSubmit(event?: FormEvent): Promise<boolean> {
+    event?.preventDefault()
     setComposerError(null)
 
-    const validation = validatePostContent(content, selectedMedia.length, t)
+    const finalContent = buildPostSubmissionContent(content, feelingSubmissionTag)
+    const validation = validatePostContent(finalContent, selectedMedia.length, t)
     if (!validation.isValid) {
       setComposerError(
         validation.error || t('errors.postInvalid', { defaultValue: 'Bài viết không hợp lệ!' }),
       )
-      return
+      return false
     }
 
     try {
       setIsSubmitting(true)
       await onCreatePost({
-        content: content.trim(),
+        content: finalContent,
         mediaUrls: [],
         files: selectedMedia.map((item) => item.file),
         privacy,
       })
-      selectedMedia.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+      selectedMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
       setContent('')
       setSelectedMedia([])
+      setSelectedFeelingId(null)
+      setIsComposerOpen(false)
+      return true
     } catch {
       // Error toast is already displayed by ProfilePage
+      return false
     } finally {
       setIsSubmitting(false)
     }
@@ -457,10 +518,22 @@ export function useTimelineTabController({
     selectedMedia,
     privacy,
     setPrivacy,
+    selectedFeelingId,
+    setSelectedFeelingId,
+    selectedFeelingOption,
+    feelingSubmissionTag,
+    isComposerOpen,
+    composerSection,
+    setComposerSection,
+    openComposer,
+    closeComposer,
     isSubmitting,
     composerError,
     setComposerError,
     imageInputRef,
+    addComposerMediaFiles,
+    clearAllComposerMedia,
+    clearComposerDraft,
     expandedComments,
     commentInputs,
     setCommentInputs,

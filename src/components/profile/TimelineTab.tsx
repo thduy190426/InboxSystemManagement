@@ -1,14 +1,13 @@
 import { lazy, Suspense } from 'react'
-import { Bookmark, Image as ImageIcon, Sparkles, X } from 'lucide-react'
+import { Bookmark } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
 import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
-import { PROFILE_LIMITS } from '../../utils/profileValidation'
-import { AvatarFallback } from '../ui/AvatarFallback'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { PostPrivacySelect } from './PostPrivacySelect'
 import { PostCard } from './PostCard'
+import { PostComposerModal } from './PostComposerModal'
 import { PostEditModal } from './PostEditModal'
+import { TimelineComposerCard } from './TimelineComposerCard'
 import { useTimelineTabController } from '../../hooks/views/useTimelineTabController'
 
 const PostMediaLightbox = lazy(() => import('./PostMediaLightbox').then((m) => ({ default: m.PostMediaLightbox })))
@@ -72,10 +71,21 @@ export function TimelineTab({
     selectedMedia,
     privacy,
     setPrivacy,
+    selectedFeelingId,
+    setSelectedFeelingId,
+    selectedFeelingOption,
+    feelingSubmissionTag,
+    isComposerOpen,
+    composerSection,
+    openComposer,
+    closeComposer,
     isSubmitting,
     composerError,
     setComposerError,
     imageInputRef,
+    addComposerMediaFiles,
+    clearAllComposerMedia,
+    clearComposerDraft,
     expandedComments,
     commentInputs,
     setCommentInputs,
@@ -146,101 +156,18 @@ export function TimelineTab({
   return (
     <div className="profile-tab-content">
       {isOwnProfile && currentUser && (
-        <form className="timeline-composer-card" onSubmit={handleComposerSubmit}>
-          <div className="composer-input-row">
-            <AvatarFallback
-              className="composer-avatar"
-              name={currentUser.displayName || currentUser.fullName}
-              src={currentUser.avatarUrl}
-            />
-            <textarea
-              aria-label={t('composerPlaceholder', { defaultValue: 'Bạn đang nghĩ gì thế?' })}
-              className="composer-textarea"
-              maxLength={PROFILE_LIMITS.POST_CONTENT_MAX}
-              onChange={(e) => {
-                setContent(e.target.value)
-                if (composerError) setComposerError(null)
-              }}
-              placeholder={t('composerPlaceholder', { defaultValue: 'Bạn đang nghĩ gì thế?' })}
-              rows={3}
-              value={content}
-            />
-          </div>
-
-          {composerError && (
-            <div className="pp-field-error" role="alert" style={{ padding: '4px 16px', color: '#ef4444' }}>
-              {composerError}
-            </div>
-          )}
-
-          {selectedMedia.length > 0 && (
-            <div className="composer-media-previews">
-              {selectedMedia.map((item, idx) => (
-                <div className="composer-media-item" key={item.previewUrl}>
-                  {item.isVideo ? (
-                    <video muted playsInline src={item.previewUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <img alt="" decoding="async" src={item.previewUrl} />
-                  )}
-                  <button
-                    aria-label={t('close', { defaultValue: 'Xóa tệp' })}
-                    className="composer-media-remove"
-                    onClick={() => handleRemoveMedia(idx)}
-                    type="button"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="composer-toolbar">
-            <div className="composer-actions-left">
-              <input
-                accept="image/*,video/mp4,video/webm,video/quicktime"
-                className="sr-only"
-                multiple
-                onChange={handleMediaSelect}
-                ref={imageInputRef}
-                style={{ display: 'none' }}
-                type="file"
-              />
-              <button
-                className="composer-btn-icon"
-                onClick={() => imageInputRef.current?.click()}
-                type="button"
-              >
-                <ImageIcon size={16} />
-                <span>
-                  {t('addPhotos', { defaultValue: 'Thêm ảnh / video' })} ({selectedMedia.length}/{PROFILE_LIMITS.POST_MAX_MEDIA})
-                </span>
-              </button>
-
-              <PostPrivacySelect
-                ariaLabel={t('privacyLabel', { defaultValue: 'Quyền riêng tư:' })}
-                disabled={isSubmitting}
-                onChange={setPrivacy}
-                value={privacy}
-              />
-            </div>
-
-            <button
-              className="profile-btn profile-btn--primary"
-              disabled={isSubmitting || (!content.trim() && selectedMedia.length === 0)}
-              type="submit"
-            >
-              {isSubmitting ? (
-                <span>{t('postingBtn', { defaultValue: 'Đang đăng...' })}</span>
-              ) : (
-                <>
-                  <Sparkles size={14} />
-                  <span>{t('postBtn', { defaultValue: 'Đăng bài' })}</span>
-                </>
-              )}
-            </button>
-          </div>
-        </form>
+        <TimelineComposerCard
+          content={content}
+          currentUser={currentUser}
+          feelingSubmissionTag={feelingSubmissionTag}
+          isSubmitting={isSubmitting}
+          onChangePrivacy={setPrivacy}
+          onDropFiles={addComposerMediaFiles}
+          onOpenComposer={openComposer}
+          privacy={privacy}
+          selectedFeelingOption={selectedFeelingOption}
+          selectedMedia={selectedMedia}
+        />
       )}
 
       {isOwnProfile && (
@@ -337,6 +264,34 @@ export function TimelineTab({
           </div>
         )}
       </div>
+
+      {isOwnProfile && currentUser && (
+        <PostComposerModal
+          composerError={composerError}
+          content={content}
+          currentUser={currentUser}
+          feelingSubmissionTag={feelingSubmissionTag}
+          imageInputRef={imageInputRef}
+          initialSection={composerSection}
+          isOpen={isComposerOpen}
+          isSubmitting={isSubmitting}
+          onAddMediaFiles={addComposerMediaFiles}
+          onClearAllMedia={clearAllComposerMedia}
+          onClearDraft={clearComposerDraft}
+          onClose={closeComposer}
+          onMediaSelect={handleMediaSelect}
+          onRemoveMedia={handleRemoveMedia}
+          onSubmit={handleComposerSubmit}
+          privacy={privacy}
+          selectedFeelingId={selectedFeelingId}
+          selectedFeelingOption={selectedFeelingOption}
+          selectedMedia={selectedMedia}
+          setComposerError={setComposerError}
+          setContent={setContent}
+          setPrivacy={setPrivacy}
+          setSelectedFeelingId={setSelectedFeelingId}
+        />
+      )}
 
       {editingPost && (
         <PostEditModal
