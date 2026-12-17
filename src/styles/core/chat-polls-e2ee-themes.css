@@ -10,6 +10,7 @@
 
 .message-call-card.is-missed .call-icon,
 .message-call-card.is-canceled .call-icon,
+.message-call-card.is-declined .call-icon,
 .message-call-card.is-failed .call-icon,
 .message-call-card .call-icon.is-danger {
   background: #ef4444;
@@ -159,6 +160,16 @@ html.dark, [data-theme='dark'] {
     box-sizing: border-box;
   }
 
+  .admin-table--resizable {
+    table-layout: auto;
+    min-width: 0;
+  }
+
+  .admin-table-colgroup,
+  .admin-col-resizer {
+    display: none;
+  }
+
   .admin-table thead {
     display: none;
   }
@@ -189,6 +200,21 @@ html.dark, [data-theme='dark'] {
     color: var(--muted);
     margin-right: 12px;
     flex-shrink: 0;
+  }
+
+  .admin-table td[colspan]::before,
+  .admin-table td:not([data-label])::before {
+    display: none;
+    content: none;
+  }
+
+  .admin-table td[colspan],
+  .admin-table td:not([data-label]) {
+    justify-content: center;
+  }
+
+  .admin-table td[colspan] > * {
+    width: 100%;
   }
 
   .admin-table td.audit-details-cell {
@@ -1641,18 +1667,20 @@ html.dark .chat-panel .message-call-card .call-info small,
   color: rgba(255, 255, 255, 0.8) !important;
 }
 
-html.dark .chat-panel .message-call-card .call-icon,
-.chat-panel.has-custom-bg .message-call-card .call-icon {
+html.dark .chat-panel .message-call-card .call-icon:not(.is-danger),
+.chat-panel.has-custom-bg .message-call-card .call-icon:not(.is-danger) {
   background: rgba(255, 255, 255, 0.15) !important;
   color: #ffffff !important;
 }
 
 html.dark .chat-panel .message-call-card.is-missed .call-icon,
 html.dark .chat-panel .message-call-card.is-canceled .call-icon,
+html.dark .chat-panel .message-call-card.is-declined .call-icon,
 html.dark .chat-panel .message-call-card.is-failed .call-icon,
 html.dark .chat-panel .message-call-card .call-icon.is-danger,
 .chat-panel.has-custom-bg .message-call-card.is-missed .call-icon,
 .chat-panel.has-custom-bg .message-call-card.is-canceled .call-icon,
+.chat-panel.has-custom-bg .message-call-card.is-declined .call-icon,
 .chat-panel.has-custom-bg .message-call-card.is-failed .call-icon,
 .chat-panel.has-custom-bg .message-call-card .call-icon.is-danger {
   background: #ef4444 !important;

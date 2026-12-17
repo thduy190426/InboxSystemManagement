@@ -1,8 +1,24 @@
-import { Mic, MicOff, Phone, Volume2, VolumeX, Video, VideoOff, X, MonitorUp, Minimize2, Maximize2, PictureInPicture } from 'lucide-react'
-import { memo, useEffect, useRef } from 'react'
+import {
+  Mic,
+  MicOff,
+  Phone,
+  Volume2,
+  VolumeX,
+  Video,
+  VideoOff,
+  X,
+  MonitorUp,
+  Minimize2,
+  Maximize2,
+  PictureInPicture,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CallParticipant, CallSession } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { useCallOverlayController } from '../../hooks/media/useCallOverlayController'
 
 export type CallOverlayProps = {
   call: CallSession
@@ -10,7 +26,6 @@ export type CallOverlayProps = {
   onClear: () => void
   onError: (message: string) => void
 }
-
 
 type RemotePeerState = {
   participant: CallParticipant
@@ -20,19 +35,14 @@ type RemotePeerState = {
   isAudioMuted?: boolean
 }
 
-
 type SinkSelectableMediaElement = HTMLMediaElement & {
   setSinkId?: (sinkId: string) => Promise<void>
 }
-
-
-
 
 function attachStream(node: HTMLMediaElement | null, stream: MediaStream) {
   if (!node || node.srcObject === stream) {
     return
   }
-
   node.srcObject = stream
 }
 
@@ -65,7 +75,6 @@ const RemoteAudio = memo(function RemoteAudio({
     if (!canSelectAudioOutput || !audioRef.current) {
       return
     }
-
     const media = audioRef.current as SinkSelectableMediaElement
     media.setSinkId?.(selectedAudioOutputId || 'default').catch(() => undefined)
   }, [canSelectAudioOutput, selectedAudioOutputId])
@@ -98,20 +107,28 @@ const RemoteVideoTile = memo(function RemoteVideoTile({ remotePeer }: RemoteVide
         <div className="call-video-avatar">
           <AvatarFallback name={remotePeer.participant.fullName} src={remotePeer.participant.avatarUrl || null} />
           <strong>{remotePeer.participant.fullName}</strong>
-          {remotePeer.isAudioMuted && <div style={{ marginTop: '8px', padding: '4px 8px', borderRadius: '12px', backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: '#fff' }}><MicOff size={14} /> {t('micOff', { defaultValue: 'Đã tắt Mic' })}</div>}
+          {remotePeer.isAudioMuted && (
+            <div className="call-audio-muted-pill">
+              <MicOff size={14} />
+              <span>{t('micOff', { defaultValue: 'Đã tắt Mic' })}</span>
+            </div>
+          )}
         </div>
       ) : (
-        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {remotePeer.participant.fullName}
-          {remotePeer.isAudioMuted && <MicOff size={14} />}
-        </span>
+        <div className="remote-tile-badge">
+          <span>{remotePeer.participant.fullName}</span>
+          {remotePeer.isAudioMuted && <MicOff size={13} />}
+        </div>
       )}
     </div>
   )
 })
 
-
-import { useCallOverlayController } from '../../hooks/media/useCallOverlayController'
+function formatCallDuration(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60)
+  const secs = totalSeconds % 60
+  return `${mins}:${String(secs).padStart(2, '0')}`
+}
 
 export function CallOverlay(props: CallOverlayProps) {
   const {
@@ -122,9 +139,11 @@ export function CallOverlay(props: CallOverlayProps) {
     callStatus,
     canSelectAudioOutput,
     canShowVideo,
+    closeOverlay,
     currentUserNumericId,
     dragOverlay,
     dragPosition,
+    elapsedSeconds,
     fullStatusLabel,
     handleAccept,
     hangUp,
@@ -166,10 +185,16 @@ export function CallOverlay(props: CallOverlayProps) {
     togglePiP,
     toggleScreenShare,
     toggleSpeaker,
-    videoInputs
+    videoInputs,
   } = useCallOverlayController(props)
 
+  const [showDevices, setShowDevices] = useState(false)
 
+  useEffect(() => {
+    if (isEnded || isMinimized) {
+      setShowDevices(false)
+    }
+  }, [isEnded, isMinimized])
 
   const { call } = props
   const isGroupCall = call.participants.length > 2
@@ -178,16 +203,49 @@ export function CallOverlay(props: CallOverlayProps) {
     ? call.participants.filter((p) => p.userId !== currentUserNumericId && !activeParticipantIds.has(p.userId))
     : []
 
+  const videoGridClass =
+    remotePeerList.length <= 1
+      ? 'remote-video-grid is-single'
+      : remotePeerList.length === 2
+        ? 'remote-video-grid is-two'
+        : remotePeerList.length <= 4
+          ? 'remote-video-grid is-quad'
+          : 'remote-video-grid is-many'
+
+  const callKindLabel = isGroupCall
+    ? canShowVideo
+      ? t('groupVideoCall', { defaultValue: 'Video nhóm' })
+      : t('groupAudioCall', { defaultValue: 'Gọi nhóm' })
+    : canShowVideo
+      ? t('videoCall', { defaultValue: 'Gọi video' })
+      : t('audioCall', { defaultValue: 'Gọi thoại' })
+
+  const CallKindIcon = isGroupCall ? Users : canShowVideo ? Video : Phone
+  const isDangerOutcome = ['declined', 'missed', 'timeout', 'failed'].includes(callStatus)
+  const statusDotClass = isEnded
+    ? isDangerOutcome
+      ? 'call-status-dot is-ended-danger'
+      : 'call-status-dot'
+    : callStatus === 'ongoing'
+      ? 'call-status-dot is-ongoing'
+      : 'call-status-dot is-ringing'
+
   return (
-    <div className={`call-overlay ${isOverlayClosing ? 'is-exiting' : ''} ${isMinimized ? 'is-minimized' : ''}`} role="dialog" aria-modal="true">
+    <div
+      className={`call-overlay ${isOverlayClosing ? 'is-exiting' : ''} ${isMinimized ? 'is-minimized' : ''}`}
+      role="dialog"
+      aria-modal={!isMinimized}
+      aria-label={remoteName}
+    >
       <div
         className={[
           'call-window-shell',
-          (canShowVideo && !isEnded) ? 'is-video' : '',
+          canShowVideo && !isEnded ? 'is-video' : '',
+          isGroupCall && !isEnded ? (canShowVideo ? 'is-group-video' : 'is-group-audio') : '',
           isEnded ? 'is-ended' : '',
           isMinimized ? 'is-minimized' : '',
-          dragPosition && !isEnded ? 'is-positioned' : '',
-          overlaySize ? 'is-sized' : '',
+          dragPosition && !isEnded && !isMinimized ? 'is-positioned' : '',
+          overlaySize && !isEnded && !isMinimized ? 'is-sized' : '',
           isDragging ? 'is-dragging' : '',
           isResizing ? 'is-resizing' : '',
         ]
@@ -195,11 +253,11 @@ export function CallOverlay(props: CallOverlayProps) {
           .join(' ')}
         ref={callShellRef}
         style={{
-          ...(dragPosition && !isEnded ? { left: `${dragPosition.x}px`, top: `${dragPosition.y}px` } : {}),
-          ...(overlaySize && !isEnded ? { width: `${overlaySize.width}px`, height: `${overlaySize.height}px` } : {}),
+          ...(dragPosition && !isEnded && !isMinimized ? { left: `${dragPosition.x}px`, top: `${dragPosition.y}px` } : {}),
+          ...(overlaySize && !isEnded && !isMinimized ? { width: `${overlaySize.width}px`, height: `${overlaySize.height}px` } : {}),
         }}
       >
-        <section className={(canShowVideo && !isEnded) ? 'call-window is-video' : 'call-window'}>
+        <section className={canShowVideo && !isEnded ? 'call-window is-video' : 'call-window'}>
           <header
             className="call-header"
             onPointerCancel={stopDraggingOverlay}
@@ -207,218 +265,410 @@ export function CallOverlay(props: CallOverlayProps) {
             onPointerMove={dragOverlay}
             onPointerUp={stopDraggingOverlay}
           >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, overflow: 'hidden' }}>
-            {isEnded && (
-              <div className="avatar-wrap" style={{ width: '42px', height: '42px', borderRadius: '50%', overflow: 'hidden', flexShrink: 0 }}>
+            <div className="call-header-meta">
+              <div className="call-header-avatar">
                 <AvatarFallback name={remoteName} src={remoteAvatarUrl} />
               </div>
-            )}
-            <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              <strong style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '15px' }}>{remoteName}</strong>
-              <span style={{ fontSize: '13px', opacity: 0.8 }}>{fullStatusLabel}</span>
+              <div className="call-header-text">
+                <div className="call-header-title-row">
+                  <strong>{remoteName}</strong>
+                  {!isMinimized && (
+                    <span className="call-type-pill">
+                      <CallKindIcon size={11} />
+                      <span>{callKindLabel}</span>
+                    </span>
+                  )}
+                </div>
+                <div className="call-header-status-row">
+                  <span className={statusDotClass} aria-hidden="true" />
+                  <span className="call-header-status-text">{fullStatusLabel}</span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {canShowVideo && (
-               <button className={isPiPMode ? 'is-active' : ''} onClick={togglePiP} title={isPiPMode ? t("closePip", { defaultValue: "Đóng PiP" }) : t("openPip", { defaultValue: "Mở PiP (Picture-in-Picture)" })} type="button">
-                 <PictureInPicture size={18} />
-               </button>
-            )}
-            {!isPiPMode && (
-              <button onClick={() => setIsMinimized(!isMinimized)} title={isMinimized ? t("maximize", { defaultValue: "Phóng to" }) : t("minimize", { defaultValue: "Thu nhỏ" })} type="button">
-                {isMinimized ? <Maximize2 size={18} /> : <Minimize2 size={18} />}
-              </button>
-            )}
-            <button onClick={hangUp} title={t("close", { defaultValue: "Đóng" })} type="button">
-              <X size={18} />
-            </button>
-          </div>
-        </header>
 
-        {!isEnded && (<>
-          {isGroupCall && waitingParticipants.length > 0 && !isMinimized ? (
-            <div className="call-group-status-strip">
-              <span className="call-group-chip is-joined">
-                {t('joinedCountLabel', { count: activeParticipants.length, defaultValue: `${activeParticipants.length} đã tham gia` })}
-              </span>
-              {waitingParticipants.slice(0, 4).map((p) => (
-                <span key={p.userId} className="call-group-chip is-ringing">
-                  {p.fullName} · {t('ringingShort', { defaultValue: 'Đang gọi' })}
-                </span>
-              ))}
-              {waitingParticipants.length > 4 ? (
-                <span className="call-group-chip is-ringing">+{waitingParticipants.length - 4}</span>
-              ) : null}
+            <div className="call-header-actions">
+              {isEnded ? (
+                <button
+                  className="call-header-btn"
+                  onClick={closeOverlay}
+                  title={t('close', { defaultValue: 'Đóng' })}
+                  aria-label={t('close', { defaultValue: 'Đóng' })}
+                  type="button"
+                >
+                  <X size={17} />
+                </button>
+              ) : isMinimized ? (
+                <>
+                  <button
+                    className={`call-header-btn ${!isMicOn ? 'is-muted' : ''}`}
+                    onClick={toggleMic}
+                    title={isMicOn ? t('turnOffMic', { defaultValue: 'Tắt mic' }) : t('turnOnMic', { defaultValue: 'Bật mic' })}
+                    aria-label={isMicOn ? t('turnOffMic', { defaultValue: 'Tắt mic' }) : t('turnOnMic', { defaultValue: 'Bật mic' })}
+                    type="button"
+                  >
+                    {isMicOn ? <Mic size={16} /> : <MicOff size={16} />}
+                  </button>
+                  <button
+                    className="call-header-btn"
+                    onClick={() => setIsMinimized(false)}
+                    title={t('maximize', { defaultValue: 'Phóng to' })}
+                    aria-label={t('maximize', { defaultValue: 'Phóng to' })}
+                    type="button"
+                  >
+                    <Maximize2 size={16} />
+                  </button>
+                  <button
+                    className="call-header-btn is-danger"
+                    onClick={hangUp}
+                    title={t('endCall', { defaultValue: 'Kết thúc' })}
+                    aria-label={t('endCall', { defaultValue: 'Kết thúc' })}
+                    type="button"
+                  >
+                    <Phone size={15} fill="currentColor" style={{ transform: 'rotate(135deg)' }} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  {canShowVideo && (
+                    <button
+                      className={`call-header-btn ${isPiPMode ? 'is-active' : ''}`}
+                      onClick={togglePiP}
+                      title={isPiPMode ? t('closePip', { defaultValue: 'Đóng PiP' }) : t('openPip', { defaultValue: 'Mở PiP (Picture-in-Picture)' })}
+                      aria-label={isPiPMode ? t('closePip', { defaultValue: 'Đóng PiP' }) : t('openPip', { defaultValue: 'Mở PiP (Picture-in-Picture)' })}
+                      type="button"
+                    >
+                      <PictureInPicture size={17} />
+                    </button>
+                  )}
+                  {!isPiPMode && (
+                    <button
+                      className="call-header-btn"
+                      onClick={() => setIsMinimized(true)}
+                      title={t('minimize', { defaultValue: 'Thu nhỏ' })}
+                      aria-label={t('minimize', { defaultValue: 'Thu nhỏ' })}
+                      type="button"
+                    >
+                      <Minimize2 size={17} />
+                    </button>
+                  )}
+                  <button
+                    className="call-header-btn"
+                    onClick={hangUp}
+                    title={t('close', { defaultValue: 'Đóng' })}
+                    aria-label={t('close', { defaultValue: 'Đóng' })}
+                    type="button"
+                  >
+                    <X size={17} />
+                  </button>
+                </>
+              )}
             </div>
-          ) : null}
-          <div className={canShowVideo ? 'call-stage is-grid' : 'call-stage'}>
-          {remotePeerList.map((remotePeer) => (
-            <RemoteAudio
-              key={`audio-${remotePeer.participant.userId}`}
-              stream={remotePeer.stream}
-              isSpeakerOn={isSpeakerOn}
-              selectedAudioOutputId={selectedAudioOutputId}
-              canSelectAudioOutput={canSelectAudioOutput}
-            />
-          ))}
-          {canShowVideo ? (
-            <>
-              <div className={remotePeerList.length > 1 ? 'remote-video-grid' : 'remote-video-grid is-single'}>
-                {remotePeerList.length ? (
-                  remotePeerList.map((remotePeer) => (
-                    <RemoteVideoTile key={remotePeer.participant.userId} remotePeer={remotePeer} />
-                  ))
-                ) : (
-                  <div className="call-video-avatar">
-                    <AvatarFallback name={remoteName} src={remoteAvatarUrl} />
-                    <strong>{remoteName}</strong>
-                  </div>
+          </header>
+
+          {isEnded ? (
+            <footer className="call-ended-footer">
+              <div className="call-ended-meta">
+                <CallKindIcon size={14} />
+                <span>{callKindLabel}</span>
+                {elapsedSeconds > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{t('callDurationLabel', { time: formatCallDuration(elapsedSeconds), defaultValue: `Thời lượng: ${formatCallDuration(elapsedSeconds)}` })}</span>
+                  </>
                 )}
               </div>
-              <div className="local-video-frame">
-                <video
-                  className={isCameraOn ? 'local-video' : 'local-video is-hidden'}
-                  ref={localVideoRef}
-                  autoPlay
-                  muted
-                  playsInline
-                />
-                {!isCameraOn ? (
-                  <div className="local-video-avatar">
-                    <AvatarFallback name={localAvatarName} src={localAvatarUrl} />
-                  </div>
-                ) : null}
-              </div>
-            </>
+              <button type="button" className="call-ended-close-btn" onClick={closeOverlay}>
+                {t('closeCallCard', { defaultValue: 'Đóng' })}
+              </button>
+            </footer>
           ) : (
-            <div className="audio-call-avatar">
-              <AvatarFallback name={remoteName} src={remoteAvatarUrl} />
-              <strong>{remoteName}</strong>
-              {remotePeerList.length > 1 ? <small>{t('participants', { defaultValue: '{{count}} người đang tham gia', count: remotePeerList.length })}</small> : null}
-              {primaryRemote?.isAudioMuted && (
-                <div className="call-audio-muted-pill">
-                  <MicOff size={16} color="var(--sp-danger, #ef4444)" /> {t('micOff', { defaultValue: 'Đã tắt Mic' })}
+            <>
+              {isGroupCall && (waitingParticipants.length > 0 || activeParticipants.length > 0) && !isMinimized && (
+                <div className="call-group-status-strip">
+                  <span className="call-group-chip is-joined">
+                    {t('joinedCountLabel', { count: activeParticipants.length, defaultValue: `${activeParticipants.length} đã tham gia` })}
+                  </span>
+                  {waitingParticipants.slice(0, 4).map((p) => (
+                    <span key={p.userId} className="call-group-chip is-ringing">
+                      {p.fullName} · {t('ringingShort', { defaultValue: 'Đang gọi' })}
+                    </span>
+                  ))}
+                  {waitingParticipants.length > 4 && (
+                    <span className="call-group-chip is-ringing">+{waitingParticipants.length - 4}</span>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-        </div>
 
-          <div className="call-device-panel">
-          <label>
-            <Mic size={15} />
-            <select
-              onChange={(event) => setSelectedAudioInputId(event.target.value)}
-              value={selectedAudioInputId}
-            >
-              {audioInputs.length ? (
-                audioInputs.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.label}
-                  </option>
-                ))
-              ) : (
-                <option value="">{t('defaultMic', { defaultValue: 'Micro mặc định' })}</option>
-              )}
-            </select>
-          </label>
-          <label>
-            <Volume2 size={15} />
-            <select
-              disabled={!canSelectAudioOutput}
-              onChange={(event) => setSelectedAudioOutputId(event.target.value)}
-              value={selectedAudioOutputId}
-            >
-              <option value="default">{t('defaultSpeaker', { defaultValue: 'Loa mặc định' })}</option>
-              {audioOutputs.map((device) => (
-                <option key={device.id} value={device.id}>
-                  {device.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {canShowVideo ? (
-            <label>
-              <Video size={15} />
-              <select
-                onChange={(event) => setSelectedVideoInputId(event.target.value)}
-                value={selectedVideoInputId}
-              >
-                {videoInputs.length ? (
-                  videoInputs.map((device) => (
-                    <option key={device.id} value={device.id}>
-                      {device.label}
-                    </option>
-                  ))
+              <div className={canShowVideo ? 'call-stage is-grid' : 'call-stage'}>
+                {remotePeerList.map((remotePeer) => (
+                  <RemoteAudio
+                    key={`audio-${remotePeer.participant.userId}`}
+                    stream={remotePeer.stream}
+                    isSpeakerOn={isSpeakerOn}
+                    selectedAudioOutputId={selectedAudioOutputId}
+                    canSelectAudioOutput={canSelectAudioOutput}
+                  />
+                ))}
+
+                {canShowVideo ? (
+                  <>
+                    <div className={videoGridClass}>
+                      {remotePeerList.length ? (
+                        remotePeerList.map((remotePeer) => (
+                          <RemoteVideoTile key={remotePeer.participant.userId} remotePeer={remotePeer} />
+                        ))
+                      ) : (
+                        <div className="remote-video-tile">
+                          <div className="call-video-avatar">
+                            <AvatarFallback name={remoteName} src={remoteAvatarUrl} />
+                            <strong>{remoteName}</strong>
+                            <span className="call-video-waiting-text">
+                              {fullStatusLabel || t('waitingToJoin', { defaultValue: 'Đang chờ kết nối...' })}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="local-video-frame">
+                      <video
+                        className={[
+                          'local-video',
+                          !isCameraOn && !isScreenSharing ? 'is-hidden' : '',
+                          isScreenSharing ? 'is-screen-sharing' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        ref={localVideoRef}
+                        autoPlay
+                        muted
+                        playsInline
+                      />
+                      {!isCameraOn && !isScreenSharing && (
+                        <div className="local-video-avatar">
+                          <AvatarFallback name={localAvatarName} src={localAvatarUrl} />
+                        </div>
+                      )}
+                    </div>
+                  </>
                 ) : (
-                  <option value="">{t('defaultCamera', { defaultValue: 'Camera mặc định' })}</option>
+                  <div className="audio-call-stage">
+                    <div className={`audio-call-avatar-ring ${callStatus === 'ringing' ? 'is-ringing' : ''}`}>
+                      <AvatarFallback name={remoteName} src={remoteAvatarUrl} />
+                    </div>
+                    <div className="audio-call-identity">
+                      <strong>{remoteName}</strong>
+                      <span>{fullStatusLabel}</span>
+                    </div>
+                    {isGroupCall && (
+                      <div className="call-group-avatar-cluster">
+                        {call.participants.slice(0, 5).map((p) => (
+                          <div key={p.id} className="call-group-mini-avatar" title={p.fullName}>
+                            <AvatarFallback name={p.fullName} src={p.avatarUrl || null} />
+                          </div>
+                        ))}
+                        {call.participants.length > 5 && (
+                          <span className="call-group-mini-more">+{call.participants.length - 5}</span>
+                        )}
+                      </div>
+                    )}
+                    {primaryRemote?.isAudioMuted && (
+                      <div className="call-audio-muted-pill">
+                        <MicOff size={14} />
+                        <span>{t('micOff', { defaultValue: 'Đã tắt Mic' })}</span>
+                      </div>
+                    )}
+                  </div>
                 )}
-              </select>
-            </label>
-          ) : null}
-        </div>
+              </div>
 
-          <footer className="call-controls">
-          {callStatus === 'ringing' && !isCaller ? (
-            <>
-              <button className={`call-control ${!isMicOn ? 'is-muted' : ''}`} onClick={toggleMic} title={isMicOn ? t('turnOffMic', { defaultValue: 'Tắt mic' }) : t('turnOnMic', { defaultValue: 'Bật mic' })} type="button">
-                {isMicOn ? <Mic size={20} /> : <MicOff size={20} />}
-              </button>
-              <button className={`call-control ${!isSpeakerOn ? 'is-muted' : ''}`} onClick={toggleSpeaker} title={isSpeakerOn ? t('turnOffSpeaker', { defaultValue: 'Tắt loa' }) : t('turnOnSpeaker', { defaultValue: 'Bật loa' })} type="button">
-                {isSpeakerOn ? <Volume2 size={20} /> : <VolumeX size={20} />}
-              </button>
-              {canShowVideo ? (
-                <button className={`call-control ${!isCameraOn ? 'is-muted' : ''}`} onClick={() => void toggleCamera()} title={isCameraOn ? t('turnOffCam', { defaultValue: 'Tắt camera' }) : t('turnOnCam', { defaultValue: 'Bật camera' })} type="button">
-                  {isCameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+              <div className={`call-device-drawer ${showDevices ? 'is-open' : ''}`} aria-hidden={!showDevices}>
+                <div className="call-device-drawer-inner">
+                  <div className="call-device-panel">
+                    <label className="call-device-field">
+                      <span className="call-device-label">
+                        <Mic size={12} />
+                        <span>{t('micDeviceLabel', { defaultValue: 'Micro' })}</span>
+                      </span>
+                      <select
+                        aria-label={t('micDeviceLabel', { defaultValue: 'Micro' })}
+                        onChange={(event) => setSelectedAudioInputId(event.target.value)}
+                        tabIndex={showDevices ? 0 : -1}
+                        value={selectedAudioInputId}
+                      >
+                        {audioInputs.length ? (
+                          audioInputs.map((device) => (
+                            <option key={device.id} value={device.id}>
+                              {device.label}
+                            </option>
+                          ))
+                        ) : (
+                          <option value="">{t('defaultMic', { defaultValue: 'Micro mặc định' })}</option>
+                        )}
+                      </select>
+                    </label>
+
+                    <label className="call-device-field">
+                      <span className="call-device-label">
+                        <Volume2 size={12} />
+                        <span>{t('speakerDeviceLabel', { defaultValue: 'Loa' })}</span>
+                      </span>
+                      <select
+                        aria-label={t('speakerDeviceLabel', { defaultValue: 'Loa' })}
+                        disabled={!canSelectAudioOutput}
+                        onChange={(event) => setSelectedAudioOutputId(event.target.value)}
+                        tabIndex={showDevices ? 0 : -1}
+                        value={selectedAudioOutputId}
+                      >
+                        <option value="default">{t('defaultSpeaker', { defaultValue: 'Loa mặc định' })}</option>
+                        {audioOutputs.map((device) => (
+                          <option key={device.id} value={device.id}>
+                            {device.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {canShowVideo && (
+                      <label className="call-device-field">
+                        <span className="call-device-label">
+                          <Video size={12} />
+                          <span>{t('cameraDeviceLabel', { defaultValue: 'Camera' })}</span>
+                        </span>
+                        <select
+                          aria-label={t('cameraDeviceLabel', { defaultValue: 'Camera' })}
+                          onChange={(event) => setSelectedVideoInputId(event.target.value)}
+                          tabIndex={showDevices ? 0 : -1}
+                          value={selectedVideoInputId}
+                        >
+                          {videoInputs.length ? (
+                            videoInputs.map((device) => (
+                              <option key={device.id} value={device.id}>
+                                {device.label}
+                              </option>
+                            ))
+                          ) : (
+                            <option value="">{t('defaultCamera', { defaultValue: 'Camera mặc định' })}</option>
+                          )}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <footer className="call-controls">
+                <button
+                  className={`call-control ${!isMicOn ? 'is-muted' : ''}`}
+                  onClick={toggleMic}
+                  title={isMicOn ? t('turnOffMic', { defaultValue: 'Tắt mic' }) : t('turnOnMic', { defaultValue: 'Bật mic' })}
+                  aria-label={isMicOn ? t('turnOffMic', { defaultValue: 'Tắt mic' }) : t('turnOnMic', { defaultValue: 'Bật mic' })}
+                  type="button"
+                >
+                  {isMicOn ? <Mic size={20} /> : <MicOff size={20} />}
                 </button>
-              ) : null}
-              <button className="call-control is-danger" onClick={rejectCall} title={t('decline', { defaultValue: 'Từ chối' })} type="button">
-                <Phone size={20} fill="currentColor" style={{ transform: 'rotate(135deg)' }} />
-              </button>
-              <button className="call-control is-accept" onClick={handleAccept} title={t('accept', { defaultValue: 'Nhận' })} type="button">
-                <Phone size={20} fill="currentColor" />
-              </button>
-            </>
-          ) : (
-            <>
-              <button className={`call-control ${!isMicOn ? 'is-muted' : ''}`} onClick={toggleMic} title={isMicOn ? t('turnOffMic', { defaultValue: 'Tắt mic' }) : t('turnOnMic', { defaultValue: 'Bật mic' })} type="button">
-                {isMicOn ? <Mic size={20} /> : <MicOff size={20} />}
-              </button>
-              <button className={`call-control ${!isSpeakerOn ? 'is-muted' : ''}`} onClick={toggleSpeaker} title={isSpeakerOn ? t('turnOffSpeaker', { defaultValue: 'Tắt loa' }) : t('turnOnSpeaker', { defaultValue: 'Bật loa' })} type="button">
-                {isSpeakerOn ? <Volume2 size={20} /> : <VolumeX size={20} />}
-              </button>
-              <button className={`call-control ${isCameraOn ? 'is-active' : ''}`} onClick={() => void toggleCamera()} title={isCameraOn ? t('turnOffCam', { defaultValue: 'Tắt camera' }) : t('turnOnCam', { defaultValue: 'Bật camera' })} type="button">
-                {isCameraOn ? <Video size={20} /> : <VideoOff size={20} />}
-              </button>
-              {callStatus === 'ongoing' ? (
-                isScreenSharing ? (
-                  <button className="call-control is-danger" onClick={toggleScreenShare} title={t('stopShare', { defaultValue: 'Dừng chia sẻ' })} type="button" style={{ borderRadius: '24px', padding: '0 16px', gap: '8px', width: 'auto' }}>
-                    <MonitorUp size={20} />
-                    <span style={{ fontSize: '14px', fontWeight: 500 }}>{t('stopShare', { defaultValue: 'Dừng chia sẻ' })}</span>
+                <button
+                  className={`call-control ${!isSpeakerOn ? 'is-muted' : ''}`}
+                  onClick={toggleSpeaker}
+                  title={isSpeakerOn ? t('turnOffSpeaker', { defaultValue: 'Tắt loa' }) : t('turnOnSpeaker', { defaultValue: 'Bật loa' })}
+                  aria-label={isSpeakerOn ? t('turnOffSpeaker', { defaultValue: 'Tắt loa' }) : t('turnOnSpeaker', { defaultValue: 'Bật loa' })}
+                  type="button"
+                >
+                  {isSpeakerOn ? <Volume2 size={20} /> : <VolumeX size={20} />}
+                </button>
+                {(callStatus !== 'ringing' || isCaller || canShowVideo) && (
+                  <button
+                    className={`call-control ${isCameraOn ? 'is-active' : callStatus === 'ringing' && !isCaller ? 'is-muted' : ''}`}
+                    onClick={() => void toggleCamera()}
+                    title={isCameraOn ? t('turnOffCam', { defaultValue: 'Tắt camera' }) : t('turnOnCam', { defaultValue: 'Bật camera' })}
+                    aria-label={isCameraOn ? t('turnOffCam', { defaultValue: 'Tắt camera' }) : t('turnOnCam', { defaultValue: 'Bật camera' })}
+                    type="button"
+                  >
+                    {isCameraOn ? <Video size={20} /> : <VideoOff size={20} />}
                   </button>
+                )}
+                {callStatus === 'ongoing' && (
+                  isScreenSharing ? (
+                    <button
+                      className="call-control is-danger is-pill"
+                      onClick={toggleScreenShare}
+                      title={t('stopShare', { defaultValue: 'Dừng chia sẻ' })}
+                      aria-label={t('stopShare', { defaultValue: 'Dừng chia sẻ' })}
+                      type="button"
+                    >
+                      <MonitorUp size={18} />
+                      <span>{t('stopShare', { defaultValue: 'Dừng chia sẻ' })}</span>
+                    </button>
+                  ) : (
+                    <button
+                      className="call-control"
+                      onClick={toggleScreenShare}
+                      title={t('shareScreen', { defaultValue: 'Chia sẻ màn hình' })}
+                      aria-label={t('shareScreen', { defaultValue: 'Chia sẻ màn hình' })}
+                      type="button"
+                    >
+                      <MonitorUp size={20} />
+                    </button>
+                  )
+                )}
+                <button
+                  className={`call-control ${showDevices ? 'is-active' : ''}`}
+                  onClick={() => setShowDevices((prev) => !prev)}
+                  title={t('callDevices', { defaultValue: 'Thiết bị âm thanh & hình ảnh' })}
+                  aria-label={t('callDevices', { defaultValue: 'Thiết bị âm thanh & hình ảnh' })}
+                  aria-expanded={showDevices}
+                  type="button"
+                >
+                  <SlidersHorizontal size={19} />
+                </button>
+                {callStatus === 'ringing' && !isCaller ? (
+                  <>
+                    <button
+                      className="call-control is-danger"
+                      onClick={rejectCall}
+                      title={t('decline', { defaultValue: 'Từ chối' })}
+                      aria-label={t('decline', { defaultValue: 'Từ chối' })}
+                      type="button"
+                    >
+                      <Phone size={20} fill="currentColor" style={{ transform: 'rotate(135deg)' }} />
+                    </button>
+                    <button
+                      className="call-control is-accept"
+                      onClick={handleAccept}
+                      title={t('accept', { defaultValue: 'Nhận' })}
+                      aria-label={t('accept', { defaultValue: 'Nhận' })}
+                      type="button"
+                    >
+                      <Phone size={20} fill="currentColor" />
+                    </button>
+                  </>
                 ) : (
-                  <button className="call-control" onClick={toggleScreenShare} title={t('shareScreen', { defaultValue: 'Chia sẻ màn hình' })} type="button">
-                    <MonitorUp size={20} />
+                  <button
+                    className="call-control is-danger"
+                    onClick={hangUp}
+                    title={t('endCall', { defaultValue: 'Kết thúc' })}
+                    aria-label={t('endCall', { defaultValue: 'Kết thúc' })}
+                    type="button"
+                  >
+                    <Phone size={20} fill="currentColor" style={{ transform: 'rotate(135deg)' }} />
                   </button>
-                )
-              ) : null}
-              <button className="call-control is-danger" onClick={hangUp} title={t('endCall', { defaultValue: 'Kết thúc' })} type="button">
-                <Phone size={20} fill="currentColor" style={{ transform: 'rotate(135deg)' }} />
-              </button>
+                )}
+              </footer>
             </>
           )}
-          </footer>
-        </>)}
-          <button
-            aria-label="Resize call overlay"
-            className="call-resize-handle"
-            onPointerCancel={stopResizingOverlay}
-            onPointerDown={startResizingOverlay}
-            onPointerMove={resizeOverlay}
-            onPointerUp={stopResizingOverlay}
-            title={t('resize', { defaultValue: 'Thay đổi kích thước' })}
-            type="button"
-          />
+
+          {!isEnded && !isMinimized && (
+            <button
+              aria-label={t('resize', { defaultValue: 'Thay đổi kích thước' })}
+              className="call-resize-handle"
+              onPointerCancel={stopResizingOverlay}
+              onPointerDown={startResizingOverlay}
+              onPointerMove={resizeOverlay}
+              onPointerUp={stopResizingOverlay}
+              title={t('resize', { defaultValue: 'Thay đổi kích thước' })}
+              type="button"
+            />
+          )}
         </section>
       </div>
     </div>

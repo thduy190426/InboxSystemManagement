@@ -1074,9 +1074,19 @@ html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card .call-info sm
   color: #64748b !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card .call-icon {
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card .call-icon:not(.is-danger) {
   background: #f1f5f9 !important;
   color: #0f9f8e !important;
+}
+
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card.is-missed .call-icon,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card.is-canceled .call-icon,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card.is-declined .call-icon,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card.is-failed .call-icon,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card .call-icon.is-danger {
+  background: #ef4444 !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.28) !important;
 }
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .call-action-btn {

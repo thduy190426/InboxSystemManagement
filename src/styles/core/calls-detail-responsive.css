@@ -2044,12 +2044,15 @@
   .contacts-shell,
   .profile-shell,
   .notifications-shell,
+  .admin-shell,
   .app-shell.contacts-shell,
   .app-shell.profile-shell,
   .app-shell.notifications-shell,
+  .app-shell.admin-shell,
   .app-shell.is-sidebar-open.contacts-shell,
   .app-shell.is-sidebar-open.profile-shell,
-  .app-shell.is-sidebar-open.notifications-shell {
+  .app-shell.is-sidebar-open.notifications-shell,
+  .app-shell.is-sidebar-open.admin-shell {
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr) !important;
   }
 
@@ -2230,12 +2233,15 @@
   .contacts-shell,
   .profile-shell,
   .notifications-shell,
+  .admin-shell,
   .app-shell.contacts-shell,
   .app-shell.is-sidebar-open.contacts-shell,
   .app-shell.profile-shell,
   .app-shell.is-sidebar-open.profile-shell,
   .app-shell.notifications-shell,
-  .app-shell.is-sidebar-open.notifications-shell {
+  .app-shell.is-sidebar-open.notifications-shell,
+  .app-shell.admin-shell,
+  .app-shell.is-sidebar-open.admin-shell {
     --sidebar-width: 0px !important;
     grid-template-columns: 1fr !important;
     grid-template-rows: minmax(0, 1fr) !important;
@@ -2248,7 +2254,8 @@
   .sp-page,
   .public-profile-viewport,
   .notifications-panel,
-  .profile-page {
+  .profile-page,
+  .admin-page-container {
     overflow-y: auto;
     height: 100%;
     min-height: 0;

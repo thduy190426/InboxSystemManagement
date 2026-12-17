@@ -59,6 +59,8 @@ export function CallMessageCard({
             <PhoneMissed size={20} />
           ) : isDeclined ? (
             <PhoneOff size={20} />
+          ) : isCanceled ? (
+            <Phone size={20} />
           ) : isVideo ? (
             <Video size={20} />
           ) : (

@@ -2,6 +2,8 @@ import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Video } from 'lucide-
 import type { CallHistoryItem, CallType } from '../../../types'
 import { formatLocalizedCallDuration } from '../../../utils/callFormatters'
 
+const MAX_RECENT_CALL_HISTORY = 3
+
 type DetailCallHistorySectionProps = {
   callHistory: CallHistoryItem[]
   isEnglishLocale: boolean
@@ -17,16 +19,18 @@ export function DetailCallHistorySection({
   onStartCall,
   t,
 }: DetailCallHistorySectionProps) {
+  const recentCallHistory = callHistory.slice(0, MAX_RECENT_CALL_HISTORY)
+
   return (
     <section className="detail-section detail-call-history-section">
       <div className="detail-section-title">
         <h3 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Phone size={16} /> {t('callHistoryTitle', { defaultValue: 'Lịch sử cuộc gọi' })}
         </h3>
-        <span>{callHistory.length}</span>
+        <span>{recentCallHistory.length}</span>
       </div>
       <div className="detail-call-history-list">
-        {callHistory.slice(0, 10).map((item) => {
+        {recentCallHistory.map((item) => {
           const isVideo = item.type === 'video'
           const isMissedOrFailed = item.isMissed || item.status === 'declined' || item.status === 'cancelled'
           const statusText =
