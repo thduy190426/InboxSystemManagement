@@ -1,8 +1,6 @@
 import type { FormEvent } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ChevronDown,
-  ChevronUp,
   Pin,
   SendHorizontal,
   Trash2,
@@ -119,8 +117,6 @@ export function ChatPanel(props: ChatPanelProps) {
     setSelectedMessageIds,
     reactionDetailsMessage,
     setReactionDetailsMessage,
-    unreadBelowCount,
-    setUnreadBelowCount,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
@@ -164,8 +160,6 @@ export function ChatPanel(props: ChatPanelProps) {
     handleUpdatePendingAttachment,
     hasSearchFilters,
     insertMention,
-    isAtFirstMessage,
-    isAtLatestMessage,
     isComposerEmojiOpen,
     isConfirming,
     isForwardDialogClosing,
@@ -193,8 +187,6 @@ export function ChatPanel(props: ChatPanelProps) {
     renderReactions,
     renderReplyPreview,
     runAdvancedSearch,
-    scrollToFirstMessage,
-    scrollToLatestMessage,
     searchDateFrom,
     searchDateTo,
     searchMatches,
@@ -205,7 +197,6 @@ export function ChatPanel(props: ChatPanelProps) {
     setForwardQuery,
     setGalleryImage,
     setGifQuery,
-    setIsAtFirstMessage,
     setIsAtLatestMessage,
     setIsComposerEmojiOpen,
     setIsGifPickerOpen,
@@ -634,8 +625,6 @@ export function ChatPanel(props: ChatPanelProps) {
             return isAtBottom ? 'smooth' : false
           }}
           alignToBottom
-          atTopStateChange={(atTop) => setIsAtFirstMessage(atTop)}
-          atTopThreshold={120}
           atBottomStateChange={(atBottom) => setIsAtLatestMessage(atBottom)}
           atBottomThreshold={100}
           startReached={onLoadOlderMessages}
@@ -646,39 +635,6 @@ export function ChatPanel(props: ChatPanelProps) {
           )}
         />
       </div>
-
-      {displayMessages.length > 0 && (!isAtFirstMessage || !isAtLatestMessage) ? (
-        <div className="thread-scroll-controls">
-          {!isAtFirstMessage ? (
-            <button
-              aria-label={t('scrollToFirst', { defaultValue: 'Cuộn lên tin nhắn đầu tiên' })}
-              className="scroll-to-top-button"
-              onClick={() => scrollToFirstMessage()}
-              title={t('scrollToFirst', { defaultValue: 'Cuộn lên tin nhắn đầu tiên' })}
-              type="button"
-            >
-              <ChevronUp size={20} />
-            </button>
-          ) : null}
-          {!isAtLatestMessage ? (
-            <button
-              aria-label={t('scrollToLatest')}
-              className="scroll-to-latest-button"
-              onClick={() => {
-                setUnreadBelowCount(0)
-                scrollToLatestMessage('smooth')
-              }}
-              title={t('scrollToLatest')}
-              type="button"
-            >
-              {unreadBelowCount > 0 ? (
-                <span className="scroll-unread-badge">{unreadBelowCount > 99 ? '99+' : unreadBelowCount}</span>
-              ) : null}
-              <ChevronDown size={20} />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
 
       {pendingAttachments.length > 0 && (
         <AttachmentPreviewOverlay

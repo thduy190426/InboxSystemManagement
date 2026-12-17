@@ -66,6 +66,42 @@ export function formatNavBadgeCount(count: number): string {
   return count > 99 ? '99+' : String(Math.floor(count))
 }
 
+export function shouldNavItemRing(
+  badgeCount: number,
+  acknowledgedCount: number = 0,
+): boolean {
+  return (
+    Number.isFinite(badgeCount) &&
+    badgeCount > 0 &&
+    badgeCount > Math.max(0, Number(acknowledgedCount) || 0)
+  )
+}
+
+export function reconcileAcknowledgedNavCounts(
+  currentAck: Partial<Record<NavBadgeKey, number>>,
+  nextCounts: Record<NavBadgeKey, number>,
+): Partial<Record<NavBadgeKey, number>> {
+  let changed = false
+  const nextAck: Partial<Record<NavBadgeKey, number>> = {}
+
+  for (const [rawKey, ackVal] of Object.entries(currentAck)) {
+    const key = rawKey as NavBadgeKey
+    const currentCount = Math.max(0, Number(nextCounts[key] ?? 0))
+    const safeAck = Math.max(0, Number(ackVal ?? 0))
+    if (currentCount <= 0) {
+      changed = true
+      continue
+    }
+    const clamped = Math.min(safeAck, currentCount)
+    if (clamped !== safeAck) {
+      changed = true
+    }
+    nextAck[key] = clamped
+  }
+
+  return changed ? nextAck : currentAck
+}
+
 export function detectIncreasedNavKeys(
   prevCounts: Record<NavBadgeKey, number>,
   nextCounts: Record<NavBadgeKey, number>,

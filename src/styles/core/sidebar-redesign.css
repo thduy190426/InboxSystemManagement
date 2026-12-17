@@ -430,13 +430,13 @@ html:not(.dark) .app-shell.has-custom-theme .nav-rail .nav-button.is-active {
   transform: translateX(-50%) scaleX(1);
 }
 
-.nav-rail .nav-button:hover svg,
-.nav-rail .nav-button.is-active svg {
+.nav-rail .nav-button:not(.is-ringing):hover svg,
+.nav-rail .nav-button.is-active:not(.is-ringing) svg {
   transform: scale(1.06);
 }
 
-.nav-rail.is-open .nav-button:hover svg,
-.nav-rail.is-open .nav-button.is-active svg {
+.nav-rail.is-open .nav-button:not(.is-ringing):hover svg,
+.nav-rail.is-open .nav-button.is-active:not(.is-ringing) svg {
   transform: scale(1.06);
 }
 

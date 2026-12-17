@@ -152,16 +152,13 @@ export function useChatPanelController(props: ChatPanelProps) {
   const [locationError, setLocationError] = useState('')
   const [galleryImage, setGalleryImage] = useState<MessageAttachment | null>(null)
   const [isPollModalOpen, setIsPollModalOpen] = useState(false)
-  const [isAtFirstMessage, setIsAtFirstMessage] = useState(false)
   const [isAtLatestMessage, setIsAtLatestMessage] = useState(true)
-  const [unreadBelowCount, setUnreadBelowCount] = useState(0)
   const [firstItemIndex, setFirstItemIndex] = useState(INITIAL_FIRST_ITEM_INDEX)
   const [isDraggingFiles, setIsDraggingFiles] = useState(false)
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false)
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set())
   const [reactionDetailsMessage, setReactionDetailsMessage] = useState<Message | null>(null)
   const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; x: number; rotation: number }[]>([])
-  const isAtLatestMessageRef = useRef(isAtLatestMessage)
   const prevFirstMessageIdRef = useRef<string | null>(null)
   const prevMessageCountRef = useRef<number>(0)
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({})
@@ -220,18 +217,6 @@ export function useChatPanelController(props: ChatPanelProps) {
       )
   }, [activeConversation.id, conversations, forwardQuery])
 
-  const scrollToFirstMessage = useCallback(
-    (behavior?: 'auto' | 'smooth') => {
-      const resolvedBehavior = behavior ?? (props.messages.length > 80 ? 'auto' : 'smooth')
-      virtuosoRef.current?.scrollToIndex({
-        index: 0,
-        align: 'start',
-        behavior: resolvedBehavior,
-      })
-    },
-    [props.messages.length],
-  )
-
   const scrollToLatestMessage = useCallback((behavior: 'auto' | 'smooth' = 'smooth') => {
     virtuosoRef.current?.scrollToIndex({
       index: 'LAST',
@@ -286,7 +271,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     setIsComposerEmojiOpen(false)
     setIsGifPickerOpen(false)
     setLocationError('')
-    setUnreadBelowCount(0)
     setIsMultiSelectMode(false)
     setSelectedMessageIds(new Set())
     setReactionDetailsMessage(null)
@@ -322,11 +306,6 @@ export function useChatPanelController(props: ChatPanelProps) {
       const prevIndexInNew = displayMessages.findIndex((m) => m.id === prevFirstId)
       if (prevIndexInNew > 0) {
         setFirstItemIndex((idx) => Math.max(0, idx - prevIndexInNew))
-      }
-    } else if (prevCount > 0 && currentCount > prevCount && !isAtLatestMessageRef.current) {
-      const addedAtEnd = displayMessages.slice(prevCount).filter((m) => m.author === 'them').length
-      if (addedAtEnd > 0) {
-        setUnreadBelowCount((c) => c + addedAtEnd)
       }
     }
 
@@ -380,15 +359,10 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     scrollToLatestMessage('auto')
-    setUnreadBelowCount(0)
     onAutoScrollComplete()
   }, [onAutoScrollComplete, scrollToLatestMessage, shouldAutoScrollToLatest])
 
   useEffect(() => {
-    isAtLatestMessageRef.current = isAtLatestMessage
-    if (isAtLatestMessage) {
-      setUnreadBelowCount(0)
-    }
     props.onAtBottomChange?.(isAtLatestMessage)
   }, [isAtLatestMessage, props.onAtBottomChange])
 
@@ -1083,8 +1057,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     setSelectedMessageIds,
     reactionDetailsMessage,
     setReactionDetailsMessage,
-    unreadBelowCount,
-    setUnreadBelowCount,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
@@ -1130,9 +1102,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     handleUpdatePendingAttachment,
     hasSearchFilters,
     insertMention,
-    isAtFirstMessage,
-    isAtLatestMessage,
-    isAtLatestMessageRef,
     isComposerEmojiOpen,
     isConfirming,
     isForwardDialogClosing,
@@ -1172,8 +1141,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     renderReplyPreview,
     rotateImageFile,
     runAdvancedSearch,
-    scrollToFirstMessage,
-    scrollToLatestMessage,
     scrollToMessage,
     searchDateFrom,
     searchDateTo,
@@ -1193,7 +1160,6 @@ export function useChatPanelController(props: ChatPanelProps) {
     setGifError,
     setGifQuery,
     setGifResults,
-    setIsAtFirstMessage,
     setIsAtLatestMessage,
     setIsComposerEmojiOpen,
     setIsConfirming,

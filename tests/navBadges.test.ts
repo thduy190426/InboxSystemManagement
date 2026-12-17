@@ -8,6 +8,8 @@ import {
   detectIncreasedNavKeys,
   formatNavBadgeCount,
   isProfileRealtimeEventType,
+  reconcileAcknowledgedNavCounts,
+  shouldNavItemRing,
 } from '../src/utils/navBadges.ts'
 
 describe('NavRail real-time badge utilities', () => {
@@ -76,5 +78,21 @@ describe('NavRail real-time badge utilities', () => {
     assert.equal(formatNavBadgeCount(7), '7')
     assert.equal(formatNavBadgeCount(99), '99')
     assert.equal(formatNavBadgeCount(120), '99+')
+  })
+
+  it('triggers continuous ringing for unacknowledged badge counts and reconciles downward cleanly', () => {
+    assert.equal(shouldNavItemRing(0, 0), false)
+    assert.equal(shouldNavItemRing(1, 0), true)
+    assert.equal(shouldNavItemRing(1, 1), false)
+    assert.equal(shouldNavItemRing(2, 1), true)
+
+    const initialAck = { notifications: 3, contacts: 2 }
+    const unchangedCounts = { ...EMPTY_NAV_BADGE_COUNTS, notifications: 3, contacts: 2 }
+    assert.equal(reconcileAcknowledgedNavCounts(initialAck, unchangedCounts), initialAck)
+
+    const reducedCounts = { ...EMPTY_NAV_BADGE_COUNTS, notifications: 1, contacts: 0 }
+    assert.deepEqual(reconcileAcknowledgedNavCounts(initialAck, reducedCounts), {
+      notifications: 1,
+    })
   })
 })

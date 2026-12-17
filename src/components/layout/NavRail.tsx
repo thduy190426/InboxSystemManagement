@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Bell,
@@ -23,14 +23,12 @@ import type { SavedAccount } from '../../services/storage/authStorage'
 import { AccountSwitcherMenu } from '../auth/AccountSwitcherMenu'
 import { useTranslation } from 'react-i18next'
 import {
-  detectIncreasedNavKeys,
   formatNavBadgeCount,
+  reconcileAcknowledgedNavCounts,
+  shouldNavItemRing,
   type NavBadgeCounts,
   type NavBadgeKey,
 } from '../../utils/navBadges'
-
-const RING_DURATION_MS = 2500
-const INITIAL_HYDRATION_GRACE_MS = 900
 
 type NavItemDef = {
   value: AppView | 'more'
@@ -77,7 +75,7 @@ export function NavRail({
 }: NavRailProps) {
   const { t } = useTranslation('nav')
   const { theme, toggleTheme } = useTheme()
-  const [ringingItems, setRingingItems] = useState<Partial<Record<NavBadgeKey, boolean>>>({})
+  const [acknowledgedCounts, setAcknowledgedCounts] = useState<Partial<Record<NavBadgeKey, number>>>({})
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false)
   const avatarButtonRef = useRef<HTMLButtonElement>(null)
@@ -107,65 +105,41 @@ export function NavRail({
     ],
   )
 
-  const prevCountsRef = useRef<Record<NavBadgeKey, number>>(resolvedCounts)
-  const ringTimersRef = useRef<Partial<Record<NavBadgeKey, number>>>({})
-  const isHydratedRef = useRef(false)
-
   useEffect(() => {
-    isHydratedRef.current = false
-    prevCountsRef.current = resolvedCounts
-    setRingingItems({})
-    const hydrationTimer = window.setTimeout(() => {
-      isHydratedRef.current = true
-    }, INITIAL_HYDRATION_GRACE_MS)
-    return () => {
-      window.clearTimeout(hydrationTimer)
-    }
-    // Reset hydration baseline whenever authenticated user switches
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setAcknowledgedCounts({})
   }, [currentUser?.id])
 
   useEffect(() => {
-    const prevCounts = prevCountsRef.current
-    prevCountsRef.current = resolvedCounts
-    if (!isHydratedRef.current) return
-
-    const increasedKeys = detectIncreasedNavKeys(prevCounts, resolvedCounts)
-    if (!increasedKeys.length) return
-
-    setRingingItems((current) => {
-      const next = { ...current }
-      increasedKeys.forEach((key) => {
-        next[key] = true
-      })
-      return next
-    })
-
-    increasedKeys.forEach((key) => {
-      const existingTimer = ringTimersRef.current[key]
-      if (existingTimer) {
-        window.clearTimeout(existingTimer)
-      }
-      ringTimersRef.current[key] = window.setTimeout(() => {
-        setRingingItems((current) => {
-          if (!current[key]) return current
-          const next = { ...current }
-          delete next[key]
-          return next
-        })
-        delete ringTimersRef.current[key]
-      }, RING_DURATION_MS)
-    })
+    setAcknowledgedCounts((current) => reconcileAcknowledgedNavCounts(current, resolvedCounts))
   }, [resolvedCounts])
 
-  useEffect(() => {
-    const timers = ringTimersRef.current
-    return () => {
-      Object.values(timers).forEach((timerId) => {
-        if (timerId) window.clearTimeout(timerId)
+  const ringingItems = useMemo<Record<NavBadgeKey, boolean>>(
+    () => ({
+      chat: shouldNavItemRing(resolvedCounts.chat, acknowledgedCounts.chat),
+      contacts: shouldNavItemRing(resolvedCounts.contacts, acknowledgedCounts.contacts),
+      profile: shouldNavItemRing(resolvedCounts.profile, acknowledgedCounts.profile),
+      admin: shouldNavItemRing(resolvedCounts.admin, acknowledgedCounts.admin),
+      notifications: shouldNavItemRing(
+        resolvedCounts.notifications,
+        acknowledgedCounts.notifications,
+      ),
+      settings: shouldNavItemRing(resolvedCounts.settings, acknowledgedCounts.settings),
+      more: shouldNavItemRing(resolvedCounts.more, acknowledgedCounts.more),
+    }),
+    [acknowledgedCounts, resolvedCounts],
+  )
+
+  const acknowledgeNavItem = useCallback(
+    (key: NavBadgeKey) => {
+      const count = resolvedCounts[key] || 0
+      if (count <= 0) return
+      setAcknowledgedCounts((current) => {
+        if ((current[key] ?? 0) >= count) return current
+        return { ...current, [key]: count }
       })
-    }
-  }, [])
+    },
+    [resolvedCounts],
+  )
 
   useEffect(() => {
     if (!isMoreSheetOpen) return
@@ -372,13 +346,7 @@ export function NavRail({
           ].filter(Boolean).join(' ')
 
           const handleClick = () => {
-            if (isItemRinging) {
-              setRingingItems((current) => {
-                const next = { ...current }
-                delete next[itemKey]
-                return next
-              })
-            }
+            acknowledgeNavItem(itemKey)
             if (item.value === 'more') {
               setIsMoreSheetOpen((prev) => !prev)
               return
@@ -539,6 +507,7 @@ export function NavRail({
                   type="button"
                   className={`nav-sheet-menu-item ${activeView === 'admin' ? 'is-active' : ''}`}
                   onClick={() => {
+                    acknowledgeNavItem('admin')
                     onChangeView('admin')
                     setIsMoreSheetOpen(false)
                   }}
@@ -567,6 +536,7 @@ export function NavRail({
                 type="button"
                 className={`nav-sheet-menu-item ${activeView === 'settings' ? 'is-active' : ''}`}
                 onClick={() => {
+                  acknowledgeNavItem('settings')
                   onChangeView('settings')
                   setIsMoreSheetOpen(false)
                 }}
