@@ -29,6 +29,17 @@ import {
   fetchAdminSystemSettings,
   updateAdminSystemSettings,
 } from '../../../services/api/adminApi'
+import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
+import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
+
+const AUDIT_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
+  { key: 'admin', defaultWidth: 210, minWidth: 150, maxWidth: 360 },
+  { key: 'action', defaultWidth: 175, minWidth: 130, maxWidth: 320 },
+  { key: 'target', defaultWidth: 175, minWidth: 120, maxWidth: 340 },
+  { key: 'details', defaultWidth: 280, minWidth: 180, maxWidth: 560 },
+  { key: 'ip', defaultWidth: 135, minWidth: 105, maxWidth: 240 },
+  { key: 'time', defaultWidth: 165, minWidth: 120, maxWidth: 260 },
+]
 import { exportToCSV } from '../../../utils/exportUtils'
 import {
   formatAuditDetailsText,
@@ -64,6 +75,10 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
   const [allowRegistration, setAllowRegistration] = useState<boolean>(true)
   const [autoModeration, setAutoModeration] = useState<boolean>(true)
   const [isSavingSetting, setIsSavingSetting] = useState(false)
+  const { columnWidths, resizingKey, startResize, resetColumnWidth } = useResizableColumns(
+    'admin-audit',
+    AUDIT_TABLE_COLUMNS,
+  )
 
   const settingsRef = useRef({ maintenanceMode, allowRegistration, autoModeration })
   settingsRef.current = { maintenanceMode, allowRegistration, autoModeration }
@@ -427,15 +442,34 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         </div>
 
         <div className="admin-table-wrapper">
-          <table className="admin-table audit-table">
+          <table className="admin-table admin-table--resizable audit-table">
+            <AdminColGroup columns={AUDIT_TABLE_COLUMNS} columnWidths={columnWidths} />
             <thead>
               <tr>
-                <th>{t('colAdmin')}</th>
-                <th>{t('colAction')}</th>
-                <th>{t('colTarget')}</th>
-                <th>{t('colDetails')}</th>
-                <th>{t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}</th>
-                <th>{t('colTime')}</th>
+                <th className="admin-th-resizable">
+                  <span>{t('colAdmin')}</span>
+                  <AdminColResizer columnKey="admin" isResizing={resizingKey === 'admin'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('colAction')}</span>
+                  <AdminColResizer columnKey="action" isResizing={resizingKey === 'action'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('colTarget')}</span>
+                  <AdminColResizer columnKey="target" isResizing={resizingKey === 'target'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('colDetails')}</span>
+                  <AdminColResizer columnKey="details" isResizing={resizingKey === 'details'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}</span>
+                  <AdminColResizer columnKey="ip" isResizing={resizingKey === 'ip'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('colTime')}</span>
+                  <AdminColResizer columnKey="time" isResizing={resizingKey === 'time'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
               </tr>
             </thead>
             <tbody>

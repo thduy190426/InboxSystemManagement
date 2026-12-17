@@ -518,14 +518,15 @@ html:not(.dark) .nav-sheet-divider {
 }
 
 .admin-shell {
-  display: flex;
+  --content-columns: minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   background-color: var(--surface-soft);
 }
 
 .admin-page-container {
-  flex: 1;
   display: flex;
   flex-direction: column;
+  height: 100%;
   min-height: 0;
   min-width: 0;
   padding: 32px 40px;
@@ -1214,6 +1215,68 @@ html:not(.dark) .nav-sheet-divider {
   text-align: left;
 }
 
+.admin-table--resizable {
+  table-layout: fixed;
+  width: max-content;
+  min-width: 100%;
+}
+
+.admin-table--resizable th,
+.admin-table--resizable td {
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+
+.admin-table th.admin-th-resizable {
+  position: relative;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-right: 20px;
+}
+
+.admin-table th.admin-th-resizable .admin-sort-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-col-resizer {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  bottom: 6px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-col-resizer::after {
+  content: '';
+  width: 2px;
+  height: 58%;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background-color 140ms ease, height 140ms ease, width 140ms ease;
+}
+
+.admin-col-resizer:hover::after,
+.admin-col-resizer.is-resizing::after {
+  width: 3px;
+  height: 78%;
+  background: var(--chat-theme-color, var(--primary));
+}
+
+body.admin-col-resizing,
+body.admin-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 .admin-table th {
   padding: 16px 24px;
   background: var(--surface-soft);
@@ -1665,38 +1728,38 @@ html:not(.dark) .nav-sheet-divider {
 
 @keyframes ring {
   0% {
-    transform: rotate(0);
+    transform: translate3d(0, 0, 0) rotate(0deg);
   }
 
   10% {
-    transform: rotate(15deg);
+    transform: translate3d(0, 0, 0) rotate(11deg);
   }
 
-  20% {
-    transform: rotate(-10deg);
+  22% {
+    transform: translate3d(0, 0, 0) rotate(-9deg);
   }
 
-  30% {
-    transform: rotate(5deg);
+  34% {
+    transform: translate3d(0, 0, 0) rotate(6deg);
   }
 
-  40% {
-    transform: rotate(-5deg);
+  46% {
+    transform: translate3d(0, 0, 0) rotate(-3deg);
   }
 
-  50% {
-    transform: rotate(0);
-  }
-
+  56%,
   100% {
-    transform: rotate(0);
+    transform: translate3d(0, 0, 0) rotate(0deg);
   }
 }
 
 .animate-ring,
 .nav-button.is-ringing > svg {
-  animation: ring 2s ease-in-out infinite;
+  animation: ring 1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   transform-origin: center;
+  will-change: transform;
+  backface-visibility: hidden;
+  transition: color 180ms ease;
 }
 
 .nav-item--notifications .animate-ring,

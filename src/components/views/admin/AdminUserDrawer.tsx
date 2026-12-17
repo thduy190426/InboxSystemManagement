@@ -158,8 +158,8 @@ export function AdminUserDrawer({
   const handleRevokeSession = async (sessionId: number) => {
     setBusySessionId(sessionId)
     try {
-      const res = await revokeAdminUserSession(currentUser.id, sessionId)
-      pushToast?.(res.message || t('sessionRevokedSuccess', { defaultValue: 'Đã thu hồi phiên đăng nhập!' }), 'info')
+      await revokeAdminUserSession(currentUser.id, sessionId)
+      pushToast?.(t('sessionRevokedSuccess', { defaultValue: 'Đã thu hồi phiên đăng nhập!' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {
@@ -172,8 +172,8 @@ export function AdminUserDrawer({
   const handleRevokeAllSessions = async () => {
     setBusySessionId('all')
     try {
-      const res = await revokeAllAdminUserSessions(currentUser.id)
-      pushToast?.(res.message || t('allSessionsRevokedSuccess', { defaultValue: 'Đã đăng xuất toàn bộ thiết bị!' }), 'info')
+      await revokeAllAdminUserSessions(currentUser.id)
+      pushToast?.(t('allSessionsRevokedSuccess', { defaultValue: 'Đã đăng xuất toàn bộ thiết bị!' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {
@@ -186,8 +186,8 @@ export function AdminUserDrawer({
   const handleVerifyUserEmail = async () => {
     setBusySecurityAction('verify-email')
     try {
-      const res = await verifyAdminUserEmail(currentUser.id)
-      pushToast?.(res.message || t('emailVerifiedSuccess', { defaultValue: 'Đã xác minh email cho tài khoản thành công!' }), 'info')
+      await verifyAdminUserEmail(currentUser.id)
+      pushToast?.(t('emailVerifiedSuccess', { defaultValue: 'Đã xác minh email cho tài khoản thành công!' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {
@@ -200,9 +200,9 @@ export function AdminUserDrawer({
   const handleResetTwoFactor = async () => {
     setBusySecurityAction('reset-2fa')
     try {
-      const res = await resetAdminUserTwoFactor(currentUser.id)
+      await resetAdminUserTwoFactor(currentUser.id)
       setConfirmReset2FA(false)
-      pushToast?.(res.message || t('twoFactorResetSuccess', { defaultValue: 'Đã gỡ xác thực 2 bước (2FA)!' }), 'info')
+      pushToast?.(t('twoFactorResetSuccess', { defaultValue: 'Đã gỡ xác thực 2 bước (2FA)!' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {
@@ -568,7 +568,7 @@ export function AdminUserDrawer({
                           </div>
                           <div className="session-details">
                             <div className="session-title-row">
-                              <strong>{sess.deviceName || 'Trình duyệt web'}</strong>
+                              <strong>{sess.deviceName || t('webBrowser', { defaultValue: 'Trình duyệt web' })}</strong>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <span className={`session-badge ${sess.isActive ? 'active' : sess.revokedAt ? 'revoked' : 'expired'}`}>
                                   {sess.isActive ? t('sessionActive') : sess.revokedAt ? t('sessionRevoked') : t('sessionExpired')}

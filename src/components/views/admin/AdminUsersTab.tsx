@@ -28,6 +28,19 @@ import {
   type UserGenderFilter,
 } from './AdminUtils';
 import { AvatarFallback } from '../../ui/AvatarFallback';
+import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns';
+import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts';
+
+const USERS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
+  { key: 'select', defaultWidth: 48, minWidth: 44, maxWidth: 64, resizable: false },
+  { key: 'user', defaultWidth: 250, minWidth: 180, maxWidth: 460 },
+  { key: 'role', defaultWidth: 140, minWidth: 100, maxWidth: 260 },
+  { key: 'account', defaultWidth: 170, minWidth: 120, maxWidth: 300 },
+  { key: 'gender', defaultWidth: 110, minWidth: 85, maxWidth: 200 },
+  { key: 'createdAt', defaultWidth: 150, minWidth: 115, maxWidth: 260 },
+  { key: 'lastLogin', defaultWidth: 155, minWidth: 120, maxWidth: 260 },
+  { key: 'actions', defaultWidth: 150, minWidth: 120, maxWidth: 260 },
+];
 
 export type UserSortField = 'createdAt' | 'lastLogin' | 'name' | 'role';
 
@@ -118,6 +131,11 @@ export function AdminUsersTab({
   formatNumber,
   onSelectUser,
 }: Props) {
+  const { columnWidths, resizingKey, startResize, resetColumnWidth } = useResizableColumns(
+    'admin-users',
+    USERS_TABLE_COLUMNS,
+  );
+
   const renderSortIcon = (field: UserSortField) => {
     if (sortBy !== field) return <ArrowUpDown size={13} style={{ opacity: 0.45 }} />;
     return sortDir === 'asc' ? <ArrowUp size={13} /> : <ArrowDown size={13} />;
@@ -343,7 +361,8 @@ export function AdminUsersTab({
       </div>
 
       <div className="admin-table-wrapper">
-        <table className="admin-table">
+        <table className="admin-table admin-table--resizable">
+          <AdminColGroup columns={USERS_TABLE_COLUMNS} columnWidths={columnWidths} />
           <thead>
             <tr>
               <th className="admin-select-cell">
@@ -355,29 +374,42 @@ export function AdminUsersTab({
                   onChange={(event) => toggleCurrentPageSelection(event.target.checked)}
                 />
               </th>
-              <th>
+              <th className="admin-th-resizable">
                 <button type="button" className="admin-sort-btn" onClick={() => onSortChange('name')}>
                   {t('colUser')} {renderSortIcon('name')}
                 </button>
+                <AdminColResizer columnKey="user" isResizing={resizingKey === 'user'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
               </th>
-              <th>
+              <th className="admin-th-resizable">
                 <button type="button" className="admin-sort-btn" onClick={() => onSortChange('role')}>
                   {t('colRole')} {renderSortIcon('role')}
                 </button>
+                <AdminColResizer columnKey="role" isResizing={resizingKey === 'role'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
               </th>
-              <th>{t('colAccount')}</th>
-              <th>{t('colGender')}</th>
-              <th>
+              <th className="admin-th-resizable">
+                <span>{t('colAccount')}</span>
+                <AdminColResizer columnKey="account" isResizing={resizingKey === 'account'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+              </th>
+              <th className="admin-th-resizable">
+                <span>{t('colGender')}</span>
+                <AdminColResizer columnKey="gender" isResizing={resizingKey === 'gender'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+              </th>
+              <th className="admin-th-resizable">
                 <button type="button" className="admin-sort-btn" onClick={() => onSortChange('createdAt')}>
                   {t('colCreatedAt')} {renderSortIcon('createdAt')}
                 </button>
+                <AdminColResizer columnKey="createdAt" isResizing={resizingKey === 'createdAt'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
               </th>
-              <th>
+              <th className="admin-th-resizable">
                 <button type="button" className="admin-sort-btn" onClick={() => onSortChange('lastLogin')}>
                   {t('colLastLogin')} {renderSortIcon('lastLogin')}
                 </button>
+                <AdminColResizer columnKey="lastLogin" isResizing={resizingKey === 'lastLogin'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
               </th>
-              <th>{t('colActions')}</th>
+              <th className="admin-th-resizable">
+                <span>{t('colActions')}</span>
+                <AdminColResizer columnKey="actions" isResizing={resizingKey === 'actions'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+              </th>
             </tr>
           </thead>
           <tbody>{tableContent}</tbody>

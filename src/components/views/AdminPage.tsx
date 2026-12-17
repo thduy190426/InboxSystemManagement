@@ -15,6 +15,7 @@ import {
   type CreateUserState,
   type EditUserState,
 } from '../../hooks/views/useAdminPageController'
+import { useAutoTour } from '../../features/tutorial'
 
 export type { AdminTab }
 
@@ -105,6 +106,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     handleConfirmDialog,
   } = useAdminPageController({ currentUser, pushToast })
 
+  useAutoTour('admin', true, currentUser?.id)
+
   return (
     <div className="admin-page-container">
       <header className="admin-header">
@@ -112,7 +115,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           <h1>{t('pageTitle')}</h1>
           <p>{t('welcomeMsg', { name: currentUser?.displayName || currentUser?.fullName || 'Admin' })}</p>
         </div>
-        <div className="admin-header-controls">
+        <div className="admin-header-controls" data-tour="admin-header-controls">
           {activeTab === 'users' ? (
             <div className="admin-search">
               <Search size={18} className="search-icon" />
@@ -143,7 +146,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
       {pageError ? <div className="admin-error-message">{pageError}</div> : null}
 
-      <nav className="admin-nav-tabs" aria-label="Admin Navigation Tabs">
+      <nav className="admin-nav-tabs" data-tour="admin-nav-tabs" aria-label="Admin Navigation Tabs">
         <button
           type="button"
           className={`admin-nav-tab ${activeTab === 'dashboard' ? 'active' : ''}`}
@@ -199,6 +202,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         </button>
       </nav>
 
+      <div className="admin-tab-content-wrap" data-tour="admin-main-content">
       {activeTab === 'dashboard' && (
         <AdminDashboardTab
           stats={stats}
@@ -305,6 +309,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
           </div>
         </Suspense>
       )}
+      </div>
 
       {isDrawerOpen && (
         <Suspense fallback={null}>

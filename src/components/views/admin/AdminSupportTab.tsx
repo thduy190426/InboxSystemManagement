@@ -20,6 +20,17 @@ import {
   updateAdminSupportTicketStatus,
 } from '../../../services/api/adminApi'
 import { formatLastLogin, formatNumber, getErrorMessage } from './AdminUtils'
+import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
+import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
+
+const SUPPORT_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
+  { key: 'ticket', defaultWidth: 125, minWidth: 95, maxWidth: 240 },
+  { key: 'requester', defaultWidth: 220, minWidth: 160, maxWidth: 380 },
+  { key: 'content', defaultWidth: 320, minWidth: 200, maxWidth: 560 },
+  { key: 'status', defaultWidth: 145, minWidth: 110, maxWidth: 260 },
+  { key: 'time', defaultWidth: 160, minWidth: 120, maxWidth: 260 },
+  { key: 'actions', defaultWidth: 150, minWidth: 115, maxWidth: 260 },
+]
 
 type AdminSupportTabProps = {
   onStatsRefresh?: () => void
@@ -63,6 +74,10 @@ export function AdminSupportTab({
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [busyTicketCode, setBusyTicketCode] = useState<string | null>(null)
+  const { columnWidths, resizingKey, startResize, resetColumnWidth } = useResizableColumns(
+    'admin-support',
+    SUPPORT_TABLE_COLUMNS,
+  )
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -124,7 +139,7 @@ export function AdminSupportTab({
           [nextStatus]: (prev[nextStatus] || 0) + 1,
         }))
       }
-      pushToast?.(res.message || t('supportTicketUpdated', { defaultValue: 'Đã cập nhật trạng thái phiếu hỗ trợ!' }), 'info')
+      pushToast?.(t('supportTicketUpdated', { defaultValue: 'Đã cập nhật trạng thái phiếu hỗ trợ!' }), 'info')
       onStatsRefresh?.()
     } catch (error) {
       pushToast?.(
@@ -253,15 +268,34 @@ export function AdminSupportTab({
         </div>
 
         <div className="admin-table-wrapper admin-support-table-container">
-          <table className="admin-table">
+          <table className="admin-table admin-table--resizable">
+            <AdminColGroup columns={SUPPORT_TABLE_COLUMNS} columnWidths={columnWidths} />
             <thead>
               <tr>
-                <th>{t('supportColTicket', { defaultValue: 'Mã phiếu' })}</th>
-                <th>{t('supportColRequester', { defaultValue: 'Người gửi' })}</th>
-                <th>{t('supportColContent', { defaultValue: 'Nội dung yêu cầu' })}</th>
-                <th>{t('supportColStatus', { defaultValue: 'Trạng thái' })}</th>
-                <th>{t('colTime')}</th>
-                <th>{t('colActions')}</th>
+                <th className="admin-th-resizable">
+                  <span>{t('supportColTicket', { defaultValue: 'Mã phiếu' })}</span>
+                  <AdminColResizer columnKey="ticket" isResizing={resizingKey === 'ticket'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('supportColRequester', { defaultValue: 'Người gửi' })}</span>
+                  <AdminColResizer columnKey="requester" isResizing={resizingKey === 'requester'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('supportColContent', { defaultValue: 'Nội dung yêu cầu' })}</span>
+                  <AdminColResizer columnKey="content" isResizing={resizingKey === 'content'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('supportColStatus', { defaultValue: 'Trạng thái' })}</span>
+                  <AdminColResizer columnKey="status" isResizing={resizingKey === 'status'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('colTime')}</span>
+                  <AdminColResizer columnKey="time" isResizing={resizingKey === 'time'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
+                <th className="admin-th-resizable">
+                  <span>{t('colActions')}</span>
+                  <AdminColResizer columnKey="actions" isResizing={resizingKey === 'actions'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                </th>
               </tr>
             </thead>
             <tbody>
