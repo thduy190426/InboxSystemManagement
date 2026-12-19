@@ -7,6 +7,11 @@ const {
   ensureStorySchema,
   isBlockedBetween,
 } = require('../../services/story/storyAccess.service');
+const {
+  buildUpgradeRequiredPayload,
+  getEntitlements,
+  resolveEffectiveTier,
+} = require('../../services/subscriptions/subscriptionPlans');
 
 exports.getStoryArchive = async (req, res, next) => {
   try {
@@ -61,7 +66,7 @@ exports.getHighlights = async (req, res, next) => {
 
     const isOwner = String(targetUserId) === String(currentUserId);
     if (!isOwner) {
-      const [targetRows] = await pool.execute('SELECT id, role FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1', [targetUserId]);
+      const [targetRows] = await pool.execute('SELECT id, role FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL AND deactivated_at IS NULL AND deletion_scheduled_at IS NULL LIMIT 1', [targetUserId]);
       if (!targetRows[0]) {
         return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng!' });
       }
@@ -145,6 +150,19 @@ exports.createHighlight = async (req, res, next) => {
   try {
     await ensureStorySchema();
     const userId = req.user.id;
+    const currentTier = resolveEffectiveTier(req.user.plan_tier, req.user.role);
+    const maxHighlights = getEntitlements(req.user.plan_tier, req.user.role).maxStoryHighlights;
+    if (maxHighlights !== null && maxHighlights <= 0) {
+      return res.status(403).json(
+        buildUpgradeRequiredPayload({
+          feature: 'story_highlights',
+          requiredTier: 'plus',
+          currentTier,
+          limit: 0,
+          message: 'Tính năng Tin nổi bật (Highlights) yêu cầu nâng cấp lên gói Plus hoặc Pro!',
+        }),
+      );
+    }
     const { title, coverUrl, storyIds = [] } = req.body || {};
 
     const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 100) : '';
@@ -166,6 +184,25 @@ exports.createHighlight = async (req, res, next) => {
         success: false,
         message: 'Bạn chỉ có thể thêm các story thuộc sở hữu của mình vào tin nổi bật!',
       });
+    }
+
+    if (maxHighlights !== null) {
+      const [[hlCountRow]] = await pool.query(
+        'SELECT COUNT(*) AS cnt FROM story_highlights WHERE user_id = ?',
+        [userId],
+      );
+      if (Number(hlCountRow?.cnt || 0) >= maxHighlights) {
+        const requiredTier = currentTier === 'free' ? 'plus' : 'pro';
+        return res.status(403).json(
+          buildUpgradeRequiredPayload({
+            feature: 'story_highlights',
+            requiredTier,
+            currentTier,
+            limit: maxHighlights,
+            message: `Gói hiện tại cho phép tối đa ${maxHighlights} bộ Tin nổi bật. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tạo thêm!`,
+          }),
+        );
+      }
     }
 
     const highlightId = crypto.randomUUID();
@@ -359,7 +396,9 @@ exports.getHighlightById = async (req, res, next) => {
        JOIN users u ON sh.user_id = u.id
        WHERE sh.id = ?
          AND u.is_active = 1
-         AND u.deleted_at IS NULL`,
+         AND u.deleted_at IS NULL
+         AND u.deactivated_at IS NULL
+         AND u.deletion_scheduled_at IS NULL`,
       [highlightId],
     );
 

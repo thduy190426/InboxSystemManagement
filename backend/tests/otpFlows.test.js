@@ -351,6 +351,11 @@ function loadControllersHarness(options = {}) {
     '../../services/platformSettings.service': {
       getSystemSettings: async () => ({ allowRegistration: true, maintenanceMode: false }),
     },
+    '../../services/user/accountLifecycle.service': {
+      cancelAccountRecoveryChallenge: async () => false,
+      guardAccountLifecycleOnLogin: async () => null,
+      recoverAccountWithToken: async () => null,
+    },
     '../../services/presence.service': presenceMock,
     '../../services/auth/authSession.service': authSessionModule.exports,
     '../../utils/logger': { warn() {}, error() {}, info() {} },

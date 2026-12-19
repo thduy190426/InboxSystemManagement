@@ -5,15 +5,18 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  CalendarClock,
   ChevronLeft,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   LogIn,
+  LogOut,
   Mail,
   Plus,
   RefreshCw,
+  RotateCcw,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -24,8 +27,9 @@ const FacebookLogin = (FacebookLoginDefault as any).default || FacebookLoginDefa
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import type { AuthPageProps } from '../../types'
-import type { AuthConfig } from '../../services/api/authApi'
+import type { AuthConfig, PendingAccountRecovery } from '../../services/api/authApi'
 import loginBg from '../../bg-images/LoginBG.jpg'
+import { AuthDevNotice } from '../../components/auth/AuthDevNotice'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
 import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
 import { useTheme } from '../../components/providers/ThemeProvider'
@@ -47,6 +51,11 @@ type LoginPageProps = AuthPageProps & {
   twoFactorToken?: string | null
   onLogin2FA?: (code: string) => void
   onCancel2FA?: () => void
+  pendingRecovery?: PendingAccountRecovery | null
+  onConfirmRecovery?: () => void
+  onCancelRecovery?: () => void
+  accountNotice?: { tone: 'info' | 'warning' | 'danger'; message: string } | null
+  onDismissAccountNotice?: () => void
   onSelectSavedAccount?: (account: SavedAccount) => Promise<boolean> | void
 }
 
@@ -67,6 +76,11 @@ export function LoginPage({
   twoFactorToken,
   onLogin2FA,
   onCancel2FA,
+  pendingRecovery,
+  onConfirmRecovery,
+  onCancelRecovery,
+  accountNotice,
+  onDismissAccountNotice,
   onSelectSavedAccount,
 }: LoginPageProps) {
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => getSavedAccounts())
@@ -181,11 +195,27 @@ export function LoginPage({
     }
   }
 
-  const activePaneKey = twoFactorToken
-    ? 'two-factor'
-    : savedAccounts.length > 0 && !showStandardForm
-      ? 'recent-accounts'
-      : 'standard-login'
+  const activePaneKey = pendingRecovery
+    ? `recovery-${pendingRecovery.mode}`
+    : twoFactorToken
+      ? 'two-factor'
+      : savedAccounts.length > 0 && !showStandardForm
+        ? 'recent-accounts'
+        : 'standard-login'
+
+  const formattedRecoveryDeadline = (() => {
+    if (!pendingRecovery?.deletionScheduledAt) return ''
+    const parsed = new Date(pendingRecovery.deletionScheduledAt)
+    if (Number.isNaN(parsed.getTime())) return pendingRecovery.deletionScheduledAt
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(parsed)
+    } catch {
+      return parsed.toLocaleString()
+    }
+  })()
 
   return (
     <main
@@ -207,7 +237,7 @@ export function LoginPage({
         />
 
         <div className="auth-form-pane">
-          {!twoFactorToken && allowRegistration ? (
+          {!twoFactorToken && !pendingRecovery && allowRegistration ? (
             <div className="auth-mode-tabs" role="tablist" aria-label={t('login.loginButton')}>
               <button type="button" role="tab" aria-selected="true" className="auth-mode-tab is-active">
                 <LogIn size={15} />
@@ -224,6 +254,25 @@ export function LoginPage({
                 <UserPlus size={15} />
                 <span>{t('register.registerButton')}</span>
               </button>
+            </div>
+          ) : null}
+
+          {!twoFactorToken && !pendingRecovery ? <AuthDevNotice /> : null}
+
+          {!pendingRecovery && accountNotice ? (
+            <div className={`auth-account-notice auth-account-notice--${accountNotice.tone}`} role="status">
+              <AlertTriangle size={16} />
+              <span>{accountNotice.message}</span>
+              {onDismissAccountNotice ? (
+                <button
+                  type="button"
+                  className="auth-account-notice-close"
+                  aria-label="Close"
+                  onClick={onDismissAccountNotice}
+                >
+                  <X size={14} />
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -246,7 +295,98 @@ export function LoginPage({
           ) : null}
 
           <div key={activePaneKey} className="auth-pane-transition">
-            {!twoFactorToken && savedAccounts.length > 0 && !showStandardForm ? (
+            {pendingRecovery ? (
+              <div className="auth-recovery-card" role="region" aria-labelledby="recovery-title">
+                <div className="auth-card-header">
+                  <span className="section-kicker">
+                    <RotateCcw size={13} />
+                    <span>
+                      {pendingRecovery.mode === 'cancel_deletion'
+                        ? t('settings:recoveryKickerDeletion', { defaultValue: 'Chờ xóa tài khoản' })
+                        : t('settings:recoveryKickerDeactivated', { defaultValue: 'Tài khoản tạm ẩn' })}
+                    </span>
+                  </span>
+                  <h1 id="recovery-title">
+                    {pendingRecovery.mode === 'cancel_deletion'
+                      ? t('settings:recoveryTitleDeletion', { defaultValue: 'Tài khoản đang được lên lịch xóa' })
+                      : t('settings:recoveryTitleDeactivated', { defaultValue: 'Tài khoản đang tạm vô hiệu hóa' })}
+                  </h1>
+                  <p>
+                    {pendingRecovery.mode === 'cancel_deletion'
+                      ? t('settings:recoverySubDeletion', {
+                          defaultValue:
+                            'Đăng nhập không tự động khôi phục tài khoản. Vui lòng chọn hủy lịch xóa để tiếp tục hoặc giữ lịch xóa và đăng xuất.',
+                        })
+                      : t('settings:recoverySubDeactivated', {
+                          defaultValue:
+                            'Đăng nhập không tự động kích hoạt lại tài khoản. Vui lòng xác nhận nếu bạn muốn kích hoạt lại.',
+                        })}
+                  </p>
+                </div>
+
+                <div className="auth-recovery-account">
+                  {pendingRecovery.account.avatarUrl ? (
+                    <img src={pendingRecovery.account.avatarUrl} alt="" className="auth-recovery-avatar" />
+                  ) : (
+                    <div className="auth-recovery-avatar-fallback" aria-hidden="true">
+                      {(pendingRecovery.account.displayName || pendingRecovery.account.fullName || 'U')[0]}
+                    </div>
+                  )}
+                  <div className="auth-recovery-account-meta">
+                    <strong>{pendingRecovery.account.displayName || pendingRecovery.account.fullName}</strong>
+                    {pendingRecovery.account.email ? <small>{pendingRecovery.account.email}</small> : null}
+                  </div>
+                </div>
+
+                {pendingRecovery.mode === 'cancel_deletion' && formattedRecoveryDeadline ? (
+                  <div className="auth-recovery-deadline" role="note">
+                    <CalendarClock size={16} />
+                    <span>
+                      {t('settings:recoveryDeadlineLabel', {
+                        date: formattedRecoveryDeadline,
+                        defaultValue: `Thời hạn xóa vĩnh viễn (theo múi giờ của bạn): ${formattedRecoveryDeadline}`,
+                      })}
+                    </span>
+                  </div>
+                ) : null}
+
+                {errorMessage ? (
+                  <div className="auth-error-notice" role="alert">
+                    <AlertCircle size={16} />
+                    <span>{errorMessage}</span>
+                  </div>
+                ) : null}
+
+                <div className="auth-recovery-actions">
+                  <button
+                    type="button"
+                    className="auth-primary"
+                    disabled={isSubmitting}
+                    onClick={onConfirmRecovery}
+                  >
+                    <RotateCcw size={16} />
+                    <span>
+                      {pendingRecovery.mode === 'cancel_deletion'
+                        ? t('settings:recoveryConfirmDeletion', { defaultValue: 'Hủy yêu cầu xóa và khôi phục' })
+                        : t('settings:recoveryConfirmDeactivated', { defaultValue: 'Kích hoạt lại' })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="auth-recovery-secondary"
+                    disabled={isSubmitting}
+                    onClick={onCancelRecovery}
+                  >
+                    <LogOut size={16} />
+                    <span>
+                      {pendingRecovery.mode === 'cancel_deletion'
+                        ? t('settings:recoveryCancelDeletion', { defaultValue: 'Giữ lịch xóa và đăng xuất' })
+                        : t('settings:recoveryCancelDeactivated', { defaultValue: 'Đăng xuất' })}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : !twoFactorToken && savedAccounts.length > 0 && !showStandardForm ? (
               <>
                 <div className="auth-card-header">
                   <span className="section-kicker">

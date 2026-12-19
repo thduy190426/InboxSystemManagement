@@ -1,4 +1,4 @@
-import { apiFetch, ApiRequestError, requestJson, API_BASE_URL } from './apiClient'
+import { apiFetch, ApiRequestError, requestJson, API_BASE_URL, type ApiErrorMeta } from './apiClient'
 
 export type AuthUser = {
   id: string
@@ -19,6 +19,8 @@ export type AuthUser = {
   statusDuration?: string | null
   statusExpiresAt?: string | null
   role: string
+  planTier?: 'free' | 'plus' | 'pro'
+  effectivePlanTier?: 'free' | 'plus' | 'pro'
   presence: string
   isEmailVerified: boolean
   twoFactorEnabled?: boolean
@@ -45,10 +47,27 @@ export type AuthConfig = {
   recaptchaEnabled: boolean
 }
 
+export type PendingAccountRecovery = {
+  mode: 'reactivate' | 'cancel_deletion'
+  recoveryToken: string
+  expiresInSeconds?: number
+  deletionScheduledAt?: string | null
+  deletionRequestedAt?: string | null
+  rememberLogin: boolean
+  account: {
+    id: string
+    fullName: string
+    displayName: string
+    email: string
+    avatarUrl: string | null
+  }
+}
+
 export type AuthResponse = {
   message: string
   user: AuthUser
   wasReactivated?: boolean
+  recoveryMode?: 'reactivate' | 'cancel_deletion' | null
   requires2FA?: boolean
   requiresVerification?: boolean
   tempToken?: string
@@ -143,13 +162,36 @@ export class ApiError extends ApiRequestError {
     email?: string,
     remainingAttempts?: number,
     cooldownSecondsRemaining?: number,
+    meta?: ApiErrorMeta,
   ) {
     super(message, status, errors, retryAfterSeconds, code, {
-      email,
-      remainingAttempts,
-      cooldownSecondsRemaining,
+      ...meta,
+      email: email ?? meta?.email,
+      remainingAttempts: remainingAttempts ?? meta?.remainingAttempts,
+      cooldownSecondsRemaining: cooldownSecondsRemaining ?? meta?.cooldownSecondsRemaining,
     })
   }
+}
+
+function toAuthApiError(error: ApiRequestError) {
+  return new ApiError(
+    error.message,
+    error.status,
+    error.errors,
+    error.retryAfterSeconds,
+    error.code,
+    error.email,
+    error.remainingAttempts,
+    error.cooldownSecondsRemaining,
+    {
+      recoveryMode: error.recoveryMode,
+      recoveryToken: error.recoveryToken,
+      expiresInSeconds: error.expiresInSeconds,
+      deletionScheduledAt: error.deletionScheduledAt,
+      deletionRequestedAt: error.deletionRequestedAt,
+      account: error.account,
+    },
+  )
 }
 
 async function requestAuth(path: string, payload: LoginPayload | RegisterPayload) {
@@ -164,16 +206,7 @@ async function requestAuth(path: string, payload: LoginPayload | RegisterPayload
     )
   } catch (error) {
     if (error instanceof ApiRequestError) {
-      throw new ApiError(
-        error.message,
-        error.status,
-        error.errors,
-        error.retryAfterSeconds,
-        error.code,
-        error.email,
-        error.remainingAttempts,
-        error.cooldownSecondsRemaining,
-      )
+      throw toAuthApiError(error)
     }
 
     throw error
@@ -199,16 +232,7 @@ async function requestAuthJson<T>(
     )
   } catch (error) {
     if (error instanceof ApiRequestError) {
-      throw new ApiError(
-        error.message,
-        error.status,
-        error.errors,
-        error.retryAfterSeconds,
-        error.code,
-        error.email,
-        error.remainingAttempts,
-        error.cooldownSecondsRemaining,
-      )
+      throw toAuthApiError(error)
     }
 
     throw error
@@ -275,6 +299,14 @@ export function loginWithFacebook(token: string) {
 
 export function login2FA(payload: { tempToken: string, token: string }) {
   return requestAuthJson<AuthResponse>('/auth/login-2fa', payload as any)
+}
+
+export function recoverAccount(payload: { recoveryToken: string }) {
+  return requestAuthJson<AuthResponse>('/auth/account/recover', payload as any)
+}
+
+export function cancelAccountRecovery(payload: { recoveryToken: string }) {
+  return requestAuthJson<{ message: string }>('/auth/account/recovery-cancel', payload as any)
 }
 
 export function setup2FA() {

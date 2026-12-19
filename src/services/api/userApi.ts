@@ -56,6 +56,15 @@ export type DeactivateAccountPayload = {
 export type DeleteAccountPayload = {
   password?: string
   confirmationText: string
+  reason?: string
+}
+
+export type DeleteAccountResponse = {
+  message: string
+  deletionScheduledAt?: string | null
+  deletionRequestedAt?: string | null
+  graceDays?: number
+  alreadyScheduled?: boolean
 }
 
 export type PrivacyPayload = {
@@ -84,6 +93,8 @@ export function hasAuthUserProfileChanged(prev: AuthUser | null | undefined, nex
     (prev.statusEmoji ?? null) !== (next.statusEmoji ?? null) ||
     (prev.statusExpiresAt ?? null) !== (next.statusExpiresAt ?? null) ||
     (prev.displayName ?? null) !== (next.displayName ?? null) ||
+    (prev.planTier ?? 'free') !== (next.planTier ?? 'free') ||
+    (prev.effectivePlanTier ?? prev.planTier ?? 'free') !== (next.effectivePlanTier ?? next.planTier ?? 'free') ||
     prev.fullName !== next.fullName ||
     prev.updatedAt !== next.updatedAt
   )
@@ -158,7 +169,7 @@ export function deactivateAccount(payload: DeactivateAccountPayload) {
 }
 
 export function deleteAccount(payload: DeleteAccountPayload) {
-  return requestJson<{ message: string }>(
+  return requestJson<DeleteAccountResponse>(
     '/users/me',
     {
       method: 'DELETE',

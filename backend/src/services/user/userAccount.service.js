@@ -32,7 +32,11 @@ async function getUserPasswordRecord(userId) {
       id,
       full_name,
       email,
-      password_hash
+      password_hash,
+      deactivated_at,
+      deletion_scheduled_at,
+      deletion_requested_at,
+      deletion_reason
     FROM users
     WHERE id = ?
       AND is_active = 1

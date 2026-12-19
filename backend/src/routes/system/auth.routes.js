@@ -1,9 +1,11 @@
 const express = require('express')
 const {
+  cancelAccountRecovery,
   getAuthConfig,
   forgotPassword,
   login,
   logout,
+  recoverAccount,
   register,
   resendVerification,
   resetPassword,
@@ -41,6 +43,8 @@ router.get('/config', getAuthConfig)
 router.post('/register', registerRateLimit, register)
 router.post('/login', loginRateLimit, login)
 router.post('/login-2fa', login2FARateLimit, login2FA)
+router.post('/account/recover', loginRateLimit, recoverAccount)
+router.post('/account/recovery-cancel', loginRateLimit, cancelAccountRecovery)
 router.post('/google', oauthRateLimit, googleLogin)
 router.post('/facebook', oauthRateLimit, facebookLogin)
 router.post('/verify', verificationRateLimit, verifyAccount)

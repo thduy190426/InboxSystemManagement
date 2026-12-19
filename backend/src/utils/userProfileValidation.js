@@ -185,6 +185,7 @@ function validateDeleteAccountPayload(payload, options = {}) {
   const requirePassword = options.requirePassword !== false
   const source = payload && typeof payload === 'object' ? payload : {}
   const password = typeof source.password === 'string' ? source.password : ''
+  const reason = typeof source.reason === 'string' ? source.reason.trim().slice(0, 255) : ''
   const confirmationText =
     typeof source.confirmationText === 'string' ? source.confirmationText.trim() : ''
   const errors = {}
@@ -201,6 +202,7 @@ function validateDeleteAccountPayload(payload, options = {}) {
   return {
     data: {
       password,
+      reason,
       confirmationText,
     },
     errors,

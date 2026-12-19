@@ -15,6 +15,16 @@
       "version": 3,
       "file": "003_social_milestones.sql",
       "checksum": "1ba5e0d93e5d2ed7c6f5d84067ce67f000ca339ec2a48d62d9b498277a8c0fb7"
+    },
+    {
+      "version": 4,
+      "file": "004_subscriptions.sql",
+      "checksum": "f87f527c194277c6ecc1ed556f17f69be175c6668cadfbb5e794e04063e98492"
+    },
+    {
+      "version": 5,
+      "file": "005_account_lifecycle.sql",
+      "checksum": "1974e8bbe7c5f0968630e148ce73915648d709140b98f8ad8dae66d99fff5514"
     }
   ]
 }

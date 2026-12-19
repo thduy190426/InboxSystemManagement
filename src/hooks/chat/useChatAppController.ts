@@ -35,6 +35,9 @@ import { useConversationActions } from '../../hooks/chat/useConversationActions'
 import { useChatMessageActions } from '../../hooks/chat/useChatMessageActions'
 import { useChatRealtime } from '../../hooks/chat/useChatRealtime'
 import { useFloatingChatHeads } from '../../hooks/chat/useFloatingChatHeads'
+import { getClientEntitlements } from '../../utils/subscriptionPlans'
+import type { SearchTab } from '../../utils/searchUtils'
+import { buildPostShareUrl } from '../../utils/postShare'
 import { getQueuedMessagesForUser, isQueueItemFlushing, mergeQueuedMessages, mergeLatestMessages, getInitialCompactLayoutState, MESSAGE_PAGE_LIMIT, CONVERSATION_FILTERS } from '../../services/core/offlineQueue'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import type { ConversationFilter } from '../../components/panels/InboxPanel'
@@ -52,7 +55,7 @@ import {
 
 type ChatAppProps = {
   currentUser: AuthUser | null
-  onAccountDeleted: () => void
+  onAccountDeleted: (deletionScheduledAt?: string | null) => void
   onLogout: () => void
   onUserChange: (user: AuthUser) => void
   pushToast?: (text: string, tone?: 'info' | 'error') => void
@@ -99,6 +102,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const { applyModerationToText, isFileBlocked } = useModerationSettings()
   const [activeView, setActiveView] = useState<AppView>(initialRoute.view)
   const [routeProfileId, setRouteProfileId] = useState<string | null>(initialRoute.profileUserId ?? null)
+  const [routeSearchQuery, setRouteSearchQuery] = useState<string>(
+    initialRoute.view === 'search' ? (initialRoute.searchQuery ?? '') : '',
+  )
+  const [routeSearchTab, setRouteSearchTab] = useState<SearchTab>(
+    initialRoute.view === 'search' ? (initialRoute.searchTab ?? 'all') : 'all',
+  )
   const [activeId, setActiveId] = useState(initialRoute.conversationId ?? '')
   const [query, setQuery] = useState(initialRoute.view === 'chat' ? initialChatQueryParams.query : '')
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>(
@@ -806,6 +815,8 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
       setActiveView(route.view)
       setRouteProfileId(route.view === 'profile' ? (route.profileUserId ?? null) : null)
+      setRouteSearchQuery(route.view === 'search' ? (route.searchQuery ?? '') : '')
+      setRouteSearchTab(route.view === 'search' ? (route.searchTab ?? 'all') : 'all')
       setActiveId(route.conversationId ?? '')
       setQuery(route.view === 'chat' ? params.query : '')
       setConversationFilter(route.view === 'chat' ? params.filter : 'all')
@@ -1274,12 +1285,15 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     [ensureConversationMessagesLoaded],
   )
 
+  const tierEntitlements = getClientEntitlements(currentUser?.planTier, currentUser?.role)
   const floatingChatHeads = useFloatingChatHeads({
     accountId: currentUser?.id,
     conversations,
     isConversationsReady: !isConversationsLoading,
     activeView,
     activeId,
+    maxBubblesDesktop: tierEntitlements.maxFloatingBubblesDesktop,
+    maxBubblesMobile: tierEntitlements.maxFloatingBubblesMobile,
     ensureConversationMessagesLoaded: ensureConversationMessagesLoadedForBubble,
     markConversationReadDeduped,
   })
@@ -1425,6 +1439,40 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       '',
       toAppPath({ view: 'profile', profileUserId: normalized || undefined }),
     )
+  }
+
+  function handleOpenPostFromSearch(profileSlug: string, postId: string) {
+    setProfileContactToOpen(null)
+    const normalizedSlug = profileSlug.trim().replace(/^@/, '')
+    if (!normalizedSlug) return
+    const targetUrl = buildPostShareUrl('', normalizedSlug, postId)
+    window.history.pushState(null, '', targetUrl)
+    setActiveView('profile')
+    setRouteProfileId(normalizedSlug)
+  }
+
+  function handleOpenSearch(
+    nextQuery: string,
+    tab: SearchTab = 'all',
+    options?: { replace?: boolean },
+  ) {
+    setProfileContactToOpen(null)
+    const cleaned = nextQuery.trim().replace(/\s+/g, ' ').slice(0, 100)
+    const safeTab: SearchTab = tab === 'people' || tab === 'posts' ? tab : 'all'
+    setRouteProfileId(null)
+    setRouteSearchQuery(cleaned)
+    setRouteSearchTab(safeTab)
+    setActiveView('search')
+    const targetPath = toAppPath({
+      view: 'search',
+      searchQuery: cleaned,
+      searchTab: safeTab,
+    })
+    if (options?.replace) {
+      window.history.replaceState(null, '', targetPath)
+    } else {
+      window.history.pushState(null, '', targetPath)
+    }
   }
 
   function handleChangeView(view: AppView) {
@@ -1830,7 +1878,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   return {
     filteredConversations,
-    activeView, setActiveView, routeProfileId, setRouteProfileId, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
+    activeView, setActiveView, routeProfileId, setRouteProfileId, routeSearchQuery, routeSearchTab, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
     draft, setDraft, replyingTo, setReplyingTo, focusedMessageId, setFocusedMessageId,
     isSidebarOpen, setIsSidebarOpen, inboxWidth, setInboxWidth, isResizing, setIsResizing, isInboxOpen, setIsInboxOpen, isDetailOpen, setIsDetailOpen,
     conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, notificationsHasMore, isNotificationsLoading, isNotificationsError, refetchNotifications, isLoadingMoreNotifications, setNotifications,
@@ -1841,7 +1889,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
     activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
     isLoading, notificationBadgeCount, navBadgeCounts,
-    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenProfile, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
+    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenProfile, handleOpenPostFromSearch, handleOpenSearch, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage, handleSendBubbleMessage,

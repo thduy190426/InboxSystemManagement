@@ -4,6 +4,7 @@ const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { sendSecurityAlertEmail } = require('../../services/mail.service')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { getSystemSettings } = require('../../services/platformSettings.service')
+const { guardAccountLifecycleOnLogin } = require('../../services/user/accountLifecycle.service')
 const {
   MAX_TWO_FACTOR_ATTEMPTS,
   TWO_FACTOR_SETUP_TTL_MS,
@@ -304,7 +305,8 @@ async function login2FA(req, res, next) {
     }
 
     const [userRow] = await connection.execute(
-      'SELECT * FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1 FOR UPDATE',
+      `SELECT *, (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired
+       FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1 FOR UPDATE`,
       [cached.user_id],
     )
     const user = userRow[0]
@@ -371,6 +373,11 @@ async function login2FA(req, res, next) {
     transactionOpen = false
     connection.release()
     connection = null
+
+    const lifecycleResponse = await guardAccountLifecycleOnLogin(user, res)
+    if (lifecycleResponse) {
+      return lifecycleResponse
+    }
 
     return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!' })
   } catch (e) {

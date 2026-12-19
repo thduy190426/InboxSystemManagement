@@ -200,6 +200,32 @@ async function hasBlockedDirectContact(connection, conversationId, currentUserId
   return Boolean(rows[0])
 }
 
+async function hasUnavailableDirectPeer(connection, conversationId, currentUserId) {
+  const [rows] = await connection.execute(
+    `SELECT users.id
+    FROM conversations
+    INNER JOIN conversation_participants AS other_participants
+      ON other_participants.conversation_id = conversations.id
+      AND other_participants.user_id <> ?
+      AND other_participants.left_at IS NULL
+    INNER JOIN users
+      ON users.id = other_participants.user_id
+    WHERE conversations.id = ?
+      AND conversations.type IN ('direct', 'secret')
+      AND conversations.deleted_at IS NULL
+      AND (
+        users.is_active = 0
+        OR users.deleted_at IS NOT NULL
+        OR users.deactivated_at IS NOT NULL
+        OR users.deletion_scheduled_at IS NOT NULL
+      )
+    LIMIT 1`,
+    [currentUserId, conversationId],
+  )
+
+  return Boolean(rows[0])
+}
+
 async function findDirectConversation(connection, userAId, userBId, conversationType = 'direct') {
   const safeType = conversationType === 'secret' ? 'secret' : 'direct'
   const [rows] = await connection.execute(
@@ -465,6 +491,7 @@ module.exports = {
   findDirectConversation,
   getDirectContactStatus,
   hasBlockedDirectContact,
+  hasUnavailableDirectPeer,
   isAllowedGifOrStickerUrl,
   isCurrentlyMuted,
   isGroupSendRestricted,

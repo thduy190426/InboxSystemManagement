@@ -2,6 +2,7 @@ const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { getSystemSettings } = require('../../services/platformSettings.service')
+const { guardAccountLifecycleOnLogin } = require('../../services/user/accountLifecycle.service')
 const {
   buildUniqueOAuthHandle,
   completeAuthenticatedLogin,
@@ -50,7 +51,11 @@ async function googleLogin(req, res, next) {
 
     const normalizedEmail = String(payload.email).trim().toLowerCase()
     await ensureUserProfileColumns()
-    const [users] = await pool.execute('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1', [normalizedEmail])
+    const [users] = await pool.execute(
+      `SELECT *, (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired
+       FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
+      [normalizedEmail],
+    )
     let user = users[0]
 
     if (!user) {
@@ -78,6 +83,7 @@ async function googleLogin(req, res, next) {
 
     if (!user.is_active) {
       return res.status(403).json({
+        code: 'ACCOUNT_DISABLED',
         message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
       })
     }
@@ -92,6 +98,11 @@ async function googleLogin(req, res, next) {
 
     if (user.two_factor_enabled) {
       return issueTwoFactorLoginChallenge(user, res)
+    }
+
+    const lifecycleResponse = await guardAccountLifecycleOnLogin(user, res)
+    if (lifecycleResponse) {
+      return lifecycleResponse
     }
 
     return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!' })
@@ -144,7 +155,11 @@ async function facebookLogin(req, res, next) {
       : `${payload.id}@facebook.local`
 
     await ensureUserProfileColumns()
-    const [users] = await pool.execute('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1', [email])
+    const [users] = await pool.execute(
+      `SELECT *, (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired
+       FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
+      [email],
+    )
     let user = users[0]
 
     if (!user) {
@@ -174,6 +189,7 @@ async function facebookLogin(req, res, next) {
 
     if (!user.is_active) {
       return res.status(403).json({
+        code: 'ACCOUNT_DISABLED',
         message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
       })
     }
@@ -188,6 +204,11 @@ async function facebookLogin(req, res, next) {
 
     if (user.two_factor_enabled) {
       return issueTwoFactorLoginChallenge(user, res)
+    }
+
+    const lifecycleResponse = await guardAccountLifecycleOnLogin(user, res)
+    if (lifecycleResponse) {
+      return lifecycleResponse
     }
 
     return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!' })

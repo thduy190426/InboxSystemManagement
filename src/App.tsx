@@ -138,14 +138,32 @@ export function App() {
       }
     }
 
+    const handleSubscriptionUpdatedEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ planTier?: 'free' | 'plus' | 'pro'; effectiveTier?: 'free' | 'plus' | 'pro' }>).detail
+      if (detail?.planTier) {
+        setCurrentUser((prev) => {
+          if (!prev) return prev
+          const updated = {
+            ...prev,
+            planTier: detail.planTier,
+            effectivePlanTier: detail.effectiveTier ?? detail.planTier,
+          }
+          updateStoredAuthUser(updated)
+          return updated
+        })
+      }
+    }
+
     window.addEventListener('system:settings-updated', handleSystemSettingsEvent)
     window.addEventListener('auth:role-updated', handleRoleUpdatedEvent)
+    window.addEventListener('user:subscription_updated', handleSubscriptionUpdatedEvent)
 
     return () => {
       cancelled = true
       offMaintenance()
       window.removeEventListener('system:settings-updated', handleSystemSettingsEvent)
       window.removeEventListener('auth:role-updated', handleRoleUpdatedEvent)
+      window.removeEventListener('user:subscription_updated', handleSubscriptionUpdatedEvent)
     }
   }, [])
 
@@ -255,6 +273,9 @@ export function App() {
     setAutoSendVerifyOnMount,
     twoFactorToken,
     setTwoFactorToken,
+    pendingRecovery,
+    accountNotice,
+    setAccountNotice,
     pausedUnrememberedSession,
     navigateAuth,
     handleLogout,
@@ -267,6 +288,8 @@ export function App() {
     handleCancelAddAccount,
     handleLogin,
     handleLogin2FA,
+    handleConfirmAccountRecovery,
+    handleCancelAccountRecovery,
     handleGoogleLoginAction,
     handleFacebookLoginAction,
     handleRegister,
@@ -325,6 +348,9 @@ export function App() {
       autoSendVerifyOnMount={autoSendVerifyOnMount}
       pausedUnrememberedSession={pausedUnrememberedSession}
       twoFactorToken={twoFactorToken}
+      pendingRecovery={pendingRecovery}
+      accountNotice={accountNotice}
+      onDismissAccountNotice={() => setAccountNotice(null)}
       setPrefilledLoginEmail={setPrefilledLoginEmail}
       setPendingVerifyEmail={setPendingVerifyEmail}
       setPendingVerifyDevCode={setPendingVerifyDevCode}
@@ -345,6 +371,8 @@ export function App() {
       handleCancelAddAccount={handleCancelAddAccount}
       handleLogin={handleLogin}
       handleLogin2FA={handleLogin2FA}
+      handleConfirmAccountRecovery={handleConfirmAccountRecovery}
+      handleCancelAccountRecovery={handleCancelAccountRecovery}
       handleGoogleLoginAction={handleGoogleLoginAction}
       handleFacebookLoginAction={handleFacebookLoginAction}
       handleRegister={handleRegister}

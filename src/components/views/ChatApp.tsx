@@ -20,17 +20,19 @@ import { InboxSkeleton, ChatSkeleton } from '../ui/AppSkeleton'
 import { NavRail } from '../layout/NavRail'
 const NotificationsPanel = lazy(() => import('../panels/NotificationsPanel').then(m => ({ default: m.NotificationsPanel })))
 const ProfilePage = lazy(() => import('./ProfilePage').then(m => ({ default: m.ProfilePage })))
+const SearchPage = lazy(() => import('./SearchPage').then(m => ({ default: m.SearchPage })))
 const SettingsPage = lazy(() => import('./SettingsPage').then(m => ({ default: m.SettingsPage })))
 const VaultPanel = lazy(() => import('../vault/VaultPanel').then(m => ({ default: m.VaultPanel })))
 
 import { useAutoTour } from '../../features/tutorial'
+import { SubscriptionProvider } from '../providers/SubscriptionProvider'
 
 import type { SavedAccount } from '../../services/storage/authStorage'
 
 type ChatAppProps = {
   currentUser: AuthUser | null
   onAccountDeactivated?: () => void
-  onAccountDeleted: () => void
+  onAccountDeleted: (deletionScheduledAt?: string | null) => void
   onLogout: () => void
   onSessionRevoked?: () => void
   onUserChange: (user: AuthUser) => void
@@ -89,6 +91,23 @@ export function ChatApp(props: ChatAppProps) {
     return () => window.removeEventListener('popstate', checkProfileQueryParam)
   }, [props.currentUser?.id])
   
+  function openSearchPersonProfile(user: {
+    id: string
+    fullName: string
+    displayName?: string | null
+    handle?: string | null
+    avatarUrl?: string | null
+  }) {
+    ctrl.setProfileContactToOpen(null)
+    if (props.currentUser && String(user.id) === String(props.currentUser.id)) {
+      setFullProfileUser(null)
+      ctrl.handleOpenProfile(null)
+      return
+    }
+    setFullProfileUser(null)
+    ctrl.handleOpenProfile(buildProfileSlug(user))
+  }
+
   function renderNavRail() {
     return (
       <NavRail
@@ -103,6 +122,9 @@ export function ChatApp(props: ChatAppProps) {
         onUserChange={props.onUserChange}
         onSwitchAccount={props.onSwitchAccount}
         onAddAccount={props.onAddAccount}
+        routeSearchQuery={ctrl.routeSearchQuery}
+        onOpenSearch={(q) => ctrl.handleOpenSearch(q, 'all')}
+        onOpenUserProfile={openSearchPersonProfile}
       />
     )
   }
@@ -330,6 +352,26 @@ export function ChatApp(props: ChatAppProps) {
             <AdminPage
               currentUser={props.currentUser}
               pushToast={ctrl.pushToast}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
+    if (ctrl.activeView === 'search') {
+      return (
+        <main className={`${shellClassName} profile-shell search-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+            <SearchPage
+              currentUser={props.currentUser}
+              onChangeTab={(nextTab) => ctrl.handleOpenSearch(ctrl.routeSearchQuery, nextTab)}
+              onOpenPost={(slug, postId) => ctrl.handleOpenPostFromSearch(slug, postId)}
+              onOpenUserProfile={openSearchPersonProfile}
+              onSubmitSearch={(nextQuery) => ctrl.handleOpenSearch(nextQuery, 'all')}
+              pushToast={ctrl.pushToast}
+              query={ctrl.routeSearchQuery}
+              tab={ctrl.routeSearchTab}
             />
           </Suspense>
         </main>
@@ -657,7 +699,11 @@ export function ChatApp(props: ChatAppProps) {
   }
 
   return (
-    <>
+    <SubscriptionProvider
+      currentUser={props.currentUser}
+      onUserChange={props.onUserChange}
+      pushToast={ctrl.pushToast}
+    >
       {renderMainShell()}
       {props.currentUser?.id && ctrl.activeView === 'chat' && ctrl.activeConversation?.type === 'secret' && (
         <Suspense fallback={null}>
@@ -713,6 +759,6 @@ export function ChatApp(props: ChatAppProps) {
           />
         </Suspense>
       )}
-    </>
+    </SubscriptionProvider>
   )
 }

@@ -7,6 +7,7 @@ const {
   emitConversationChanged,
   findActiveParticipant,
   hasBlockedDirectContact,
+  hasUnavailableDirectPeer,
   isGroupSendRestricted,
   loadConversationMembers,
   loadConversationPushRecipientIds,
@@ -466,6 +467,14 @@ async function forwardMessage(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         message: 'Hội thoại đích đã bị chặn!',
+      })
+    }
+
+    if (await hasUnavailableDirectPeer(connection, targetConversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        code: 'PEER_UNAVAILABLE',
+        message: 'Người nhận hiện không khả dụng do tài khoản đã vô hiệu hóa hoặc đang chờ xóa.',
       })
     }
 

@@ -71,6 +71,7 @@ async function authenticate(request, response, next) {
         users.email,
         users.avatar_url,
         users.role,
+        users.plan_tier,
         users.presence,
         users.show_activity_status,
         users.show_typing_indicator,
@@ -84,6 +85,7 @@ async function authenticate(request, response, next) {
         AND users.is_active = 1
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
+        AND users.deletion_scheduled_at IS NULL
       LIMIT 1`,
       [hashedToken],
     )
@@ -161,6 +163,7 @@ async function optionalAuthenticate(request, _response, next) {
         AND users.is_active = 1
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
+        AND users.deletion_scheduled_at IS NULL
       LIMIT 1`,
       [hashedToken],
     )

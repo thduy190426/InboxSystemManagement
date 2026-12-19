@@ -17,6 +17,8 @@ const VALID_NOTE_PRIVACIES = new Set(['friends', 'close_friends']);
 const NOTE_VISIBILITY_SQL = `n.expires_at > NOW()
          AND u.is_active = 1
          AND u.deleted_at IS NULL
+         AND u.deactivated_at IS NULL
+         AND u.deletion_scheduled_at IS NULL
          AND (
            ? = 1
            OR u.id = ?

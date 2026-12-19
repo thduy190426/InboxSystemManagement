@@ -20,6 +20,11 @@ const {
 } = require('../../middleware/auth.middleware')
 const { getSystemSettings } = require('../../services/platformSettings.service')
 const {
+  cancelAccountRecoveryChallenge,
+  guardAccountLifecycleOnLogin,
+  recoverAccountWithToken,
+} = require('../../services/user/accountLifecycle.service')
+const {
   emitPresenceChanged,
   updateUserPresenceFromSessions,
 } = require('../../services/presence.service')
@@ -264,6 +269,7 @@ async function login(request, response, next) {
 
     if (!user.is_active) {
       return response.status(403).json({
+        code: 'ACCOUNT_DISABLED',
         message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
       })
     }
@@ -292,6 +298,11 @@ async function login(request, response, next) {
 
     if (user.two_factor_enabled) {
       return issueTwoFactorLoginChallenge(user, response)
+    }
+
+    const lifecycleResponse = await guardAccountLifecycleOnLogin(user, response)
+    if (lifecycleResponse) {
+      return lifecycleResponse
     }
 
     return completeAuthenticatedLogin(user, request, response, {
@@ -848,11 +859,34 @@ function getAuthConfig(_request, response) {
   })
 }
 
+async function recoverAccount(request, response, next) {
+  try {
+    const recoveryToken = request.body?.recoveryToken
+    return await recoverAccountWithToken(recoveryToken, request, response)
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function cancelAccountRecovery(request, response, next) {
+  try {
+    const recoveryToken = request.body?.recoveryToken
+    await cancelAccountRecoveryChallenge(recoveryToken)
+    return response.json({
+      message: 'Đã giữ nguyên trạng thái tài khoản và đăng xuất phiên khôi phục.',
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 module.exports = {
+  cancelAccountRecovery,
   forgotPassword,
   getAuthConfig,
   login,
   logout,
+  recoverAccount,
   register,
   resendVerification,
   resetPassword,

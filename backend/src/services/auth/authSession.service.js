@@ -98,6 +98,13 @@ async function getUserById(userId) {
       show_status_message,
       show_typing_indicator,
       show_read_receipts,
+      deactivated_at,
+      deactivation_reason,
+      deletion_scheduled_at,
+      deletion_requested_at,
+      deletion_reason,
+      deleted_at,
+      (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired,
       created_at,
       updated_at
     FROM users
@@ -149,6 +156,12 @@ async function getUserByEmail(email) {
       show_typing_indicator,
       show_read_receipts,
       deactivated_at,
+      deactivation_reason,
+      deletion_scheduled_at,
+      deletion_requested_at,
+      deletion_reason,
+      deleted_at,
+      (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired,
       created_at,
       updated_at
     FROM users
@@ -377,18 +390,17 @@ async function issueTwoFactorLoginChallenge(user, response) {
   })
 }
 
-async function completeAuthenticatedLogin(user, request, response, { loginMessage = 'Đăng nhập thành công!' } = {}) {
-  let wasReactivated = false
-  if (user.deactivated_at) {
-    await pool.execute(
-      `UPDATE users
-      SET deactivated_at = NULL,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?`,
-      [user.id],
-    )
-    user.deactivated_at = null
-    wasReactivated = true
+async function completeAuthenticatedLogin(
+  user,
+  request,
+  response,
+  { loginMessage = 'Đăng nhập thành công!', wasReactivated = false, recoveryMode = null } = {},
+) {
+  if (user.deleted_at || user.deactivated_at || user.deletion_scheduled_at) {
+    return response.status(403).json({
+      code: user.deletion_scheduled_at ? 'ACCOUNT_PENDING_DELETION' : 'ACCOUNT_DEACTIVATED',
+      message: 'Tài khoản cần được người dùng chủ động khôi phục trước khi đăng nhập.',
+    })
   }
 
   const session = await createUserSession(user.id, request)
@@ -405,10 +417,9 @@ async function completeAuthenticatedLogin(user, request, response, { loginMessag
   await emitPresenceChanged(user.id, 'online')
 
   return response.json({
-    message: wasReactivated
-      ? 'Chào mừng trở lại! Tài khoản của bạn đã được kích hoạt lại thành công.'
-      : loginMessage,
-    wasReactivated,
+    message: loginMessage,
+    wasReactivated: Boolean(wasReactivated),
+    ...(recoveryMode ? { recoveryMode } : {}),
     user: toPublicUser({
       ...user,
       presence: 'online',

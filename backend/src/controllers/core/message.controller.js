@@ -12,6 +12,7 @@ const {
   emitConversationChanged,
   findActiveParticipant,
   hasBlockedDirectContact,
+  hasUnavailableDirectPeer,
   isAllowedGifOrStickerUrl,
   isGroupSendRestricted,
   loadConversationMembers,
@@ -332,6 +333,14 @@ async function createMessage(request, response, next) {
         })
       }
 
+      if (await hasUnavailableDirectPeer(connection, conversationId, currentUserId)) {
+        await connection.rollback()
+        return response.status(403).json({
+          code: 'PEER_UNAVAILABLE',
+          message: 'Người nhận hiện không khả dụng do tài khoản đã vô hiệu hóa hoặc đang chờ xóa.',
+        })
+      }
+
       if (await isGroupSendRestricted(connection, conversationId, participantRow.role)) {
         await connection.rollback()
         return response.status(403).json({
@@ -588,6 +597,14 @@ async function createAttachmentMessage(request, response, next) {
       })
     }
 
+    if (await hasUnavailableDirectPeer(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        code: 'PEER_UNAVAILABLE',
+        message: 'Người nhận hiện không khả dụng do tài khoản đã vô hiệu hóa hoặc đang chờ xóa.',
+      })
+    }
+
     const [convTypeRows] = await connection.execute(
       `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
       [conversationId],
@@ -805,6 +822,14 @@ async function createGifMessage(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    if (await hasUnavailableDirectPeer(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        code: 'PEER_UNAVAILABLE',
+        message: 'Người nhận hiện không khả dụng do tài khoản đã vô hiệu hóa hoặc đang chờ xóa.',
       })
     }
 

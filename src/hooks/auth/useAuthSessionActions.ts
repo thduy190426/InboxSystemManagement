@@ -3,14 +3,17 @@ import type { TFunction } from 'i18next'
 import type { RegisterErrors } from '../../pages/auth/RegisterPage'
 import {
   ApiError,
+  cancelAccountRecovery,
   login,
   login2FA,
   loginWithFacebook,
   loginWithGoogle,
   logout,
+  recoverAccount,
   register,
   verifyAccountSession,
   type AuthUser,
+  type PendingAccountRecovery,
 } from '../../services/api/authApi'
 import { API_BASE_URL } from '../../services/api/apiClient'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
@@ -93,6 +96,11 @@ export function useAuthSessionActions({
   const [pendingVerifyDevCode, setPendingVerifyDevCode] = useState<string | null>(null)
   const [autoSendVerifyOnMount, setAutoSendVerifyOnMount] = useState(false)
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
+  const [pendingRecovery, setPendingRecovery] = useState<PendingAccountRecovery | null>(null)
+  const [accountNotice, setAccountNotice] = useState<{
+    tone: 'info' | 'warning' | 'danger'
+    message: string
+  } | null>(null)
   const twoFactorRememberRef = useRef<boolean>(true)
   const [pausedUnrememberedSession, setPausedUnrememberedSession] = useState<StoredAuthSession | null>(null)
 
@@ -103,9 +111,54 @@ export function useAuthSessionActions({
   function navigateAuth(nextScreen: AuthScreen) {
     setAuthError('')
     setRegisterFieldErrors({})
+    setPendingRecovery(null)
     window.history.pushState(null, '', toAuthPath(nextScreen))
     setIsRouteKnown(true)
     setAuthScreen(nextScreen)
+  }
+
+  function formatDeadlineLocal(isoValue?: string | null) {
+    if (!isoValue) return ''
+    const parsed = new Date(isoValue)
+    if (Number.isNaN(parsed.getTime())) return isoValue
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(parsed)
+    } catch {
+      return parsed.toLocaleString()
+    }
+  }
+
+  function tryCapturePendingRecovery(error: unknown, fallbackEmail: string, rememberLogin: boolean): boolean {
+    if (!(error instanceof ApiError)) return false
+    if (error.code !== 'ACCOUNT_DEACTIVATED' && error.code !== 'ACCOUNT_PENDING_DELETION') {
+      return false
+    }
+    if (!error.recoveryToken) return false
+    const mode =
+      error.recoveryMode ||
+      (error.code === 'ACCOUNT_PENDING_DELETION' ? 'cancel_deletion' : 'reactivate')
+    setTwoFactorToken(null)
+    setAccountNotice(null)
+    setAuthError('')
+    setPendingRecovery({
+      mode,
+      recoveryToken: error.recoveryToken,
+      expiresInSeconds: error.expiresInSeconds,
+      deletionScheduledAt: error.deletionScheduledAt ?? null,
+      deletionRequestedAt: error.deletionRequestedAt ?? null,
+      rememberLogin,
+      account: error.account || {
+        id: '',
+        fullName: '',
+        displayName: fallbackEmail,
+        email: fallbackEmail,
+        avatarUrl: null,
+      },
+    })
+    return true
   }
 
   function revokeTokenInBackground(token?: string | null) {
@@ -155,7 +208,18 @@ export function useAuthSessionActions({
 
     setIsRouteKnown(true)
     setIsAuthenticated(true)
-    const toastMessage = response.wasReactivated ? t('accountReactivated') : successMessage
+    setPendingRecovery(null)
+    setAccountNotice(null)
+    const toastMessage =
+      response.recoveryMode === 'cancel_deletion'
+        ? t('settings:accountDeletionCanceled', {
+            defaultValue: 'Đã hủy yêu cầu xóa và khôi phục tài khoản thành công!',
+          })
+        : response.wasReactivated
+          ? t('settings:accountReactivated', {
+              defaultValue: 'Chào mừng trở lại! Tài khoản của bạn đã được kích hoạt lại thành công.',
+            })
+          : successMessage
     pushToast(toastMessage, 'info')
   }
 
@@ -184,6 +248,7 @@ export function useAuthSessionActions({
       invalidateSavedAccountToken(currentUser.id)
     }
     setPausedUnrememberedSession(null)
+    setPendingRecovery(null)
     resetClientSessionResources()
     void clearStoredAuthSession()
     void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
@@ -192,16 +257,19 @@ export function useAuthSessionActions({
     setIsAuthenticated(false)
     setCurrentUser(null)
     setAuthScreen('login')
-    pushToast(t('toastDeactivateSuccess'), 'info')
+    const message = t('toastDeactivateSuccess')
+    setAccountNotice({ tone: 'warning', message })
+    pushToast(message, 'info')
   }
 
-  function handleAccountDeleted() {
+  function handleAccountDeleted(deletionScheduledAt?: string | null) {
     void unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     const deletedUserId = currentUser?.id
     if (deletedUserId) {
       invalidateSavedAccountToken(deletedUserId)
     }
     setPausedUnrememberedSession(null)
+    setPendingRecovery(null)
     resetClientSessionResources(deletedUserId)
     void clearStoredAuthSession()
     void clearAllUserCaches({ clearE2eeForUserId: deletedUserId, clearPendingForUserId: deletedUserId })
@@ -210,7 +278,15 @@ export function useAuthSessionActions({
     setIsAuthenticated(false)
     setCurrentUser(null)
     setAuthScreen('login')
-    pushToast(t('accountDeleted'), 'error')
+    const formattedDeadline = formatDeadlineLocal(deletionScheduledAt)
+    const message = formattedDeadline
+      ? t('settings:accountDeletionScheduledNotice', {
+          date: formattedDeadline,
+          defaultValue: `Tài khoản đã được ẩn và lên lịch xóa vĩnh viễn vào ${formattedDeadline}. Bạn có thể đăng nhập lại trước mốc này để hủy yêu cầu xóa.`,
+        })
+      : t('accountDeleted')
+    setAccountNotice({ tone: 'danger', message })
+    pushToast(message, 'info')
   }
 
   function handleSessionRevoked() {
@@ -370,6 +446,9 @@ export function useAuthSessionActions({
 
       await handleAuthSuccess(response, payload.rememberLogin === 'true')
     } catch (error) {
+      if (tryCapturePendingRecovery(error, payload.email || '', payload.rememberLogin === 'true')) {
+        return
+      }
       if (error instanceof ApiError && error.code === 'EMAIL_VERIFICATION_REQUIRED') {
         const emailToVerify = (error.email || payload.email || '').trim().toLowerCase()
         const cooldown = Math.max(0, Number(error.cooldownSecondsRemaining || 0))
@@ -402,6 +481,9 @@ export function useAuthSessionActions({
       setTwoFactorToken(null)
       await handleAuthSuccess(response, twoFactorRememberRef.current)
     } catch (error) {
+      if (tryCapturePendingRecovery(error, prefilledLoginEmail || '', twoFactorRememberRef.current)) {
+        return
+      }
       if (error instanceof ApiError && (error.status === 401 || error.code === 'OTP_ATTEMPTS_EXHAUSTED')) {
         setTwoFactorToken(null)
       }
@@ -426,6 +508,9 @@ export function useAuthSessionActions({
       }
       await handleAuthSuccess(response, rememberLogin)
     } catch (error) {
+      if (tryCapturePendingRecovery(error, '', rememberLogin)) {
+        return
+      }
       const message = error instanceof ApiError ? error.message : t('googleLoginErr')
       setAuthError(message)
       pushToast(message, 'error')
@@ -447,6 +532,9 @@ export function useAuthSessionActions({
       }
       await handleAuthSuccess(response, rememberLogin)
     } catch (error) {
+      if (tryCapturePendingRecovery(error, '', rememberLogin)) {
+        return
+      }
       const message = error instanceof ApiError ? error.message : t('facebookLoginErr')
       setAuthError(message)
       pushToast(message, 'error')
@@ -506,6 +594,54 @@ export function useAuthSessionActions({
     }
   }
 
+  async function handleConfirmAccountRecovery() {
+    if (!pendingRecovery || isSubmitting) return
+    setIsSubmitting(true)
+    setAuthError('')
+    try {
+      const response = await recoverAccount({ recoveryToken: pendingRecovery.recoveryToken })
+      await handleAuthSuccess(response, pendingRecovery.rememberLogin)
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.code === 'ACCOUNT_RECOVERY_EXPIRED' || error.code === 'ACCOUNT_DELETION_EXPIRED' || error.code === 'ACCOUNT_DELETED')
+      ) {
+        setPendingRecovery(null)
+      }
+      const message = error instanceof ApiError ? error.message : t('loginErr')
+      setAuthError(message)
+      pushToast(message, 'error')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function handleCancelAccountRecovery() {
+    const recovery = pendingRecovery
+    setPendingRecovery(null)
+    setAuthError('')
+    if (recovery?.recoveryToken) {
+      await cancelAccountRecovery({ recoveryToken: recovery.recoveryToken }).catch(() => undefined)
+    }
+    if (recovery?.mode === 'cancel_deletion') {
+      const formattedDeadline = formatDeadlineLocal(recovery.deletionScheduledAt)
+      const message = formattedDeadline
+        ? t('settings:accountDeletionKeptNotice', {
+            date: formattedDeadline,
+            defaultValue: `Đã giữ lịch xóa tài khoản vào ${formattedDeadline} và đăng xuất.`,
+          })
+        : t('logoutSuccess')
+      setAccountNotice({ tone: 'danger', message })
+      pushToast(message, 'info')
+    } else {
+      const message = t('settings:accountDeactivatedKeptNotice', {
+        defaultValue: 'Tài khoản vẫn đang tạm vô hiệu hóa. Bạn đã đăng xuất khỏi phiên khôi phục.',
+      })
+      setAccountNotice({ tone: 'warning', message })
+      pushToast(message, 'info')
+    }
+  }
+
   return {
     isSubmitting,
     setIsSubmitting,
@@ -523,6 +659,9 @@ export function useAuthSessionActions({
     setAutoSendVerifyOnMount,
     twoFactorToken,
     setTwoFactorToken,
+    pendingRecovery,
+    accountNotice,
+    setAccountNotice,
     pausedUnrememberedSession,
     navigateAuth,
     handleLogout,
@@ -535,6 +674,8 @@ export function useAuthSessionActions({
     handleCancelAddAccount,
     handleLogin,
     handleLogin2FA,
+    handleConfirmAccountRecovery,
+    handleCancelAccountRecovery,
     handleGoogleLoginAction,
     handleFacebookLoginAction,
     handleRegister,

@@ -7,14 +7,31 @@ import { localizeFieldErrors, localizeServerMessage } from '../../utils/localize
 export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4000/api'
 export const SESSION_EXPIRED_EVENT = 'auth:session-expired'
 export const MAINTENANCE_MODE_EVENT = 'system:maintenance-mode'
+export const SUBSCRIPTION_UPGRADE_REQUIRED_EVENT = 'subscription:upgrade-required'
 
 type ApiErrorBody = {
   code?: string
   email?: string
   message?: string
+  feature?: string
+  requiredTier?: 'free' | 'plus' | 'pro'
+  currentTier?: 'free' | 'plus' | 'pro'
+  limit?: number | null
   errors?: Record<string, string>
   retryAfterSeconds?: number
   remainingAttempts?: number
+  recoveryMode?: 'reactivate' | 'cancel_deletion'
+  recoveryToken?: string
+  expiresInSeconds?: number
+  deletionScheduledAt?: string | null
+  deletionRequestedAt?: string | null
+  account?: {
+    id: string
+    fullName: string
+    displayName: string
+    email: string
+    avatarUrl: string | null
+  }
   verification?: {
     requiredChannels?: string[]
     cooldownSecondsRemaining?: number
@@ -29,6 +46,16 @@ export type ApiErrorMeta = {
   email?: string
   remainingAttempts?: number
   cooldownSecondsRemaining?: number
+  feature?: string
+  requiredTier?: 'free' | 'plus' | 'pro'
+  currentTier?: 'free' | 'plus' | 'pro'
+  limit?: number | null
+  recoveryMode?: 'reactivate' | 'cancel_deletion'
+  recoveryToken?: string
+  expiresInSeconds?: number
+  deletionScheduledAt?: string | null
+  deletionRequestedAt?: string | null
+  account?: ApiErrorBody['account']
 }
 
 export class ApiRequestError extends Error {
@@ -39,6 +66,16 @@ export class ApiRequestError extends Error {
   email?: string
   remainingAttempts?: number
   cooldownSecondsRemaining?: number
+  feature?: string
+  requiredTier?: 'free' | 'plus' | 'pro'
+  currentTier?: 'free' | 'plus' | 'pro'
+  limit?: number | null
+  recoveryMode?: 'reactivate' | 'cancel_deletion'
+  recoveryToken?: string
+  expiresInSeconds?: number
+  deletionScheduledAt?: string | null
+  deletionRequestedAt?: string | null
+  account?: ApiErrorBody['account']
 
   constructor(
     message: string,
@@ -57,6 +94,16 @@ export class ApiRequestError extends Error {
     this.email = meta?.email
     this.remainingAttempts = meta?.remainingAttempts
     this.cooldownSecondsRemaining = meta?.cooldownSecondsRemaining
+    this.feature = meta?.feature
+    this.requiredTier = meta?.requiredTier
+    this.currentTier = meta?.currentTier
+    this.limit = meta?.limit
+    this.recoveryMode = meta?.recoveryMode
+    this.recoveryToken = meta?.recoveryToken
+    this.expiresInSeconds = meta?.expiresInSeconds
+    this.deletionScheduledAt = meta?.deletionScheduledAt
+    this.deletionRequestedAt = meta?.deletionRequestedAt
+    this.account = meta?.account
   }
 }
 
@@ -178,6 +225,20 @@ export async function requestJson<T>(
       }
     }
 
+    if (response.status === 403 && errorBody.code === 'PLAN_UPGRADE_REQUIRED') {
+      window.dispatchEvent(
+        new CustomEvent(SUBSCRIPTION_UPGRADE_REQUIRED_EVENT, {
+          detail: {
+            feature: errorBody.feature,
+            requiredTier: errorBody.requiredTier,
+            currentTier: errorBody.currentTier,
+            limit: errorBody.limit ?? null,
+            message,
+          },
+        }),
+      )
+    }
+
     throw new ApiRequestError(
       message,
       response.status,
@@ -192,6 +253,16 @@ export async function requestJson<T>(
           typeof errorBody.verification?.cooldownSecondsRemaining === 'number'
             ? errorBody.verification.cooldownSecondsRemaining
             : undefined,
+        feature: errorBody.feature,
+        requiredTier: errorBody.requiredTier,
+        currentTier: errorBody.currentTier,
+        limit: errorBody.limit ?? null,
+        recoveryMode: errorBody.recoveryMode,
+        recoveryToken: errorBody.recoveryToken,
+        expiresInSeconds: errorBody.expiresInSeconds,
+        deletionScheduledAt: errorBody.deletionScheduledAt ?? null,
+        deletionRequestedAt: errorBody.deletionRequestedAt ?? null,
+        account: errorBody.account,
       },
     )
   }

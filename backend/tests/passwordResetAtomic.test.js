@@ -202,6 +202,11 @@ function makeHarness(options = {}) {
     '../../services/push.service': { async deletePushSubscriptionsByUser() { afterCommit('push') } },
     '../../middleware/auth.middleware': { invalidateUserSessionCache() { afterCommit('cache') } },
     '../../services/platformSettings.service': {},
+    '../../services/user/accountLifecycle.service': {
+      cancelAccountRecoveryChallenge: async () => false,
+      guardAccountLifecycleOnLogin: async () => null,
+      recoverAccountWithToken: async () => null,
+    },
     '../../services/presence.service': presenceModule.exports,
     '../../services/auth/authSession.service': authSessionModule.exports,
     '../../utils/logger': { warn() {}, error() {} },

@@ -3,6 +3,7 @@ import {
   Cake,
   Camera,
   Compass,
+  Crown,
   Eye,
   IdCard,
   KeyRound,
@@ -19,7 +20,9 @@ import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { useTheme } from '../providers/ThemeProvider'
 import { useAutoTour } from '../../features/tutorial'
 import type { AppView } from '../../types'
+import { resolveClientEffectiveTier } from '../../utils/subscriptionPlans'
 import { useSettingsPageController } from '../../hooks/views/useSettingsPageController'
+import { SubscriptionSettingsSection } from '../settings/SubscriptionSettingsSection'
 import { PrivacySettingsSection } from '../settings/PrivacySettingsSection'
 import { NotificationsSettingsSection } from '../settings/NotificationsSettingsSection'
 import { MilestoneSettingsSection } from '../settings/MilestoneSettingsSection'
@@ -29,7 +32,7 @@ import { DangerZoneSection } from '../settings/DangerZoneSection'
 
 export type SettingsPageProps = {
   currentUser: AuthUser | null
-  onAccountDeleted: () => void
+  onAccountDeleted: (deletionScheduledAt?: string | null) => void
   onAccountDeactivated?: () => void
   onLogout?: () => void
   onSessionRevoked?: () => void
@@ -98,10 +101,17 @@ export function SettingsPage(props: SettingsPageProps) {
     renderExpandedSessions,
     revokingSessionId,
     scrollToSection,
+    setActiveSection,
     sessionItems,
     sessionSummaryParts,
     sessions,
     setConfirmDialog,
+    setDeactivateErrors,
+    setDeactivateForm,
+    setDeleteErrors,
+    setDeleteForm,
+    selectedDangerAction,
+    setSelectedDangerAction,
     showActivityStatus,
     showAddress,
     showAllSessions,
@@ -119,6 +129,8 @@ export function SettingsPage(props: SettingsPageProps) {
 
   const { currentUser, onUserChange, pushToast } = props
   const isAdminAccount = currentUser?.role === 'admin' || currentUser?.role === 'owner'
+  const effectivePlanTier =
+    currentUser?.effectivePlanTier || resolveClientEffectiveTier(currentUser?.planTier, currentUser?.role)
 
   return (
     <section ref={pageRef} className="sp-page" aria-labelledby="settings-title">
@@ -134,6 +146,14 @@ export function SettingsPage(props: SettingsPageProps) {
               <p className="sp-page-subtitle">{t('heroSubtitle')}</p>
             </div>
             <div className="sp-header-aside">
+              <button
+                className={`sp-status-chip ${effectivePlanTier !== 'free' ? 'is-protected' : 'is-neutral'}`}
+                onClick={() => scrollToSection('subscription')}
+                type="button"
+              >
+                <Crown size={14} />
+                <span>{effectivePlanTier.toUpperCase()}</span>
+              </button>
               <button
                 className={`sp-status-chip ${currentUser?.twoFactorEnabled ? 'is-protected' : 'is-warning'}`}
                 onClick={() => scrollToSection('two-factor')}
@@ -157,6 +177,15 @@ export function SettingsPage(props: SettingsPageProps) {
         <main className="sp-page-body">
           <div className="sp-layout">
         <nav ref={navRef} className="sp-nav" data-tour="settings-nav" aria-label={t('navSettings')}>
+          <button
+            data-section-id="subscription"
+            aria-current={activeSection === 'subscription' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'subscription' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('subscription')}
+          >
+            <Crown size={16} /> <span>{t('navSubscription', { defaultValue: 'Gói đăng ký' })}</span>
+          </button>
           <button
             data-section-id="privacy-activity"
             aria-current={activeSection === 'privacy-activity' ? 'location' : undefined}
@@ -282,6 +311,11 @@ export function SettingsPage(props: SettingsPageProps) {
         </nav>
 
         <div className="sp-main">
+          <SubscriptionSettingsSection
+            highlightedSection={highlightedSection}
+            pushToast={pushToast}
+          />
+
           <PrivacySettingsSection
             highlightedSection={highlightedSection}
             showActivityStatus={showActivityStatus}
@@ -375,6 +409,24 @@ export function SettingsPage(props: SettingsPageProps) {
             <DangerZoneSection
               highlightedSection={highlightedSection}
               currentUser={currentUser}
+              selectedAction={selectedDangerAction}
+              onSelectAction={(action) => {
+                setSelectedDangerAction(action)
+                setDeactivateErrors({})
+                setDeleteErrors({})
+                if (action === 'deactivate') {
+                  setActiveSection('deactivate-account')
+                } else if (action === 'delete') {
+                  setActiveSection('delete-account')
+                }
+              }}
+              onCancelAction={() => {
+                setSelectedDangerAction(null)
+                setDeactivateErrors({})
+                setDeleteErrors({})
+                setDeactivateForm({ password: '', reason: '' })
+                setDeleteForm({ password: '', confirmationText: '' })
+              }}
               deactivateForm={deactivateForm}
               deactivateErrors={deactivateErrors}
               isDeactivatingAccount={isDeactivatingAccount}
@@ -385,6 +437,7 @@ export function SettingsPage(props: SettingsPageProps) {
               isDeletingAccount={isDeletingAccount}
               handleDeleteFieldChange={handleDeleteFieldChange}
               handleDeleteAccountSubmit={handleDeleteAccountSubmit}
+              lng={i18n.language}
               t={t}
             />
           )}

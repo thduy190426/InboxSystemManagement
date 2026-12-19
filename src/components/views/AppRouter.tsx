@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { GlobalLoader } from '../ui/AppSkeleton'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
-import type { AuthConfig, AuthUser } from '../../services/api/authApi'
+import type { AuthConfig, AuthUser, PendingAccountRecovery } from '../../services/api/authApi'
 import type { PublicSystemStatus } from '../../services/api/adminApi'
 import type { SavedAccount } from '../../services/storage/authStorage'
 import {
@@ -42,6 +42,9 @@ interface AppRouterProps {
   autoSendVerifyOnMount: boolean
   pausedUnrememberedSession: { user: AuthUser; refreshToken: string; expiresAt?: string } | null
   twoFactorToken: string | null
+  pendingRecovery: PendingAccountRecovery | null
+  accountNotice: { tone: 'info' | 'warning' | 'danger'; message: string } | null
+  onDismissAccountNotice: () => void
   setPrefilledLoginEmail: (value: string) => void
   setPendingVerifyEmail: (value: string) => void
   setPendingVerifyDevCode: (value: string | null) => void
@@ -54,7 +57,7 @@ interface AppRouterProps {
   handleGoHomeFromNotFound: () => void
   handleLogout: () => Promise<void>
   handleAccountDeactivated: () => void
-  handleAccountDeleted: () => void
+  handleAccountDeleted: (deletionScheduledAt?: string | null) => void
   handleSessionRevoked: () => void
   handleUserChange: (user: AuthUser) => void
   handleSwitchAccount: (target: SavedAccount) => Promise<boolean>
@@ -62,6 +65,8 @@ interface AppRouterProps {
   handleCancelAddAccount: () => Promise<void>
   handleLogin: (payload: Record<string, string>) => Promise<void>
   handleLogin2FA: (code: string) => Promise<void>
+  handleConfirmAccountRecovery: () => Promise<void>
+  handleCancelAccountRecovery: () => Promise<void>
   handleGoogleLoginAction: (token: string, rememberLogin?: boolean) => Promise<void>
   handleFacebookLoginAction: (token: string, rememberLogin?: boolean) => Promise<void>
   handleRegister: (payload: Record<string, string>) => Promise<void>
@@ -86,6 +91,9 @@ export function AppRouter(props: AppRouterProps) {
     autoSendVerifyOnMount,
     pausedUnrememberedSession,
     twoFactorToken,
+    pendingRecovery,
+    accountNotice,
+    onDismissAccountNotice,
     setPrefilledLoginEmail,
     setPendingVerifyEmail,
     setPendingVerifyDevCode,
@@ -106,6 +114,8 @@ export function AppRouter(props: AppRouterProps) {
     handleCancelAddAccount,
     handleLogin,
     handleLogin2FA,
+    handleConfirmAccountRecovery,
+    handleCancelAccountRecovery,
     handleGoogleLoginAction,
     handleFacebookLoginAction,
     handleRegister,
@@ -294,6 +304,11 @@ export function AppRouter(props: AppRouterProps) {
           setTwoFactorToken(null)
           setAuthError('')
         }}
+        pendingRecovery={pendingRecovery}
+        onConfirmRecovery={handleConfirmAccountRecovery}
+        onCancelRecovery={handleCancelAccountRecovery}
+        accountNotice={accountNotice}
+        onDismissAccountNotice={onDismissAccountNotice}
         onSelectSavedAccount={handleSwitchAccount}
       />
     )

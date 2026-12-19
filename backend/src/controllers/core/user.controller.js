@@ -17,6 +17,7 @@ const {
   formatDateOnly,
   toPublicUser,
 } = require('../../utils/userDto')
+const { normalizePlanTier, resolveEffectiveTier } = require('../../services/subscriptions/subscriptionPlans')
 const { listPresencePeerUserIds } = require('../../services/presence.service')
 const {
   validatePrivacyPayload,
@@ -49,6 +50,7 @@ async function getCurrentUser(userId) {
       status_emoji,
       status_expires_at,
       role,
+      plan_tier,
       presence,
       is_email_verified,
       two_factor_enabled,
@@ -146,7 +148,7 @@ async function getPublicProfile(request, response, next) {
       `SELECT
         id, public_id, full_name, display_name, handle, email, phone, gender,
         address, birth_date, avatar_url, cover_url, bio, status_message, status_emoji,
-        status_expires_at, role, presence, last_seen_at, online_since,
+        status_expires_at, role, plan_tier, presence, last_seen_at, online_since,
         show_activity_status, show_phone, show_address, show_gender,
         show_birth_date, show_bio, show_status_message, created_at, updated_at
        FROM users
@@ -154,6 +156,7 @@ async function getPublicProfile(request, response, next) {
          AND is_active = 1
          AND deleted_at IS NULL
          AND deactivated_at IS NULL
+         AND deletion_scheduled_at IS NULL
        LIMIT 1`,
       queryParams,
     )
@@ -231,7 +234,7 @@ async function getPublicProfile(request, response, next) {
       const [[fCountRow]] = await pool.execute(
         `SELECT COUNT(*) AS cnt FROM contacts c
          JOIN users u ON u.id = c.contact_user_id
-         WHERE c.owner_user_id = ? AND c.status = 'accepted' AND u.is_active = 1 AND u.deleted_at IS NULL`,
+         WHERE c.owner_user_id = ? AND c.status = 'accepted' AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL AND u.deletion_scheduled_at IS NULL`,
         [targetId],
       )
       friendsCount = Number(fCountRow?.cnt || 0)
@@ -288,6 +291,8 @@ async function getPublicProfile(request, response, next) {
         statusEmoji: showStatus ? target.status_emoji || null : null,
         statusExpiresAt: showStatus ? target.status_expires_at || null : null,
         role: target.role,
+        planTier: normalizePlanTier(target.plan_tier),
+        effectivePlanTier: resolveEffectiveTier(target.plan_tier, target.role),
         presence: canShowActivity ? target.presence : 'offline',
         lastSeenAt: canShowActivity ? target.last_seen_at : null,
         onlineSince: canShowActivity ? target.online_since : null,

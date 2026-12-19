@@ -1,6 +1,5 @@
 const bcrypt = require('bcryptjs')
 const { pool } = require('../../config/db')
-const { deleteStoredMedia } = require('../../config/upload')
 const {
   disconnectUserSockets,
   emitToAdmins,
@@ -14,17 +13,22 @@ const { deletePushSubscriptionsByUser } = require('../../services/push.service')
 const { assertTargetUserAccess } = require('../../utils/adminAccessPolicy')
 const { listPresencePeerUserIds } = require('../../services/presence.service')
 const {
+  ACCOUNT_DELETION_GRACE_DAYS,
+  toIsoTimestamp,
+} = require('../../services/user/accountLifecycle.service')
+const {
   validateDeleteAccountPayload,
   validateDeactivateAccountPayload,
 } = require('../../utils/userProfileValidation')
 const {
   ensureUserReportsTable,
-  getUserMediaRecord,
   getUserPasswordRecord,
 } = require('../../services/user/userAccount.service')
 
 async function deleteAccount(request, response, next) {
   const connection = await pool.getConnection()
+  let committed = false
+  let inTransaction = false
 
   try {
     if (request.user?.role === 'admin' || request.user?.role === 'owner') {
@@ -33,6 +37,7 @@ async function deleteAccount(request, response, next) {
       })
     }
 
+    await ensureUserProfileColumns()
     const user = await getUserPasswordRecord(request.user.id)
 
     if (!user) {
@@ -67,59 +72,75 @@ async function deleteAccount(request, response, next) {
       }
     }
 
-    const deletedMarker = `deleted-${user.id}-${Date.now()}`
-
-    const existingMedia = await getUserMediaRecord(request.user.id)
     await connection.beginTransaction()
-    await connection.execute(
-      `UPDATE users
-      SET
-        full_name = 'Tài khoản đã xoá',
-        display_name = NULL,
-        handle = NULL,
-        email = ?,
-        phone = NULL,
-        gender = NULL,
-        address = NULL,
-        birth_date = NULL,
-        avatar_url = NULL,
-        avatar_public_id = NULL,
-        cover_url = NULL,
-        cover_public_id = NULL,
-        bio = NULL,
-        status_message = NULL,
-        status_emoji = NULL,
-        status_expires_at = NULL,
-        presence = 'offline',
-        online_since = NULL,
-        show_activity_status = 0,
-        is_active = 0,
-        deleted_at = CURRENT_TIMESTAMP,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?`,
-      [`${deletedMarker}@deleted.local`, request.user.id],
-    )
-    await connection.execute(
-      `UPDATE user_sessions
-      SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-      WHERE user_id = ? AND revoked_at IS NULL`,
+    inTransaction = true
+
+    const [lockedRows] = await connection.execute(
+      `SELECT id, deletion_scheduled_at, deletion_requested_at
+       FROM users
+       WHERE id = ? AND is_active = 1 AND deleted_at IS NULL
+       LIMIT 1
+       FOR UPDATE`,
       [request.user.id],
     )
-    try {
-      await connection.execute(`DELETE FROM push_subscriptions WHERE user_id = ?`, [request.user.id])
-    } catch {
-      // push_subscriptions may not exist yet on fresh DB
+    const lockedUser = lockedRows[0]
+    if (!lockedUser) {
+      await connection.rollback()
+      inTransaction = false
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
     }
-    try {
-      await connection.execute(`DELETE FROM e2ee_devices WHERE user_id = ?`, [request.user.id])
-    } catch {
-      // ignore if E2EE table absent
-    }
+
+    const alreadyScheduled = Boolean(lockedUser.deletion_scheduled_at)
+
+    // Compute the 30-day deadline once; repeated requests must never extend deletion_scheduled_at.
+    await connection.execute(
+      `UPDATE users
+       SET
+         deactivated_at = COALESCE(deactivated_at, CURRENT_TIMESTAMP),
+         deletion_requested_at = COALESCE(deletion_requested_at, CURRENT_TIMESTAMP),
+         deletion_scheduled_at = COALESCE(deletion_scheduled_at, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? DAY)),
+         deletion_reason = COALESCE(?, deletion_reason),
+         presence = 'offline',
+         online_since = NULL,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [ACCOUNT_DELETION_GRACE_DAYS, validation.data.reason || null, request.user.id],
+    )
+
+    await connection.execute(
+      `UPDATE user_sessions
+       SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       WHERE user_id = ? AND revoked_at IS NULL`,
+      [request.user.id],
+    )
+
+    await connection.execute(
+      `DELETE FROM account_recovery_challenges
+       WHERE user_id = ? AND kind IN ('reactivate', 'cancel_deletion')`,
+      [request.user.id],
+    ).catch(() => undefined)
+
+    const [updatedRows] = await connection.execute(
+      `SELECT deletion_scheduled_at, deletion_requested_at
+       FROM users
+       WHERE id = ?
+       LIMIT 1`,
+      [request.user.id],
+    )
+
     await connection.commit()
+    committed = true
+    inTransaction = false
+
+    const schedule = updatedRows[0] || {}
+    const deletionScheduledAt = toIsoTimestamp(schedule.deletion_scheduled_at)
+    const deletionRequestedAt = toIsoTimestamp(schedule.deletion_requested_at)
+
     invalidateUserSessionCache(request.user.id)
+    await deletePushSubscriptionsByUser(request.user.id).catch(() => undefined)
     await disconnectUserSockets([request.user.id], {
-      reason: 'account_deleted',
-      message: 'Tài khoản đã bị xóa.',
+      reason: 'account_pending_deletion',
+      message: 'Tài khoản đã được ẩn và lên lịch xóa vĩnh viễn.',
     })
     try {
       const peerIds = await listPresencePeerUserIds(request.user.id)
@@ -128,21 +149,22 @@ async function deleteAccount(request, response, next) {
         presence: 'offline',
       })
     } catch {
-      // ignore presence errors after commit
-    }
-
-    if (existingMedia?.avatar_url) {
-      void deleteStoredMedia(existingMedia.avatar_url, existingMedia.avatar_public_id || null, 'image')
-    }
-    if (existingMedia?.cover_url) {
-      void deleteStoredMedia(existingMedia.cover_url, existingMedia.cover_public_id || null, 'image')
+      // Presence broadcast failure must not fail an already-committed deletion schedule
     }
 
     response.json({
-      message: 'Tài khoản đã được xoá!',
+      message: alreadyScheduled
+        ? 'Tài khoản đang trong lịch chờ xóa. Mốc thời gian xóa không bị gia hạn.'
+        : `Tài khoản đã được ẩn và lên lịch xóa vĩnh viễn sau ${ACCOUNT_DELETION_GRACE_DAYS} ngày.`,
+      deletionScheduledAt,
+      deletionRequestedAt,
+      graceDays: ACCOUNT_DELETION_GRACE_DAYS,
+      alreadyScheduled,
     })
   } catch (error) {
-    await connection.rollback()
+    if (inTransaction && !committed) {
+      await connection.rollback()
+    }
     next(error)
   } finally {
     connection.release()
@@ -198,10 +220,34 @@ async function deactivateAccount(request, response, next) {
 
     await connection.beginTransaction()
     inTransaction = true
+
+    const [lockedRows] = await connection.execute(
+      `SELECT id, deletion_scheduled_at
+       FROM users
+       WHERE id = ? AND is_active = 1 AND deleted_at IS NULL
+       LIMIT 1
+       FOR UPDATE`,
+      [request.user.id],
+    )
+    const lockedUser = lockedRows[0]
+    if (!lockedUser) {
+      await connection.rollback()
+      inTransaction = false
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+    }
+    if (lockedUser.deletion_scheduled_at) {
+      await connection.rollback()
+      inTransaction = false
+      return response.status(409).json({
+        code: 'ACCOUNT_PENDING_DELETION',
+        message: 'Tài khoản đang trong lịch chờ xóa, không thể chuyển sang vô hiệu hóa tạm thời.',
+      })
+    }
+
     await connection.execute(
       `UPDATE users
       SET
-        deactivated_at = CURRENT_TIMESTAMP,
+        deactivated_at = COALESCE(deactivated_at, CURRENT_TIMESTAMP),
         deactivation_reason = ?,
         presence = 'offline',
         online_since = NULL,

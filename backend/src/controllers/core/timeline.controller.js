@@ -19,6 +19,12 @@ const { ensureUserProfileColumns } = require('../../utils/userProfileColumns');
 const { assertTargetUserAccess } = require('../../utils/adminAccessPolicy');
 const { emitToUsers } = require('../../realtime/socket');
 const { sendWebPushToUsers } = require('../../services/push.service');
+const {
+  buildUpgradeRequiredPayload,
+  getEntitlements,
+  getPlanDefinition,
+  resolveEffectiveTier,
+} = require('../../services/subscriptions/subscriptionPlans');
 const logger = require('../../utils/logger');
 
 const VALID_POST_PRIVACIES = new Set(['public', 'friends', 'only_me'])
@@ -145,6 +151,7 @@ async function resolveTargetUser(rawTarget) {
        AND is_active = 1
        AND deleted_at IS NULL
        AND deactivated_at IS NULL
+       AND deletion_scheduled_at IS NULL
      LIMIT 1`,
     isNumeric ? [Number(cleaned)] : [cleaned, cleanHandle],
   )
@@ -216,6 +223,8 @@ async function hydratePosts(postRows, viewerId = null) {
        WHERE pl.post_id IN (${placeholders})
          AND u.is_active = 1
          AND u.deleted_at IS NULL
+         AND u.deactivated_at IS NULL
+         AND u.deletion_scheduled_at IS NULL
        ORDER BY pl.created_at ASC`,
       postIds,
     ),
@@ -228,6 +237,8 @@ async function hydratePosts(postRows, viewerId = null) {
          AND pc.deleted_at IS NULL
          AND u.is_active = 1
          AND u.deleted_at IS NULL
+         AND u.deactivated_at IS NULL
+         AND u.deletion_scheduled_at IS NULL
        ORDER BY pc.created_at ASC`,
       postIds,
     ),
@@ -303,7 +314,12 @@ async function fetchSingleHydratedPost(postId, viewerId = null) {
             u.handle AS author_handle, u.role AS author_role
      FROM profile_posts p
      JOIN users u ON u.id = p.user_id
-     WHERE p.id = ? AND p.deleted_at IS NULL
+     WHERE p.id = ?
+       AND p.deleted_at IS NULL
+       AND u.is_active = 1
+       AND u.deleted_at IS NULL
+       AND u.deactivated_at IS NULL
+       AND u.deletion_scheduled_at IS NULL
      LIMIT 1`,
     [postId],
   )
@@ -395,6 +411,33 @@ exports.createPost = async (req, res, next) => {
     if (files.length > 10) {
       return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết!' })
     }
+    const currentTier = resolveEffectiveTier(req.user.plan_tier, req.user.role)
+    const entitlements = getEntitlements(req.user.plan_tier, req.user.role)
+    const plusEntitlements = getPlanDefinition('plus').entitlements
+    if (rawContent.length > entitlements.maxPostLength) {
+      const requiredTier = rawContent.length > plusEntitlements.maxPostLength ? 'pro' : 'plus'
+      return res.status(403).json(
+        buildUpgradeRequiredPayload({
+          feature: 'post_length',
+          requiredTier,
+          currentTier,
+          limit: entitlements.maxPostLength,
+          message: `Gói hiện tại giới hạn bài đăng tối đa ${entitlements.maxPostLength} ký tự. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để viết dài hơn!`,
+        }),
+      )
+    }
+    if (files.length > entitlements.maxPostMedia) {
+      const requiredTier = files.length > plusEntitlements.maxPostMedia ? 'pro' : 'plus'
+      return res.status(403).json(
+        buildUpgradeRequiredPayload({
+          feature: 'post_media',
+          requiredTier,
+          currentTier,
+          limit: entitlements.maxPostMedia,
+          message: `Gói hiện tại cho phép đính kèm tối đa ${entitlements.maxPostMedia} ảnh/video mỗi bài. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để đăng thêm!`,
+        }),
+      )
+    }
 
     const mod = rawContent ? await applyTextModeration(rawContent) : { text: '', blocked: false }
     if (mod.blocked) {
@@ -404,9 +447,22 @@ exports.createPost = async (req, res, next) => {
     // Validate all uploaded files before uploading any
     for (const file of files) {
       const isVideo = String(file.mimetype || '').startsWith('video/')
+      const fileSizeBytes = Number(file.size || 0)
+      if (fileSizeBytes > entitlements.maxAttachmentSizeMB * 1024 * 1024 && entitlements.maxAttachmentSizeMB < 50) {
+        const requiredTier = fileSizeBytes > plusEntitlements.maxAttachmentSizeMB * 1024 * 1024 ? 'pro' : 'plus'
+        return res.status(403).json(
+          buildUpgradeRequiredPayload({
+            feature: 'attachment_size',
+            requiredTier,
+            currentTier,
+            limit: entitlements.maxAttachmentSizeMB,
+            message: `Gói hiện tại hỗ trợ tải tệp tối đa ${entitlements.maxAttachmentSizeMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tải tệp lớn hơn!`,
+          }),
+        )
+      }
       const check = await validateUploadFileAgainstModeration(file, {
         enforceSizeLimit: true,
-        ...(isVideo ? { maxSizeMBOverride: 50 } : { maxSizeMBOverride: 10 }),
+        maxSizeMBOverride: Math.min(isVideo ? 50 : 10, entitlements.maxAttachmentSizeMB),
       })
       if (!check.allowed) {
         return res.status(check.statusCode || 422).json({ message: check.message })
@@ -497,8 +553,23 @@ exports.updatePost = async (req, res, next) => {
     if (!VALID_POST_PRIVACIES.has(nextPrivacy)) {
       return res.status(422).json({ message: 'Quyền riêng tư bài viết không hợp lệ!' })
     }
-    if (nextContent.length > 2000) {
-      return res.status(422).json({ message: 'Nội dung bài viết không được vượt quá 2000 ký tự!' })
+    const currentTier = resolveEffectiveTier(req.user.plan_tier, req.user.role)
+    const entitlements = getEntitlements(req.user.plan_tier, req.user.role)
+    const plusEntitlements = getPlanDefinition('plus').entitlements
+    if (nextContent.length > entitlements.maxPostLength) {
+      if (nextContent.length > 2000) {
+        return res.status(422).json({ message: 'Nội dung bài viết không được vượt quá 2000 ký tự!' })
+      }
+      const requiredTier = nextContent.length > plusEntitlements.maxPostLength ? 'pro' : 'plus'
+      return res.status(403).json(
+        buildUpgradeRequiredPayload({
+          feature: 'post_length',
+          requiredTier,
+          currentTier,
+          limit: entitlements.maxPostLength,
+          message: `Gói hiện tại giới hạn bài đăng tối đa ${entitlements.maxPostLength} ký tự. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để viết dài hơn!`,
+        }),
+      )
     }
 
     const mod = nextContent ? await applyTextModeration(nextContent) : { text: '', blocked: false }
@@ -533,13 +604,38 @@ exports.updatePost = async (req, res, next) => {
     if (keptMedia.length + files.length > 10) {
       return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết!' })
     }
+    if (keptMedia.length + files.length > entitlements.maxPostMedia && files.length > 0) {
+      const requiredTier = keptMedia.length + files.length > plusEntitlements.maxPostMedia ? 'pro' : 'plus'
+      return res.status(403).json(
+        buildUpgradeRequiredPayload({
+          feature: 'post_media',
+          requiredTier,
+          currentTier,
+          limit: entitlements.maxPostMedia,
+          message: `Gói hiện tại cho phép đính kèm tối đa ${entitlements.maxPostMedia} ảnh/video mỗi bài. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để đính kèm thêm!`,
+        }),
+      )
+    }
 
     // Validate new uploaded files before modifying DB or deleting old media
     for (const file of files) {
       const isVideo = String(file.mimetype || '').startsWith('video/')
+      const fileSizeBytes = Number(file.size || 0)
+      if (fileSizeBytes > entitlements.maxAttachmentSizeMB * 1024 * 1024 && entitlements.maxAttachmentSizeMB < 50) {
+        const requiredTier = fileSizeBytes > plusEntitlements.maxAttachmentSizeMB * 1024 * 1024 ? 'pro' : 'plus'
+        return res.status(403).json(
+          buildUpgradeRequiredPayload({
+            feature: 'attachment_size',
+            requiredTier,
+            currentTier,
+            limit: entitlements.maxAttachmentSizeMB,
+            message: `Gói hiện tại hỗ trợ tải tệp tối đa ${entitlements.maxAttachmentSizeMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tải tệp lớn hơn!`,
+          }),
+        )
+      }
       const check = await validateUploadFileAgainstModeration(file, {
         enforceSizeLimit: true,
-        ...(isVideo ? { maxSizeMBOverride: 50 } : { maxSizeMBOverride: 10 }),
+        maxSizeMBOverride: Math.min(isVideo ? 50 : 10, entitlements.maxAttachmentSizeMB),
       })
       if (!check.allowed) {
         return res.status(check.statusCode || 422).json({ message: check.message })
@@ -777,6 +873,8 @@ exports.listSavedPosts = async (req, res, next) => {
       p.deleted_at IS NULL
       AND u.is_active = 1
       AND u.deleted_at IS NULL
+      AND u.deactivated_at IS NULL
+      AND u.deletion_scheduled_at IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM contacts blk
         WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = p.user_id)
@@ -839,3 +937,4 @@ exports.resolveTargetUser = resolveTargetUser
 exports.isBlockedBetween = isBlockedBetween
 exports.canViewPost = canViewPost
 exports.fetchSingleHydratedPost = fetchSingleHydratedPost
+exports.hydratePosts = hydratePosts

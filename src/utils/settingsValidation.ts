@@ -11,6 +11,7 @@ export type SessionViewModel = UserSession & {
 }
 
 export const SETTINGS_SECTION_IDS = [
+  'subscription',
   'privacy-activity',
   'device-settings',
   'app-settings',
@@ -79,7 +80,9 @@ export function validateDeactivateForm(form: DeactivateAccountPayload, t: any, r
 export function validateDeleteForm(form: DeleteAccountPayload, t: any, requirePassword = true) {
   const errors: Partial<Record<keyof DeleteAccountPayload, string>> = {}
   if (requirePassword && !form.password) errors.password = t('errDeletePwd')
-  if (form.confirmationText.trim() !== t('deleteConfirmText'))
+  const normalized = form.confirmationText.trim().toUpperCase()
+  const expected = String(t('deleteConfirmText') || '').trim().toUpperCase()
+  if (normalized !== expected && normalized !== 'XOA TAI KHOAN' && normalized !== 'DELETE ACCOUNT')
     errors.confirmationText = t('errDeleteConfirm')
   return errors
 }

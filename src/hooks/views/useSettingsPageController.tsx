@@ -44,6 +44,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
   const [isSavingPrivacy, setIsSavingPrivacy] = useState(false)
   const [isDeactivatingAccount, setIsDeactivatingAccount] = useState(false)
   const [isDeletingAccount, setIsDeletingAccount] = useState(false)
+  const [selectedDangerAction, setSelectedDangerAction] = useState<'deactivate' | 'delete' | null>(null)
+  const selectedDangerActionRef = useRef<'deactivate' | 'delete' | null>(null)
+  selectedDangerActionRef.current = selectedDangerAction
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [passwordForm, setPasswordForm] = useState<ChangePasswordPayload>(initialPasswordForm)
   const [deactivateForm, setDeactivateForm] = useState<DeactivateAccountPayload>(initialDeactivateForm)
@@ -71,7 +74,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
     onLogout,
   })
 
-  const [activeSection, setActiveSection] = useState<string>('privacy-activity')
+  const [activeSection, setActiveSection] = useState<string>('subscription')
   const [highlightedSection, setHighlightedSection] = useState<string | null>(null)
   const pageRef = useRef<HTMLElement | null>(null)
   const navRef = useRef<HTMLElement | null>(null)
@@ -113,6 +116,16 @@ export function useSettingsPageController(props: SettingsPageProps) {
       }
 
       if (maxScrollTop > 0 && scrollTop >= maxScrollTop - 20) {
+        const preferredLifecycleId =
+          selectedDangerActionRef.current === 'deactivate'
+            ? 'deactivate-account'
+            : selectedDangerActionRef.current === 'delete'
+              ? 'delete-account'
+              : null
+        if (preferredLifecycleId && document.getElementById(preferredLifecycleId)) {
+          setActiveSection(preferredLifecycleId)
+          return
+        }
         const lastExisting = [...SETTINGS_SECTION_IDS].reverse().find((id) => document.getElementById(id))
         if (lastExisting) {
           setActiveSection(lastExisting)
@@ -133,6 +146,15 @@ export function useSettingsPageController(props: SettingsPageProps) {
         } else {
           break
         }
+      }
+
+      // Both lifecycle option cards sit side-by-side in the same section; keep the selected option active.
+      if (
+        (currentId === 'deactivate-account' || currentId === 'delete-account') &&
+        selectedDangerActionRef.current
+      ) {
+        currentId =
+          selectedDangerActionRef.current === 'deactivate' ? 'deactivate-account' : 'delete-account'
       }
 
       setActiveSection(currentId)
@@ -381,9 +403,12 @@ export function useSettingsPageController(props: SettingsPageProps) {
       return
     }
     setConfirmDialog({
-      title: t('delDialogTitle'),
-      description: t('delDialogDesc'),
-      confirmLabel: t('deleteBtn'),
+      title: t('lifecycleDeleteDialogTitle', { defaultValue: 'Xác nhận lên lịch xóa tài khoản' }),
+      description: t('lifecycleDeleteDialogDesc', {
+        defaultValue:
+          'Tài khoản sẽ bị ẩn ngay lập tức, đăng xuất khỏi mọi thiết bị và lên lịch xóa vĩnh viễn sau 30 ngày. Bạn có thể đăng nhập lại trước hạn để hủy yêu cầu xóa.',
+      }),
+      confirmLabel: t('lifecycleDeleteConfirmBtn', { defaultValue: 'Lên lịch xóa tài khoản' }),
       tone: 'danger',
       onConfirm: deleteCurrentAccount,
     })
@@ -393,8 +418,8 @@ export function useSettingsPageController(props: SettingsPageProps) {
     try {
       setIsDeletingAccount(true)
       setDeleteErrors({})
-      await deleteAccount(deleteForm)
-      onAccountDeleted()
+      const res = await deleteAccount(deleteForm)
+      onAccountDeleted(res.deletionScheduledAt ?? null)
     } catch (err) {
       if (err instanceof ApiRequestError && err.errors) {
         setDeleteErrors(err.errors as Partial<Record<keyof DeleteAccountPayload, string>>)
@@ -442,8 +467,12 @@ export function useSettingsPageController(props: SettingsPageProps) {
     scrollToSection,
     setActiveSection,
     setConfirmDialog,
+    setDeactivateErrors,
+    setDeactivateForm,
     setDeleteErrors,
     setDeleteForm,
+    selectedDangerAction,
+    setSelectedDangerAction,
     setIsChangingPassword,
     setIsDeletingAccount,
     setIsSavingPrivacy,

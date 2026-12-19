@@ -79,6 +79,7 @@ async function authenticateSocket(socket, next) {
         AND users.is_active = 1
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
+        AND users.deletion_scheduled_at IS NULL
       LIMIT 1`,
       [hashToken(token)],
     )
