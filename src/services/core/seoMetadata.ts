@@ -33,6 +33,7 @@ const SEO_COPY = {
     helpDesc: 'Hướng dẫn sử dụng, câu hỏi thường gặp và hỗ trợ kỹ thuật cho TDuyyMessage.',
     joinTitle: 'Tham gia nhóm trò chuyện · TDuyyMessage',
     joinDesc: 'Mở liên kết mời để tham gia nhóm trò chuyện trên TDuyyMessage.',
+    searchTitle: 'Tìm kiếm · TDuyyMessage',
     notFoundTitle: 'Không tìm thấy trang · TDuyyMessage',
     offlineTitle: 'Đang ngoại tuyến · TDuyyMessage',
     verifyTitle: 'Xác thực tài khoản · TDuyyMessage',
@@ -54,6 +55,7 @@ const SEO_COPY = {
     helpDesc: 'Guides, FAQs, and technical support resources for TDuyyMessage.',
     joinTitle: 'Join Group Chat · TDuyyMessage',
     joinDesc: 'Open this invite link to join a group conversation on TDuyyMessage.',
+    searchTitle: 'Search · TDuyyMessage',
     notFoundTitle: 'Page Not Found · TDuyyMessage',
     offlineTitle: 'Offline · TDuyyMessage',
     verifyTitle: 'Verify Account · TDuyyMessage',
@@ -111,6 +113,16 @@ export function resolveRouteSeo({
       description: copy.helpDesc,
       robots: 'index, follow',
       canonicalPath: '/help',
+      lang,
+    }
+  }
+
+  if (cleanPath === '/search' || legacyHash === 'search') {
+    return {
+      title: copy.searchTitle,
+      description: copy.defaultDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
       lang,
     }
   }

@@ -4,6 +4,8 @@ export type AppRoute = {
   view: AppView
   conversationId?: string
   profileUserId?: string
+  searchQuery?: string
+  searchTab?: 'all' | 'people' | 'posts'
 }
 
 function safeDecodeSegment(segment: string): string {
@@ -14,7 +16,7 @@ function safeDecodeSegment(segment: string): string {
   }
 }
 
-type RouteLocation = Pick<Location, 'hash' | 'pathname'>
+type RouteLocation = Pick<Location, 'hash' | 'pathname'> & { search?: string }
 
 function getPathSegments(location: RouteLocation) {
   return location.pathname
@@ -66,6 +68,16 @@ export function readAppRouteFromLocation(location: RouteLocation = window.locati
   if (firstSegment === 'u' && secondSegment) {
     const profileUserId = safeDecodeSegment(secondSegment).replace(/^@/, '')
     return profileUserId ? { view: 'profile', profileUserId } : { view: 'profile' }
+  }
+
+  if (firstSegment === 'search' || legacyHash === 'search') {
+    const params = new URLSearchParams(location.search || '')
+    const rawQ = params.get('q') || ''
+    const q = rawQ.trim().replace(/\s+/g, ' ').slice(0, 100)
+    const rawTab = (params.get('tab') || '').trim().toLowerCase()
+    const tab: 'all' | 'people' | 'posts' =
+      rawTab === 'people' || rawTab === 'posts' ? rawTab : 'all'
+    return { view: 'search', searchQuery: q, searchTab: tab }
   }
 
   if (firstSegment === 'settings' || legacyHash === 'settings') {
@@ -137,12 +149,14 @@ export function isAppRoute(location: RouteLocation = window.location) {
     firstSegment === 'notifications' ||
     firstSegment === 'profile' ||
     (firstSegment === 'u' && Boolean(secondSegment)) ||
+    firstSegment === 'search' ||
     firstSegment === 'settings' ||
     firstSegment === 'admin' ||
     legacyHash === 'chat' ||
     legacyHash === 'contacts' ||
     legacyHash === 'notifications' ||
     legacyHash === 'profile' ||
+    legacyHash === 'search' ||
     legacyHash === 'settings' ||
     legacyHash === 'admin'
   )
@@ -164,6 +178,7 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     'notifications',
     'profile',
     'u',
+    'search',
     'settings',
     'admin',
     'terms',
@@ -183,6 +198,7 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     'contacts',
     'notifications',
     'profile',
+    'search',
     'settings',
     'admin',
     'terms',
@@ -224,6 +240,15 @@ export function toAppPath(route: AppRoute) {
     return route.profileUserId
       ? `/profile/${encodeURIComponent(route.profileUserId)}`
       : '/profile'
+  }
+
+  if (route.view === 'search') {
+    const params = new URLSearchParams()
+    const cleaned = (route.searchQuery || '').trim().replace(/\s+/g, ' ').slice(0, 100)
+    if (cleaned) params.set('q', cleaned)
+    if (route.searchTab && route.searchTab !== 'all') params.set('tab', route.searchTab)
+    const qs = params.toString()
+    return qs ? `/search?${qs}` : '/search'
   }
 
   if (route.view === 'settings') {

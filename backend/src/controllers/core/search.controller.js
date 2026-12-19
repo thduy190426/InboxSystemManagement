@@ -1,7 +1,28 @@
 const { pool } = require('../../config/db')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
-const { PRIVILEGED_ACCOUNT_ROLES_SQL } = require('../../utils/adminAccessPolicy')
+const {
+  PRIVILEGED_ACCOUNT_ROLES_SQL,
+  isPrivilegedAccountRole,
+} = require('../../utils/adminAccessPolicy')
+const { ensureTimelineSchema, hydratePosts } = require('./timeline.controller')
+const {
+  ALL_TAB_PEOPLE_LIMIT,
+  ALL_TAB_POSTS_LIMIT,
+  DEFAULT_PAGE_SIZE,
+  SUGGESTION_LIMIT,
+  buildSqlFoldedExpr,
+  escapeLikePattern,
+  foldVietnamese,
+  normalizeSearchQuery,
+  parsePaginationParams,
+  parseSearchTab,
+  stripLeadingAt,
+} = require('../../utils/searchNormalization')
+const {
+  normalizePlanTier,
+  resolveEffectiveTier,
+} = require('../../services/subscriptions/subscriptionPlans')
 
 function formatRelativeTime(value) {
   if (!value) {
@@ -18,10 +39,6 @@ function normalizeKeyword(value) {
   return typeof value === 'string'
     ? value.trim().replace(/\s+/g, ' ').slice(0, 100)
     : ''
-}
-
-function escapeLikePattern(value) {
-  return String(value || '').replace(/[\\%_]/g, '\\$&')
 }
 
 function buildFullTextKeyword(keyword) {
@@ -352,6 +369,409 @@ async function globalSearch(request, response, next) {
   }
 }
 
+async function queryRankedPeople({
+  db = pool,
+  viewerId,
+  viewerRole,
+  keyword,
+  offset = 0,
+  limit = SUGGESTION_LIMIT,
+  includeFriendship = true,
+}) {
+  const foldedKeyword = foldVietnamese(keyword)
+  const rawHandleTerm = stripLeadingAt(keyword)
+  const foldedHandleKeyword = foldVietnamese(rawHandleTerm)
+  if (!foldedKeyword) {
+    return { items: [], hasMore: false }
+  }
+
+  const viewerIsPrivileged = isPrivilegedAccountRole(viewerRole) ? 1 : 0
+  const escapedQuery = escapeLikePattern(foldedKeyword)
+  const prefixPattern = `${escapedQuery}%`
+  const containsPattern = `%${escapedQuery}%`
+
+  const hasHandleQuery = Boolean(foldedHandleKeyword)
+  const escapedHandle = escapeLikePattern(foldedHandleKeyword)
+  const handlePrefixPattern = `${escapedHandle}%`
+  const handleContainsPattern = `%${escapedHandle}%`
+
+  const fullNameExpr = buildSqlFoldedExpr('users.full_name')
+  const displayNameExpr = buildSqlFoldedExpr("NULLIF(TRIM(users.display_name), '')")
+  const handleExpr = buildSqlFoldedExpr('users.handle')
+  const effectiveNameExpr = buildSqlFoldedExpr(
+    "COALESCE(NULLIF(TRIM(users.display_name), ''), users.full_name)",
+  )
+
+  const matchRankSql = `
+    LEAST(
+      CASE
+        WHEN ${fullNameExpr} = ? THEN 0
+        WHEN ${fullNameExpr} LIKE ? ESCAPE '\\\\' THEN 1
+        WHEN ${fullNameExpr} LIKE ? ESCAPE '\\\\' THEN 2
+        ELSE 9
+      END,
+      CASE
+        WHEN users.display_name IS NOT NULL AND TRIM(users.display_name) <> '' AND ${displayNameExpr} = ? THEN 0
+        WHEN users.display_name IS NOT NULL AND TRIM(users.display_name) <> '' AND ${displayNameExpr} LIKE ? ESCAPE '\\\\' THEN 1
+        WHEN users.display_name IS NOT NULL AND TRIM(users.display_name) <> '' AND ${displayNameExpr} LIKE ? ESCAPE '\\\\' THEN 2
+        ELSE 9
+      END,
+      CASE
+        WHEN ? = 1 AND users.handle IS NOT NULL AND users.handle <> '' AND ${handleExpr} = ? THEN 0
+        WHEN ? = 1 AND users.handle IS NOT NULL AND users.handle <> '' AND ${handleExpr} LIKE ? ESCAPE '\\\\' THEN 1
+        WHEN ? = 1 AND users.handle IS NOT NULL AND users.handle <> '' AND ${handleExpr} LIKE ? ESCAPE '\\\\' THEN 2
+        ELSE 9
+      END
+    )
+  `
+
+  const rankParams = [
+    foldedKeyword,
+    prefixPattern,
+    containsPattern,
+    foldedKeyword,
+    prefixPattern,
+    containsPattern,
+    hasHandleQuery ? 1 : 0,
+    foldedHandleKeyword,
+    hasHandleQuery ? 1 : 0,
+    handlePrefixPattern,
+    hasHandleQuery ? 1 : 0,
+    handleContainsPattern,
+  ]
+
+  const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || SUGGESTION_LIMIT)))
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))
+  const fetchCount = safeLimit + 1
+
+  const [rows] = await db.query(
+    `SELECT
+      users.id,
+      users.public_id,
+      users.full_name,
+      users.display_name,
+      users.handle,
+      users.avatar_url,
+      users.role,
+      users.plan_tier,
+      contacts.status AS friendship_status,
+      contacts.id AS contact_id,
+      CASE
+        WHEN contacts.requested_by = ? THEN 'outgoing'
+        WHEN contacts.requested_by IS NOT NULL THEN 'incoming'
+        ELSE NULL
+      END AS request_direction,
+      ${matchRankSql} AS match_rank
+    FROM users
+    LEFT JOIN contacts
+      ON contacts.owner_user_id = ?
+      AND contacts.contact_user_id = users.id
+    WHERE users.deleted_at IS NULL
+      AND users.deactivated_at IS NULL
+      AND users.is_active = 1
+      AND (
+        users.id = ?
+        OR ? = 1
+        OR users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
+        OR contacts.status = 'accepted'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM contacts AS blk
+        WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = users.id)
+            OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
+          AND blk.status = 'blocked'
+      )
+      AND (
+        ${fullNameExpr} LIKE ? ESCAPE '\\\\'
+        OR (users.display_name IS NOT NULL AND TRIM(users.display_name) <> '' AND ${displayNameExpr} LIKE ? ESCAPE '\\\\')
+        OR (? = 1 AND users.handle IS NOT NULL AND users.handle <> '' AND ${handleExpr} LIKE ? ESCAPE '\\\\')
+      )
+    ORDER BY match_rank ASC, ${effectiveNameExpr} ASC, users.id ASC
+    LIMIT ${fetchCount} OFFSET ${safeOffset}`,
+    [
+      viewerId,
+      ...rankParams,
+      viewerId,
+      viewerId,
+      viewerIsPrivileged,
+      viewerId,
+      viewerId,
+      containsPattern,
+      containsPattern,
+      hasHandleQuery ? 1 : 0,
+      handleContainsPattern,
+    ],
+  )
+
+  const hasMore = rows.length > safeLimit
+  const sliced = rows.slice(0, safeLimit)
+  const items = sliced.map((row) => {
+    const base = {
+      id: row.public_id,
+      fullName: row.display_name || row.full_name,
+      displayName: row.display_name || null,
+      handle: row.handle || null,
+      avatarUrl: row.avatar_url || null,
+      role: row.role || 'user',
+      planTier: normalizePlanTier(row.plan_tier),
+      effectivePlanTier: resolveEffectiveTier(row.plan_tier, row.role),
+    }
+    if (!includeFriendship) {
+      return base
+    }
+    return {
+      ...base,
+      friendshipStatus: row.friendship_status || 'none',
+      requestDirection: row.request_direction || null,
+      contactId: row.contact_id ? String(row.contact_id) : null,
+      isSelf: Number(row.id) === Number(viewerId),
+    }
+  })
+
+  return { items, hasMore }
+}
+
+async function queryVisiblePosts({
+  db = pool,
+  viewerId,
+  viewerRole,
+  keyword,
+  offset = 0,
+  limit = DEFAULT_PAGE_SIZE,
+  hydrate = hydratePosts,
+}) {
+  const foldedKeyword = foldVietnamese(keyword)
+  if (!foldedKeyword) {
+    return { items: [], hasMore: false }
+  }
+
+  const viewerIsPrivileged = isPrivilegedAccountRole(viewerRole) ? 1 : 0
+  const containsPattern = `%${escapeLikePattern(foldedKeyword)}%`
+  const contentExpr = buildSqlFoldedExpr('p.content')
+
+  const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || DEFAULT_PAGE_SIZE)))
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))
+  const fetchCount = safeLimit + 1
+
+  const [rows] = await db.query(
+    `SELECT
+      p.*,
+      u.public_id AS author_public_id,
+      u.full_name AS author_full_name,
+      u.display_name AS author_display_name,
+      u.avatar_url AS author_avatar_url,
+      u.handle AS author_handle,
+      u.role AS author_role
+    FROM profile_posts p
+    INNER JOIN users u ON u.id = p.user_id
+    WHERE p.deleted_at IS NULL
+      AND u.is_active = 1
+      AND u.deleted_at IS NULL
+      AND u.deactivated_at IS NULL
+      AND p.content IS NOT NULL
+      AND ${contentExpr} LIKE ? ESCAPE '\\\\'
+      AND (
+        p.user_id = ?
+        OR (
+          NOT EXISTS (
+            SELECT 1 FROM contacts AS blk
+            WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = p.user_id)
+                OR (blk.owner_user_id = p.user_id AND blk.contact_user_id = ?))
+              AND blk.status = 'blocked'
+          )
+          AND (
+            ? = 1
+            OR u.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})
+            OR EXISTS (
+              SELECT 1 FROM contacts AS adm_fr
+              WHERE adm_fr.owner_user_id = ?
+                AND adm_fr.contact_user_id = p.user_id
+                AND adm_fr.status = 'accepted'
+            )
+          )
+          AND (
+            p.privacy = 'public'
+            OR (
+              p.privacy = 'friends'
+              AND EXISTS (
+                SELECT 1 FROM contacts AS fr
+                WHERE ((fr.owner_user_id = ? AND fr.contact_user_id = p.user_id)
+                    OR (fr.owner_user_id = p.user_id AND fr.contact_user_id = ?))
+                  AND fr.status = 'accepted'
+              )
+            )
+          )
+        )
+      )
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT ${fetchCount} OFFSET ${safeOffset}`,
+    [
+      containsPattern,
+      viewerId,
+      viewerId,
+      viewerId,
+      viewerIsPrivileged,
+      viewerId,
+      viewerId,
+      viewerId,
+    ],
+  )
+
+  const hasMore = rows.length > safeLimit
+  const sliced = rows.slice(0, safeLimit)
+  const items = await hydrate(sliced, viewerId)
+  return { items, hasMore }
+}
+
+async function searchSuggestions(request, response, next) {
+  try {
+    const keyword = normalizeSearchQuery(request.query.q)
+    if (keyword.length < 2) {
+      return response.json({ query: keyword, users: [] })
+    }
+
+    await assertSchemaReady()
+    await ensureUserProfileColumns()
+
+    const { items } = await queryRankedPeople({
+      viewerId: Number(request.user.id),
+      viewerRole: request.user.role,
+      keyword,
+      offset: 0,
+      limit: SUGGESTION_LIMIT,
+      includeFriendship: false,
+    })
+
+    return response.json({
+      query: keyword,
+      users: items,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function searchResults(request, response, next) {
+  try {
+    const tab = parseSearchTab(request.query.tab)
+    if (!tab) {
+      return response.status(400).json({
+        message: 'Tab tìm kiếm không hợp lệ!',
+        code: 'INVALID_SEARCH_TAB',
+      })
+    }
+
+    const keyword = normalizeSearchQuery(request.query.q)
+    const { offset, limit } = parsePaginationParams(
+      request.query.offset,
+      request.query.limit,
+      DEFAULT_PAGE_SIZE,
+    )
+
+    if (!keyword) {
+      return response.json({
+        query: '',
+        tab,
+        people: { items: [], hasMore: false, nextOffset: null },
+        posts: { items: [], hasMore: false, nextOffset: null },
+        errors: {},
+      })
+    }
+
+    await assertSchemaReady()
+    await ensureUserProfileColumns()
+
+    const viewerId = Number(request.user.id)
+    const viewerRole = request.user.role
+
+    const people = { items: [], hasMore: false, nextOffset: null }
+    const posts = { items: [], hasMore: false, nextOffset: null }
+    const errors = {}
+
+    if (tab === 'all') {
+      const [peopleSettled, postsSettled] = await Promise.allSettled([
+        queryRankedPeople({
+          viewerId,
+          viewerRole,
+          keyword,
+          offset: 0,
+          limit: ALL_TAB_PEOPLE_LIMIT,
+          includeFriendship: true,
+        }),
+        ensureTimelineSchema().then(() =>
+          queryVisiblePosts({
+            viewerId,
+            viewerRole,
+            keyword,
+            offset: 0,
+            limit: ALL_TAB_POSTS_LIMIT,
+          }),
+        ),
+      ])
+
+      if (peopleSettled.status === 'fulfilled') {
+        people.items = peopleSettled.value.items
+        people.hasMore = peopleSettled.value.hasMore
+        people.nextOffset = peopleSettled.value.hasMore ? peopleSettled.value.items.length : null
+      } else {
+        errors.people = 'Không thể tải danh sách mọi người!'
+      }
+
+      if (postsSettled.status === 'fulfilled') {
+        posts.items = postsSettled.value.items
+        posts.hasMore = postsSettled.value.hasMore
+        posts.nextOffset = postsSettled.value.hasMore ? postsSettled.value.items.length : null
+      } else {
+        errors.posts = 'Không thể tải danh sách bài viết!'
+      }
+
+      if (errors.people && errors.posts) {
+        return response.status(500).json({
+          message: 'Không thể thực hiện tìm kiếm lúc này. Vui lòng thử lại!',
+          code: 'SEARCH_FAILED',
+          errors,
+        })
+      }
+
+      return response.json({ query: keyword, tab, people, posts, errors })
+    }
+
+    if (tab === 'people') {
+      const result = await queryRankedPeople({
+        viewerId,
+        viewerRole,
+        keyword,
+        offset,
+        limit,
+        includeFriendship: true,
+      })
+      people.items = result.items
+      people.hasMore = result.hasMore
+      people.nextOffset = result.hasMore ? offset + result.items.length : null
+      return response.json({ query: keyword, tab, people, posts, errors })
+    }
+
+    await ensureTimelineSchema()
+    const result = await queryVisiblePosts({
+      viewerId,
+      viewerRole,
+      keyword,
+      offset,
+      limit,
+    })
+    posts.items = result.items
+    posts.hasMore = result.hasMore
+    posts.nextOffset = result.hasMore ? offset + result.items.length : null
+    return response.json({ query: keyword, tab, people, posts, errors })
+  } catch (error) {
+    next(error)
+  }
+}
+
 module.exports = {
   globalSearch,
+  queryRankedPeople,
+  queryVisiblePosts,
+  searchResults,
+  searchSuggestions,
 }

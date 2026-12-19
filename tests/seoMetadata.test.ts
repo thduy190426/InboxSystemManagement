@@ -24,6 +24,7 @@ describe('SEO route metadata resolver', () => {
   it('marks private authenticated routes, invite/token routes, offline, and 404 as noindex', () => {
     for (const sample of [
       { pathname: '/chat/12', isAuthenticated: true, isRouteKnown: true },
+      { pathname: '/search', isAuthenticated: true, isRouteKnown: true },
       { pathname: '/join/abc123', isAuthenticated: false, isRouteKnown: true },
       { pathname: '/reset-password', isAuthenticated: false, isRouteKnown: true, authScreen: 'reset-password' },
       { pathname: '/offline', isAuthenticated: false, isRouteKnown: true },

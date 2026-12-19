@@ -17,6 +17,8 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(isAuthRoute({ pathname: '/verify-account', hash: '' }), true)
     assert.equal(isAppRoute({ pathname: '/chat/42', hash: '' }), true)
     assert.equal(isAppRoute({ pathname: '/notifications', hash: '' }), true)
+    assert.equal(isAppRoute({ pathname: '/search', search: '?q=da+lat&tab=posts', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/search', search: '?q=da+lat&tab=posts', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/terms', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/privacy', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/help', hash: '' }), true)
@@ -59,5 +61,21 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(toAppPath({ view: 'profile', profileUserId: 'alex_dev' }), '/profile/alex_dev')
     assert.equal(toAppPath({ view: 'profile' }), '/profile')
     assert.equal(toAppPath({ view: 'settings' }), '/settings')
+    assert.deepEqual(
+      readAppRouteFromLocation({ pathname: '/search', search: '?q=da+lat&tab=posts', hash: '' }),
+      { view: 'search', searchQuery: 'da lat', searchTab: 'posts' },
+    )
+    assert.deepEqual(
+      readAppRouteFromLocation({ pathname: '/search', search: '?q=  an  &tab=invalid', hash: '' }),
+      { view: 'search', searchQuery: 'an', searchTab: 'all' },
+    )
+    assert.equal(
+      toAppPath({ view: 'search', searchQuery: 'da lat', searchTab: 'posts' }),
+      '/search?q=da+lat&tab=posts',
+    )
+    assert.equal(
+      toAppPath({ view: 'search', searchQuery: 'an', searchTab: 'all' }),
+      '/search?q=an',
+    )
   })
 })
