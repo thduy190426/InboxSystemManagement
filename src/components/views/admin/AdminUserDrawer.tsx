@@ -36,6 +36,7 @@ import {
   verifyAdminUserEmail,
 } from '../../../services/api/adminApi'
 import { AvatarFallback } from '../../ui/AvatarFallback'
+import { PlanBadge } from '../../ui/PlanBadge'
 import {
   formatAuditDetailsText,
   formatLastLogin,
@@ -267,6 +268,7 @@ export function AdminUserDrawer({
               <span className={`role-badge role-${currentUser.role}`}>
                 {getRoleLabel(currentUser.role, t)}
               </span>
+              <PlanBadge tier={currentUser.effectivePlanTier || currentUser.planTier} showFree size="xs" />
               <span className={`status-badge status-${currentUser.status}`}>
                 {isLocked ? <Lock size={12} /> : <CheckCircle2 size={12} />}
                 {getStatusLabel(currentUser.status, t)}

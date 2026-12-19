@@ -30,6 +30,7 @@ function uploadFixture(configured = true) {
     '../utils/timelineMediaAccess': require('../src/utils/timelineMediaAccess'),
     '../utils/uploadMagicBytes': require('../src/utils/uploadMagicBytes'),
     '../services/timelineMediaDelivery.service': require('../src/services/timelineMediaDelivery.service'),
+    '../services/subscriptions/subscriptionPlans': require('../src/services/subscriptions/subscriptionPlans'),
   }
   const context = {
     module: { exports: {} }, Buffer,

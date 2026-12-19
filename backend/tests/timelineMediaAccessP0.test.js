@@ -67,6 +67,7 @@ function controllerFixture() {
     },
     '../../utils/timelineMediaAccess': require('../src/utils/timelineMediaAccess'),
     '../../services/platformSettings.service': { applyTextModeration: async (text) => ({ text }), validateUploadFileAgainstModeration: async () => ({ allowed: true }) },
+    '../../services/subscriptions/subscriptionPlans': require('../src/services/subscriptions/subscriptionPlans'),
     '../../services/mutualFriends.service': {},
     '../../utils/userProfileColumns': { ensureUserProfileColumns: async () => {} },
     '../../utils/adminAccessPolicy': { assertTargetUserAccess: async () => ({ allowed: state.targetAllowed }) },

@@ -117,7 +117,15 @@ export function addOrFocusBubble(
   options: { openPopup?: boolean; maxBubbles?: number } = {},
 ): FloatingChatHeadState {
   if (!conversationId) return state
-  const maxBubbles = Math.max(1, options.maxBubbles ?? MAX_BUBBLES_DESKTOP)
+  const rawMax = options.maxBubbles ?? MAX_BUBBLES_DESKTOP
+  if (rawMax <= 0) {
+    return {
+      ...state,
+      bubbleIds: [],
+      activeBubbleId: null,
+    }
+  }
+  const maxBubbles = Math.max(1, rawMax)
   const deduped = [conversationId, ...state.bubbleIds.filter((id) => id !== conversationId)]
   const bubbleIds = deduped.slice(0, maxBubbles)
   let activeBubbleId = state.activeBubbleId
@@ -172,9 +180,13 @@ export function reconcileBubblesWithConversations(
       .filter((conversation) => Boolean(conversation?.id) && !conversation.archived)
       .map((conversation) => String(conversation.id)),
   )
-  const bubbleIds = state.bubbleIds
-    .filter((id) => validIds.has(id))
-    .slice(0, Math.max(1, maxBubbles))
+  const safeMax = Math.max(0, maxBubbles)
+  const bubbleIds =
+    safeMax === 0
+      ? []
+      : state.bubbleIds
+          .filter((id) => validIds.has(id))
+          .slice(0, safeMax)
   const activeBubbleId =
     state.activeBubbleId && bubbleIds.includes(state.activeBubbleId)
       ? state.activeBubbleId

@@ -209,7 +209,13 @@ async function validateUploadFileAgainstModeration(file, options = {}) {
   ])
 
   const enforceSizeLimit = options.enforceSizeLimit !== false
-  const maxMB = Number(options.maxSizeMBOverride) || Number(moderationSettings.maxAttachmentSizeMB) || 10
+  const adminMaxMB = Number(moderationSettings.maxAttachmentSizeMB) || 10
+  const capMB = Number(options.maxSizeCapMB)
+  // Allow tier limits (25/50 MB) when moderation stays at the default 10 MB;
+  // honor stricter admin overrides (< 10 MB) as a hard ceiling.
+  const maxMB =
+    Number(options.maxSizeMBOverride) ||
+    (capMB > 0 ? (adminMaxMB < DEFAULT_MODERATION_SETTINGS.maxAttachmentSizeMB ? Math.min(adminMaxMB, capMB) : capMB) : adminMaxMB)
   const maxBytes = maxMB * 1024 * 1024
 
   if (enforceSizeLimit && Number(file.size || 0) > maxBytes) {

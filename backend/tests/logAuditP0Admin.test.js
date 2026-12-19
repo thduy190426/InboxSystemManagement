@@ -91,7 +91,15 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
     },
   })
   const formattersModule = { exports: {} }
-  vm.runInNewContext(formattersSource, { module: formattersModule, exports: formattersModule.exports })
+  const subscriptionPlans = require('../src/services/subscriptions/subscriptionPlans')
+  vm.runInNewContext(formattersSource, {
+    module: formattersModule,
+    exports: formattersModule.exports,
+    require(name) {
+      assert.equal(name, '../subscriptions/subscriptionPlans')
+      return subscriptionPlans
+    },
+  })
 
   const auditModule = { exports: {} }
   const auditDeps = {

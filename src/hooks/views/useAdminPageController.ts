@@ -51,12 +51,12 @@ export type CreateUserState = {
   role: AdminUserRole
 }
 
-export type AdminTab = 'dashboard' | 'users' | 'moderation' | 'support' | 'audit'
+export type AdminTab = 'dashboard' | 'users' | 'subscriptions' | 'moderation' | 'support' | 'audit'
 
 const ROLE_RANK: Record<string, number> = { user: 1, agent: 2, admin: 3, owner: 4 }
 const USER_PAGE_SIZE = 20
 const EDIT_EXIT_DURATION_MS = 140
-const ADMIN_TABS: AdminTab[] = ['dashboard', 'users', 'moderation', 'support', 'audit']
+const ADMIN_TABS: AdminTab[] = ['dashboard', 'users', 'subscriptions', 'moderation', 'support', 'audit']
 const REPORT_STATUSES: Array<MessageReportStatus | 'all'> = ['pending', 'reviewed', 'dismissed', 'all']
 
 const emptyStats: AdminStats = {

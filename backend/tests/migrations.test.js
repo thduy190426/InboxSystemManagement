@@ -132,7 +132,9 @@ test('checkpointed failure resumes without replaying completed DDL', async () =>
   await assert.rejects(apply(connection, { afterCheckpoint: ({ version, step }) => { if (version === 1 && step === 2) throw new Error('Injected interruption') } }), /Injected/)
   const before = connection.tables.get('users')
   await apply(connection)
-  assert.equal(connection.tables.get('users'), before)
+  // Later migrations (e.g. 004_subscriptions.sql) may ALTER users; verify v1 CREATE TABLE users was not replayed.
+  assert.ok(connection.tables.get('users').startsWith(before))
+  assert.equal((connection.tables.get('users').match(/CREATE TABLE users\b/g) || []).length, 1)
   assert.equal(connection.ledger.at(-1).status, 'complete')
   assert.equal(connection.steps.filter((item) => item.version === 1 && item.step === 1).length, 1)
 })

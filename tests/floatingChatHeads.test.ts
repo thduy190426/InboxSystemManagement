@@ -37,6 +37,19 @@ describe('floatingChatHeads utilities', () => {
     state = addOrFocusBubble(state, 'c3', { openPopup: true, maxBubbles: 5 })
     assert.deepEqual(state.bubbleIds, ['c3', 'c6', 'c5', 'c4', 'c2'])
     assert.equal(state.activeBubbleId, 'c3')
+
+    // Zero cap clears all bubbles and blocks opening (e.g. Free tier on mobile)
+    const blocked = addOrFocusBubble(state, 'c9', { openPopup: true, maxBubbles: 0 })
+    assert.deepEqual(blocked.bubbleIds, [])
+    assert.equal(blocked.activeBubbleId, null)
+
+    const reconciledZero = reconcileBubblesWithConversations(
+      state,
+      [{ id: 'c3' }, { id: 'c6' }],
+      0,
+    )
+    assert.deepEqual(reconciledZero.bubbleIds, [])
+    assert.equal(reconciledZero.activeBubbleId, null)
   })
 
   it('toggles mini chat popup open/close and removes cleanly', () => {

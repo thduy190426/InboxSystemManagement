@@ -24,8 +24,18 @@ type UseFloatingChatHeadsProps = {
   isConversationsReady: boolean
   activeView: string
   activeId: string
+  maxBubblesDesktop?: number
+  maxBubblesMobile?: number
   ensureConversationMessagesLoaded: (conversationId: string, options?: { force?: boolean }) => Promise<void> | void
   markConversationReadDeduped: (conversationId: string) => Promise<void> | void
+}
+
+function resolveTierMaxBubbles(viewportWidth: number, desktopCap?: number, mobileCap?: number): number {
+  const baseCap = getMaxBubblesForViewport(viewportWidth)
+  if (viewportWidth < 768) {
+    return typeof mobileCap === 'number' && mobileCap >= 0 ? Math.min(baseCap, mobileCap) : baseCap
+  }
+  return typeof desktopCap === 'number' && desktopCap >= 0 ? Math.min(baseCap, desktopCap) : baseCap
 }
 
 export function useFloatingChatHeads({
@@ -34,6 +44,8 @@ export function useFloatingChatHeads({
   isConversationsReady,
   activeView,
   activeId,
+  maxBubblesDesktop,
+  maxBubblesMobile,
   ensureConversationMessagesLoaded,
   markConversationReadDeduped,
 }: UseFloatingChatHeadsProps) {
@@ -60,6 +72,9 @@ export function useFloatingChatHeads({
   const activeBubbleIdRef = useRef<string | null>(state.activeBubbleId)
   activeBubbleIdRef.current = state.activeBubbleId
 
+  const conversationsRef = useRef(conversations)
+  conversationsRef.current = conversations
+
   useEffect(() => {
     setState(loadFloatingChatHeadsState(accountId))
   }, [accountId])
@@ -77,28 +92,42 @@ export function useFloatingChatHeads({
 
   useEffect(() => {
     if (!isConversationsReady) return
-    const maxBubbles = getMaxBubblesForViewport(
+    const maxBubbles = resolveTierMaxBubbles(
       typeof window !== 'undefined' ? window.innerWidth : 1280,
+      maxBubblesDesktop,
+      maxBubblesMobile,
     )
     setState((current) => reconcileBubblesWithConversations(current, conversations, maxBubbles))
-  }, [conversations, isConversationsReady])
+  }, [conversations, isConversationsReady, maxBubblesDesktop, maxBubblesMobile])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const handleResize = () => {
-      setState((current) => ({
-        ...current,
-        dock: clampDockPosition(
-          current.dock,
-          window.innerWidth,
-          window.innerHeight,
-          Math.max(1, current.bubbleIds.length),
-        ),
-      }))
+      const maxBubbles = resolveTierMaxBubbles(
+        window.innerWidth,
+        maxBubblesDesktop,
+        maxBubblesMobile,
+      )
+      setState((current) => {
+        const reconciled = reconcileBubblesWithConversations(
+          current,
+          conversationsRef.current,
+          maxBubbles,
+        )
+        return {
+          ...reconciled,
+          dock: clampDockPosition(
+            reconciled.dock,
+            window.innerWidth,
+            window.innerHeight,
+            Math.max(1, reconciled.bubbleIds.length),
+          ),
+        }
+      })
     }
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
-  }, [])
+  }, [maxBubblesDesktop, maxBubblesMobile])
 
   const activeBubbleConv = state.activeBubbleId
     ? conversations.find((c) => c.id === state.activeBubbleId)
@@ -129,13 +158,23 @@ export function useFloatingChatHeads({
   const openChatBubble = useCallback(
     (conversationId: string, options: { openPopup?: boolean } = { openPopup: true }) => {
       if (!conversationId) return
-      const maxBubbles = getMaxBubblesForViewport(
+      const maxBubbles = resolveTierMaxBubbles(
         typeof window !== 'undefined' ? window.innerWidth : 1280,
+        maxBubblesDesktop,
+        maxBubblesMobile,
       )
+      if (maxBubbles <= 0) {
+        setState((current) =>
+          current.bubbleIds.length === 0 && current.activeBubbleId === null
+            ? current
+            : { ...current, bubbleIds: [], activeBubbleId: null },
+        )
+        return
+      }
       setState((current) => addOrFocusBubble(current, conversationId, { ...options, maxBubbles }))
       void ensureConversationMessagesLoaded(conversationId)
     },
-    [ensureConversationMessagesLoaded],
+    [ensureConversationMessagesLoaded, maxBubblesDesktop, maxBubblesMobile],
   )
 
   const closeChatBubble = useCallback((conversationId: string) => {
@@ -152,13 +191,23 @@ export function useFloatingChatHeads({
 
   const toggleChatBubble = useCallback(
     (conversationId: string) => {
-      const maxBubbles = getMaxBubblesForViewport(
+      const maxBubbles = resolveTierMaxBubbles(
         typeof window !== 'undefined' ? window.innerWidth : 1280,
+        maxBubblesDesktop,
+        maxBubblesMobile,
       )
+      if (maxBubbles <= 0) {
+        setState((current) =>
+          current.bubbleIds.length === 0 && current.activeBubbleId === null
+            ? current
+            : { ...current, bubbleIds: [], activeBubbleId: null },
+        )
+        return
+      }
       setState((current) => toggleBubblePopup(current, conversationId, maxBubbles))
       void ensureConversationMessagesLoaded(conversationId)
     },
-    [ensureConversationMessagesLoaded],
+    [ensureConversationMessagesLoaded, maxBubblesDesktop, maxBubblesMobile],
   )
 
   const collapseActiveBubblePopup = useCallback(() => {

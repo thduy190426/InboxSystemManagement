@@ -1,3 +1,5 @@
+const { normalizePlanTier, resolveEffectiveTier } = require('../services/subscriptions/subscriptionPlans')
+
 function formatDateOnly(value) {
   if (!value) {
     return null
@@ -51,6 +53,8 @@ function toPublicUser(row) {
     statusEmoji: statusExpired ? null : row.status_emoji || null,
     statusExpiresAt: statusExpired ? null : row.status_expires_at || null,
     role: row.role,
+    planTier: normalizePlanTier(row.plan_tier),
+    effectivePlanTier: resolveEffectiveTier(row.plan_tier, row.role),
     presence: row.presence,
     isEmailVerified: Boolean(row.is_email_verified),
     twoFactorEnabled,

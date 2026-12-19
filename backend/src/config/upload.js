@@ -306,6 +306,13 @@ const messageMulter = multer({
   },
 })
 
+const {
+  buildUpgradeRequiredPayload,
+  getEntitlements,
+  getPlanDefinition,
+  resolveEffectiveTier,
+} = require('../services/subscriptions/subscriptionPlans')
+
 function moderationUploadMiddleware(options = {}) {
   return async (request, response, next) => {
     if (!request.file) {
@@ -314,7 +321,33 @@ function moderationUploadMiddleware(options = {}) {
     }
 
     try {
-      const check = await validateUploadFileAgainstModeration(request.file, options)
+      const currentTier = resolveEffectiveTier(request.user?.plan_tier, request.user?.role)
+      const effectiveOptions = { ...options }
+      if (options.applyTierLimit && request.user) {
+        const fileSizeBytes = Number(request.file.size || 0)
+        if (fileSizeBytes > 50 * 1024 * 1024) {
+          return response.status(422).json({
+            message: 'Tệp vượt quá giới hạn dung lượng tối đa (50 MB)!',
+          })
+        }
+        const tierLimitMB = getEntitlements(request.user.plan_tier, request.user.role).maxAttachmentSizeMB
+        if (fileSizeBytes > tierLimitMB * 1024 * 1024 && tierLimitMB < 50) {
+          const plusLimitMB = getPlanDefinition('plus').entitlements.maxAttachmentSizeMB
+          const requiredTier = fileSizeBytes > plusLimitMB * 1024 * 1024 ? 'pro' : 'plus'
+          return response.status(403).json(
+            buildUpgradeRequiredPayload({
+              feature: 'attachment_size',
+              requiredTier,
+              currentTier,
+              limit: tierLimitMB,
+              message: `Gói hiện tại hỗ trợ gửi tệp tối đa ${tierLimitMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để gửi tệp lớn hơn!`,
+            }),
+          )
+        }
+        effectiveOptions.maxSizeCapMB = tierLimitMB
+      }
+
+      const check = await validateUploadFileAgainstModeration(request.file, effectiveOptions)
       if (!check.allowed) {
         return response.status(check.statusCode || 422).json({
           message: check.message,
@@ -361,7 +394,7 @@ const messageUpload = {
   single(fieldName) {
     return [
       messageMulter.single(fieldName),
-      moderationUploadMiddleware({ enforceSizeLimit: true }),
+      moderationUploadMiddleware({ enforceSizeLimit: true, applyTierLimit: true }),
       cloudinaryUploadMiddleware({
         folder: 'messages',
         resourceType: 'auto',

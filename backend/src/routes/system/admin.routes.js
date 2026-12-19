@@ -32,6 +32,10 @@ const {
   getAdminSupportTickets,
   updateAdminSupportTicket,
 } = require('../../controllers/system/adminSupport.controller')
+const {
+  getAdminSubscriptions,
+  updateAdminUserSubscription,
+} = require('../../controllers/system/subscription.controller')
 
 const router = express.Router()
 
@@ -58,5 +62,7 @@ router.post('/users/:id/reset-2fa', resetAdminUserTwoFactor)
 router.delete('/users/:id', deleteAdminUser)
 router.get('/support-tickets', getAdminSupportTickets)
 router.patch('/support-tickets/:ticketCode', updateAdminSupportTicket)
+router.get('/subscriptions', getAdminSubscriptions)
+router.patch('/users/:id/subscription', updateAdminUserSubscription)
 
 module.exports = router

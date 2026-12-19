@@ -28,6 +28,7 @@ import {
   type UserGenderFilter,
 } from './AdminUtils';
 import { AvatarFallback } from '../../ui/AvatarFallback';
+import { PlanBadge } from '../../ui/PlanBadge';
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns';
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts';
 
@@ -204,7 +205,10 @@ export function AdminUsersTab({
             <div className="user-cell">
               <AvatarFallback className="user-avatar" name={user.fullName} src={user.avatarUrl} />
               <div>
-                <strong>{user.name}</strong>
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {user.name}
+                  <PlanBadge tier={user.effectivePlanTier || user.planTier} size="xs" />
+                </strong>
                 <span>{user.email}</span>
               </div>
             </div>

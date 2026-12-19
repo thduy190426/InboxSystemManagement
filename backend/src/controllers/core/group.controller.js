@@ -25,6 +25,12 @@ const {
   normalizeNickname,
 } = require('../../services/conversations/conversationMembership.service')
 const { loadConversationSummary } = require('../../services/conversations/messageHydration.service')
+const {
+  buildUpgradeRequiredPayload,
+  getEntitlements,
+  getPlanDefinition,
+  resolveEffectiveTier,
+} = require('../../services/subscriptions/subscriptionPlans')
 
 async function createGroupConversation(request, response, next) {
   const connection = await pool.getConnection()
@@ -76,6 +82,28 @@ async function createGroupConversation(request, response, next) {
       return response.status(422).json({
         message: 'Không tìm thấy thành viên phù hợp!',
       })
+    }
+
+    const requestedMemberCount = memberRows.length + 1
+    if (requestedMemberCount > 200) {
+      return response.status(422).json({
+        message: 'Nhóm chỉ được tối đa 200 thành viên!',
+      })
+    }
+    const currentTier = resolveEffectiveTier(request.user.plan_tier, request.user.role)
+    const maxGroupMembers = getEntitlements(request.user.plan_tier, request.user.role).maxGroupMembers
+    if (requestedMemberCount > maxGroupMembers) {
+      const plusMaxMembers = getPlanDefinition('plus').entitlements.maxGroupMembers
+      const requiredTier = requestedMemberCount > plusMaxMembers ? 'pro' : 'plus'
+      return response.status(403).json(
+        buildUpgradeRequiredPayload({
+          feature: 'group_members',
+          requiredTier,
+          currentTier,
+          limit: maxGroupMembers,
+          message: `Gói hiện tại cho phép tạo nhóm tối đa ${maxGroupMembers} thành viên. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để mở rộng nhóm!`,
+        }),
+      )
     }
 
     if (!isPrivilegedAccountRole(request.user.role)) {
@@ -546,6 +574,36 @@ async function addGroupMember(request, response, next) {
       return response.status(access.statusCode).json({
         message: access.message,
       })
+    }
+
+    const currentTier = resolveEffectiveTier(request.user.plan_tier, request.user.role)
+    const maxGroupMembers = getEntitlements(request.user.plan_tier, request.user.role).maxGroupMembers
+    const [[memberCountRow]] = await connection.execute(
+      `SELECT COUNT(*) AS cnt
+       FROM conversation_participants
+       WHERE conversation_id = ? AND left_at IS NULL`,
+      [conversationId],
+    )
+    const nextMemberCount = Number(memberCountRow?.cnt || 0) + 1
+    if (nextMemberCount > 200) {
+      await connection.rollback()
+      return response.status(422).json({
+        message: 'Nhóm đã đạt giới hạn tối đa 200 thành viên!',
+      })
+    }
+    if (Number(memberCountRow?.cnt || 0) >= maxGroupMembers) {
+      await connection.rollback()
+      const plusMaxMembers = getPlanDefinition('plus').entitlements.maxGroupMembers
+      const requiredTier = nextMemberCount > plusMaxMembers ? 'pro' : 'plus'
+      return response.status(403).json(
+        buildUpgradeRequiredPayload({
+          feature: 'group_members',
+          requiredTier,
+          currentTier,
+          limit: maxGroupMembers,
+          message: `Nhóm đã đạt giới hạn ${maxGroupMembers} thành viên của gói hiện tại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để thêm thành viên!`,
+        }),
+      )
     }
 
     const [convLastRows] = await connection.execute(

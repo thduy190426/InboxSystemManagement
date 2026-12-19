@@ -33,6 +33,8 @@ export type AdminUser = {
   email: string
   phone?: string | null
   role: AdminUserRole
+  planTier?: 'free' | 'plus' | 'pro'
+  effectivePlanTier?: 'free' | 'plus' | 'pro'
   status: AdminUserStatus
   presence: string
   isActive: boolean

@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react'
-import { BarChart3, FileText, Filter, Flag, LifeBuoy, Search, Users } from 'lucide-react'
+import { BarChart3, Crown, FileText, Filter, Flag, LifeBuoy, Search, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { formatNumber } from './admin/AdminUtils'
@@ -23,6 +23,7 @@ const AdminUserDrawer = lazy(() => import('./admin/AdminUserDrawer').then((m) =>
 const AdminAuditLogsTab = lazy(() => import('./admin/AdminAuditLogsTab').then((m) => ({ default: m.AdminAuditLogsTab })))
 const AdminReportsSection = lazy(() => import('./admin/AdminReportsSection').then((m) => ({ default: m.AdminReportsSection })))
 const AdminSupportTab = lazy(() => import('./admin/AdminSupportTab').then((m) => ({ default: m.AdminSupportTab })))
+const AdminSubscriptionsTab = lazy(() => import('./admin/AdminSubscriptionsTab').then((m) => ({ default: m.AdminSubscriptionsTab })))
 const ModerationPanel = lazy(() => import('../panels/ModerationPanel').then((m) => ({ default: m.ModerationPanel })))
 
 type AdminPageProps = {
@@ -170,6 +171,15 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
         <button
           type="button"
+          className={`admin-nav-tab ${activeTab === 'subscriptions' ? 'active' : ''}`}
+          onClick={() => setActiveTab('subscriptions')}
+        >
+          <Crown size={17} />
+          <span>{t('tabSubscriptions', { defaultValue: 'Gói đăng ký' })}</span>
+        </button>
+
+        <button
+          type="button"
           className={`admin-nav-tab ${activeTab === 'moderation' ? 'active' : ''}`}
           onClick={() => setActiveTab('moderation')}
         >
@@ -287,6 +297,15 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
               pushToast={pushToast}
             />
           </div>
+        </Suspense>
+      )}
+
+      {activeTab === 'subscriptions' && (
+        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+          <AdminSubscriptionsTab
+            pushToast={pushToast}
+            onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
+          />
         </Suspense>
       )}
 

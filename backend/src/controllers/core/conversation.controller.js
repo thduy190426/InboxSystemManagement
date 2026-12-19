@@ -5,6 +5,11 @@ const {
 } = require('../../realtime/socket')
 const { canManageGroup } = require('../../utils/groupRoles')
 const {
+  buildUpgradeRequiredPayload,
+  getEntitlements,
+  resolveEffectiveTier,
+} = require('../../services/subscriptions/subscriptionPlans')
+const {
   areUsersAcceptedFriends,
   isPrivilegedAccountRole,
 } = require('../../utils/adminAccessPolicy')
@@ -861,6 +866,33 @@ async function updateConversationSettings(request, response, next) {
     const participantParams = []
 
     if (hasPinned) {
+      if (request.body.pinned && !participant.is_pinned) {
+        const currentTier = resolveEffectiveTier(request.user.plan_tier, request.user.role)
+        const maxPinned = getEntitlements(request.user.plan_tier, request.user.role).maxPinnedConversations
+        if (maxPinned !== null) {
+          const [[pinCountRow]] = await connection.execute(
+            `SELECT COUNT(*) AS cnt
+             FROM conversation_participants
+             WHERE user_id = ?
+               AND left_at IS NULL
+               AND is_pinned = 1`,
+            [currentUserId],
+          )
+          if (Number(pinCountRow?.cnt || 0) >= maxPinned) {
+            await connection.rollback()
+            const requiredTier = currentTier === 'free' ? 'plus' : 'pro'
+            return response.status(403).json(
+              buildUpgradeRequiredPayload({
+                feature: 'pinned_conversations',
+                requiredTier,
+                currentTier,
+                limit: maxPinned,
+                message: `Gói hiện tại cho phép ghim tối đa ${maxPinned} hội thoại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để ghim thêm!`,
+              }),
+            )
+          }
+        }
+      }
       participantUpdates.push('is_pinned = ?')
       participantParams.push(request.body.pinned ? 1 : 0)
     }
@@ -912,6 +944,20 @@ async function updateConversationSettings(request, response, next) {
       if (rawColor === null || rawColor === '') {
         convUpdates.push('theme_color = NULL')
       } else if (typeof rawColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawColor.trim())) {
+        const currentTier = resolveEffectiveTier(request.user.plan_tier, request.user.role)
+        const canCustomTheme = getEntitlements(request.user.plan_tier, request.user.role).customChatTheme
+        if (!canCustomTheme) {
+          await connection.rollback()
+          return response.status(403).json(
+            buildUpgradeRequiredPayload({
+              feature: 'custom_chat_theme',
+              requiredTier: 'plus',
+              currentTier,
+              limit: null,
+              message: 'Tùy chỉnh màu chủ đề cuộc trò chuyện yêu cầu gói Plus hoặc Pro!',
+            }),
+          )
+        }
         convUpdates.push('theme_color = ?')
         convParams.push(rawColor.trim())
       } else {
