@@ -162,7 +162,7 @@ html:not(.dark) .nav-rail .sidebar-toggle:hover {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  overflow: hidden;
+  overflow: visible;
   transition:
     width var(--sidebar-motion),
     padding var(--sidebar-motion),

@@ -37,7 +37,7 @@
   --modal-motion-duration: 180ms;
   --modal-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --app-blur: blur(10px);
-  --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --text-color: var(--text);
   --background-color: var(--bg);
   --bg-default: var(--bg);
@@ -75,6 +75,36 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Enforce Inter font across the entire UI while preserving monospace tokens & Story text presets */
+html,
+body,
+#root,
+button,
+input,
+select,
+textarea,
+optgroup,
+option,
+.recharts-wrapper,
+.recharts-wrapper text,
+.driver-popover,
+.driver-popover *,
+[data-sonner-toaster],
+[data-sonner-toaster] *,
+.EmojiPickerReact,
+.EmojiPickerReact *:not(.epr-emoji-img) {
+  font-family: var(--font) !important;
+}
+
+body *:not(code):not(pre):not(kbd):not(samp):not(.support-ticket-code):not(.otp-slot):not(.otp-code-input):not([class*="story-font-"]):not([style*="monospace"]) {
+  font-family: var(--font) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  font-family: var(--font) !important;
 }
 
 @keyframes modal-backdrop-in {

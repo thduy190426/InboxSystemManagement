@@ -595,8 +595,8 @@ export function DetailPanel(props: DetailPanelProps) {
       />
       </div>
 
-      <footer className={`detail-footer${isGroup ? ' detail-footer--group' : ' detail-footer--utility'}`}>
-        {isGroup ? (
+      {isGroup ? (
+        <footer className="detail-footer detail-footer--group">
           <div className="detail-footer-actions">
             <button
               className="group-leave-button"
@@ -619,28 +619,8 @@ export function DetailPanel(props: DetailPanelProps) {
               </button>
             ) : null}
           </div>
-        ) : (
-          <div className="detail-footer-bar">
-            <span className="detail-footer-status">
-              <Shield size={14} aria-hidden="true" />
-              <span>
-                {activeConversation.type === 'secret'
-                  ? t('detailFooterSecretHint', { defaultValue: 'Mã hóa đầu cuối trên thiết bị' })
-                  : t('detailFooterDirectHint', { defaultValue: 'Cài đặt riêng tư hội thoại' })}
-              </span>
-            </span>
-            {onClose ? (
-              <button
-                className="detail-footer-close-btn"
-                onClick={onClose}
-                type="button"
-              >
-                <span>{t('closeBtn', { defaultValue: 'Đóng' })}</span>
-              </button>
-            ) : null}
-          </div>
-        )}
-      </footer>
+        </footer>
+      ) : null}
 
       <MembersModal
         isMembersModalOpen={isMembersModalOpen}

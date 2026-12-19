@@ -2,6 +2,7 @@ import { lazy, Suspense, type Dispatch, type SetStateAction } from 'react'
 import type { Theme } from 'emoji-picker-react'
 import { Check, ImagePlus, Palette, Smile, Trash2 } from 'lucide-react'
 import type { Conversation } from '../../../types'
+import { LikeIcon, isDefaultLikeEmoji } from '../../ui/LikeIcon'
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
@@ -80,7 +81,13 @@ export function DetailBackgroundSection({
               <Smile size={15} />
             </span>
             <span>{t('changeEmojiBtn')}</span>
-            <span className="detail-emoji-preview">{activeConversation.quickEmoji || '👍'}</span>
+            <span className="detail-emoji-preview">
+              {isDefaultLikeEmoji(activeConversation.quickEmoji) ? (
+                <LikeIcon size={20} variant="preview" />
+              ) : (
+                activeConversation.quickEmoji
+              )}
+            </span>
           </button>
           {isEmojiPickerOpen && (
             <div className="detail-emoji-drawer">

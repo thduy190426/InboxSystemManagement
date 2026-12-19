@@ -1735,6 +1735,21 @@ html.dark .profile-field select {
   gap: 14px;
 }
 
+.thread,
+.thread-virtuoso,
+.thread-virtuoso [data-testid='virtuoso-scroller'] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.thread::-webkit-scrollbar,
+.thread-virtuoso::-webkit-scrollbar,
+.thread-virtuoso [data-testid='virtuoso-scroller']::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .thread-virtuoso [data-index] {
   contain: layout style;
 }
@@ -2034,6 +2049,7 @@ html.dark .profile-field select {
   color: var(--text);
   font-size: 15px;
   line-height: 1.35;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

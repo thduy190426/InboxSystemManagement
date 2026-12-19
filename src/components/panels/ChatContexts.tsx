@@ -62,6 +62,8 @@ export type ChatUIContextType = {
   setOpenReactionPickerId: React.Dispatch<React.SetStateAction<string>>
 }
 
+import type { LocationShareState } from './LocationShareBar'
+
 export type ChatInputContextType = {
   onSubmit: (e: FormEvent<HTMLFormElement>) => void
   replyingTo: Message | null
@@ -98,7 +100,10 @@ export type ChatInputContextType = {
   gifResults: any[]
   handleSendGif: (gif: any) => void
   isSharingLocation: boolean
+  locationState: LocationShareState
   handleShareLocation: () => void
+  handleCancelLocationShare: () => void
+  handleConfirmSendLocation: () => void
   setIsPollModalOpen: React.Dispatch<React.SetStateAction<boolean>>
   onUploadAttachment: (file: File, options?: { caption?: string; viewOnce?: boolean; signal?: AbortSignal; onProgress?: (percent: number) => void }) => Promise<void> | void
   attachmentError?: string

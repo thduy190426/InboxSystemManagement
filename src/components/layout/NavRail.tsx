@@ -21,6 +21,8 @@ import type { AuthUser } from '../../services/api/authApi'
 import type { AppView } from '../../types'
 import type { SavedAccount } from '../../services/storage/authStorage'
 import { AccountSwitcherMenu } from '../auth/AccountSwitcherMenu'
+import { GlobalSearchBar } from '../search/GlobalSearchBar'
+import type { SearchSuggestionUser } from '../../services/api/searchApi'
 import { useTranslation } from 'react-i18next'
 import {
   formatNavBadgeCount,
@@ -59,6 +61,9 @@ type NavRailProps = {
   onUserChange: (user: AuthUser) => void
   onSwitchAccount?: (account: SavedAccount) => Promise<boolean> | void
   onAddAccount?: () => void
+  routeSearchQuery?: string
+  onOpenSearch?: (query: string) => void
+  onOpenUserProfile?: (user: SearchSuggestionUser) => void
 }
 
 export function NavRail({
@@ -72,14 +77,35 @@ export function NavRail({
   onLogout,
   onSwitchAccount,
   onAddAccount,
+  routeSearchQuery,
+  onOpenSearch,
+  onOpenUserProfile,
 }: NavRailProps) {
   const { t } = useTranslation('nav')
   const { theme, toggleTheme } = useTheme()
   const [acknowledgedCounts, setAcknowledgedCounts] = useState<Partial<Record<NavBadgeKey, number>>>({})
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false)
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 1024px)').matches
+      : false,
+  )
   const avatarButtonRef = useRef<HTMLButtonElement>(null)
   const isAdminOrOwner = currentUser?.role === 'admin' || currentUser?.role === 'owner'
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 1024px)')
+    const handleChange = () => setIsCompactViewport(mq.matches)
+    handleChange()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleChange)
+      return () => mq.removeEventListener('change', handleChange)
+    }
+    mq.addListener(handleChange)
+    return () => mq.removeListener(handleChange)
+  }, [])
 
   const resolvedCounts = useMemo<Record<NavBadgeKey, number>>(
     () => ({
@@ -157,8 +183,12 @@ export function NavRail({
   const asideRef = useRef<HTMLElement>(null)
 
   function handlePointerDown(e: React.PointerEvent) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return; 
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (window.innerWidth <= 1024) return;
+    const target = e.target as HTMLElement | null
+    if (target?.closest('input, textarea, select, button, .nav-rail-search-slot, .gsearch-dropdown')) {
+      return
+    }
 
     setDragStartX(e.clientX)
     setDragCurrentX(e.clientX)
@@ -298,6 +328,20 @@ export function NavRail({
         }}
       />
 
+      {onOpenSearch && onOpenUserProfile ? (
+        <div className={`nav-rail-search-slot${!isOpen || isCompactViewport ? ' is-compact' : ''}`}>
+          <GlobalSearchBar
+            currentUserId={currentUser?.id}
+            isActive={activeView === 'search'}
+            isCompact={!isOpen || isCompactViewport}
+            onSelectPerson={onOpenUserProfile}
+            onSubmitSearch={onOpenSearch}
+            syncQuery={activeView === 'search' ? (routeSearchQuery ?? '') : ''}
+            variant="rail"
+          />
+        </div>
+      ) : null}
+
       <div className="nav-section-label" aria-hidden="true">
         <span>{t('mainNav')}</span>
       </div>
@@ -360,7 +404,6 @@ export function NavRail({
               className={itemClasses}
               key={item.value}
               onClick={handleClick}
-              title={badgeAriaLabel ? `${t(item.value)} • ${badgeAriaLabel}` : t(item.value)}
               aria-label={badgeAriaLabel ? `${t(item.value)} (${badgeAriaLabel})` : t(item.value)}
               aria-current={isActive ? 'page' : undefined}
               type="button"
@@ -388,7 +431,6 @@ export function NavRail({
         <button
           className="nav-button nav-theme-toggle"
           onClick={toggleTheme}
-          title={theme === 'dark' ? t('switchToLight') : t('switchToDark')}
           aria-label={theme === 'dark' ? t('switchToLight') : t('switchToDark')}
           aria-pressed={theme === 'dark'}
           type="button"
@@ -399,7 +441,6 @@ export function NavRail({
         <button
           className="nav-button nav-settings"
           onClick={onLogout}
-          title={t('logout')}
           aria-label={t('logout')}
           type="button"
         >

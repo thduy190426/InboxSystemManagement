@@ -190,7 +190,7 @@ export function useProfilePageController({
       if (canonicalSlug && window.location.pathname.startsWith('/profile/')) {
         const canonicalPath = toAppPath({ view: 'profile', profileUserId: canonicalSlug })
         if (window.location.pathname !== canonicalPath) {
-          window.history.replaceState(null, '', canonicalPath)
+          window.history.replaceState(null, '', `${canonicalPath}${window.location.search}${window.location.hash}`)
         }
       }
       setFriendshipStatus(user.friendshipStatus || 'none')

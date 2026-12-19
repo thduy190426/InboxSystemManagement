@@ -447,17 +447,17 @@ export function useDetailPanelController(props: DetailPanelProps) {
     const withoutLeadingIcon = text.replace(/^\s*(📍|📌)\s*/, '')
     const normalized = withoutLeadingIcon.replace(/\s+/g, ' ').trim()
 
-    const ipLocationMatch = normalized.match(/^Vị trí \(ước tính qua IP\):\s*(.+)$/i)
+    const ipLocationMatch = normalized.match(/^Vị trí \(ước tính qua IP\):\s*(https?:\/\/\S+)$/i)
     if (ipLocationMatch) {
       return t('geoIpLocation', { url: ipLocationMatch[1] })
     }
 
-    const currentLocationMatch = normalized.match(/^Vị trí hiện tại:\s*(.+)$/i)
+    const currentLocationMatch = normalized.match(/^Vị trí hiện tại:\s*(https?:\/\/\S+)$/i)
     if (currentLocationMatch) {
       return t('geoCurrentLocation', { url: currentLocationMatch[1] })
     }
 
-    const exactLocationMatch = normalized.match(/^Vị trí chính xác:\s*(.+)$/i)
+    const exactLocationMatch = normalized.match(/^Vị trí chính xác:\s*(https?:\/\/\S+)$/i)
     if (exactLocationMatch) {
       return t('geoExactLocation', { url: exactLocationMatch[1] })
     }

@@ -12,6 +12,7 @@ import type { MessageSearchFilters } from '../../services/api/chatApi'
 import { type GifSearchResult } from '../../services/api/gifApi'
 import { AttachmentPreviewOverlay } from './AttachmentPreviewOverlay'
 import { MessageInput } from './MessageInput'
+import { LikeIcon, isDefaultLikeEmoji } from '../ui/LikeIcon'
 import { ChatStateContext, MessageActionContext, ChatUIContext, ChatInputContext } from './ChatContexts'
 import { MessageItem } from './MessageItem'
 import { ChatHeader } from '../chat/ChatHeader'
@@ -154,6 +155,8 @@ export function ChatPanel(props: ChatPanelProps) {
     handleSendPendingAttachments,
     handleSendQuickEmoji,
     handleShareLocation,
+    handleCancelLocationShare,
+    handleConfirmSendLocation,
     handleSpawnReaction,
     handleTogglePin,
     handleToggleReaction,
@@ -172,6 +175,7 @@ export function ChatPanel(props: ChatPanelProps) {
     isSearchingMessages,
     isSharingLocation,
     locationError,
+    locationState,
     mentionSuggestions,
     messageRefs,
     messageSearch,
@@ -407,7 +411,7 @@ export function ChatPanel(props: ChatPanelProps) {
     activeConversation, draft, isComposerEmojiOpen, setIsGifPickerOpen,
     setIsComposerEmojiOpen, handleSendComposerEmoji, isGifPickerOpen,
     gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
-    isSharingLocation, handleShareLocation, setIsPollModalOpen,
+    isSharingLocation, locationState, handleShareLocation, handleCancelLocationShare, handleConfirmSendLocation, setIsPollModalOpen,
     onUploadAttachment, onSpawnReaction: handleSpawnReaction,
     onSendQuickEmoji: handleSendQuickEmoji, onSendSticker,
   }), [
@@ -417,7 +421,7 @@ export function ChatPanel(props: ChatPanelProps) {
     activeConversation, draft, isComposerEmojiOpen, setIsGifPickerOpen,
     setIsComposerEmojiOpen, handleSendComposerEmoji, isGifPickerOpen,
     gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
-    isSharingLocation, handleShareLocation, setIsPollModalOpen,
+    isSharingLocation, locationState, handleShareLocation, handleCancelLocationShare, handleConfirmSendLocation, setIsPollModalOpen,
     onUploadAttachment, handleSpawnReaction, handleSendQuickEmoji, onSendSticker,
   ])
 
@@ -659,7 +663,11 @@ export function ChatPanel(props: ChatPanelProps) {
             '--end-rot': `${reaction.rotation}deg`
           } as React.CSSProperties}
         >
-          {reaction.emoji}
+          {isDefaultLikeEmoji(reaction.emoji) ? (
+            <LikeIcon size={34} variant="floating" />
+          ) : (
+            reaction.emoji
+          )}
         </span>
       ))}
 

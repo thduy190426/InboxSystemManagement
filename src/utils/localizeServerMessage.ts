@@ -98,6 +98,14 @@ const EXACT_SERVER_MESSAGES: Record<string, string> = {
     'Incorrect password reset code!',
   'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn!':
     'Password reset code is invalid or has expired!',
+  'Giao dịch này đã được xử lý trước đó!':
+    'This transaction has already been processed!',
+  'Đã hủy gia hạn tự động. Quyền lợi hiện tại vẫn giữ đến hết chu kỳ!':
+    'Auto-renewal canceled. Your current benefits remain active until the end of the billing period!',
+  'Đã khôi phục gia hạn tự động cho gói hiện tại!':
+    'Auto-renewal resumed for your current plan!',
+  'Bạn không có quyền thay đổi gói của tài khoản ngang hàng hoặc cao hơn!':
+    'You do not have permission to change the plan of an equal or higher-role account!',
   'Bạn đã nhập sai mã xác thực quá 5 lần. Vui lòng yêu cầu gửi lại mã mới!':
     'Too many incorrect verification attempts (5). Please request a new code!',
   'Bạn đã nhập sai mã xác thực quá nhiều lần. Vui lòng yêu cầu gửi lại mã mới!':
@@ -702,6 +710,22 @@ export function localizeServerMessage(message?: string | null, lang?: string): s
   const exact = EXACT_SERVER_MESSAGES[trimmed]
   if (exact) {
     return exact
+  }
+
+  // Subscription dynamic messages
+  const subActivatedMatch = trimmed.match(/^Đã kích hoạt gói\s+([A-Z]+)\s+thành công!?$/i)
+  if (subActivatedMatch) {
+    return `${subActivatedMatch[1].toUpperCase()} plan activated successfully!`
+  }
+
+  const subUpdatedMatch = trimmed.match(/^Đã cập nhật gói thành\s+([A-Z]+)\s+thành công!?$/i)
+  if (subUpdatedMatch) {
+    return `Plan updated to ${subUpdatedMatch[1].toUpperCase()} successfully!`
+  }
+
+  const subUpgradeReqMatch = trimmed.match(/^Tính năng này yêu cầu nâng cấp lên gói\s+(Plus|Pro)\s+để tiếp tục sử dụng!?$/i)
+  if (subUpgradeReqMatch) {
+    return `This feature requires upgrading to the ${subUpgradeReqMatch[1]} plan to continue!`
   }
 
   // Dynamic password rule errors from backend validation.js

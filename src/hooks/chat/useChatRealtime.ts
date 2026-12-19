@@ -636,6 +636,10 @@ export function useChatRealtime({
       window.dispatchEvent(new CustomEvent('auth:role-updated', { detail: payload }))
     }
 
+    function handleSubscriptionUpdated(payload: { planTier?: string; effectiveTier?: string }) {
+      window.dispatchEvent(new CustomEvent('user:subscription_updated', { detail: payload }))
+    }
+
     function handleSystemSettingsUpdated(payload: { settings?: { maintenanceMode?: boolean; allowRegistration?: boolean; autoModeration?: boolean } }) {
       window.dispatchEvent(new CustomEvent('system:settings-updated', { detail: payload }))
     }
@@ -647,6 +651,7 @@ export function useChatRealtime({
     realtimeSocket.on('conversation:typing', handleTyping)
     realtimeSocket.on('auth:force-logout', handleForceLogout)
     realtimeSocket.on('auth:role-updated', handleRoleUpdated)
+    realtimeSocket.on('user:subscription_updated', handleSubscriptionUpdated)
     realtimeSocket.on('system:settings-updated', handleSystemSettingsUpdated)
 
     return () => {
@@ -658,6 +663,7 @@ export function useChatRealtime({
       realtimeSocket.off('conversation:typing', handleTyping)
       realtimeSocket.off('auth:force-logout', handleForceLogout)
       realtimeSocket.off('auth:role-updated', handleRoleUpdated)
+      realtimeSocket.off('user:subscription_updated', handleSubscriptionUpdated)
       realtimeSocket.off('system:settings-updated', handleSystemSettingsUpdated)
       realtimeSocket.off('conversation:changed', handleConversationChanged)
       realtimeSocket.off('contacts:changed', handleContactsChanged)

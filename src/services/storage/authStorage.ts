@@ -1,5 +1,6 @@
 import type { AuthResponse, AuthUser } from '../api/authApi'
 import { cacheAuthToken, clearAuthTokenCache } from '../core/indexedDB'
+import { clearAllRecentSearches } from '../../utils/searchUtils'
 
 const AUTH_USER_KEY = 'auth_user'
 const REFRESH_TOKEN_KEY = 'refresh_token'
@@ -204,6 +205,7 @@ export function updateStoredAuthUser(user: AuthUser) {
 }
 
 export function clearStoredAuthSession() {
+  clearAllRecentSearches()
   clearStorage(window.localStorage)
   clearStorage(window.sessionStorage)
   return clearAuthTokenCache().catch(console.error)

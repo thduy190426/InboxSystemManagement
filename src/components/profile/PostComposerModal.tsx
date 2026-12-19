@@ -34,6 +34,7 @@ import type { AuthUser } from '../../services/api/authApi'
 import type { PostPrivacy } from '../../types/timeline'
 import type { ComposerFocusSection, PendingMediaItem } from '../../hooks/views/useTimelineTabController'
 import { useTheme } from '../providers/ThemeProvider'
+import { useSubscription } from '../providers/SubscriptionProvider'
 import { PROFILE_LIMITS } from '../../utils/profileValidation'
 import {
   extractClipboardMediaFiles,
@@ -104,7 +105,11 @@ export function PostComposerModal({
   onSubmit,
 }: PostComposerModalProps) {
   const { t } = useTranslation('profile')
+  const { t: tCommon } = useTranslation('common')
   const { theme: appTheme } = useTheme()
+  const { entitlements, effectiveTier, openUpgradeModal } = useSubscription()
+  const maxPostMedia = Math.min(PROFILE_LIMITS.POST_MAX_MEDIA, entitlements.maxPostMedia)
+  const maxPostLength = Math.min(PROFILE_LIMITS.POST_CONTENT_MAX, entitlements.maxPostLength)
 
   const [shouldRender, setShouldRender] = useState(isOpen)
   const [isExiting, setIsExiting] = useState(false)
@@ -190,8 +195,8 @@ export function PostComposerModal({
   const authorName = currentUser.displayName || currentUser.fullName
   const effectiveLength = getEffectivePostLength(content, feelingSubmissionTag)
   const maxBodyLength = getComposerMaxBodyLength(feelingSubmissionTag)
-  const isOverLimit = effectiveLength > PROFILE_LIMITS.POST_CONTENT_MAX
-  const isNearLimit = !isOverLimit && effectiveLength >= PROFILE_LIMITS.POST_CONTENT_MAX - 200
+  const isOverLimit = effectiveLength > maxPostLength
+  const isNearLimit = !isOverLimit && effectiveLength >= maxPostLength - 150
   const hasDraft = Boolean(content.trim() || selectedMedia.length > 0 || selectedFeelingOption)
   const canSubmit =
     !isSubmitting &&
@@ -405,8 +410,17 @@ export function PostComposerModal({
                   <span
                     className={`post-composer-char-counter${isOverLimit ? ' is-over' : isNearLimit ? ' is-near' : ''}`}
                   >
-                    {effectiveLength}/{PROFILE_LIMITS.POST_CONTENT_MAX}
+                    {effectiveLength}/{maxPostLength}
                   </span>
+                  {effectiveLength >= maxPostLength && effectiveTier !== 'pro' ? (
+                    <button
+                      type="button"
+                      className="sub-composer-limit-btn"
+                      onClick={() => openUpgradeModal({ feature: 'postLength', requiredTier: effectiveTier === 'plus' ? 'pro' : 'plus' })}
+                    >
+                      {tCommon('subscription.upgradeShort', { defaultValue: 'Nâng cấp' })}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -575,8 +589,8 @@ export function PostComposerModal({
                       </span>
                       <span className="post-composer-dropzone__limits">
                         {t('composerDropzoneLimits', {
-                          maxFiles: PROFILE_LIMITS.POST_MAX_MEDIA,
-                          defaultValue: `Tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} tệp • Ảnh <= 5MB • Video <= 25MB`,
+                          maxFiles: maxPostMedia,
+                          defaultValue: `Tối đa ${maxPostMedia} tệp • Ảnh <= 5MB • Video <= 25MB`,
                         })}
                       </span>
                     </button>
@@ -587,16 +601,25 @@ export function PostComposerModal({
                       <span className="post-composer-media-populated__count">
                         {t('composerMediaCountLabel', {
                           count: selectedMedia.length,
-                          max: PROFILE_LIMITS.POST_MAX_MEDIA,
-                          defaultValue: `Đã chọn ${selectedMedia.length}/${PROFILE_LIMITS.POST_MAX_MEDIA} tệp`,
+                          max: maxPostMedia,
+                          defaultValue: `Đã chọn ${selectedMedia.length}/${maxPostMedia} tệp`,
                         })}
+                        {selectedMedia.length >= maxPostMedia && effectiveTier !== 'pro' ? (
+                          <button
+                            type="button"
+                            className="sub-composer-limit-btn"
+                            onClick={() => openUpgradeModal({ feature: 'postMedia', requiredTier: effectiveTier === 'plus' ? 'pro' : 'plus' })}
+                          >
+                            {tCommon('subscription.upgradeShort', { defaultValue: 'Nâng cấp' })}
+                          </button>
+                        ) : null}
                       </span>
 
                       <div className="post-composer-media-populated__actions">
                         <button
                           className="post-composer-mini-btn"
                           disabled={
-                            isSubmitting || selectedMedia.length >= PROFILE_LIMITS.POST_MAX_MEDIA
+                            isSubmitting || selectedMedia.length >= maxPostMedia
                           }
                           onClick={() => imageInputRef.current?.click()}
                           type="button"

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { LikeIcon, isDefaultLikeEmoji } from '../ui/LikeIcon'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
 import { PollMessage } from './PollMessage'
 import { useTranslation } from 'react-i18next'
@@ -416,7 +417,13 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               renderCallMessage(message)
                             ) : shouldRenderMessageText(message) ? (
                               <>
-                                <p>{renderHighlightedText(message)}</p>
+                                {isJumboEmoji && isDefaultLikeEmoji(message.text) ? (
+                                  <span className="message-like-jumbo">
+                                    <LikeIcon size={54} variant="message" title={t('quickSendTitle')} />
+                                  </span>
+                                ) : (
+                                  <p>{renderHighlightedText(message)}</p>
+                                )}
                                 {isDecryptFailed && onResetE2eeSession ? (
                                   <button
                                     className="e2ee-reset-session-inline-btn"
@@ -503,45 +510,6 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         </span>
                         {renderReactions(message)}
                       </div>
-                      
-                      {hasSeenReceipts && effectiveAuthor === 'me' ? (
-                        <div className="message-read-receipts" style={{
-                          display: 'flex',
-                          justifyContent: 'flex-end',
-                          alignItems: 'center',
-                          gap: '3px',
-                          marginTop: '3px',
-                          paddingRight: '2px'
-                        }}>
-                          {seenByMembers.slice(0, 4).map(m => {
-                            const formattedReadTime = m.lastReadAt
-                              ? new Date(m.lastReadAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-                              : ''
-                            const readerName = m.fullName || m.handle || (isEnglish ? 'User' : 'Người dùng')
-                            const seenTitle = formattedReadTime
-                              ? (isEnglish ? `Seen by ${readerName} at ${formattedReadTime}` : `Đã xem bởi ${readerName} lúc ${formattedReadTime}`)
-                              : (isEnglish ? `Seen by ${readerName}` : `Đã xem bởi ${readerName}`)
-
-                            return (
-                              <div key={m.userId} title={seenTitle}>
-                                <AvatarFallback
-                                  className="message-read-avatar"
-                                  name={m.fullName || m.handle || ''}
-                                  src={m.avatarUrl || ''}
-                                />
-                              </div>
-                            )
-                          })}
-                          {seenByMembers.length > 4 ? (
-                            <span
-                              className="message-read-overflow"
-                              title={seenByMembers.slice(4).map((m) => m.fullName || m.handle || 'Người dùng').join(', ')}
-                            >
-                              +{seenByMembers.length - 4}
-                            </span>
-                          ) : null}
-                        </div>
-                      ) : null}
 
                       {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && !isCallMessage ? (
                         <span className="message-actions">
@@ -767,6 +735,37 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                     </>
                   )}
                 </div>
+                {hasSeenReceipts && effectiveAuthor === 'me' ? (
+                  <div className="message-read-receipts">
+                    {seenByMembers.slice(0, 4).map((m) => {
+                      const formattedReadTime = m.lastReadAt
+                        ? new Date(m.lastReadAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+                        : ''
+                      const readerName = m.fullName || m.handle || (isEnglish ? 'User' : 'Người dùng')
+                      const seenTitle = formattedReadTime
+                        ? (isEnglish ? `Seen by ${readerName} at ${formattedReadTime}` : `Đã xem bởi ${readerName} lúc ${formattedReadTime}`)
+                        : (isEnglish ? `Seen by ${readerName}` : `Đã xem bởi ${readerName}`)
+
+                      return (
+                        <div key={m.userId} className="message-read-avatar-wrap" title={seenTitle}>
+                          <AvatarFallback
+                            className="message-read-avatar"
+                            name={m.fullName || m.handle || ''}
+                            src={m.avatarUrl || ''}
+                          />
+                        </div>
+                      )
+                    })}
+                    {seenByMembers.length > 4 ? (
+                      <span
+                        className="message-read-overflow"
+                        title={seenByMembers.slice(4).map((m) => m.fullName || m.handle || (isEnglish ? 'User' : 'Người dùng')).join(', ')}
+                      >
+                        +{seenByMembers.length - 4}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
   )
 })

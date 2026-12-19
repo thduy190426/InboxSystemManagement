@@ -8,6 +8,8 @@ import { useTheme } from '../providers/ThemeProvider'
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
 
 import { useChatInput } from './ChatContexts'
+import { LocationShareBar } from './LocationShareBar'
+import { LikeIcon, isDefaultLikeEmoji } from '../ui/LikeIcon'
 
 export type MessageInputProps = {
 }
@@ -21,7 +23,7 @@ export function MessageInput({}: MessageInputProps) {
     insertMention, handleAttachmentChange, addFilesToPendingAttachments, handleDraftChange, activeConversation, draft,
     isComposerEmojiOpen, setIsGifPickerOpen, setIsComposerEmojiOpen, handleSendComposerEmoji,
     isGifPickerOpen, gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
-    isSharingLocation, handleShareLocation, setIsPollModalOpen, onUploadAttachment,
+    isSharingLocation, locationState, handleShareLocation, handleCancelLocationShare, handleConfirmSendLocation, setIsPollModalOpen, onUploadAttachment,
     onSpawnReaction, onSendQuickEmoji, onSendSticker
   } = useChatInput()
   const isComposerDisabled = Boolean(isBlocked || isSendRestrictedByGroup)
@@ -188,6 +190,7 @@ export function MessageInput({}: MessageInputProps) {
       recordingKind ||
       recordingError ||
       locationError ||
+      locationState.status !== 'idle' ||
       attachmentError ||
       isBlocked ||
       isSendRestrictedByGroup ||
@@ -215,6 +218,12 @@ export function MessageInput({}: MessageInputProps) {
                 </button>
               </div>
             ) : null}
+            <LocationShareBar
+              state={locationState}
+              onRetry={handleShareLocation}
+              onCancel={handleCancelLocationShare}
+              onConfirmSend={handleConfirmSendLocation}
+            />
             {recordedMediaUrl ? (
               <div className="voice-preview">
                 {recordedMediaKind === 'video' ? <Video size={16} /> : <Mic size={16} />}
@@ -667,7 +676,13 @@ export function MessageInput({}: MessageInputProps) {
               }}
               onContextMenu={e => e.preventDefault()}
             >
-              <span className="quick-emoji-icon">{quickEmoji}</span>
+              <span className="quick-emoji-icon">
+                {isDefaultLikeEmoji(quickEmoji) ? (
+                  <LikeIcon size={22} variant="composer" />
+                ) : (
+                  quickEmoji
+                )}
+              </span>
             </button>
           ) : (
             <button

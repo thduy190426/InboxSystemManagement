@@ -2540,7 +2540,7 @@ html.dark .message-search-button.is-active {
   pointer-events: none !important;
 }
 .inbox-brand-title {
-  font-family: "Outfit", "Inter", system-ui, sans-serif;
+  font-family: var(--font);
   color: #0f766e;
   font-weight: 800;
   letter-spacing: -0.5px;

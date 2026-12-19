@@ -23,6 +23,19 @@ import { useAttachmentDrafts } from './useAttachmentDrafts'
 import { useMessageSearch } from './useMessageSearch'
 import { fetchGifs, type GifSearchResult } from '../../services/api/gifApi'
 import { getCachedE2eePlaintextSync } from '../../lib/e2ee/e2eePlaintextCache'
+import type { LocationShareState } from '../../components/panels/LocationShareBar'
+import {
+  LOCATION_GEOCODE_TIMEOUT_MS,
+  LOCATION_IDEAL_ACCURACY_M,
+  LOCATION_MAX_ACCEPTABLE_ACCURACY_M,
+  LOCATION_WATCH_TIMEOUT_MS,
+  buildReverseGeocodeUrl,
+  extractReadableAddress,
+  formatLocationShareMessage,
+  isValidLocationSample,
+  pickBetterLocationSample,
+  type LocationSample,
+} from '../../utils/geolocation'
 
 
 
@@ -150,6 +163,21 @@ export function useChatPanelController(props: ChatPanelProps) {
   const [optimisticHiddenMessageIds, setOptimisticHiddenMessageIds] = useState<Set<string>>(new Set())
   const [isSharingLocation, setIsSharingLocation] = useState(false)
   const [locationError, setLocationError] = useState('')
+  const [locationState, setLocationState] = useState<LocationShareState>({
+    status: 'idle',
+    sample: null,
+    address: null,
+    isGeocoding: false,
+  })
+  const locationWatchIdRef = useRef<number | null>(null)
+  const locationTimerRef = useRef<number | null>(null)
+  const locationGeocodeAbortRef = useRef<AbortController | null>(null)
+  const locationTargetConvIdRef = useRef<string>('')
+  const locationBestSampleRef = useRef<LocationSample | null>(null)
+  const activeConvIdRef = useRef<string>(activeConversation.id)
+  activeConvIdRef.current = activeConversation.id
+  const activeConvTypeRef = useRef<string>(activeConversation.type)
+  activeConvTypeRef.current = activeConversation.type
   const [galleryImage, setGalleryImage] = useState<MessageAttachment | null>(null)
   const [isPollModalOpen, setIsPollModalOpen] = useState(false)
   const [isAtLatestMessage, setIsAtLatestMessage] = useState(true)
@@ -271,6 +299,10 @@ export function useChatPanelController(props: ChatPanelProps) {
     setIsComposerEmojiOpen(false)
     setIsGifPickerOpen(false)
     setLocationError('')
+    cleanupLocationCapture()
+    locationTargetConvIdRef.current = ''
+    setLocationState({ status: 'idle', sample: null, address: null, isGeocoding: false })
+    setIsSharingLocation(false)
     setIsMultiSelectMode(false)
     setSelectedMessageIds(new Set())
     setReactionDetailsMessage(null)
@@ -441,6 +473,83 @@ export function useChatPanelController(props: ChatPanelProps) {
 
 
 
+  const cleanupLocationCapture = useCallback(() => {
+    if (locationWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(locationWatchIdRef.current)
+      locationWatchIdRef.current = null
+    }
+    if (locationTimerRef.current !== null) {
+      window.clearTimeout(locationTimerRef.current)
+      locationTimerRef.current = null
+    }
+    if (locationGeocodeAbortRef.current) {
+      locationGeocodeAbortRef.current.abort()
+      locationGeocodeAbortRef.current = null
+    }
+    locationBestSampleRef.current = null
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      cleanupLocationCapture()
+    }
+  }, [cleanupLocationCapture])
+
+  const handleCancelLocationShare = useCallback(() => {
+    cleanupLocationCapture()
+    locationTargetConvIdRef.current = ''
+    setIsSharingLocation(false)
+    setLocationError('')
+    setLocationState({ status: 'idle', sample: null, address: null, isGeocoding: false })
+  }, [cleanupLocationCapture])
+
+  const resolvePreviewAddress = useCallback(
+    (sample: LocationSample, targetConvId: string) => {
+      if (locationGeocodeAbortRef.current) {
+        locationGeocodeAbortRef.current.abort()
+      }
+      const lang = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en' : 'vi'
+      const geocodeUrl = buildReverseGeocodeUrl(sample.latitude, sample.longitude, lang)
+      if (!geocodeUrl) return
+
+      const controller = new AbortController()
+      locationGeocodeAbortRef.current = controller
+      const timeoutId = window.setTimeout(() => controller.abort(), LOCATION_GEOCODE_TIMEOUT_MS)
+
+      setLocationState((prev) =>
+        prev.status === 'preview' ? { ...prev, isGeocoding: true } : prev,
+      )
+
+      fetch(geocodeUrl, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload) => {
+          if (controller.signal.aborted || activeConvIdRef.current !== targetConvId) return
+          const readable = extractReadableAddress(payload)
+          setLocationState((prev) =>
+            prev.status === 'preview'
+              ? { ...prev, address: readable, isGeocoding: false }
+              : prev,
+          )
+        })
+        .catch(() => {
+          if (controller.signal.aborted || activeConvIdRef.current !== targetConvId) return
+          setLocationState((prev) =>
+            prev.status === 'preview' ? { ...prev, isGeocoding: false } : prev,
+          )
+        })
+        .finally(() => {
+          window.clearTimeout(timeoutId)
+          if (locationGeocodeAbortRef.current === controller) {
+            locationGeocodeAbortRef.current = null
+          }
+        })
+    },
+    [i18n.language, i18n.resolvedLanguage],
+  )
+
   const handleShareLocation = () => {
     if (activeConversation.type === 'secret') {
       setLocationError(
@@ -448,73 +557,177 @@ export function useChatPanelController(props: ChatPanelProps) {
       )
       return
     }
-    if (!navigator.geolocation) {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setLocationError(
+        t('geoInsecureContext', {
+          defaultValue: 'Trình duyệt yêu cầu kết nối HTTPS hoặc localhost để lấy vị trí thực chính xác!',
+        }),
+      )
+      return
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setLocationError(t('geoNotSupported'))
       return
     }
 
-    setIsSharingLocation(true)
+    cleanupLocationCapture()
+    const targetConvId = activeConversation.id
+    locationTargetConvIdRef.current = targetConvId
+    locationBestSampleRef.current = null
     setLocationError('')
+    setIsSharingLocation(true)
+    setLocationState({ status: 'locating', sample: null, address: null, isGeocoding: false })
 
-    const fetchIpLocation = async () => {
-      try {
-        const response = await fetch('https://get.geojs.io/v1/ip/geo.json')
-        const data = await response.json()
-        if (data.latitude && data.longitude) {
-          const mapsUrl = `https://www.google.com/maps?q=${data.latitude},${data.longitude}`
-          void onSendQuickMessage(t('geoIpLocation', { url: mapsUrl }))
-          setIsSharingLocation(false)
-        } else {
-          throw new Error('No location data')
-        }
-      } catch (err) {
-        setIsSharingLocation(false)
-        setLocationError(t('geoDeviceErr'))
+    let settled = false
+    let lastErrorCode: number | undefined
+
+    const finalizeBestSample = (fallbackErrorCode?: number) => {
+      if (settled) return
+      settled = true
+
+      const best = locationBestSampleRef.current
+      if (locationWatchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(locationWatchIdRef.current)
+        locationWatchIdRef.current = null
       }
-    }
+      if (locationTimerRef.current !== null) {
+        window.clearTimeout(locationTimerRef.current)
+        locationTimerRef.current = null
+      }
 
-    const tryLowAccuracy = () => {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          setIsSharingLocation(false)
-          const { latitude, longitude } = position.coords
-          const mapsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`
-          void onSendQuickMessage(t('geoCurrentLocation', { url: mapsUrl }))
-        },
-        (error) => {
-          if (error.code === error.TIMEOUT || error.code === error.POSITION_UNAVAILABLE) {
-            void fetchIpLocation()
-          } else {
-            setIsSharingLocation(false)
-            let errMsg = t('geoFetchErr')
-            if (error.code === error.PERMISSION_DENIED) errMsg = t('geoDeniedErr')
-            setLocationError(errMsg)
-          }
-        },
-        { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
-      )
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
+      if (activeConvIdRef.current !== targetConvId || activeConvTypeRef.current === 'secret') {
         setIsSharingLocation(false)
-        const { latitude, longitude } = position.coords
-        const mapsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`
-        void onSendQuickMessage(t('geoExactLocation', { url: mapsUrl }))
+        setLocationState({ status: 'idle', sample: null, address: null, isGeocoding: false })
+        return
+      }
+
+      setIsSharingLocation(false)
+
+      if (!best) {
+        setLocationState({ status: 'idle', sample: null, address: null, isGeocoding: false })
+        if (fallbackErrorCode === 1) {
+          setLocationError(t('geoDeniedErr'))
+        } else if (fallbackErrorCode === 3) {
+          setLocationError(
+            t('geoTimeoutErr', {
+              defaultValue: 'Hết thời gian định vị. Hãy bật GPS/Wi-Fi hoặc di chuyển ra nơi thoáng hơn rồi thử lại!',
+            }),
+          )
+        } else {
+          setLocationError(
+            t('geoUnavailableErr', {
+              defaultValue: 'Không thể xác định vị trí thực của thiết bị. Hãy kiểm tra dịch vụ định vị (GPS/Wi-Fi) rồi thử lại!',
+            }),
+          )
+        }
+        return
+      }
+
+      if (best.accuracy > LOCATION_MAX_ACCEPTABLE_ACCURACY_M) {
+        setLocationState({ status: 'idle', sample: null, address: null, isGeocoding: false })
+        setLocationError(
+          t('geoAccuracyTooLow', {
+            accuracy: `${(best.accuracy / 1000).toFixed(1)} km`,
+            defaultValue: `Tín hiệu vị trí hiện tại sai số quá lớn (±${(best.accuracy / 1000).toFixed(1)} km) nên không thể gửi. Hãy bật GPS/Wi-Fi để lấy vị trí thực chính xác hơn!`,
+          }),
+        )
+        return
+      }
+
+      setLocationState({
+        status: 'preview',
+        sample: best,
+        address: null,
+        isGeocoding: false,
+      })
+      resolvePreviewAddress(best, targetConvId)
+    }
+
+    locationTimerRef.current = window.setTimeout(() => {
+      finalizeBestSample(lastErrorCode ?? 3)
+    }, LOCATION_WATCH_TIMEOUT_MS)
+
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        if (settled) return
+        if (activeConvIdRef.current !== targetConvId || activeConvTypeRef.current === 'secret') {
+          finalizeBestSample()
+          return
+        }
+        const candidate: LocationSample = {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+          timestamp: position.timestamp || Date.now(),
+        }
+        const nextBest = pickBetterLocationSample(locationBestSampleRef.current, candidate)
+        if (!nextBest) return
+        locationBestSampleRef.current = nextBest
+
+        if (nextBest.accuracy <= LOCATION_IDEAL_ACCURACY_M) {
+          finalizeBestSample()
+          return
+        }
+
+        setLocationState((prev) =>
+          prev.status === 'locating' ? { ...prev, sample: nextBest } : prev,
+        )
       },
       (error) => {
-        if (error.code === error.TIMEOUT || error.code === error.POSITION_UNAVAILABLE) {
-          tryLowAccuracy()
-        } else {
-          setIsSharingLocation(false)
-          let errMsg = t('geoFetchErr')
-          if (error.code === error.PERMISSION_DENIED) errMsg = t('geoDeniedErr')
-          setLocationError(errMsg)
+        if (settled) return
+        lastErrorCode = error.code
+        if (error.code === error.PERMISSION_DENIED) {
+          locationBestSampleRef.current = null
+          finalizeBestSample(error.code)
+          return
+        }
+        // Keep watching until timeout if we may still get a GPS lock.
+        if (error.code === error.TIMEOUT && locationBestSampleRef.current) {
+          finalizeBestSample(error.code)
         }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      {
+        enableHighAccuracy: true,
+        timeout: LOCATION_WATCH_TIMEOUT_MS,
+        maximumAge: 0,
+      },
     )
+    if (settled) {
+      navigator.geolocation.clearWatch(watchId)
+    } else {
+      locationWatchIdRef.current = watchId
+    }
   }
+
+  const handleConfirmSendLocation = useCallback(() => {
+    const sample = locationState.sample
+    const targetConvId = locationTargetConvIdRef.current
+    if (
+      locationState.status !== 'preview' ||
+      !sample ||
+      !isValidLocationSample(sample) ||
+      activeConvIdRef.current !== targetConvId ||
+      activeConvTypeRef.current === 'secret'
+    ) {
+      handleCancelLocationShare()
+      return
+    }
+
+    const message = formatLocationShareMessage({
+      sample,
+      address: locationState.address,
+      prefixLabel: t('geoExactLabel', { defaultValue: 'Vị trí hiện tại' }),
+      accuracyLabel: t('geoAccuracyLabel', { defaultValue: 'Độ chính xác' }),
+    })
+    if (!message) {
+      setLocationError(t('geoFetchErr'))
+      handleCancelLocationShare()
+      return
+    }
+
+    handleCancelLocationShare()
+    void onSendQuickMessage(message)
+  }, [handleCancelLocationShare, locationState, onSendQuickMessage, t])
 
 
 
@@ -755,17 +968,17 @@ export function useChatPanelController(props: ChatPanelProps) {
     const withoutLeadingIcon = text.replace(/^\s*(📍|📌)\s*/, '')
     const normalized = withoutLeadingIcon.replace(/\s+/g, ' ').trim()
 
-    const ipLocationMatch = normalized.match(/^Vị trí \(ước tính qua IP\):\s*(.+)$/i)
+    const ipLocationMatch = normalized.match(/^Vị trí \(ước tính qua IP\):\s*(https?:\/\/\S+)$/i)
     if (ipLocationMatch) {
       return t('geoIpLocation', { url: ipLocationMatch[1] })
     }
 
-    const currentLocationMatch = normalized.match(/^Vị trí hiện tại:\s*(.+)$/i)
+    const currentLocationMatch = normalized.match(/^Vị trí hiện tại:\s*(https?:\/\/\S+)$/i)
     if (currentLocationMatch) {
       return t('geoCurrentLocation', { url: currentLocationMatch[1] })
     }
 
-    const exactLocationMatch = normalized.match(/^Vị trí chính xác:\s*(.+)$/i)
+    const exactLocationMatch = normalized.match(/^Vị trí chính xác:\s*(https?:\/\/\S+)$/i)
     if (exactLocationMatch) {
       return t('geoExactLocation', { url: exactLocationMatch[1] })
     }
@@ -1096,6 +1309,8 @@ export function useChatPanelController(props: ChatPanelProps) {
     handleSendPendingAttachments,
     handleSendQuickEmoji,
     handleShareLocation,
+    handleCancelLocationShare,
+    handleConfirmSendLocation,
     handleSpawnReaction,
     handleTogglePin,
     handleToggleReaction,
@@ -1119,6 +1334,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     jumpToSearchResult,
     linkifyText,
     locationError,
+    locationState,
     mentionQuery,
     mentionSuggestions,
     messageRefs,

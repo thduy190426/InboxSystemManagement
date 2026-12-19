@@ -20,6 +20,8 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { PlanBadge } from '../ui/PlanBadge'
+import { resolveClientEffectiveTier } from '../../utils/subscriptionPlans'
 import { StoryHighlightBar } from '../story/StoryHighlightBar'
 import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
@@ -216,6 +218,14 @@ export function ProfileHeader({
                 <span>{role.toUpperCase()}</span>
               </span>
             )}
+            <PlanBadge
+              tier={
+                'effectivePlanTier' in user && user.effectivePlanTier
+                  ? user.effectivePlanTier
+                  : resolveClientEffectiveTier('planTier' in user ? user.planTier : null, role)
+              }
+              size="sm"
+            />
           </div>
 
           {handle && <span className="profile-handle-tag">{handle}</span>}

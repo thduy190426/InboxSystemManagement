@@ -1664,3 +1664,65 @@ html.dark .empty-chat-icon {
   --content-columns: minmax(0, 1fr);
 }
 
+/* Smooth GPU-composited radiate ring for online presence dots (2.5s cycle) */
+@keyframes onlineDotRadiate {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.78;
+  }
+  75% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+}
+
+.presence-dot.online::after,
+.friend-presence-dot.online::after,
+.profile-presence-indicator.cp-presence--online::after,
+.cp-presence-dot.cp-presence--online::after,
+.nav-account-presence::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid rgba(34, 197, 94, 0.76);
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: onlineDotRadiate 2.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.profile-presence-indicator.cp-presence--online::after {
+  inset: -3.5px;
+}
+
+.nav-account-presence::after {
+  border-width: 1.5px;
+  border-color: rgba(16, 185, 129, 0.82);
+}
+
+html:not(.dark) .presence-dot.online::after,
+html:not(.dark) .friend-presence-dot.online::after,
+html:not(.dark) .profile-presence-indicator.cp-presence--online::after,
+html:not(.dark) .cp-presence-dot.cp-presence--online::after {
+  border-color: rgba(22, 163, 74, 0.68);
+}
+
+html:not(.dark) .nav-account-presence::after {
+  border-color: rgba(5, 150, 105, 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presence-dot.online::after,
+  .friend-presence-dot.online::after,
+  .profile-presence-indicator.cp-presence--online::after,
+  .cp-presence-dot.cp-presence--online::after,
+  .nav-account-presence::after {
+    animation: none;
+    display: none;
+  }
+}
+

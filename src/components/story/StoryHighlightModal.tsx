@@ -19,6 +19,16 @@ function isVideoCoverUrl(url?: string | null): boolean {
   return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)
 }
 
+const MODAL_EXIT_MS = 180
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
 export function StoryHighlightModal({
   isOpen,
   onClose,
@@ -28,6 +38,8 @@ export function StoryHighlightModal({
 }: StoryHighlightModalProps) {
   const { t } = useTranslation('story')
   const isEditMode = Boolean(editingHighlight)
+  const [isMounted, setIsMounted] = useState(isOpen)
+  const [isClosing, setIsClosing] = useState(false)
   const [title, setTitle] = useState('')
   const [selectedStoryIds, setSelectedStoryIds] = useState<string[]>([])
   const [selectedCoverUrl, setSelectedCoverUrl] = useState<string | null>(null)
@@ -35,6 +47,26 @@ export function StoryHighlightModal({
   const [isLoading, setIsLoading] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsMounted(true)
+      setIsClosing(false)
+      return
+    }
+    if (!isMounted) return
+    if (prefersReducedMotion()) {
+      setIsMounted(false)
+      setIsClosing(false)
+      return
+    }
+    setIsClosing(true)
+    const timer = window.setTimeout(() => {
+      setIsMounted(false)
+      setIsClosing(false)
+    }, MODAL_EXIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [isOpen, isMounted])
 
   useEffect(() => {
     if (!isOpen) return
@@ -74,7 +106,7 @@ export function StoryHighlightModal({
       })
   }, [isOpen, editingHighlight, initialStoryIds, t])
 
-  if (!isOpen || typeof document === 'undefined') return null
+  if (!isMounted || typeof document === 'undefined') return null
 
   const handleToggleStory = (story: Story) => {
     const isSelected = selectedStoryIds.includes(story.id)
@@ -149,9 +181,14 @@ export function StoryHighlightModal({
   const coverIsVideo = isVideoCoverUrl(selectedCoverUrl)
 
   return createPortal(
-    <div className="story-highlight-modal-backdrop" onClick={onClose}>
+    <div
+      className={`story-highlight-modal-backdrop${isClosing ? ' is-closing' : ''}`}
+      onClick={() => {
+        if (!isSubmitting) onClose()
+      }}
+    >
       <div
-        className="story-highlight-modal-dialog"
+        className={`story-highlight-modal-dialog${isClosing ? ' is-closing' : ''}`}
         onClick={e => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -348,19 +385,25 @@ export function StoryHighlightModal({
           <div className="story-highlight-modal-footer">
             <button
               type="button"
-              className="cp-btn cp-btn--secondary"
+              className="cp-btn story-hl-btn story-hl-btn--cancel"
               onClick={onClose}
               disabled={isSubmitting}
             >
-              {t('cancel', { defaultValue: 'Hủy' })}
+              <X size={15} aria-hidden="true" />
+              <span>{t('cancel', { defaultValue: 'Hủy' })}</span>
             </button>
             <button
               type="submit"
-              className="cp-btn cp-btn--primary"
+              className="cp-btn cp-btn--primary story-hl-btn"
               disabled={isSubmitting || !title.trim() || selectedStoryIds.length === 0}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
             >
-              {isSubmitting && <Loader2 size={15} className="animate-spin" />}
+              {isSubmitting ? (
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+              ) : isEditMode ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <Sparkles size={15} aria-hidden="true" />
+              )}
               <span>
                 {isEditMode
                   ? t('saveHighlightAction', { defaultValue: 'Lưu thay đổi' })

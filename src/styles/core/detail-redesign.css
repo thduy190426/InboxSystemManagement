@@ -532,6 +532,9 @@ html.dark .detail-soft-btn--danger:hover:not(:disabled) {
 
 .detail-emoji-preview {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 18px;
   line-height: 1;
 }

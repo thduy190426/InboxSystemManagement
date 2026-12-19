@@ -1763,7 +1763,61 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 }
 
 html:not(.dark) .public-profile-viewport::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.32);
+  background: transparent;
+}
+
+/* Hide vertical scrollbars across all main pages while preserving wheel/trackpad/touch/keyboard scrolling */
+html,
+body,
+#root,
+.nav-rail,
+.nav-rail-nav,
+.nav-rail-scroll,
+.conversation-list,
+.detail-panel .detail-scroll-body,
+.cp-page,
+.cp-page-body,
+.contacts-panel,
+.np-page,
+.np-page-body,
+.public-profile-viewport,
+.profile-page,
+.sp-page,
+.sp-nav,
+.settings-page,
+.admin-page,
+.admin-page-container,
+.admin-drawer-body,
+.fch-message-list {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+#root::-webkit-scrollbar,
+.nav-rail::-webkit-scrollbar,
+.nav-rail-nav::-webkit-scrollbar,
+.nav-rail-scroll::-webkit-scrollbar,
+.conversation-list::-webkit-scrollbar,
+.detail-panel .detail-scroll-body::-webkit-scrollbar,
+.cp-page::-webkit-scrollbar,
+.cp-page-body::-webkit-scrollbar,
+.contacts-panel::-webkit-scrollbar,
+.np-page::-webkit-scrollbar,
+.np-page-body::-webkit-scrollbar,
+.public-profile-viewport::-webkit-scrollbar,
+.profile-page::-webkit-scrollbar,
+.sp-page::-webkit-scrollbar,
+.sp-nav::-webkit-scrollbar,
+.settings-page::-webkit-scrollbar,
+.admin-page::-webkit-scrollbar,
+.admin-page-container::-webkit-scrollbar,
+.admin-drawer-body::-webkit-scrollbar,
+.fch-message-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .auth-primary:active:not(:disabled),

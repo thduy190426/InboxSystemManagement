@@ -204,7 +204,7 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
                 </span>
               )}
             </div>
-            <span className="story-name" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <span className="story-name">
               {t('yourStory')}
             </span>
           </button>

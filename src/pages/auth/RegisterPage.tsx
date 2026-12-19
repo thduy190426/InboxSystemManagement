@@ -23,6 +23,7 @@ import ReCAPTCHA from 'react-google-recaptcha'
 import { useTranslation } from 'react-i18next'
 import type { AuthPageProps } from '../../types'
 import registerBg from '../../bg-images/RegisterBG.jpg'
+import { AuthDevNotice } from '../../components/auth/AuthDevNotice'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
 import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
 import { useTheme } from '../../components/providers/ThemeProvider'
@@ -288,6 +289,8 @@ export function RegisterPage({
               <span>{t('register.registerButton')}</span>
             </button>
           </div>
+
+          <AuthDevNotice />
 
           <div className="auth-pane-transition">
             <div className="auth-card-header">

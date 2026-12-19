@@ -5,6 +5,7 @@ import type { AuthUser } from '../../services/api/authApi'
 import type { PostPrivacy } from '../../types/timeline'
 import type { ComposerFocusSection, PendingMediaItem } from '../../hooks/views/useTimelineTabController'
 import { PROFILE_LIMITS } from '../../utils/profileValidation'
+import { useSubscription } from '../providers/SubscriptionProvider'
 import {
   extractDroppedMediaFiles,
   getShortAuthorLabel,
@@ -39,6 +40,8 @@ export function TimelineComposerCard({
   isSubmitting,
 }: TimelineComposerCardProps) {
   const { t } = useTranslation('profile')
+  const { entitlements } = useSubscription()
+  const maxPostMedia = Math.min(PROFILE_LIMITS.POST_MAX_MEDIA, entitlements.maxPostMedia)
   const [isDragOver, setIsDragOver] = useState(false)
   const dragDepthRef = useRef(0)
 
@@ -159,7 +162,7 @@ export function TimelineComposerCard({
             </span>
             {selectedMedia.length > 0 && (
               <span className="composer-shortcut-count">
-                {selectedMedia.length}/{PROFILE_LIMITS.POST_MAX_MEDIA}
+                {selectedMedia.length}/{maxPostMedia}
               </span>
             )}
           </button>

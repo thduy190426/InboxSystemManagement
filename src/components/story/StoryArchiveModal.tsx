@@ -1,6 +1,21 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Archive, Loader2, Play, Sparkles, Eye, Trash2 } from 'lucide-react'
+import {
+  AlertCircle,
+  Archive,
+  ChevronDown,
+  Eye,
+  Globe,
+  LayoutGrid,
+  Loader2,
+  Lock,
+  Play,
+  Sparkles,
+  Star,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { storyApi } from '../../services/api/storyApi'
 import { getStoredAuthSession } from '../../services/storage/authStorage'
@@ -15,6 +30,15 @@ interface StoryArchiveModalProps {
 }
 
 const PAGE_SIZE = 24
+const MODAL_EXIT_MS = 180
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
 
 export function StoryArchiveModal({
   isOpen,
@@ -23,6 +47,8 @@ export function StoryArchiveModal({
 }: StoryArchiveModalProps) {
   const { t, i18n } = useTranslation('story')
   const currentUser = getStoredAuthSession()?.user
+  const [isMounted, setIsMounted] = useState(isOpen)
+  const [isClosing, setIsClosing] = useState(false)
   const [stories, setStories] = useState<Story[]>([])
   const [total, setTotal] = useState(0)
   const [privacyFilter, setPrivacyFilter] = useState<'all' | 'public' | 'friends' | 'close_friends' | 'only_me'>('all')
@@ -80,6 +106,26 @@ export function StoryArchiveModal({
   }, [isOpen, loadArchive])
 
   useEffect(() => {
+    if (isOpen) {
+      setIsMounted(true)
+      setIsClosing(false)
+      return
+    }
+    if (!isMounted) return
+    if (prefersReducedMotion()) {
+      setIsMounted(false)
+      setIsClosing(false)
+      return
+    }
+    setIsClosing(true)
+    const timer = window.setTimeout(() => {
+      setIsMounted(false)
+      setIsClosing(false)
+    }, MODAL_EXIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [isOpen, isMounted])
+
+  useEffect(() => {
     if (!isOpen) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !previewGroup) onClose()
@@ -88,7 +134,7 @@ export function StoryArchiveModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, previewGroup, onClose])
 
-  if (!isOpen || typeof document === 'undefined') return null
+  if (!isMounted || typeof document === 'undefined') return null
 
   const openStoryPreview = (story: Story) => {
     const startIdx = stories.findIndex(s => s.id === story.id)
@@ -138,19 +184,28 @@ export function StoryArchiveModal({
     }
   }
 
-  const filterOptions: Array<{ id: typeof privacyFilter; label: string }> = [
-    { id: 'all', label: t('allTab', { defaultValue: 'Tất cả' }) },
-    { id: 'public', label: t('privacyPublic', { defaultValue: 'Công khai' }) },
-    { id: 'friends', label: t('privacyFriends', { defaultValue: 'Bạn bè' }) },
-    { id: 'close_friends', label: t('privacyCloseFriends', { defaultValue: 'Bạn thân' }) },
-    { id: 'only_me', label: t('privacyOnlyMe', { defaultValue: 'Chỉ mình tôi' }) },
+  const filterOptions: Array<{
+    id: typeof privacyFilter
+    label: string
+    icon: typeof LayoutGrid
+  }> = [
+    { id: 'all', label: t('allTab', { defaultValue: 'Tất cả' }), icon: LayoutGrid },
+    { id: 'public', label: t('privacyPublic', { defaultValue: 'Công khai' }), icon: Globe },
+    { id: 'friends', label: t('privacyFriends', { defaultValue: 'Bạn bè' }), icon: Users },
+    { id: 'close_friends', label: t('privacyCloseFriends', { defaultValue: 'Bạn thân' }), icon: Star },
+    { id: 'only_me', label: t('privacyOnlyMe', { defaultValue: 'Chỉ mình tôi' }), icon: Lock },
   ]
 
   return createPortal(
     <>
-      <div className="story-highlight-modal-backdrop" onClick={onClose}>
+      <div
+        className={`story-highlight-modal-backdrop${isClosing ? ' is-closing' : ''}`}
+        onClick={() => {
+          if (!isDeletingStory) onClose()
+        }}
+      >
         <div
-          className="story-highlight-modal-dialog"
+          className={`story-highlight-modal-dialog${isClosing ? ' is-closing' : ''}`}
           style={{ maxWidth: '640px' }}
           onClick={e => e.stopPropagation()}
           role="dialog"
@@ -176,37 +231,45 @@ export function StoryArchiveModal({
           </div>
 
           <div className="story-highlight-modal-body">
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {filterOptions.map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`drawer-tab-btn ${privacyFilter === opt.id ? 'is-active' : ''}`}
-                  onClick={() => setPrivacyFilter(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <div className="story-archive-filters">
+              {filterOptions.map(opt => {
+                const Icon = opt.icon
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`drawer-tab-btn story-archive-filter-btn ${privacyFilter === opt.id ? 'is-active' : ''}`}
+                    onClick={() => setPrivacyFilter(opt.id)}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    <span>{opt.label}</span>
+                  </button>
+                )
+              })}
             </div>
 
             {errorMsg && (
-              <div style={{ padding: '8px 12px', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '10px', color: 'var(--sp-danger, #dc2626)', fontSize: '0.85rem' }}>
-                {errorMsg}
+              <div className="story-archive-error" role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{errorMsg}</span>
               </div>
             )}
 
             {isLoading ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '42px', gap: '8px', color: 'var(--muted)' }}>
-                <Loader2 size={20} className="animate-spin" />
+              <div className="story-archive-state">
+                <Loader2 size={20} className="animate-spin" aria-hidden="true" />
                 <span>{t('loadingArchive', { defaultValue: 'Đang tải tin lưu trữ...' })}</span>
               </div>
             ) : stories.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '36px 16px', background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: '14px', color: 'var(--muted)', fontSize: '0.88rem' }}>
-                {t('noArchivedStories', { defaultValue: 'Bạn chưa có tin nào trong kho lưu trữ.' })}
+              <div key={privacyFilter} className="story-archive-empty">
+                <span className="story-archive-empty__icon" aria-hidden="true">
+                  <Archive size={22} />
+                </span>
+                <p>{t('noArchivedStories', { defaultValue: 'Bạn chưa có tin nào trong kho lưu trữ.' })}</p>
               </div>
             ) : (
               <>
-                <div className="story-archive-picker-grid">
+                <div key={privacyFilter} className="story-archive-picker-grid story-archive-content-in">
                   {stories.map(story => (
                     <div
                       key={story.id}
@@ -308,11 +371,15 @@ export function StoryArchiveModal({
                   <div style={{ textAlign: 'center', marginTop: '8px' }}>
                     <button
                       type="button"
-                      className="cp-btn cp-btn--secondary"
+                      className="cp-btn cp-btn--secondary story-hl-btn"
                       disabled={isLoadingMore}
                       onClick={() => loadArchive(stories.length, true)}
                     >
-                      {isLoadingMore && <Loader2 size={14} className="animate-spin" />}
+                      {isLoadingMore ? (
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown size={14} aria-hidden="true" />
+                      )}
                       <span>{t('loadMore', { defaultValue: 'Tải thêm' })}</span>
                     </button>
                   </div>

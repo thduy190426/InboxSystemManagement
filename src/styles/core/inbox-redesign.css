@@ -238,7 +238,8 @@ html.dark .inbox-panel .story-feed {
 }
 
 .inbox-panel .story-circle {
-  width: 60px;
+  width: 72px;
+  min-width: 72px;
   gap: 8px;
 }
 
@@ -251,9 +252,17 @@ html.dark .inbox-panel .story-feed {
   height: 50px;
 }
 
+.inbox-panel .create-story-add-more-btn {
+  right: 9px;
+}
+
 .inbox-panel .story-name {
+  display: block;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.25;
+  padding: 0 2px;
+  box-sizing: border-box;
 }
 
 /* Friend Status Strip */
