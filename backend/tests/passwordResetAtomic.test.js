@@ -177,6 +177,7 @@ function makeHarness(options = {}) {
     '../../config/db': { pool },
     '../mail.service': { sendEmailVerificationCode: async () => {}, sendPasswordResetCode: async () => {} },
     '../../utils/userDto': {},
+    '../../utils/validation': validation,
     '../../utils/userProfileColumns': { async ensureUserProfileColumns() {} },
     '../presence.service': presenceModule.exports,
     '../../utils/logger': { warn() {}, error() {} },

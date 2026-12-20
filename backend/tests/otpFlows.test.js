@@ -322,6 +322,7 @@ function loadControllersHarness(options = {}) {
     '../../config/db': { pool },
     '../mail.service': mailMock,
     '../../utils/userDto': userDto,
+    '../../utils/validation': validation,
     '../../utils/userProfileColumns': { ensureUserProfileColumns: async () => {} },
     '../presence.service': presenceMock,
     '../../utils/logger': { warn() {}, error() {}, info() {} },

@@ -70,6 +70,7 @@ function controllerFixture() {
     '../../services/subscriptions/subscriptionPlans': require('../src/services/subscriptions/subscriptionPlans'),
     '../../services/mutualFriends.service': {},
     '../../utils/userProfileColumns': { ensureUserProfileColumns: async () => {} },
+    '../../utils/userDto': require('../src/utils/userDto'),
     '../../utils/adminAccessPolicy': { assertTargetUserAccess: async () => ({ allowed: state.targetAllowed }) },
     '../../realtime/socket': {}, '../../services/push.service': {},
     '../../utils/logger': { warn() {} },

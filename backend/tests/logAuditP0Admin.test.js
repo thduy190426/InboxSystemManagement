@@ -92,12 +92,14 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
   })
   const formattersModule = { exports: {} }
   const subscriptionPlans = require('../src/services/subscriptions/subscriptionPlans')
+  const userDto = require('../src/utils/userDto')
   vm.runInNewContext(formattersSource, {
     module: formattersModule,
     exports: formattersModule.exports,
     require(name) {
-      assert.equal(name, '../subscriptions/subscriptionPlans')
-      return subscriptionPlans
+      if (name === '../subscriptions/subscriptionPlans') return subscriptionPlans
+      if (name === '../../utils/userDto') return userDto
+      assert.fail(`Unexpected formatters import: ${name}`)
     },
   })
 
