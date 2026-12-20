@@ -47,6 +47,7 @@ export type SearchSuggestionUser = {
   handle: string | null
   avatarUrl: string | null
   role?: string
+  isVerifiedBadge?: boolean
   planTier?: 'free' | 'plus' | 'pro'
   effectivePlanTier?: 'free' | 'plus' | 'pro'
 }

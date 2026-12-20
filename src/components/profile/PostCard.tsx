@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from 'react'
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
   Bookmark,
@@ -6,21 +7,22 @@ import {
   Edit3,
   Film,
   Globe,
-  Heart,
   Lock,
   MessageCircle,
-  Send,
   Share2,
   Trash2,
   Users,
-  X,
 } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import { isTimelineVideo } from '../../services/api/timelineMediaClient'
 import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
-import { PROFILE_LIMITS } from '../../utils/profileValidation'
+import { parsePostContentHashtags } from '../../utils/postHashtags'
+import { buildSearchPath } from '../../utils/searchUtils'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 import type { ConfirmDialogState } from '../ui/ConfirmDialog'
+import { PostCommentsSection } from './PostCommentsSection'
+import { PostReactionButton } from './PostReactionButton'
 import { TimelineProtectedMedia } from './TimelineProtectedMedia'
 
 type PostCardProps = {
@@ -89,18 +91,8 @@ export function PostCard({
   isHighlighted,
   isCommentsOpen,
   copiedPostId,
-  editingCommentId,
-  editCommentContent,
-  isUpdatingComment,
-  submittingCommentPostId,
-  commentInput,
-  commentError,
   setLightboxState,
   setConfirmDialog,
-  setEditingCommentId,
-  setEditCommentContent,
-  setCommentInputs,
-  setCommentErrors,
   formatRelativeTime,
   startEditingPost,
   onDeletePost,
@@ -109,13 +101,23 @@ export function PostCard({
   handleShareClick,
   handleToggleSaveClick,
   onToggleSavePost,
-  onUpdateComment,
-  onDeleteComment,
-  handleSendComment,
-  handleSaveCommentEdit,
   t,
 }: PostCardProps) {
-  const isLiked = post.reactions.some((r) => String(r.userId) === String(currentUser?.id))
+  const { i18n } = useTranslation('profile')
+  const locale = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN'
+  const baseCommentsCount =
+    typeof post.commentsCount === 'number' ? post.commentsCount : post.comments.length
+  const [liveCommentsCount, setLiveCommentsCount] = useState(baseCommentsCount)
+  const [hasMountedComments, setHasMountedComments] = useState(isCommentsOpen)
+
+  useEffect(() => {
+    setLiveCommentsCount(baseCommentsCount)
+  }, [baseCommentsCount, post.id])
+
+  useEffect(() => {
+    if (isCommentsOpen) setHasMountedComments(true)
+  }, [isCommentsOpen])
+
   const isAuthor =
     (isOwnProfile && feedFilter === 'all') || String(post.userId) === String(currentUser?.id)
   const isEdited =
@@ -135,7 +137,10 @@ export function PostCard({
             src={post.authorAvatar}
           />
           <div className="post-author-details">
-            <div className="post-author-name">{post.authorName}</div>
+            <div className="post-author-name">
+              <span>{post.authorName}</span>
+              <VerifiedBadge verified={post.authorVerifiedBadge} role={post.authorRole} size="sm" />
+            </div>
             <div className="post-meta-row">
               <span>{formatRelativeTime(post.createdAt)}</span>
               <span>•</span>
@@ -189,7 +194,45 @@ export function PostCard({
         )}
       </header>
 
-      {post.content && <div className="post-content-text">{post.content}</div>}
+      {post.content && (
+        <div className="post-content-text">
+          {parsePostContentHashtags(post.content).map((token, idx) => {
+            if (token.type === 'hashtag') {
+              const targetUrl = buildSearchPath(token.value, 'posts')
+              return (
+                <a
+                  key={`${post.id}-ht-${idx}`}
+                  href={targetUrl}
+                  className="post-hashtag-link"
+                  title={t('searchByHashtag', {
+                    tag: token.value,
+                    defaultValue: `Tìm bài viết với ${token.value}`,
+                  })}
+                  onClick={(event) => {
+                    if (
+                      event.defaultPrevented ||
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    ) {
+                      return
+                    }
+                    event.preventDefault()
+                    event.stopPropagation()
+                    window.history.pushState(null, '', targetUrl)
+                    window.dispatchEvent(new PopStateEvent('popstate'))
+                  }}
+                >
+                  {token.value}
+                </a>
+              )
+            }
+            return token.value
+          })}
+        </div>
+      )}
 
       {post.mediaUrls.length > 0 && (
         <div className="post-media-grid">
@@ -222,17 +265,13 @@ export function PostCard({
       )}
 
       <div className="post-actions-bar">
-        <button
-          className={`post-action-btn${isLiked ? ' post-action-btn--liked' : ''}`}
-          onClick={() => void onToggleReaction(post.id, 'like')}
-          type="button"
-        >
-          <Heart fill={isLiked ? '#ef4444' : 'none'} size={17} />
-          <span>
-            {t('likeBtn', { defaultValue: 'Thích' })}{' '}
-            {post.reactions.length > 0 && `(${post.reactions.length})`}
-          </span>
-        </button>
+        <PostReactionButton
+          postId={post.id}
+          reactions={post.reactions}
+          currentUserId={currentUser?.id}
+          onToggleReaction={onToggleReaction}
+          t={t}
+        />
 
         <button
           className="post-action-btn"
@@ -242,7 +281,7 @@ export function PostCard({
           <MessageCircle size={17} />
           <span>
             {t('commentBtn', { defaultValue: 'Bình luận' })}{' '}
-            {post.comments.length > 0 && `(${post.comments.length})`}
+            {liveCommentsCount > 0 && `(${liveCommentsCount})`}
           </span>
         </button>
 
@@ -276,158 +315,25 @@ export function PostCard({
         )}
       </div>
 
-      {isCommentsOpen && (
-        <div className="post-comments-container">
-          {post.comments.map((comment) => {
-            const isCommentAuthor =
-              currentUser && String(comment.userId) === String(currentUser.id)
-            const canDeleteComment = isCommentAuthor || isAuthor
-            const isEditingThisComment = editingCommentId === comment.id
-
-            return (
-              <div className="comment-item-row" key={comment.id}>
-                <AvatarFallback
-                  className="comment-avatar"
-                  name={comment.userName}
-                  src={comment.userAvatar}
-                />
-                <div className="comment-bubble">
-                  <div className="comment-bubble-header">
-                    <div className="comment-author-name">{comment.userName}</div>
-                    {!isEditingThisComment && (isCommentAuthor || canDeleteComment) && (
-                      <div className="comment-actions">
-                        {isCommentAuthor && onUpdateComment && (
-                          <button
-                            aria-label={t('editComment', { defaultValue: 'Sửa bình luận' })}
-                            className="comment-action-icon"
-                            onClick={() => {
-                              setEditingCommentId(comment.id)
-                              setEditCommentContent(comment.content)
-                            }}
-                            title={t('editComment', { defaultValue: 'Sửa bình luận' })}
-                            type="button"
-                          >
-                            <Edit3 size={12} />
-                          </button>
-                        )}
-                        {canDeleteComment && onDeleteComment && (
-                          <button
-                            aria-label={t('deleteComment', { defaultValue: 'Xóa bình luận' })}
-                            className="comment-action-icon"
-                            onClick={() => {
-                              setConfirmDialog({
-                                title: t('deleteComment', { defaultValue: 'Xóa bình luận' }),
-                                description: t('deleteCommentConfirm', {
-                                  defaultValue: 'Bạn có chắc chắn muốn xóa bình luận này không?',
-                                }),
-                                confirmLabel: t('deleteComment', { defaultValue: 'Xóa' }),
-                                cancelLabel: t('cancel', { defaultValue: 'Hủy' }),
-                                tone: 'danger',
-                                onConfirm: () => onDeleteComment(post.id, comment.id),
-                              })
-                            }}
-                            title={t('deleteComment', { defaultValue: 'Xóa bình luận' })}
-                            type="button"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {isEditingThisComment ? (
-                    <div className="comment-edit-row">
-                      <input
-                        className="comment-input-field"
-                        disabled={isUpdatingComment}
-                        maxLength={PROFILE_LIMITS.COMMENT_CONTENT_MAX}
-                        onChange={(e) => setEditCommentContent(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault()
-                            void handleSaveCommentEdit(post.id, comment.id)
-                          } else if (e.key === 'Escape') {
-                            setEditingCommentId(null)
-                          }
-                        }}
-                        type="text"
-                        value={editCommentContent}
-                      />
-                      <button
-                        aria-label={t('savePost', { defaultValue: 'Lưu' })}
-                        className="comment-send-btn"
-                        disabled={isUpdatingComment || !editCommentContent.trim()}
-                        onClick={() => void handleSaveCommentEdit(post.id, comment.id)}
-                        type="button"
-                      >
-                        <Check size={14} />
-                      </button>
-                      <button
-                        aria-label={t('cancel', { defaultValue: 'Hủy' })}
-                        className="comment-action-icon"
-                        disabled={isUpdatingComment}
-                        onClick={() => setEditingCommentId(null)}
-                        type="button"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="comment-content-text">{comment.content}</div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-
-          {commentError && (
-            <div className="pp-field-error" role="alert" style={{ color: '#ef4444', fontSize: '0.8rem' }}>
-              {commentError}
-            </div>
-          )}
-
-          {currentUser && (
-            <div className="comment-input-row">
-              <input
-                aria-label={t('writeComment', { defaultValue: 'Viết bình luận công khai...' })}
-                className="comment-input-field"
-                disabled={submittingCommentPostId === post.id}
-                maxLength={PROFILE_LIMITS.COMMENT_CONTENT_MAX}
-                onChange={(e) => {
-                  setCommentInputs((prev) => ({
-                    ...prev,
-                    [post.id]: e.target.value,
-                  }))
-                  if (commentError) {
-                    setCommentErrors((prev) => ({ ...prev, [post.id]: null }))
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    void handleSendComment(post.id)
-                  }
-                }}
-                placeholder={t('writeComment', {
-                  defaultValue: 'Viết bình luận công khai...',
-                })}
-                type="text"
-                value={commentInput}
-              />
-              <button
-                aria-label={t('commentBtn', { defaultValue: 'Gửi bình luận' })}
-                className="comment-send-btn"
-                disabled={submittingCommentPostId === post.id || !commentInput.trim()}
-                onClick={() => void handleSendComment(post.id)}
-                type="button"
-              >
-                <Send size={14} />
-              </button>
-            </div>
-          )}
+      <div
+        aria-hidden={!isCommentsOpen}
+        className={`ppc-collapse ${isCommentsOpen ? 'is-open' : ''}`}
+      >
+        <div className="ppc-collapse-inner">
+          {hasMountedComments ? (
+            <PostCommentsSection
+              currentUser={currentUser}
+              initialTotalCount={liveCommentsCount}
+              locale={locale}
+              onTotalCountChange={(total) => setLiveCommentsCount(total)}
+              postAuthorId={String(post.userId)}
+              postId={post.id}
+              setConfirmDialog={setConfirmDialog}
+              t={t}
+            />
+          ) : null}
         </div>
-      )}
+      </div>
     </article>
   )
 }

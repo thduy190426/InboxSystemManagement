@@ -364,10 +364,11 @@ export function AboutTab({
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
             <button
-              className="profile-btn profile-btn--ghost"
+              className="profile-btn profile-btn--ghost pp-cancel-btn"
               onClick={handleCancelEdit}
               type="button"
             >
+              <X size={15} />
               <span>{t('cancel', { defaultValue: 'Hủy' })}</span>
             </button>
             <button

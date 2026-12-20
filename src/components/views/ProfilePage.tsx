@@ -73,6 +73,7 @@ export function ProfilePage({
     postsHasMore,
     isPostsLoading,
     isLoadingMorePosts,
+    postsLoadMoreError,
     friends,
     isFriendsLoading,
     followers,
@@ -362,6 +363,8 @@ export function ProfilePage({
               }
               isLoading={isPostsLoading}
               isLoadingMore={isLoadingMorePosts}
+              loadMoreError={postsLoadMoreError}
+              scrollContainerRef={profileViewportRef}
               isOwnProfile={isOwnProfile}
               onAddComment={handleAddComment}
               onCreatePost={handleCreatePost}

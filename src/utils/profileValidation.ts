@@ -63,9 +63,12 @@ export function validateImageFile(
 
   if (file.size > maxSizeBytes) {
     const sizeMb = Math.round(maxSizeBytes / (1024 * 1024))
+    const formattedLabel = label ? label.charAt(0).toUpperCase() + label.slice(1) : label
     return {
       isValid: false,
       error: t('errors.imageTooLarge', {
+        label: formattedLabel,
+        maxMb: sizeMb,
         defaultValue: `Dung lượng ${label} không được vượt quá ${sizeMb}MB!`,
       }),
     }

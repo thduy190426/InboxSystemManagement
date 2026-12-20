@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 import type { AuthUser } from '../../services/api/authApi'
 import {
   fetchSearchResults,
@@ -24,9 +25,16 @@ import {
   type SearchSuggestionUser,
 } from '../../services/api/searchApi'
 import { timelineApi } from '../../services/api/timelineApi'
+import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import type { PendingMediaItem } from '../../hooks/views/useTimelineTabController'
 import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
 import { buildPostShareUrl } from '../../utils/postShare'
+import {
+  buildPostSubmissionContent,
+  findPostFeelingById,
+  parsePostFeelingFromContent,
+  type PostFeelingId,
+} from '../../utils/postComposer'
 import { buildProfileSlug } from '../../utils/profileSlug'
 import {
   PROFILE_LIMITS,
@@ -113,6 +121,7 @@ export function SearchPage({
   // Edit post modal state
   const [editingPost, setEditingPost] = useState<TimelinePost | null>(null)
   const [editContent, setEditContent] = useState('')
+  const [editFeelingId, setEditFeelingId] = useState<PostFeelingId | null>(null)
   const [editPrivacy, setEditPrivacy] = useState<PostPrivacy>('public')
   const [editMediaUrls, setEditMediaUrls] = useState<string[]>([])
   const [editNewMedia, setEditNewMedia] = useState<PendingMediaItem[]>([])
@@ -125,6 +134,7 @@ export function SearchPage({
   const activeAbortRef = useRef<AbortController | null>(null)
   const loadMoreAbortRef = useRef<AbortController | null>(null)
   const requestSeqRef = useRef(0)
+  const scrollContainerRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     return () => {
@@ -158,6 +168,7 @@ export function SearchPage({
     editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
     setEditingPost(null)
     setEditContent('')
+    setEditFeelingId(null)
     setEditMediaUrls([])
     setEditNewMedia([])
     setEditError(null)
@@ -507,10 +518,31 @@ export function SearchPage({
     }
   }
 
+  const buildFeelingSubmissionTag = (feelingId: PostFeelingId | null) => {
+    const option = findPostFeelingById(feelingId)
+    if (!option) return null
+    return option.category === 'feeling'
+      ? tProfile('composerFeelingSubmission', {
+          emoji: option.emoji,
+          label: tProfile(option.i18nKey, { defaultValue: option.defaultVi }),
+          defaultValue: `Đang cảm thấy ${option.emoji} ${option.defaultVi}`,
+        })
+      : tProfile('composerActivitySubmission', {
+          emoji: option.emoji,
+          label: tProfile(option.i18nKey, { defaultValue: option.defaultVi }),
+          defaultValue: `${option.emoji} ${option.defaultVi}`,
+        })
+  }
+
+  const editFeelingOption = findPostFeelingById(editFeelingId)
+  const editFeelingSubmissionTag = buildFeelingSubmissionTag(editFeelingId)
+
   const startEditingPost = (post: TimelinePost) => {
     editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    const parsed = parsePostFeelingFromContent(post.content)
     setEditingPost(post)
-    setEditContent(post.content)
+    setEditContent(parsed.body)
+    setEditFeelingId(parsed.feelingId)
     setEditPrivacy(post.privacy)
     setEditMediaUrls([...post.mediaUrls])
     setEditNewMedia([])
@@ -521,16 +553,27 @@ export function SearchPage({
     editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
     setEditingPost(null)
     setEditContent('')
+    setEditFeelingId(null)
     setEditMediaUrls([])
     setEditNewMedia([])
     setEditError(null)
   }
 
-  const handleEditMediaSelect = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files
-    if (!files || files.length === 0) return
+  const handleResetEdit = () => {
+    if (!editingPost) return
+    editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    const parsed = parsePostFeelingFromContent(editingPost.content)
+    setEditContent(parsed.body)
+    setEditFeelingId(parsed.feelingId)
+    setEditPrivacy(editingPost.privacy)
+    setEditMediaUrls([...editingPost.mediaUrls])
+    setEditNewMedia([])
     setEditError(null)
-    const incoming = Array.from(files)
+  }
+
+  const handleAddEditMediaFiles = (incoming: File[]): boolean => {
+    if (incoming.length === 0) return false
+    setEditError(null)
     const existingCount = editMediaUrls.length + editNewMedia.length
     if (existingCount + incoming.length > PROFILE_LIMITS.POST_MAX_MEDIA) {
       setEditError(
@@ -538,8 +581,7 @@ export function SearchPage({
           defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} tệp media!`,
         }),
       )
-      event.target.value = ''
-      return
+      return false
     }
     const items: PendingMediaItem[] = []
     for (const file of incoming) {
@@ -547,14 +589,12 @@ export function SearchPage({
         if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
           items.forEach((it) => URL.revokeObjectURL(it.previewUrl))
           setEditError(tProfile('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ!' }))
-          event.target.value = ''
-          return
+          return false
         }
         if (file.size > MAX_VIDEO_SIZE_BYTES) {
           items.forEach((it) => URL.revokeObjectURL(it.previewUrl))
           setEditError(tProfile('errors.imageTooLarge', { label: 'video', maxMb: 25, defaultValue: 'Dung lượng video vượt quá 25MB!' }))
-          event.target.value = ''
-          return
+          return false
         }
         items.push({ file, previewUrl: URL.createObjectURL(file), isVideo: true })
       } else {
@@ -566,20 +606,37 @@ export function SearchPage({
         if (!validation.isValid) {
           items.forEach((it) => URL.revokeObjectURL(it.previewUrl))
           setEditError(validation.error || tProfile('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ!' }))
-          event.target.value = ''
-          return
+          return false
         }
         items.push({ file, previewUrl: URL.createObjectURL(file), isVideo: false })
       }
     }
     setEditNewMedia((prev) => [...prev, ...items])
+    return true
+  }
+
+  const handleEditMediaSelect = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files
+    if (!files || files.length === 0) return
+    handleAddEditMediaFiles(Array.from(files))
     event.target.value = ''
+  }
+
+  const handleRestoreEditMedia = (url: string) => {
+    if (!editingPost) return
+    setEditError(null)
+    setEditMediaUrls((prev) => {
+      if (prev.includes(url)) return prev
+      const nextSet = new Set([...prev, url])
+      return editingPost.mediaUrls.filter((item) => nextSet.has(item))
+    })
   }
 
   const handleSaveEdit = async (postId: string) => {
     if (!currentUser) return
     const totalMedia = editMediaUrls.length + editNewMedia.length
-    const validation = validatePostContent(editContent, totalMedia, tProfile)
+    const finalContent = buildPostSubmissionContent(editContent, editFeelingSubmissionTag)
+    const validation = validatePostContent(finalContent, totalMedia, tProfile)
     if (!validation.isValid) {
       setEditError(validation.error || null)
       return
@@ -588,7 +645,7 @@ export function SearchPage({
     setEditError(null)
     try {
       const updated = await timelineApi.updatePost(postId, currentUser.id, {
-        content: editContent.trim(),
+        content: finalContent,
         privacy: editPrivacy,
         mediaUrls: editMediaUrls,
         newFiles: editNewMedia.map((m) => m.file),
@@ -650,7 +707,10 @@ export function SearchPage({
           src={person.avatarUrl}
         />
         <span className="search-person-card__meta">
-          <strong>{displayName}</strong>
+          <strong>
+            <span>{displayName}</span>
+            <VerifiedBadge verified={person.isVerifiedBadge} role={person.role} size="sm" />
+          </strong>
           {person.handle ? <small>@{person.handle}</small> : null}
         </span>
         <ChevronRight size={17} className="search-person-card__chevron" aria-hidden="true" />
@@ -725,8 +785,32 @@ export function SearchPage({
     )
   }
 
+  const peopleSentinelRef = useInfiniteScroll<HTMLDivElement>({
+    rootRef: scrollContainerRef,
+    enabled: tab === 'people' && !peopleError && !isLoading,
+    hasMore: peopleHasMore,
+    isLoading: isLoadingMorePeople,
+    hasError: Boolean(loadMorePeopleError),
+    itemCount: people.length,
+    onLoadMore: handleLoadMorePeople,
+  })
+
+  const postsSentinelRef = useInfiniteScroll<HTMLDivElement>({
+    rootRef: scrollContainerRef,
+    enabled: tab === 'posts' && !postsError && !isLoading,
+    hasMore: postsHasMore,
+    isLoading: isLoadingMorePosts,
+    hasError: Boolean(loadMorePostsError),
+    itemCount: posts.length,
+    onLoadMore: handleLoadMorePosts,
+  })
+
   return (
-    <section className="search-page ui-view-enter" aria-label={tCommon('search.pageTitle', { defaultValue: 'Tìm kiếm' })}>
+    <section
+      ref={scrollContainerRef}
+      className="search-page ui-view-enter"
+      aria-label={tCommon('search.pageTitle', { defaultValue: 'Tìm kiếm' })}
+    >
       <header className="search-page__header">
         <div className="search-page__header-inner">
           <div className="search-page__title-block">
@@ -914,7 +998,7 @@ export function SearchPage({
                   ) : null}
 
                   {tab === 'people' && !peopleError && peopleHasMore ? (
-                    <div className="search-load-more-wrap">
+                    <div ref={peopleSentinelRef} className="search-load-more-wrap">
                       <button
                         type="button"
                         className="search-load-more-btn"
@@ -931,6 +1015,10 @@ export function SearchPage({
                         )}
                       </button>
                     </div>
+                  ) : tab === 'people' && !peopleError && people.length > 0 && !isLoading ? (
+                    <p className="infinite-scroll-end">
+                      {tCommon('search.allResultsLoaded', { defaultValue: 'Đã hiển thị tất cả kết quả.' })}
+                    </p>
                   ) : null}
                 </section>
               ) : null}
@@ -987,7 +1075,7 @@ export function SearchPage({
                   ) : null}
 
                   {tab === 'posts' && !postsError && postsHasMore ? (
-                    <div className="search-load-more-wrap">
+                    <div ref={postsSentinelRef} className="search-load-more-wrap">
                       <button
                         type="button"
                         className="search-load-more-btn"
@@ -1004,6 +1092,10 @@ export function SearchPage({
                         )}
                       </button>
                     </div>
+                  ) : tab === 'posts' && !postsError && posts.length > 0 && !isLoading ? (
+                    <p className="infinite-scroll-end">
+                      {tCommon('search.allResultsLoaded', { defaultValue: 'Đã hiển thị tất cả kết quả.' })}
+                    </p>
                   ) : null}
                 </section>
               ) : null}
@@ -1034,11 +1126,15 @@ export function SearchPage({
           cancelEditingPost={cancelEditingPost}
           editContent={editContent}
           editError={editError}
+          editFeelingId={editFeelingId}
+          editFeelingOption={editFeelingOption}
+          editFeelingSubmissionTag={editFeelingSubmissionTag}
           editImageInputRef={editImageInputRef}
           editMediaUrls={editMediaUrls}
           editNewMedia={editNewMedia}
           editPrivacy={editPrivacy}
           editingPost={editingPost}
+          handleAddEditMediaFiles={handleAddEditMediaFiles}
           handleEditMediaSelect={handleEditMediaSelect}
           handleRemoveEditMedia={(idx) =>
             setEditMediaUrls((prev) => prev.filter((_, i) => i !== idx))
@@ -1050,10 +1146,13 @@ export function SearchPage({
               return prev.filter((_, i) => i !== idx)
             })
           }}
+          handleResetEdit={handleResetEdit}
+          handleRestoreEditMedia={handleRestoreEditMedia}
           handleSaveEdit={handleSaveEdit}
           isUpdatingPost={isUpdatingPost}
           setEditContent={setEditContent}
           setEditError={setEditError}
+          setEditFeelingId={setEditFeelingId}
           setEditPrivacy={setEditPrivacy}
           t={tProfile}
         />

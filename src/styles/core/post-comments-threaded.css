@@ -1,0 +1,209 @@
+/* Threaded comments inside Profile PostCard (Facebook-style curved connectors) */
+
+/* Smooth grid-based Hide / View collapse for post comments */
+.ppc-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: -16px;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ppc-collapse.is-open {
+  grid-template-rows: 1fr;
+  margin-top: 0;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.ppc-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.ppc-section {
+  --mc-accent: var(--chat-theme-color, #14b8a6);
+  --mc-connector: rgba(148, 163, 184, 0.48);
+  --mc-bubble-bg: #262b35;
+  --mc-surface: transparent;
+  --mc-surface-soft: rgba(148, 163, 184, 0.08);
+  --mc-border: rgba(148, 163, 184, 0.18);
+  --mc-text: #f1f5f9;
+  --mc-muted: #94a3b8;
+  --mc-like: #3b82f6;
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--mc-border);
+  color: var(--mc-text);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+html:not(.dark) .ppc-section {
+  --mc-connector: rgba(100, 116, 139, 0.36);
+  --mc-bubble-bg: #f0f2f5;
+  --mc-surface-soft: rgba(15, 23, 42, 0.04);
+  --mc-border: rgba(15, 23, 42, 0.1);
+  --mc-text: #0f172a;
+  --mc-muted: #64748b;
+  --mc-like: #2563eb;
+}
+
+.ppc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.ppc-header-title {
+  font-weight: 700;
+  color: var(--mc-text);
+}
+
+.ppc-header-count {
+  font-size: 12.5px;
+  color: var(--mc-muted);
+}
+
+.ppc-thread-list {
+  gap: 12px;
+}
+
+.ppc-state-compact {
+  padding: 18px 12px;
+}
+
+.ppc-empty {
+  padding: 12px 4px;
+  font-size: 13px;
+  color: var(--mc-muted);
+  text-align: center;
+}
+
+.ppc-composer-wrap {
+  padding-top: 6px;
+}
+
+.ppc-action-edit {
+  opacity: 0.72;
+}
+
+.ppc-action-edit:hover {
+  color: var(--mc-accent);
+  text-decoration: none;
+}
+
+.ppc-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ppc-edit-input {
+  flex: 1;
+  min-width: 160px;
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.25);
+  color: var(--mc-text);
+  font-family: inherit;
+  font-size: 13px;
+  padding: 5px 9px;
+  outline: none;
+}
+
+html:not(.dark) .ppc-edit-input {
+  background: #ffffff;
+}
+
+.ppc-edit-input:focus,
+.ppc-edit-input:focus-visible {
+  border-color: var(--mc-accent) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.ppc-edit-btn {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mc-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ppc-edit-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mc-text) 10%, transparent);
+  color: var(--mc-text);
+}
+
+.ppc-edit-btn.is-save {
+  color: var(--mc-accent);
+}
+
+.ppc-section .mc-action-delete {
+  margin-left: 0;
+}
+
+@media (max-width: 640px) {
+  .ppc-section {
+    padding: 10px 10px 12px;
+  }
+
+  .ppc-section .mc-children-level-1 {
+    padding-left: 34px;
+  }
+
+  .ppc-section .mc-children-level-2 {
+    padding-left: 30px;
+  }
+
+  .ppc-section .mc-children-level-1 > .mc-branch-item::before,
+  .ppc-section .mc-children-level-1 > .mc-branch-item::after {
+    left: -19px;
+  }
+
+  .ppc-section .mc-children-level-1 > .mc-branch-item::before {
+    width: 19px;
+  }
+
+  .ppc-section .mc-children-level-1 > .mc-branch-toggle-item::before {
+    width: 15px;
+  }
+
+  .ppc-section .mc-children-level-2 > .mc-branch-item::before,
+  .ppc-section .mc-children-level-2 > .mc-branch-item::after {
+    left: -17px;
+  }
+
+  .ppc-section .mc-children-level-2 > .mc-branch-item::before {
+    width: 17px;
+  }
+
+  .ppc-section .mc-children-level-2 > .mc-branch-toggle-item::before {
+    width: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppc-collapse {
+    transition: none;
+    transform: none;
+  }
+}

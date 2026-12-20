@@ -7,7 +7,9 @@ import {
   getComposerMaxBodyLength,
   getEffectivePostLength,
   getShortAuthorLabel,
+  haveSameMediaUrls,
   insertTextAtCursor,
+  parsePostFeelingFromContent,
 } from '../src/utils/postComposer.ts'
 import { PROFILE_LIMITS } from '../src/utils/profileValidation.ts'
 
@@ -56,5 +58,27 @@ describe('postComposer utilities', () => {
     )
     assert.equal(findPostFeelingById('happy')?.emoji, '😊')
     assert.equal(findPostFeelingById(null), null)
+  })
+
+  it('parses feeling/activity tags back out of saved post content and compares media arrays', () => {
+    const parsedVi = parsePostFeelingFromContent('Đang cảm thấy 😊 hạnh phúc\n\nCuối tuần vui vẻ!')
+    assert.equal(parsedVi.feelingId, 'happy')
+    assert.equal(parsedVi.body, 'Cuối tuần vui vẻ!')
+
+    const parsedEn = parsePostFeelingFromContent('☕ having coffee\n\nMorning coding')
+    assert.equal(parsedEn.feelingId, 'coffee')
+    assert.equal(parsedEn.body, 'Morning coding')
+
+    const parsedTagOnly = parsePostFeelingFromContent('Feeling 🤩 excited')
+    assert.equal(parsedTagOnly.feelingId, 'excited')
+    assert.equal(parsedTagOnly.body, '')
+
+    const parsedPlain = parsePostFeelingFromContent('Bài viết bình thường không có cảm xúc')
+    assert.equal(parsedPlain.feelingId, null)
+    assert.equal(parsedPlain.body, 'Bài viết bình thường không có cảm xúc')
+
+    assert.equal(haveSameMediaUrls(['/a.png', '/b.png'], ['/a.png', '/b.png']), true)
+    assert.equal(haveSameMediaUrls(['/a.png', '/b.png'], ['/b.png', '/a.png']), false)
+    assert.equal(haveSameMediaUrls(['/a.png'], ['/a.png', '/b.png']), false)
   })
 })

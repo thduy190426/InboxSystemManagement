@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react'
-import { Bookmark } from 'lucide-react'
+import { lazy, Suspense, type RefObject } from 'react'
+import { Bookmark, LayoutGrid, Loader2, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
 import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
+import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PostCard } from './PostCard'
 import { PostComposerModal } from './PostComposerModal'
@@ -19,6 +20,8 @@ type TimelineTabProps = {
   isLoading?: boolean
   hasMore?: boolean
   isLoadingMore?: boolean
+  loadMoreError?: string | null
+  scrollContainerRef?: RefObject<HTMLElement | null>
   highlightedPostId?: string | null
   onLoadMore?: () => Promise<void> | void
   onCreatePost: (payload: {
@@ -52,6 +55,8 @@ export function TimelineTab({
   isLoading = false,
   hasMore = false,
   isLoadingMore = false,
+  loadMoreError = null,
+  scrollContainerRef,
   highlightedPostId = null,
   onLoadMore,
   onCreatePost,
@@ -102,6 +107,10 @@ export function TimelineTab({
     editingPost,
     editContent,
     setEditContent,
+    editFeelingId,
+    setEditFeelingId,
+    editFeelingOption,
+    editFeelingSubmissionTag,
     editPrivacy,
     setEditPrivacy,
     editMediaUrls,
@@ -116,6 +125,7 @@ export function TimelineTab({
     savedHasMore,
     isLoadingSaved,
     isLoadingMoreSaved,
+    savedLoadMoreError,
     copiedPostId,
     confirmDialog,
     setConfirmDialog,
@@ -123,6 +133,9 @@ export function TimelineTab({
     handleLoadMoreSaved,
     startEditingPost,
     cancelEditingPost,
+    handleResetEdit,
+    handleAddEditMediaFiles,
+    handleRestoreEditMedia,
     handleEditMediaSelect,
     handleSaveEdit,
     handleRemoveEditMedia,
@@ -152,6 +165,27 @@ export function TimelineTab({
   })
 
   const visiblePosts = feedFilter === 'saved' ? savedPosts : posts
+  const activeHasMore = feedFilter === 'saved' ? savedHasMore : Boolean(hasMore && onLoadMore)
+  const activeIsLoadingInitial = feedFilter === 'saved' ? isLoadingSaved : isLoading
+  const activeIsLoadingMore = feedFilter === 'saved' ? isLoadingMoreSaved : isLoadingMore
+  const activeLoadMoreError = feedFilter === 'saved' ? savedLoadMoreError : loadMoreError
+  const triggerLoadMore = () => {
+    if (feedFilter === 'saved') {
+      void handleLoadMoreSaved()
+    } else if (onLoadMore) {
+      void onLoadMore()
+    }
+  }
+
+  const sentinelRef = useInfiniteScroll<HTMLDivElement>({
+    rootRef: scrollContainerRef,
+    enabled: !activeIsLoadingInitial,
+    hasMore: activeHasMore,
+    isLoading: activeIsLoadingMore,
+    hasError: Boolean(activeLoadMoreError),
+    itemCount: visiblePosts.length,
+    onLoadMore: triggerLoadMore,
+  })
 
   return (
     <div className="profile-tab-content">
@@ -179,7 +213,8 @@ export function TimelineTab({
             role="tab"
             type="button"
           >
-            {t('allPostsTab', { defaultValue: 'Tất cả bài viết' })}
+            <LayoutGrid size={14} />
+            <span>{t('allPostsTab', { defaultValue: 'Tất cả bài viết' })}</span>
           </button>
           <button
             aria-selected={feedFilter === 'saved'}
@@ -247,22 +282,43 @@ export function TimelineTab({
           ))
         )}
 
-        {((feedFilter === 'saved' && savedHasMore) || (feedFilter === 'all' && hasMore && onLoadMore)) && (
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+        {activeLoadMoreError ? (
+          <div className="infinite-scroll-error" role="alert">
+            <span>{activeLoadMoreError}</span>
             <button
               className="profile-btn profile-btn--secondary"
-              disabled={feedFilter === 'saved' ? isLoadingMoreSaved : isLoadingMore}
-              onClick={() =>
-                feedFilter === 'saved' ? void handleLoadMoreSaved() : onLoadMore?.()
-              }
+              disabled={activeIsLoadingMore}
+              onClick={triggerLoadMore}
               type="button"
             >
-              {(feedFilter === 'saved' ? isLoadingMoreSaved : isLoadingMore)
-                ? t('loadingPosts', { defaultValue: 'Đang tải...' })
-                : t('loadMorePosts', { defaultValue: 'Xem thêm bài viết' })}
+              <RotateCcw size={14} aria-hidden="true" />
+              <span>{t('retry', { defaultValue: 'Thử lại' })}</span>
             </button>
           </div>
-        )}
+        ) : null}
+
+        {activeHasMore ? (
+          <div ref={sentinelRef} className="infinite-scroll-sentinel">
+            {activeIsLoadingMore ? (
+              <div className="infinite-scroll-status" role="status" aria-live="polite">
+                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                <span>{t('loadingMorePosts', { defaultValue: 'Đang tải thêm bài viết...' })}</span>
+              </div>
+            ) : !activeLoadMoreError ? (
+              <button
+                className="profile-btn profile-btn--secondary"
+                onClick={triggerLoadMore}
+                type="button"
+              >
+                {t('loadMorePosts', { defaultValue: 'Xem thêm bài viết' })}
+              </button>
+            ) : null}
+          </div>
+        ) : visiblePosts.length > 0 && !activeIsLoadingInitial ? (
+          <p className="infinite-scroll-end">
+            {t('allPostsLoaded', { defaultValue: 'Đã hiển thị tất cả bài viết.' })}
+          </p>
+        ) : null}
       </div>
 
       {isOwnProfile && currentUser && (
@@ -298,6 +354,10 @@ export function TimelineTab({
           editingPost={editingPost}
           editContent={editContent}
           setEditContent={setEditContent}
+          editFeelingId={editFeelingId}
+          setEditFeelingId={setEditFeelingId}
+          editFeelingOption={editFeelingOption}
+          editFeelingSubmissionTag={editFeelingSubmissionTag}
           editPrivacy={editPrivacy}
           setEditPrivacy={setEditPrivacy}
           editMediaUrls={editMediaUrls}
@@ -307,6 +367,9 @@ export function TimelineTab({
           editError={editError}
           setEditError={setEditError}
           cancelEditingPost={cancelEditingPost}
+          handleResetEdit={handleResetEdit}
+          handleAddEditMediaFiles={handleAddEditMediaFiles}
+          handleRestoreEditMedia={handleRestoreEditMedia}
           handleEditMediaSelect={handleEditMediaSelect}
           handleRemoveEditMedia={handleRemoveEditMedia}
           handleRemoveEditNewMedia={handleRemoveEditNewMedia}

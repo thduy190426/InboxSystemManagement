@@ -426,9 +426,17 @@ html:not(.dark) .gsearch-item__remove:hover {
 }
 
 .gsearch-person-meta strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   font-size: 13.5px;
   font-weight: 600;
   color: inherit;
+}
+
+.gsearch-person-meta strong > span:not(.verified-badge) {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -521,7 +529,8 @@ html:not(.dark) .gsearch-status.is-error {
   align-items: flex-start;
   padding: 16px 12px;
   background: rgba(2, 6, 23, 0.56);
-  backdrop-filter: blur(8px);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   animation: gsearch-backdrop-in 200ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 
@@ -931,8 +940,16 @@ html:not(.dark) .search-person-card {
 }
 
 .search-person-card__meta strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   font-size: 15px;
   font-weight: 700;
+}
+
+.search-person-card__meta strong > span:not(.verified-badge) {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

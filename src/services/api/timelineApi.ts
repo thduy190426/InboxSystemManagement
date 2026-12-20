@@ -7,6 +7,7 @@ import type { ContactUser } from '../../types'
 import type {
   TimelinePost,
   PostComment,
+  PostCommentsPage,
   PostReactionType,
   FollowStats,
   CreatePostPayload,
@@ -149,16 +150,73 @@ export const timelineApi = {
     return res.post
   },
 
-  async addComment(postId: string, _user: AuthUser, content: string): Promise<PostComment> {
+  async fetchPostComments(
+    postId: string,
+    options: { parentId?: string | null; cursor?: string | null; limit?: number } = {},
+  ): Promise<PostCommentsPage> {
+    const params = new URLSearchParams()
+    if (options.parentId) params.set('parentId', options.parentId)
+    if (options.cursor) params.set('cursor', options.cursor)
+    if (options.limit) params.set('limit', String(options.limit))
+    const qs = params.toString()
+    return requestJson<PostCommentsPage>(
+      `/users/posts/${encodeURIComponent(postId)}/comments${qs ? `?${qs}` : ''}`,
+      {},
+      'Không thể tải bình luận!',
+    )
+  },
+
+  async addComment(
+    postId: string,
+    _user: AuthUser,
+    content: string,
+    parentCommentId?: string | null,
+  ): Promise<PostComment> {
     const res = await requestJson<{ comment: PostComment }>(
       `/users/posts/${encodeURIComponent(postId)}/comments`,
       {
         method: 'POST',
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({
+          content,
+          ...(parentCommentId ? { parentCommentId } : {}),
+        }),
       },
       'Không thể gửi bình luận!',
     )
     return res.comment
+  },
+
+  async addThreadedComment(
+    postId: string,
+    payload: { content: string; parentCommentId?: string | null },
+  ): Promise<{
+    comment: PostComment
+    totalCount: number
+    parentCommentId: string | null
+    parentDirectReplyCount: number | null
+  }> {
+    return requestJson(
+      `/users/posts/${encodeURIComponent(postId)}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          content: payload.content,
+          ...(payload.parentCommentId ? { parentCommentId: payload.parentCommentId } : {}),
+        }),
+      },
+      'Không thể gửi bình luận!',
+    )
+  },
+
+  async togglePostCommentLike(
+    postId: string,
+    commentId: string,
+  ): Promise<{ commentId: string; likedByMe: boolean; likesCount: number }> {
+    return requestJson(
+      `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/like`,
+      { method: 'POST' },
+      'Không thể cập nhật lượt thích!',
+    )
   },
 
   async updateComment(postId: string, commentId: string, content: string): Promise<PostComment> {
@@ -180,6 +238,23 @@ export const timelineApi = {
       'Không thể xóa bình luận!',
     )
     return true
+  },
+
+  async deleteThreadedComment(
+    postId: string,
+    commentId: string,
+  ): Promise<{
+    success: boolean
+    deletedCommentIds: string[]
+    parentCommentId: string | null
+    parentDirectReplyCount: number | null
+    totalCount: number
+  }> {
+    return requestJson(
+      `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+      'Không thể xóa bình luận!',
+    )
   },
 
   async fetchFollowStats(

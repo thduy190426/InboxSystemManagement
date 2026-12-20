@@ -21,6 +21,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { PlanBadge } from '../ui/PlanBadge'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 import { resolveClientEffectiveTier } from '../../utils/subscriptionPlans'
 import { StoryHighlightBar } from '../story/StoryHighlightBar'
 import type { AuthUser } from '../../services/api/authApi'
@@ -105,6 +106,7 @@ export function ProfileHeader({
     ('displayName' in user && user.displayName) || user.fullName || t('defaultUser')
   const handle = user.handle ? `@${user.handle}` : null
   const role = 'role' in user ? user.role : null
+  const isVerifiedBadge = 'isVerifiedBadge' in user ? Boolean(user.isVerifiedBadge) : false
   const presence = user.presence || 'offline'
   const statusMessage = user.statusMessage || null
   const statusEmoji = 'statusEmoji' in user && user.statusEmoji ? user.statusEmoji : '💬'
@@ -211,7 +213,10 @@ export function ProfileHeader({
 
         <div className="profile-user-summary" data-tour="profile-info-fields">
           <div className="profile-names-row">
-            <h1 id="profile-heading" className="profile-display-name">{displayName}</h1>
+            <h1 id="profile-heading" className="profile-display-name">
+              <span>{displayName}</span>
+              <VerifiedBadge verified={isVerifiedBadge} role={role} size="md" />
+            </h1>
             {role && (
               <span className={`profile-header-role-badge pp-role-badge--${role.toLowerCase()}`}>
                 <Shield size={11} />

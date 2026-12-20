@@ -208,6 +208,12 @@ html:not(.dark) .recent-account-card:hover {
   border: 1px solid rgba(245, 158, 11, 0.28);
 }
 
+.recent-account-session-badge.is-signed-out {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
 /* ==========================================================================
    Public Profile, Cover, Header, Timeline & Tabs
    ========================================================================== */.sr-only,
@@ -474,11 +480,21 @@ span.profile-avatar-large,
 }
 
 .profile-display-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   font-size: 24px;
   font-weight: 800;
   color: var(--color-text-main, #f8fafc);
   letter-spacing: -0.02em;
+}
+
+.profile-display-name > span:not(.verified-badge) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 @media (min-width: 768px) {
@@ -1069,7 +1085,7 @@ span.composer-avatar,
   background: var(--surface, #1e293b);
   border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
   border-radius: 20px;
-  padding: 20px;
+  padding: 20px 20px 12px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1124,10 +1140,22 @@ span.post-author-avatar,
 }
 
 .post-author-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
   color: var(--color-text-main, #f8fafc);
+}
+
+.post-author-name > span:not(.verified-badge) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .post-meta-row {
@@ -1151,6 +1179,45 @@ span.post-author-avatar,
   color: var(--color-text-main, #f1f5f9);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.post-hashtag-link {
+  display: inline-block;
+  color: var(--primary, #14b8a6);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 0 3px;
+  margin: 0 -1px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary, #14b8a6) 9%, transparent);
+  transition: background-color 150ms ease, color 150ms ease, transform 140ms ease, box-shadow 150ms ease;
+}
+
+.post-hashtag-link:hover {
+  color: var(--primary-strong, var(--primary, #0f9f8e));
+  background: color-mix(in srgb, var(--primary, #14b8a6) 18%, transparent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transform: translateY(-0.5px);
+}
+
+.post-hashtag-link:active {
+  transform: translateY(0);
+}
+
+.post-hashtag-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #14b8a6) 45%, transparent);
+}
+
+html:not(.dark) .post-hashtag-link {
+  color: #0d9488;
+  background: rgba(13, 148, 136, 0.08);
+}
+
+html:not(.dark) .post-hashtag-link:hover {
+  color: #0f766e;
+  background: rgba(13, 148, 136, 0.16);
 }
 
 .post-media-grid {
@@ -1204,6 +1271,182 @@ span.post-author-avatar,
   background: rgba(239, 68, 68, 0.1);
 }
 
+/* Facebook-style Post Reaction Picker */
+.post-reaction-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.post-reaction-tray {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(30, 35, 45, 0.96);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
+  opacity: 0;
+  transform: translateY(8px) scale(0.92);
+  transform-origin: bottom left;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), visibility 160ms ease;
+}
+
+html:not(.dark) .post-reaction-tray {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.post-reaction-tray.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.post-reaction-emoji-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  transform: translateY(6px) scale(0.85);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 140ms ease;
+}
+
+.post-reaction-tray.is-open .post-reaction-emoji-btn {
+  transform: translateY(0) scale(1);
+}
+
+.post-reaction-emoji-btn:hover {
+  transform: translateY(-6px) scale(1.28) !important;
+  z-index: 2;
+}
+
+.post-reaction-emoji-btn.is-selected {
+  background: color-mix(in srgb, var(--primary, #14b8a6) 18%, transparent);
+}
+
+.post-reaction-emoji {
+  font-size: 24px;
+  line-height: 1;
+  user-select: none;
+}
+
+.post-reaction-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 130ms ease, transform 130ms ease;
+}
+
+.post-reaction-emoji-btn:hover .post-reaction-tooltip,
+.post-reaction-emoji-btn:focus-visible .post-reaction-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.post-reaction-active-emoji {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.post-reaction-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.post-reaction-stack-item {
+  font-size: 15px;
+  line-height: 1;
+  margin-left: -4px;
+}
+
+.post-reaction-stack-item:first-child {
+  margin-left: 0;
+}
+
+.post-reaction-trigger.is-reacted.is-like {
+  color: #3b82f6 !important;
+}
+
+.post-reaction-trigger.is-reacted.is-love {
+  color: #f43f5e !important;
+}
+
+.post-reaction-trigger.is-reacted.is-haha,
+.post-reaction-trigger.is-reacted.is-wow,
+.post-reaction-trigger.is-reacted.is-sad {
+  color: #f59e0b !important;
+}
+
+.post-reaction-trigger.is-reacted.is-angry {
+  color: #ef4444 !important;
+}
+
+html:not(.dark) .post-reaction-trigger.is-reacted.is-like {
+  color: #2563eb !important;
+}
+
+html:not(.dark) .post-reaction-trigger.is-reacted.is-love {
+  color: #e11d48 !important;
+}
+
+html:not(.dark) .post-reaction-trigger.is-reacted.is-haha,
+html:not(.dark) .post-reaction-trigger.is-reacted.is-wow,
+html:not(.dark) .post-reaction-trigger.is-reacted.is-sad {
+  color: #d97706 !important;
+}
+
+html:not(.dark) .post-reaction-trigger.is-reacted.is-angry {
+  color: #dc2626 !important;
+}
+
+@media (max-width: 520px) {
+  .post-reaction-emoji-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .post-reaction-emoji {
+    font-size: 21px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-reaction-tray,
+  .post-reaction-emoji-btn,
+  .post-reaction-tooltip {
+    transition: none !important;
+  }
+}
+
 .post-action-btn--saved,
 .post-action-btn--shared {
   color: var(--chat-theme-color, var(--primary, #14b8a6)) !important;
@@ -1218,6 +1461,57 @@ span.post-author-avatar,
   border-color: var(--chat-theme-color, var(--primary, #14b8a6)) !important;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 30%, transparent),
     0 10px 28px rgba(0, 0, 0, 0.18);
+}
+
+/* Shared Infinite Scroll States (Profile & Search) */
+.infinite-scroll-sentinel {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+}
+
+.infinite-scroll-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted, #94a3b8);
+  background: color-mix(in srgb, var(--surface, #1e293b) 88%, transparent);
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+}
+
+.infinite-scroll-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+html:not(.dark) .infinite-scroll-error {
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.infinite-scroll-end {
+  margin: 12px 0 4px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted, #64748b);
+  opacity: 0.85;
 }
 
 .timeline-feed-filter {
@@ -2101,10 +2395,68 @@ span.friend-card-avatar,
   color: var(--subtle) !important;
 }
 
-.public-profile-shell .pp-input:focus {
+.public-profile-shell .pp-input:focus,
+.public-profile-shell .pp-input:focus-visible,
+.public-profile-shell .pp-textarea:focus,
+.public-profile-shell .pp-textarea:focus-visible,
+.public-profile-shell .pp-select:focus,
+.public-profile-shell .pp-select:focus-visible {
+  outline: none !important;
   background: var(--surface) !important;
   border-color: var(--primary) !important;
   box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.22) !important;
+}
+
+/* Smooth open/close transition for Profile Edit card */
+.profile-tab-content > .pp-card {
+  animation: ppEditCardIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top center;
+}
+
+@keyframes ppEditCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-tab-content > .pp-card {
+    animation: none;
+  }
+}
+
+/* Red Cancel button in Profile Edit form (Light & Dark mode) */
+.profile-btn.pp-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.profile-btn.pp-cancel-btn:hover {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.42);
+}
+
+html.dark .profile-btn.pp-cancel-btn {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.34);
+}
+
+html.dark .profile-btn.pp-cancel-btn:hover {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.5);
 }
 
 .public-profile-shell .pp-select {

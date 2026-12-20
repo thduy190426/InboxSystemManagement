@@ -4,7 +4,7 @@ import { Loader2, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { isTimelineVideo, type TimelineMediaErrorCode } from '../../services/api/timelineMediaClient'
-import { useTimelineMediaBlob } from './useTimelineMediaBlob'
+import { getCachedTimelineMediaSrc, useTimelineMediaBlob } from './useTimelineMediaBlob'
 
 export function resolveTimelineMediaErrorText(
   t: TFunction<'profile'>,
@@ -44,7 +44,7 @@ export function resolveTimelineMediaErrorText(
 export function TimelineProtectedMedia({ mediaUrl, style }: { mediaUrl: string; style?: CSSProperties }) {
   const { t } = useTranslation('profile')
   const ref = useRef<HTMLSpanElement>(null)
-  const [visible, setVisible] = useState(false)
+  const [visible, setVisible] = useState(() => Boolean(getCachedTimelineMediaSrc(mediaUrl)))
   const result = useTimelineMediaBlob(mediaUrl, visible)
 
   useEffect(() => {

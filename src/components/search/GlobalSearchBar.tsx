@@ -15,6 +15,7 @@ import {
   type SearchSuggestionUser,
 } from '../../services/api/searchApi'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 import {
   MAX_SEARCH_QUERY_LENGTH,
   SEARCH_DEBOUNCE_MS,
@@ -555,7 +556,10 @@ export function GlobalSearchBar({
                       src={row.person.avatarUrl}
                     />
                     <span className="gsearch-person-meta">
-                      <strong>{displayName}</strong>
+                      <strong>
+                        <span>{displayName}</span>
+                        <VerifiedBadge verified={row.person.isVerifiedBadge} role={row.person.role} size="xs" />
+                      </strong>
                       {row.person.handle ? <small>@{row.person.handle}</small> : null}
                     </span>
                   </button>

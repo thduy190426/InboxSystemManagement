@@ -158,3 +158,50 @@ export function getShortAuthorLabel(displayName?: string | null, fullName?: stri
   if (base.length <= 24) return base
   return `${base.slice(0, 22).trimEnd()}…`
 }
+
+export function parsePostFeelingFromContent(rawContent: string): {
+  feelingId: PostFeelingId | null
+  body: string
+} {
+  const source = typeof rawContent === 'string' ? rawContent : ''
+  const trimmedStart = source.trimStart()
+  if (!trimmedStart) {
+    return { feelingId: null, body: '' }
+  }
+
+  for (const item of POST_COMPOSER_FEELINGS) {
+    const candidates =
+      item.category === 'feeling'
+        ? [
+            `Đang cảm thấy ${item.emoji} ${item.defaultVi}`,
+            `Feeling ${item.emoji} ${item.defaultEn}`,
+            `đang cảm thấy ${item.emoji} ${item.defaultVi}`,
+          ]
+        : [
+            `${item.emoji} ${item.defaultVi}`,
+            `${item.emoji} ${item.defaultEn}`,
+          ]
+
+    for (const tag of candidates) {
+      if (trimmedStart === tag) {
+        return { feelingId: item.id, body: '' }
+      }
+      if (trimmedStart.startsWith(`${tag}\n\n`)) {
+        return { feelingId: item.id, body: trimmedStart.slice(tag.length + 2) }
+      }
+      if (trimmedStart.startsWith(`${tag}\n`)) {
+        return { feelingId: item.id, body: trimmedStart.slice(tag.length + 1) }
+      }
+    }
+  }
+
+  return { feelingId: null, body: source }
+}
+
+export function haveSameMediaUrls(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}

@@ -1338,3 +1338,148 @@ html:not(.dark) .post-composer-dialog__error {
     animation: none !important;
   }
 }
+
+/* Edit Post Modal Extensions (shares PostComposerModal visual system) */
+.post-edit-media-badge.is-existing {
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+}
+
+.post-edit-media-badge.is-new {
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 88%, #0f172a);
+  color: #ffffff;
+}
+
+.post-edit-removed-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed rgba(239, 68, 68, 0.42);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.post-edit-removed-tray__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fca5a5;
+}
+
+html:not(.dark) .post-edit-removed-tray__label {
+  color: #b91c1c;
+}
+
+.post-edit-removed-tray__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.post-edit-removed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+html:not(.dark) .post-edit-removed-chip {
+  background: #ffffff;
+  color: #b91c1c;
+}
+
+.post-edit-removed-chip:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.6);
+}
+
+.post-edit-removed-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.post-edit-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.post-edit-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+html:not(.dark) .post-edit-cancel-btn {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.post-edit-cancel-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.65);
+}
+
+.post-edit-cancel-btn.is-solid {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.post-edit-cancel-btn.is-solid:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.post-edit-discard-bar {
+  background: rgba(239, 68, 68, 0.08);
+  border-top-color: rgba(239, 68, 68, 0.32);
+}
+
+.post-edit-discard-bar__text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fca5a5;
+}
+
+html:not(.dark) .post-edit-discard-bar__text {
+  color: #b91c1c;
+}
+
+@media (max-width: 640px) {
+  .post-edit-discard-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .post-edit-footer-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

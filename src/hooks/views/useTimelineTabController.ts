@@ -7,6 +7,7 @@ import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import {
   buildPostSubmissionContent,
   findPostFeelingById,
+  parsePostFeelingFromContent,
   type PostFeelingId,
 } from '../../utils/postComposer'
 import {
@@ -15,6 +16,7 @@ import {
   validateImageFile,
   validatePostContent,
 } from '../../utils/profileValidation'
+import { useSubscription } from '../../components/providers/SubscriptionProvider'
 
 export type ComposerFocusSection = 'default' | 'media' | 'feeling' | 'emoji'
 
@@ -25,7 +27,22 @@ export type PendingMediaItem = {
 }
 
 const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
-const MAX_VIDEO_SIZE_BYTES = 25 * 1024 * 1024
+const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  qt: 'video/quicktime',
+}
+
+function resolveVideoMimeType(file: File): string | null {
+  const mime = String(file.type || '').toLowerCase()
+  if (mime.startsWith('video/')) {
+    return mime
+  }
+  const ext = file.name.split('.').pop()?.toLowerCase() || ''
+  return VIDEO_EXTENSION_TO_MIME[ext] ?? null
+}
 
 type UseTimelineTabControllerParams = {
   posts: TimelinePost[]
@@ -59,45 +76,70 @@ function validatePendingMediaFiles(
   existingCount: number,
   imageLabel: string,
   t: TFunction<'profile'>,
+  limits: {
+    maxPostMedia: number
+    maxAttachmentSizeMB: number
+  },
 ): { items: PendingMediaItem[]; error: string | null } {
-  if (existingCount + incomingFiles.length > PROFILE_LIMITS.POST_MAX_MEDIA) {
+  const maxPostMedia = Math.min(PROFILE_LIMITS.POST_MAX_MEDIA, Math.max(1, limits.maxPostMedia))
+  const maxVideoMB = Math.min(50, Math.max(1, limits.maxAttachmentSizeMB))
+  const maxImageMB = Math.min(10, Math.max(1, limits.maxAttachmentSizeMB))
+  const maxVideoBytes = maxVideoMB * 1024 * 1024
+  const maxImageBytes = maxImageMB * 1024 * 1024
+
+  if (existingCount + incomingFiles.length > maxPostMedia) {
     return {
       items: [],
-      error: t('errors.postMediaTooMany', {
-        defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} tệp media!`,
+      error: t('errors.postMediaTooManyWithLimit', {
+        max: maxPostMedia,
+        defaultValue: `Gói hiện tại chỉ cho phép đính kèm tối đa ${maxPostMedia} ảnh/video mỗi bài!`,
       }),
     }
   }
 
   const validItems: PendingMediaItem[] = []
   for (const file of incomingFiles) {
-    if (file.type.startsWith('video/')) {
-      if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
+    if (!file || file.size <= 0) {
+      validItems.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+      return {
+        items: [],
+        error: t('errors.emptyMediaFile', {
+          defaultValue: 'Tệp media rỗng hoặc không đọc được. Vui lòng chọn tệp khác!',
+        }),
+      }
+    }
+
+    const videoMime = resolveVideoMimeType(file)
+    if (videoMime !== null) {
+      if (!ALLOWED_VIDEO_TYPES.has(videoMime)) {
         validItems.forEach((item) => URL.revokeObjectURL(item.previewUrl))
         return {
           items: [],
-          error: t('errors.invalidImageType', {
-            defaultValue: 'Định dạng tệp không được hỗ trợ (hỗ trợ ảnh JPG/PNG/WebP/GIF hoặc video MP4/WebM/MOV)!',
+          error: t('errors.invalidVideoType', {
+            defaultValue: 'Định dạng video không được hỗ trợ. Vui lòng chọn video MP4, WebM hoặc MOV!',
           }),
         }
       }
-      if (file.size > MAX_VIDEO_SIZE_BYTES) {
+      if (file.size > maxVideoBytes) {
         validItems.forEach((item) => URL.revokeObjectURL(item.previewUrl))
         return {
           items: [],
-          error: t('errors.imageTooLarge', {
-            label: 'video',
-            maxMb: 25,
-            defaultValue: 'Dung lượng video vượt quá 25MB!',
+          error: t('errors.videoTooLarge', {
+            maxMb: maxVideoMB,
+            defaultValue: `Dung lượng video vượt quá ${maxVideoMB}MB theo gói hiện tại!`,
           }),
         }
       }
-      validItems.push({ file, previewUrl: URL.createObjectURL(file), isVideo: true })
+      const normalizedFile =
+        file.type === videoMime
+          ? file
+          : new File([file], file.name, { type: videoMime, lastModified: file.lastModified })
+      validItems.push({ file: normalizedFile, previewUrl: URL.createObjectURL(normalizedFile), isVideo: true })
     } else {
       const validation = validateImageFile(
         file,
         {
-          maxSizeBytes: PROFILE_LIMITS.MAX_MEDIA_FILE_SIZE,
+          maxSizeBytes: maxImageBytes,
           label: imageLabel,
         },
         t,
@@ -129,6 +171,12 @@ export function useTimelineTabController({
   onUpdateComment,
   t,
 }: UseTimelineTabControllerParams) {
+  const { entitlements } = useSubscription()
+  const maxPostMedia = Math.min(PROFILE_LIMITS.POST_MAX_MEDIA, entitlements.maxPostMedia)
+  const mediaLimits = {
+    maxPostMedia,
+    maxAttachmentSizeMB: entitlements.maxAttachmentSizeMB,
+  }
   const [content, setContent] = useState('')
   const [selectedMedia, setSelectedMedia] = useState<PendingMediaItem[]>([])
   const selectedMediaRef = useRef<PendingMediaItem[]>([])
@@ -157,6 +205,7 @@ export function useTimelineTabController({
 
   const [editingPost, setEditingPost] = useState<TimelinePost | null>(null)
   const [editContent, setEditContent] = useState('')
+  const [editFeelingId, setEditFeelingId] = useState<PostFeelingId | null>(null)
   const [editPrivacy, setEditPrivacy] = useState<PostPrivacy>('public')
   const [editMediaUrls, setEditMediaUrls] = useState<string[]>([])
   const [editNewMedia, setEditNewMedia] = useState<PendingMediaItem[]>([])
@@ -171,6 +220,7 @@ export function useTimelineTabController({
   const [savedHasMore, setSavedHasMore] = useState(false)
   const [isLoadingSaved, setIsLoadingSaved] = useState(false)
   const [isLoadingMoreSaved, setIsLoadingMoreSaved] = useState(false)
+  const [savedLoadMoreError, setSavedLoadMoreError] = useState<string | null>(null)
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null)
 
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
@@ -195,6 +245,7 @@ export function useTimelineTabController({
     if (!isOwnProfile || feedFilter !== 'saved' || !currentUser) return
     let active = true
     setIsLoadingSaved(true)
+    setSavedLoadMoreError(null)
     void timelineApi
       .fetchSavedPostsPage({ limit: 20, offset: 0 })
       .then((res) => {
@@ -218,6 +269,7 @@ export function useTimelineTabController({
   async function handleLoadMoreSaved() {
     if (isLoadingMoreSaved || !savedHasMore) return
     setIsLoadingMoreSaved(true)
+    setSavedLoadMoreError(null)
     try {
       const res = await timelineApi.fetchSavedPostsPage({
         limit: 20,
@@ -228,15 +280,39 @@ export function useTimelineTabController({
         return [...prev, ...res.posts.filter((p) => !seen.has(p.id))]
       })
       setSavedHasMore(res.hasMore)
+    } catch (err) {
+      setSavedLoadMoreError(
+        err instanceof Error
+          ? err.message
+          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại!' }),
+      )
     } finally {
       setIsLoadingMoreSaved(false)
     }
   }
 
+  function buildFeelingSubmissionTag(feelingId: PostFeelingId | null) {
+    const option = findPostFeelingById(feelingId)
+    if (!option) return null
+    return option.category === 'feeling'
+      ? t('composerFeelingSubmission', {
+          emoji: option.emoji,
+          label: t(option.i18nKey, { defaultValue: option.defaultVi }),
+          defaultValue: `Đang cảm thấy ${option.emoji} ${option.defaultVi}`,
+        })
+      : t('composerActivitySubmission', {
+          emoji: option.emoji,
+          label: t(option.i18nKey, { defaultValue: option.defaultVi }),
+          defaultValue: `${option.emoji} ${option.defaultVi}`,
+        })
+  }
+
   function startEditingPost(post: TimelinePost) {
     editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    const parsed = parsePostFeelingFromContent(post.content)
     setEditingPost(post)
-    setEditContent(post.content)
+    setEditContent(parsed.body)
+    setEditFeelingId(parsed.feelingId)
     setEditPrivacy(post.privacy)
     setEditMediaUrls([...post.mediaUrls])
     setEditNewMedia([])
@@ -247,33 +323,74 @@ export function useTimelineTabController({
     editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
     setEditingPost(null)
     setEditContent('')
+    setEditFeelingId(null)
     setEditMediaUrls([])
     setEditNewMedia([])
     setEditError(null)
   }
 
-  function handleEditMediaSelect(event: ChangeEvent<HTMLInputElement>) {
-    const files = event.target.files
-    if (!files || files.length === 0) return
+  function handleResetEdit() {
+    if (!editingPost) return
+    editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
+    const parsed = parsePostFeelingFromContent(editingPost.content)
+    setEditContent(parsed.body)
+    setEditFeelingId(parsed.feelingId)
+    setEditPrivacy(editingPost.privacy)
+    setEditMediaUrls([...editingPost.mediaUrls])
+    setEditNewMedia([])
+    setEditError(null)
+  }
+
+  function handleAddEditMediaFiles(incomingFiles: File[]): boolean {
+    if (incomingFiles.length === 0) return false
     setEditError(null)
     const { items, error } = validatePendingMediaFiles(
-      Array.from(files),
+      incomingFiles,
       editMediaUrls.length + editNewMedia.length,
       t('errors.postImageLabel', { defaultValue: 'ảnh bài viết' }),
       t,
+      mediaLimits,
     )
     if (error) {
       setEditError(error)
-    } else {
-      setEditNewMedia((prev) => [...prev, ...items])
+      return false
     }
+    setEditNewMedia((prev) => [...prev, ...items])
+    return true
+  }
+
+  function handleEditMediaSelect(event: ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files
+    if (!files || files.length === 0) return
+    handleAddEditMediaFiles(Array.from(files))
     event.target.value = ''
+  }
+
+  function handleRestoreEditMedia(url: string) {
+    if (!editingPost) return
+    if (editMediaUrls.includes(url)) return
+    if (editMediaUrls.length + editNewMedia.length >= maxPostMedia) {
+      setEditError(
+        t('errors.postMediaTooManyWithLimit', {
+          max: maxPostMedia,
+          defaultValue: `Gói hiện tại chỉ cho phép đính kèm tối đa ${maxPostMedia} ảnh/video mỗi bài!`,
+        }),
+      )
+      return
+    }
+    setEditError(null)
+    setEditMediaUrls((prev) => {
+      if (prev.includes(url)) return prev
+      const nextSet = new Set([...prev, url])
+      return editingPost.mediaUrls.filter((item) => nextSet.has(item))
+    })
   }
 
   async function handleSaveEdit(postId: string) {
     setEditError(null)
     const totalMediaCount = editMediaUrls.length + editNewMedia.length
-    const validation = validatePostContent(editContent, totalMediaCount, t)
+    const finalContent = buildPostSubmissionContent(editContent, buildFeelingSubmissionTag(editFeelingId))
+    const validation = validatePostContent(finalContent, totalMediaCount, t)
     if (!validation.isValid) {
       setEditError(validation.error || t('errors.postInvalid', { defaultValue: 'Bài viết không hợp lệ!' }))
       return
@@ -284,7 +401,7 @@ export function useTimelineTabController({
       setIsUpdatingPost(true)
       const newFiles = editNewMedia.map((m) => m.file)
       await onUpdatePost(postId, {
-        content: editContent.trim(),
+        content: finalContent,
         privacy: editPrivacy,
         mediaUrls: editMediaUrls,
         newFiles: newFiles.length > 0 ? newFiles : undefined,
@@ -328,19 +445,9 @@ export function useTimelineTabController({
   }
 
   const selectedFeelingOption = findPostFeelingById(selectedFeelingId)
-  const feelingSubmissionTag = selectedFeelingOption
-    ? selectedFeelingOption.category === 'feeling'
-      ? t('composerFeelingSubmission', {
-          emoji: selectedFeelingOption.emoji,
-          label: t(selectedFeelingOption.i18nKey, { defaultValue: selectedFeelingOption.defaultVi }),
-          defaultValue: `Đang cảm thấy ${selectedFeelingOption.emoji} ${selectedFeelingOption.defaultVi}`,
-        })
-      : t('composerActivitySubmission', {
-          emoji: selectedFeelingOption.emoji,
-          label: t(selectedFeelingOption.i18nKey, { defaultValue: selectedFeelingOption.defaultVi }),
-          defaultValue: `${selectedFeelingOption.emoji} ${selectedFeelingOption.defaultVi}`,
-        })
-    : null
+  const feelingSubmissionTag = buildFeelingSubmissionTag(selectedFeelingId)
+  const editFeelingOption = findPostFeelingById(editFeelingId)
+  const editFeelingSubmissionTag = buildFeelingSubmissionTag(editFeelingId)
 
   function openComposer(section: ComposerFocusSection = 'default') {
     setComposerSection(section)
@@ -361,6 +468,7 @@ export function useTimelineTabController({
       selectedMediaRef.current.length,
       t('postMediaPhotoLabel', { defaultValue: 'ảnh đính kèm' }),
       t,
+      mediaLimits,
     )
     if (error) {
       setComposerError(error)
@@ -550,6 +658,10 @@ export function useTimelineTabController({
     editingPost,
     editContent,
     setEditContent,
+    editFeelingId,
+    setEditFeelingId,
+    editFeelingOption,
+    editFeelingSubmissionTag,
     editPrivacy,
     setEditPrivacy,
     editMediaUrls,
@@ -564,6 +676,7 @@ export function useTimelineTabController({
     savedHasMore,
     isLoadingSaved,
     isLoadingMoreSaved,
+    savedLoadMoreError,
     copiedPostId,
     confirmDialog,
     setConfirmDialog,
@@ -571,6 +684,9 @@ export function useTimelineTabController({
     handleLoadMoreSaved,
     startEditingPost,
     cancelEditingPost,
+    handleResetEdit,
+    handleAddEditMediaFiles,
+    handleRestoreEditMedia,
     handleEditMediaSelect,
     handleSaveEdit,
     handleRemoveEditMedia,

@@ -99,6 +99,7 @@ export function useProfilePageController({
   const [postsHasMore, setPostsHasMore] = useState(false)
   const [isPostsLoading, setIsPostsLoading] = useState(false)
   const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false)
+  const [postsLoadMoreError, setPostsLoadMoreError] = useState<string | null>(null)
 
   const [friends, setFriends] = useState<ContactUser[]>([])
   const [isFriendsLoading, setIsFriendsLoading] = useState(false)
@@ -272,6 +273,7 @@ export function useProfilePageController({
     if (!targetUserId) return
     try {
       setIsPostsLoading(true)
+      setPostsLoadMoreError(null)
       const page = await timelineApi.fetchUserPostsPage(targetUserId, {
         limit: POSTS_PAGE_SIZE,
         offset: 0,
@@ -309,6 +311,7 @@ export function useProfilePageController({
     if (!targetUserId || isLoadingMorePosts || !postsHasMore) return
     try {
       setIsLoadingMorePosts(true)
+      setPostsLoadMoreError(null)
       const page = await timelineApi.fetchUserPostsPage(targetUserId, {
         limit: POSTS_PAGE_SIZE,
         offset: posts.length,
@@ -321,10 +324,12 @@ export function useProfilePageController({
       setPostsTotal(page.total)
       setPostsHasMore(page.hasMore)
     } catch (err) {
-      pushToast(
-        err instanceof Error ? err.message : t('loadingPosts', { defaultValue: 'Không thể tải thêm bài viết!' }),
-        'error',
-      )
+      const msg =
+        err instanceof Error
+          ? err.message
+          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại!' })
+      setPostsLoadMoreError(msg)
+      pushToast(msg, 'error')
     } finally {
       setIsLoadingMorePosts(false)
     }
@@ -867,6 +872,7 @@ export function useProfilePageController({
     postsHasMore,
     isPostsLoading,
     isLoadingMorePosts,
+    postsLoadMoreError,
     friends,
     isFriendsLoading,
     followers,
