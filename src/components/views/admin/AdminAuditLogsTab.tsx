@@ -14,6 +14,8 @@ import {
   Flag,
   Settings,
   CheckCircle,
+  ChevronLeft,
+  ChevronRight,
   UserPlus,
   LogOut,
   ShieldCheck,
@@ -563,7 +565,8 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
               type="button"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
-              {t('prevBtn')}
+              <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
+              <span>{t('prevBtn')}</span>
             </button>
             <span>
               {t('pageIndicator', { page: pagination.page, totalPages: pagination.totalPages })}
@@ -573,7 +576,8 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
               type="button"
               onClick={() => setPage((p) => p + 1)}
             >
-              {t('nextBtn')}
+              <span>{t('nextBtn')}</span>
+              <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
             </button>
           </div>
         </div>

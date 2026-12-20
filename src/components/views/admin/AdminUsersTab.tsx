@@ -3,6 +3,7 @@ import {
   Users,
   Loader2,
   Download,
+  FileSpreadsheet,
   Plus,
   Lock,
   Unlock,
@@ -10,6 +11,8 @@ import {
   X,
   Edit2,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
@@ -29,12 +32,13 @@ import {
 } from './AdminUtils';
 import { AvatarFallback } from '../../ui/AvatarFallback';
 import { PlanBadge } from '../../ui/PlanBadge';
+import { VerifiedBadge } from '../../ui/VerifiedBadge';
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns';
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts';
 
 const USERS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'select', defaultWidth: 48, minWidth: 44, maxWidth: 64, resizable: false },
-  { key: 'user', defaultWidth: 250, minWidth: 180, maxWidth: 460 },
+  { key: 'user', defaultWidth: 290, minWidth: 210, maxWidth: 480 },
   { key: 'role', defaultWidth: 140, minWidth: 100, maxWidth: 260 },
   { key: 'account', defaultWidth: 170, minWidth: 120, maxWidth: 300 },
   { key: 'gender', defaultWidth: 110, minWidth: 85, maxWidth: 200 },
@@ -72,7 +76,7 @@ type Props = {
   setGenderFilter: (gender: UserGenderFilter) => void;
   setPage: (page: number | ((p: number) => number)) => void;
   refreshUsers: (showSuccess?: boolean) => Promise<void>;
-  handleExportUsers: () => void;
+  handleExportUsers: (format?: 'csv' | 'xlsx') => void;
   setCreateUser: (state: any) => void;
   emptyCreateUser: any;
   handleUserFilterChange: (setter: any, value: any) => void;
@@ -205,11 +209,12 @@ export function AdminUsersTab({
             <div className="user-cell">
               <AvatarFallback className="user-avatar" name={user.fullName} src={user.avatarUrl} />
               <div>
-                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  {user.name}
+                <strong className="user-cell-name-row">
+                  <span className="user-cell-name-text" title={user.name}>{user.name}</span>
+                  <VerifiedBadge verified={user.isVerifiedBadge} role={user.role} size="xs" />
                   <PlanBadge tier={user.effectivePlanTier || user.planTier} size="xs" />
                 </strong>
-                <span>{user.email}</span>
+                <span title={user.email}>{user.email}</span>
               </div>
             </div>
           </td>
@@ -286,9 +291,15 @@ export function AdminUsersTab({
             {isUsersLoading ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />}
             {t('refreshBtn')}
           </button>
-          <button className="btn-secondary" disabled={isExporting || isUsersLoading} onClick={handleExportUsers} type="button">
+          <button className="btn-secondary" disabled={isExporting || isUsersLoading} onClick={() => handleExportUsers('csv')} type="button">
             {isExporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
             {selectedUsers.length > 0 ? t('exportSelectedBtn') : t('exportCSVBtn')}
+          </button>
+          <button className="btn-secondary admin-btn-excel" disabled={isExporting || isUsersLoading} onClick={() => handleExportUsers('xlsx')} type="button">
+            {isExporting ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}
+            {selectedUsers.length > 0
+              ? t('exportSelectedExcelBtn', { defaultValue: 'Xuất Excel đã chọn' })
+              : t('exportExcelBtn', { defaultValue: 'Xuất Excel' })}
           </button>
           <button className="btn-primary" onClick={() => setCreateUser(emptyCreateUser)} type="button">
             <Plus size={16} />
@@ -430,7 +441,8 @@ export function AdminUsersTab({
             type="button"
             onClick={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
           >
-            {t('prevBtn')}
+            <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
+            <span>{t('prevBtn')}</span>
           </button>
           <span>
             {t('pageIndicator', { page: pagination.page, totalPages: pagination.totalPages })}
@@ -440,7 +452,8 @@ export function AdminUsersTab({
             type="button"
             onClick={() => setPage((currentPage) => currentPage + 1)}
           >
-            {t('nextBtn')}
+            <span>{t('nextBtn')}</span>
+            <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
           </button>
         </div>
       </div>

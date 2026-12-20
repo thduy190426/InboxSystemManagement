@@ -4,13 +4,15 @@ import {
   USER_GENDERS,
   USER_ROLES,
   USER_STATUSES,
+  formatLastLogin,
   getErrorMessage,
   getGenderLabel,
+  getRoleLabel,
   getStatusLabel,
   type UserGenderFilter,
 } from '../../components/views/admin/AdminUtils'
 import type { UserSortField } from '../../components/views/admin/AdminUsersTab'
-import { exportToCSV } from '../../utils/exportUtils'
+import { exportToCSV, exportToExcel } from '../../utils/exportUtils'
 import {
   createAdminUser,
   deleteUser,
@@ -39,6 +41,7 @@ export type EditUserState = {
   phone: string
   gender: string
   role: AdminUserRole
+  isVerifiedBadge: boolean
 }
 
 export type CreateUserState = {
@@ -55,7 +58,7 @@ export type AdminTab = 'dashboard' | 'users' | 'subscriptions' | 'moderation' | 
 
 const ROLE_RANK: Record<string, number> = { user: 1, agent: 2, admin: 3, owner: 4 }
 const USER_PAGE_SIZE = 20
-const EDIT_EXIT_DURATION_MS = 140
+const EDIT_EXIT_DURATION_MS = 180
 const ADMIN_TABS: AdminTab[] = ['dashboard', 'users', 'subscriptions', 'moderation', 'support', 'audit']
 const REPORT_STATUSES: Array<MessageReportStatus | 'all'> = ['pending', 'reviewed', 'dismissed', 'all']
 
@@ -94,6 +97,9 @@ export function createEditState(user: AdminUser): EditUserState {
     phone: user.phone || '',
     gender: user.gender || 'unknown',
     role: user.role,
+    isVerifiedBadge: Boolean(
+      user.isVerifiedBadge || user.role === 'admin' || user.role === 'owner',
+    ),
   }
 }
 
@@ -181,7 +187,9 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
   const [editUser, setEditUser] = useState<EditUserState | null>(null)
   const [visibleEditUser, setVisibleEditUser] = useState<EditUserState | null>(null)
   const [createUser, setCreateUser] = useState<CreateUserState | null>(null)
+  const [visibleCreateUser, setVisibleCreateUser] = useState<CreateUserState | null>(null)
   const [isEditExiting, setIsEditExiting] = useState(false)
+  const [isCreateExiting, setIsCreateExiting] = useState(false)
   const [isSavingUser, setIsSavingUser] = useState(false)
   const [isCreatingUser, setIsCreatingUser] = useState(false)
   const [isExportingUsers, setIsExportingUsers] = useState(false)
@@ -236,7 +244,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     setPage(1)
   }
 
-  const handleExportUsers = async () => {
+  const handleExportUsers = async (format: 'csv' | 'xlsx' = 'csv') => {
     const headers = [
       'ID',
       t('colUser'),
@@ -244,6 +252,8 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
       t('emailLabel'),
       t('phoneLabel', { defaultValue: 'Số điện thoại' }),
       t('colRole'),
+      t('verifiedBadgeLabel', { defaultValue: 'Tick xanh xác minh' }),
+      t('planLabel', { defaultValue: 'Gói đăng ký' }),
       t('colAccount'),
       t('colGender'),
       t('colLastLogin'),
@@ -287,16 +297,27 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     const data = sourceUsers.map((u) => [
       u.id,
       u.fullName,
-      u.displayName,
+      u.displayName || '',
       u.email,
       u.phone || '',
-      u.role,
+      getRoleLabel(u.role, t),
+      u.isVerifiedBadge || u.role === 'admin' || u.role === 'owner'
+        ? t('yesLabel', { defaultValue: 'Có' })
+        : t('noLabel', { defaultValue: 'Không' }),
+      (u.effectivePlanTier || u.planTier || 'free').toUpperCase(),
       getStatusLabel(u.status, t),
       getGenderLabel(u.gender, t),
-      u.lastLogin,
-      u.createdAt,
+      formatLastLogin(u.lastLogin, t),
+      u.createdAt ? formatLastLogin(u.createdAt, t) : t('na'),
     ])
-    exportToCSV('users_export.csv', headers, data)
+    const dateStamp = new Date().toISOString().slice(0, 10)
+    if (format === 'xlsx') {
+      exportToExcel(`users_export_${dateStamp}.xlsx`, headers, data, {
+        sheetName: t('userListSection', { defaultValue: 'Users' }),
+      })
+    } else {
+      exportToCSV(`users_export_${dateStamp}.csv`, headers, data)
+    }
     pushToast?.(
       selectedUsers.length > 0
         ? t('exportSelectedUsersSuccess', { count: selectedUsers.length })
@@ -344,10 +365,30 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
   }, [editUser, visibleEditUser])
 
   useEffect(() => {
+    if (createUser) {
+      setVisibleCreateUser(createUser)
+      setIsCreateExiting(false)
+      return
+    }
+
+    if (!visibleCreateUser) {
+      return
+    }
+
+    setIsCreateExiting(true)
+    const timer = window.setTimeout(() => {
+      setVisibleCreateUser(null)
+      setIsCreateExiting(false)
+    }, EDIT_EXIT_DURATION_MS)
+
+    return () => window.clearTimeout(timer)
+  }, [createUser, visibleCreateUser])
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || confirmDialog) return
       if (event.key !== 'Escape') return
-      if (createUser && !isCreatingUser) {
+      if (createUser && !isCreatingUser && !isCreateExiting) {
         setCreateUser(null)
         setCreateFieldErrors({})
       } else if (editUser && !isSavingUser && !isEditExiting) {
@@ -357,7 +398,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [confirmDialog, createUser, editUser, isCreatingUser, isEditExiting, isSavingUser])
+  }, [confirmDialog, createUser, editUser, isCreateExiting, isCreatingUser, isEditExiting, isSavingUser])
 
   useEffect(() => {
     if (!hasMountedSearchEffectRef.current) {
@@ -658,6 +699,10 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
         phone: phone || null,
         gender: visibleEditUser.gender === 'unknown' ? null : visibleEditUser.gender,
         role: visibleEditUser.role,
+        isVerifiedBadge:
+          visibleEditUser.role === 'admin' || visibleEditUser.role === 'owner'
+            ? true
+            : Boolean(visibleEditUser.isVerifiedBadge),
       })
 
       updateUserInList(response.user)
@@ -881,8 +926,10 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     visibleEditUser,
     setVisibleEditUser,
     createUser,
+    visibleCreateUser,
     setCreateUser,
     isEditExiting,
+    isCreateExiting,
     isSavingUser,
     isCreatingUser,
     isExportingUsers,

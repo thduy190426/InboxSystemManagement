@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   ExternalLink,
   Filter,
@@ -422,7 +424,8 @@ export function AdminSupportTab({
                 disabled={page <= 1 || isLoading}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
-                {t('prevBtn')}
+                <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
+                <span>{t('prevBtn')}</span>
               </button>
               <span className="admin-page-indicator">
                 {page} / {pagination.totalPages}
@@ -433,7 +436,8 @@ export function AdminSupportTab({
                 disabled={page >= pagination.totalPages || isLoading}
                 onClick={() => setPage((p) => p + 1)}
               >
-                {t('nextBtn')}
+                <span>{t('nextBtn')}</span>
+                <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
               </button>
             </div>
           ) : null}

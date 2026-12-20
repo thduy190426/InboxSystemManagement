@@ -37,6 +37,7 @@ import {
 } from '../../../services/api/adminApi'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { PlanBadge } from '../../ui/PlanBadge'
+import { VerifiedBadge } from '../../ui/VerifiedBadge'
 import {
   formatAuditDetailsText,
   formatLastLogin,
@@ -259,7 +260,10 @@ export function AdminUserDrawer({
             <span className={`admin-presence-indicator is-${currentUser.presence || 'offline'}`} />
           </div>
           <div className="admin-drawer-hero-info">
-            <h4>{currentUser.fullName}</h4>
+            <h4>
+              <span title={currentUser.fullName}>{currentUser.fullName}</span>
+              <VerifiedBadge verified={currentUser.isVerifiedBadge} role={currentUser.role} size="sm" />
+            </h4>
             <p className="admin-drawer-hero-email">{currentUser.email}</p>
             {currentUser.displayName ? (
               <p className="admin-drawer-hero-display">@{currentUser.displayName}</p>

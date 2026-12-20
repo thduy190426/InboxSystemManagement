@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ChevronLeft,
+  ChevronRight,
   Crown,
   Filter,
   History,
@@ -27,6 +29,7 @@ import {
 } from '../../../utils/subscriptionPlans'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { PlanBadge } from '../../ui/PlanBadge'
+import { VerifiedBadge } from '../../ui/VerifiedBadge'
 import { ApiRequestError } from '../../../services/api/apiClient'
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
@@ -489,8 +492,11 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
                       >
                         <AvatarFallback className="user-avatar" name={sub.name} src={sub.avatarUrl} />
                         <div className="admin-sub-user-meta">
-                          <strong>{sub.name}</strong>
-                          <span>{sub.email}</span>
+                          <strong className="user-cell-name-row">
+                            <span className="user-cell-name-text" title={sub.name}>{sub.name}</span>
+                            <VerifiedBadge verified={sub.isVerifiedBadge} role={sub.role} size="xs" />
+                          </strong>
+                          <span title={sub.email}>{sub.email}</span>
                         </div>
                       </button>
                     </td>
@@ -589,7 +595,8 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               disabled={isLoading || page <= 1}
               onClick={() => setPage((current) => Math.max(1, current - 1))}
             >
-              {tAdmin('prevBtn', { defaultValue: 'Trước' })}
+              <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
+              <span>{tAdmin('prevBtn', { defaultValue: 'Trước' })}</span>
             </button>
             <span className="admin-page-indicator">
               {pagination.page} / {pagination.totalPages}
@@ -599,7 +606,8 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               disabled={isLoading || page >= pagination.totalPages}
               onClick={() => setPage((current) => Math.min(pagination.totalPages, current + 1))}
             >
-              {tAdmin('nextBtn', { defaultValue: 'Sau' })}
+              <span>{tAdmin('nextBtn', { defaultValue: 'Sau' })}</span>
+              <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -721,7 +729,8 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               disabled={safeTxPage <= 1}
               onClick={() => setTxPage((current) => Math.max(1, current - 1))}
             >
-              {tAdmin('prevBtn', { defaultValue: 'Trước' })}
+              <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
+              <span>{tAdmin('prevBtn', { defaultValue: 'Trước' })}</span>
             </button>
             <span className="admin-page-indicator">
               {safeTxPage} / {txTotalPages}
@@ -731,7 +740,8 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               disabled={safeTxPage >= txTotalPages}
               onClick={() => setTxPage((current) => Math.min(txTotalPages, current + 1))}
             >
-              {tAdmin('nextBtn', { defaultValue: 'Sau' })}
+              <span>{tAdmin('nextBtn', { defaultValue: 'Sau' })}</span>
+              <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
             </button>
           </div>
         </div>

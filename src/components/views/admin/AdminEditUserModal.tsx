@@ -12,6 +12,7 @@ import {
 import type { AdminUserRole } from '../../../services/api/adminApi'
 import type { AuthUser } from '../../../services/api/authApi'
 import { AvatarFallback } from '../../ui/AvatarFallback'
+import { VerifiedBadge, isAccountVerified } from '../../ui/VerifiedBadge'
 import type { EditUserState } from '../../../hooks/views/useAdminPageController'
 
 type AdminEditUserModalProps = {
@@ -76,7 +77,13 @@ export function AdminEditUserModal({
               {visibleEditUser.user.isActive ? <Unlock size={13} /> : <Lock size={13} />}
               {visibleEditUser.user.isActive ? t('statusNormalBadge') : t('statusLockedBadge')}
             </span>
-            <h2 id="admin-edit-title">{t('editAccountTitle')}</h2>
+            <h2 id="admin-edit-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>{t('editAccountTitle')}</span>
+              <VerifiedBadge
+                verified={isAccountVerified(visibleEditUser.isVerifiedBadge, visibleEditUser.role)}
+                size="sm"
+              />
+            </h2>
             <p>{visibleEditUser.user.id}</p>
           </div>
         </div>
@@ -188,6 +195,45 @@ export function AdminEditUserModal({
             </span>
             {editFieldErrors.role ? <span className="admin-field-error">{editFieldErrors.role}</span> : null}
           </label>
+          {(() => {
+            const isRoleForcedVerified =
+              visibleEditUser.role === 'admin' || visibleEditUser.role === 'owner'
+            const checked = isRoleForcedVerified || visibleEditUser.isVerifiedBadge
+            return (
+              <label
+                className={`admin-verified-toggle-row${isRoleForcedVerified ? ' is-disabled' : ''}`}
+              >
+                <span className="admin-verified-toggle-copy">
+                  <VerifiedBadge verified size="md" />
+                  <span>
+                    <strong>
+                      {t('verifiedBadgeLabel', { defaultValue: 'Tick xanh xác minh' })}
+                    </strong>
+                    <small>
+                      {isRoleForcedVerified
+                        ? t('verifiedBadgeLockedHint', {
+                            defaultValue: 'Tài khoản Quản trị viên / Chủ sở hữu luôn có tick xanh mặc định.',
+                          })
+                        : t('verifiedBadgeHint', {
+                            defaultValue: 'Hiển thị dấu tick xanh uy tín trên hồ sơ, bài viết, bình luận và hội thoại.',
+                          })}
+                    </small>
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={isSavingUser || isEditExiting || isRoleForcedVerified}
+                  onChange={(event) => {
+                    const nextVal = event.target.checked
+                    setVisibleEditUser((current) =>
+                      current ? { ...current, isVerifiedBadge: nextVal } : current,
+                    )
+                  }}
+                />
+              </label>
+            )
+          })()}
         </div>
 
         <div className="admin-edit-note">

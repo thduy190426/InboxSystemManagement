@@ -18,6 +18,7 @@ import type { CreateUserState } from '../../../hooks/views/useAdminPageControlle
 
 type AdminCreateUserModalProps = {
   createUser: CreateUserState
+  isCreateExiting: boolean
   isCreatingUser: boolean
   showCreatePassword: boolean
   createFieldErrors: Record<string, string>
@@ -31,6 +32,7 @@ type AdminCreateUserModalProps = {
 
 export function AdminCreateUserModal({
   createUser,
+  isCreateExiting,
   isCreatingUser,
   showCreatePassword,
   createFieldErrors,
@@ -43,10 +45,10 @@ export function AdminCreateUserModal({
 }: AdminCreateUserModalProps) {
   return (
     <div
-      className="admin-edit-backdrop"
+      className={isCreateExiting ? 'admin-edit-backdrop is-exiting' : 'admin-edit-backdrop'}
       role="presentation"
       onClick={() => {
-        if (!isCreatingUser) {
+        if (!isCreatingUser && !isCreateExiting) {
           setCreateUser(null)
           setCreateFieldErrors({})
         }
@@ -61,7 +63,7 @@ export function AdminCreateUserModal({
       >
         <button
           className="admin-edit-close"
-          disabled={isCreatingUser}
+          disabled={isCreatingUser || isCreateExiting}
           title={t('closeBtnTitle')}
           type="button"
           onClick={() => {
@@ -87,6 +89,7 @@ export function AdminCreateUserModal({
           <label>
             {t('fullNameLabel')}
             <input
+              placeholder={t('fullNamePlaceholder', { defaultValue: 'VD: Nguyễn Văn A' })}
               value={createUser.fullName}
               onChange={(event) => {
                 setCreateFieldErrors((prev) => ({ ...prev, fullName: '' }))
@@ -117,6 +120,7 @@ export function AdminCreateUserModal({
               <Mail size={16} />
               <input
                 type="email"
+                placeholder={t('emailPlaceholder', { defaultValue: 'VD: nguyenvana@example.com' })}
                 value={createUser.email}
                 onChange={(event) => {
                   setCreateFieldErrors((prev) => ({ ...prev, email: '' }))
@@ -152,8 +156,9 @@ export function AdminCreateUserModal({
               <KeyRound size={16} />
               <input
                 autoComplete="new-password"
+                placeholder={t('passwordPlaceholder', { defaultValue: 'VD: Tối thiểu 8 ký tự, gồm chữ và số' })}
                 type={showCreatePassword ? 'text' : 'password'}
-                style={{ paddingRight: '38px' }}
+                style={{ paddingRight: '40px' }}
                 value={createUser.password}
                 onChange={(event) => {
                   setCreateFieldErrors((prev) => ({ ...prev, password: '' }))
@@ -217,11 +222,16 @@ export function AdminCreateUserModal({
         </div>
 
         <div className="admin-edit-actions">
-          <button disabled={isCreatingUser} type="button" onClick={() => { setCreateUser(null); setCreateFieldErrors({}) }}>
+          <button
+            className="admin-btn-cancel"
+            disabled={isCreatingUser || isCreateExiting}
+            type="button"
+            onClick={() => { setCreateUser(null); setCreateFieldErrors({}) }}
+          >
             <X size={16} />
             {t('cancelBtn')}
           </button>
-          <button disabled={isCreatingUser} type="button" onClick={() => void handleCreateUser()}>
+          <button disabled={isCreatingUser || isCreateExiting} type="button" onClick={() => void handleCreateUser()}>
             {isCreatingUser ? <Loader2 size={16} /> : <CheckCircle2 size={16} />}
             {isCreatingUser ? t('creatingBtn') : t('createBtn')}
           </button>

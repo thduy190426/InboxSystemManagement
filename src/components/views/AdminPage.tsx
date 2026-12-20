@@ -64,9 +64,10 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     setEditUser,
     visibleEditUser,
     setVisibleEditUser,
-    createUser,
+    visibleCreateUser,
     setCreateUser,
     isEditExiting,
+    isCreateExiting,
     isSavingUser,
     isCreatingUser,
     isExportingUsers,
@@ -251,7 +252,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             setGenderFilter={setGenderFilter}
             setPage={setPage}
             refreshUsers={refreshUsers}
-            handleExportUsers={() => void handleExportUsers()}
+            handleExportUsers={(format) => void handleExportUsers(format)}
             setCreateUser={(next: CreateUserState | null) => {
               setCreateFieldErrors({})
               setShowCreatePassword(false)
@@ -358,9 +359,10 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         </Suspense>
       )}
 
-      {createUser ? (
+      {visibleCreateUser ? (
         <AdminCreateUserModal
-          createUser={createUser}
+          createUser={visibleCreateUser}
+          isCreateExiting={isCreateExiting}
           isCreatingUser={isCreatingUser}
           showCreatePassword={showCreatePassword}
           createFieldErrors={createFieldErrors}

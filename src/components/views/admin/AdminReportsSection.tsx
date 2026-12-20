@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Flag,
@@ -737,7 +739,8 @@ export function AdminReportsSection({
             type="button"
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
           >
-            {t('prevBtn')}
+            <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
+            <span>{t('prevBtn')}</span>
           </button>
           <span>
             {t('pageIndicator', { page: currentPagination.page, totalPages: currentPagination.totalPages })}
@@ -747,7 +750,8 @@ export function AdminReportsSection({
             type="button"
             onClick={() => setCurrentPage((p) => p + 1)}
           >
-            {t('nextBtn')}
+            <span>{t('nextBtn')}</span>
+            <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
           </button>
         </div>
       </div>

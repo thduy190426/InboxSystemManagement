@@ -33,6 +33,7 @@ export type AdminUser = {
   email: string
   phone?: string | null
   role: AdminUserRole
+  isVerifiedBadge?: boolean
   planTier?: 'free' | 'plus' | 'pro'
   effectivePlanTier?: 'free' | 'plus' | 'pro'
   status: AdminUserStatus
@@ -154,6 +155,7 @@ export type UpdateAdminUserPayload = {
   email?: string
   phone?: string | null
   gender?: string | null
+  isVerifiedBadge?: boolean
 }
 
 export type CreateAdminUserPayload = {
