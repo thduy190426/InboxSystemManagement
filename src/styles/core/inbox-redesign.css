@@ -234,7 +234,7 @@ html.dark .inbox-panel .story-feed {
 
 .inbox-panel .story-feed-scroll {
   gap: 12px;
-  padding: 25px 6px 2px !important;
+  padding: 28px 6px 2px !important;
 }
 
 .inbox-panel .story-circle {
@@ -371,7 +371,7 @@ html.dark .app-shell.has-custom-theme .inbox-panel .quick-filters button.is-acti
 .inbox-panel .conversation-row {
   position: relative;
   overflow: hidden;
-  grid-template-columns: 46px minmax(0, 1fr) auto;
+  grid-template-columns: 46px minmax(0, 1fr);
   min-height: 68px;
   padding: 10px 12px 10px 14px;
   gap: 11px;
@@ -474,6 +474,27 @@ html.dark .inbox-panel .conversation-row.is-active .conversation-preview {
 
 .inbox-panel .conversation-time {
   font-size: 11.5px !important;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.inbox-panel .conversation-meta .conversation-unread-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.inbox-panel .conversation-meta .conversation-pin-icon {
+  opacity: 0.9;
+}
+
+.inbox-panel .conversation-topline .restore-chip {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  font-size: 11.5px;
 }
 
 /* Collapsed State Safety */

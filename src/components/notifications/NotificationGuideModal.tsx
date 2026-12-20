@@ -1,4 +1,5 @@
-import { BellRing, RefreshCw, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { BellRing, Check, RefreshCw, X } from 'lucide-react'
 import type { TFunction } from 'i18next'
 
 type NotificationGuideModalProps = {
@@ -16,12 +17,46 @@ export function NotificationGuideModal({
   onResync,
   t,
 }: NotificationGuideModalProps) {
-  if (!isOpen) return null
+  const [isRendered, setIsRendered] = useState(isOpen)
+  const [isClosing, setIsClosing] = useState(false)
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsRendered(true)
+      setIsClosing(false)
+      return
+    }
+    if (isRendered) {
+      setIsClosing(true)
+      const timer = window.setTimeout(() => {
+        setIsRendered(false)
+        setIsClosing(false)
+      }, 180)
+      return () => window.clearTimeout(timer)
+    }
+  }, [isOpen, isRendered])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, onClose])
+
+  if (!isRendered) return null
 
   return (
-    <div className="np-guide-backdrop" role="presentation" onClick={onClose}>
+    <div
+      className={`np-guide-backdrop${isClosing ? ' is-exiting' : ''}`}
+      role="presentation"
+      onClick={onClose}
+    >
       <div
-        className="np-guide-modal animate-in"
+        className={`np-guide-modal${isClosing ? ' is-exiting' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="np-guide-title"
@@ -86,7 +121,8 @@ export function NotificationGuideModal({
             onClick={onClose}
             type="button"
           >
-            {t('closeGuide')}
+            <Check size={15} />
+            <span>{t('closeGuide')}</span>
           </button>
         </div>
       </div>

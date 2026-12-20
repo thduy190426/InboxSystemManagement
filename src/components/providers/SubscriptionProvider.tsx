@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
 import { fetchMySubscription, type SubscriptionSummary } from '../../services/api/subscriptionApi'
 import {
@@ -20,7 +20,7 @@ type SubscriptionContextValue = {
   effectiveTier: PlanTier
   isRoleBypass: boolean
   entitlements: PlanEntitlements
-  refreshSubscription: () => Promise<SubscriptionSummary | null>
+  refreshSubscription: (options?: { silent?: boolean }) => Promise<SubscriptionSummary | null>
   openUpgradeModal: (detail?: SubscriptionUpgradeDetail | null) => void
   applySubscriptionSummary: (nextSummary: SubscriptionSummary) => void
 }
@@ -44,6 +44,8 @@ export function SubscriptionProvider({
   const [isLoading, setIsLoading] = useState(false)
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
   const [upgradeDetail, setUpgradeDetail] = useState<SubscriptionUpgradeDetail | null>(null)
+  const inFlightRefreshRef = useRef<Promise<SubscriptionSummary | null> | null>(null)
+  const lastFetchedAtRef = useRef<number>(0)
 
   const syncUserTier = useCallback(
     (nextPlanTier: PlanTier, nextEffectiveTier: PlanTier) => {
@@ -68,22 +70,36 @@ export function SubscriptionProvider({
     [syncUserTier],
   )
 
-  const refreshSubscription = useCallback(async () => {
+  const refreshSubscription = useCallback(async (options?: { silent?: boolean }) => {
     if (!currentUser?.id) {
       setSummary(null)
       return null
     }
-    setIsLoading(true)
-    try {
-      const next = await fetchMySubscription()
-      setSummary(next)
-      syncUserTier(next.planTier, next.effectiveTier)
-      return next
-    } catch {
-      return null
-    } finally {
-      setIsLoading(false)
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current
     }
+    const silent = Boolean(options?.silent)
+    if (!silent) {
+      setIsLoading(true)
+    }
+    const promise = (async () => {
+      try {
+        const next = await fetchMySubscription()
+        lastFetchedAtRef.current = Date.now()
+        setSummary(next)
+        syncUserTier(next.planTier, next.effectiveTier)
+        return next
+      } catch {
+        return null
+      } finally {
+        inFlightRefreshRef.current = null
+        if (!silent) {
+          setIsLoading(false)
+        }
+      }
+    })()
+    inFlightRefreshRef.current = promise
+    return promise
   }, [currentUser?.id, syncUserTier])
 
     useEffect(() => {
@@ -102,14 +118,28 @@ export function SubscriptionProvider({
     }
 
     const handleRealtimeSubscriptionUpdated = () => {
-      void refreshSubscription()
+      void refreshSubscription({ silent: true })
+    }
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return
+      if (Date.now() - lastFetchedAtRef.current < 5000) return
+      void refreshSubscription({ silent: true })
     }
 
     window.addEventListener(SUBSCRIPTION_UPGRADE_EVENT, handleUpgradeRequired)
     window.addEventListener(SUBSCRIPTION_UPDATED_EVENT, handleRealtimeSubscriptionUpdated)
+    window.addEventListener('auth:role-updated', handleRealtimeSubscriptionUpdated)
+    window.addEventListener('realtime:reconnected', handleRealtimeSubscriptionUpdated)
+    window.addEventListener('focus', handleVisibilityOrFocus)
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
     return () => {
       window.removeEventListener(SUBSCRIPTION_UPGRADE_EVENT, handleUpgradeRequired)
       window.removeEventListener(SUBSCRIPTION_UPDATED_EVENT, handleRealtimeSubscriptionUpdated)
+      window.removeEventListener('auth:role-updated', handleRealtimeSubscriptionUpdated)
+      window.removeEventListener('realtime:reconnected', handleRealtimeSubscriptionUpdated)
+      window.removeEventListener('focus', handleVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
     }
   }, [refreshSubscription])
 
@@ -181,7 +211,7 @@ export function useSubscription() {
     effectiveTier: 'free' as PlanTier,
     isRoleBypass: false,
     entitlements: fallbackEntitlements,
-    refreshSubscription: async () => null,
+    refreshSubscription: async (_options?: { silent?: boolean }) => null,
     openUpgradeModal: (detail?: SubscriptionUpgradeDetail | null) => {
       window.dispatchEvent(new CustomEvent(SUBSCRIPTION_UPGRADE_EVENT, { detail: detail || {} }))
     },

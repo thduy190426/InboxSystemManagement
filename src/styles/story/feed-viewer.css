@@ -59,7 +59,7 @@
 .close-friends-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(0, 0, 0, 0.52);
   backdrop-filter: var(--app-blur);
   -webkit-backdrop-filter: var(--app-blur);
   z-index: 10001;
@@ -67,7 +67,12 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  animation: storyFadeIn 0.2s ease-out;
+  animation: closeFriendsOverlayIn 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.close-friends-overlay.is-closing {
+  animation: closeFriendsOverlayOut 190ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
 }
 
 .close-friends-modal {
@@ -82,7 +87,53 @@
   display: flex;
   flex-direction: column;
   max-height: 85vh;
-  animation: storySlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center;
+  animation: closeFriendsModalIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.close-friends-modal.is-closing {
+  animation: closeFriendsModalOut 190ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes closeFriendsOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes closeFriendsOverlayOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes closeFriendsModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes closeFriendsModalOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .close-friends-overlay,
+  .close-friends-overlay.is-closing,
+  .close-friends-modal,
+  .close-friends-modal.is-closing {
+    animation: none !important;
+  }
 }
 
 [data-theme='dark'] .close-friends-modal,

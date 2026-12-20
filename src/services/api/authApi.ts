@@ -19,6 +19,7 @@ export type AuthUser = {
   statusDuration?: string | null
   statusExpiresAt?: string | null
   role: string
+  isVerifiedBadge?: boolean
   planTier?: 'free' | 'plus' | 'pro'
   effectivePlanTier?: 'free' | 'plus' | 'pro'
   presence: string

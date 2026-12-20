@@ -18,6 +18,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { Conversation, ConversationMember, Message, TypingUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 import { formatConversationActivityStatus } from '../../utils/presenceFormatters'
 import {
   getCachedE2eePlaintext,
@@ -30,6 +31,8 @@ const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', 
 export type MiniChatPopupProps = {
   conversation: Conversation
   currentUserId?: string
+  currentUserName?: string
+  currentUserAvatar?: string | null
   messages: Message[]
   members: ConversationMember[]
   typingUsers: TypingUser[]
@@ -73,6 +76,8 @@ function MiniChatMessageBubble({
   currentUserId,
   showSenderName,
   resolvedSenderName,
+  senderAvatarUrl,
+  showAvatar,
   isMe,
   showStatusMeta,
   t,
@@ -82,6 +87,8 @@ function MiniChatMessageBubble({
   currentUserId?: string
   showSenderName: boolean
   resolvedSenderName: string
+  senderAvatarUrl?: string | null
+  showAvatar: boolean
   isMe: boolean
   showStatusMeta: boolean
   t: (key: string, opts?: any) => string
@@ -175,17 +182,39 @@ function MiniChatMessageBubble({
       {showSenderName && resolvedSenderName ? (
         <span className="fch-msg-sender">{resolvedSenderName}</span>
       ) : null}
-      <div
-        className={`fch-msg-bubble ${effectiveMessage.metadata?.recalled ? 'is-recalled' : ''}`}
-        title={msg.time}
-      >
-        {effectiveMessage.metadata?.callId || effectiveMessage.metadata?.callType ? (
-          <Phone size={13} className="fch-msg-inline-icon" />
+      <div className="fch-msg-body-row">
+        {!isMe ? (
+          <span className="fch-msg-avatar-slot" aria-hidden={!showAvatar}>
+            {showAvatar ? (
+              <AvatarFallback
+                name={resolvedSenderName || '?'}
+                src={senderAvatarUrl || ''}
+              />
+            ) : null}
+          </span>
         ) : null}
-        {hasAttachment && !effectiveMessage.text?.trim() ? (
-          <FileText size={13} className="fch-msg-inline-icon" />
+        <div
+          className={`fch-msg-bubble ${effectiveMessage.metadata?.recalled ? 'is-recalled' : ''}`}
+          title={msg.time}
+        >
+          {effectiveMessage.metadata?.callId || effectiveMessage.metadata?.callType ? (
+            <Phone size={13} className="fch-msg-inline-icon" />
+          ) : null}
+          {hasAttachment && !effectiveMessage.text?.trim() ? (
+            <FileText size={13} className="fch-msg-inline-icon" />
+          ) : null}
+          <span>{content}</span>
+        </div>
+        {isMe ? (
+          <span className="fch-msg-avatar-slot" aria-hidden={!showAvatar}>
+            {showAvatar ? (
+              <AvatarFallback
+                name={resolvedSenderName || 'Me'}
+                src={senderAvatarUrl || ''}
+              />
+            ) : null}
+          </span>
         ) : null}
-        <span>{content}</span>
       </div>
       {isMe && showStatusMeta ? (
         <span className="fch-msg-meta">
@@ -206,6 +235,8 @@ function MiniChatMessageBubble({
 export function MiniChatPopup({
   conversation,
   currentUserId,
+  currentUserName,
+  currentUserAvatar,
   messages,
   members,
   typingUsers,
@@ -252,6 +283,16 @@ export function MiniChatPopup({
       const displayName = member.nickname || member.fullName
       if (member.id) map.set(String(member.id), displayName)
       if (member.userId) map.set(String(member.userId), displayName)
+    }
+    return map
+  }, [members])
+
+  const memberAvatarById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const member of members) {
+      if (!member.avatarUrl) continue
+      if (member.id) map.set(String(member.id), member.avatarUrl)
+      if (member.userId) map.set(String(member.userId), member.avatarUrl)
     }
     return map
   }, [members])
@@ -389,6 +430,13 @@ export function MiniChatPopup({
                 <Lock size={13} className="fch-inline-lock" aria-hidden="true" />
               ) : null}
               <span>{conversation.name}</span>
+              {!isGroup ? (
+                <VerifiedBadge
+                  verified={conversation.isVerifiedBadge}
+                  role={conversation.userRole}
+                  size="xs"
+                />
+              ) : null}
             </strong>
             {subtitle ? <span className="fch-popup-subtitle">{subtitle}</span> : null}
           </span>
@@ -470,14 +518,32 @@ export function MiniChatPopup({
                 )
               }
 
+              const nextMsg = idx < recentMessages.length - 1 ? recentMessages[idx + 1] : null
+              const isNextSameSender = Boolean(
+                nextMsg &&
+                  nextMsg.type !== 'system' &&
+                  nextMsg.author !== 'system' &&
+                  nextMsg.author === msg.author &&
+                  (isMe || nextMsg.senderId === msg.senderId),
+              )
+              const showAvatar = !isNextSameSender
+
               const showSenderName =
                 isGroup &&
                 !isMe &&
                 (!prevMsg || prevMsg.author !== 'them' || prevMsg.senderId !== msg.senderId)
-              const resolvedSenderName =
-                msg.senderName ||
-                (msg.senderId ? memberNameById.get(String(msg.senderId)) : '') ||
-                ''
+              const resolvedSenderName = isMe
+                ? currentUserName || t('you', { defaultValue: 'Bạn' })
+                : msg.senderName ||
+                  (msg.senderId ? memberNameById.get(String(msg.senderId)) : '') ||
+                  (!isGroup ? conversation.name : '')
+              const senderAvatarUrl = isMe
+                ? currentUserAvatar ||
+                  (currentUserId ? memberAvatarById.get(String(currentUserId)) : '') ||
+                  ''
+                : (msg.senderId ? memberAvatarById.get(String(msg.senderId)) : '') ||
+                  (!isGroup ? conversation.avatar : '') ||
+                  ''
 
               return (
                 <MiniChatMessageBubble
@@ -487,6 +553,8 @@ export function MiniChatPopup({
                   currentUserId={currentUserId}
                   showSenderName={Boolean(showSenderName)}
                   resolvedSenderName={resolvedSenderName}
+                  senderAvatarUrl={senderAvatarUrl}
+                  showAvatar={showAvatar}
                   isMe={isMe}
                   showStatusMeta={idx === recentMessages.length - 1}
                   t={t}

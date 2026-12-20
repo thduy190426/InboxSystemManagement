@@ -873,6 +873,48 @@ html:not(.dark) .np-page .np-inline-req-btn--decline:hover:not(:disabled) {
   backdrop-filter: var(--app-blur);
   -webkit-backdrop-filter: var(--app-blur);
   background: rgba(5, 10, 20, 0.72) !important;
+  animation: npGuideBackdropIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.np-page .np-guide-backdrop.is-exiting {
+  animation: npGuideBackdropOut 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.np-page .np-guide-modal {
+  animation: npGuideModalIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.np-page .np-guide-modal.is-exiting {
+  animation: npGuideModalOut 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes npGuideBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes npGuideBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes npGuideModalIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes npGuideModalOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-page .np-guide-backdrop,
+  .np-page .np-guide-backdrop.is-exiting,
+  .np-page .np-guide-modal,
+  .np-page .np-guide-modal.is-exiting {
+    animation: none;
+  }
 }
 
 html:not(.dark) .np-page .np-guide-backdrop {

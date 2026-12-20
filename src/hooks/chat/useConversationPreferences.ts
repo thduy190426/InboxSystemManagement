@@ -285,14 +285,6 @@ export function useConversationPreferences({
     if (busyConversationAction) return
 
     try {
-      if (pinned) {
-        const pinnedCount = conversations.filter((c: Conversation) => c.pinned).length
-        if (pinnedCount >= 3) {
-          pushToast(t('pinLimitErr'), 'error')
-          return
-        }
-      }
-
       setBusyConversationAction('pin-conversation')
       setErrorMessage('')
 
@@ -309,7 +301,9 @@ export function useConversationPreferences({
 
       pushToast(pinned ? t('pinSuccess') : t('unpinSuccess'), 'info')
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, t('pinErr')))
+      const message = getErrorMessage(error, t('pinErr'))
+      setErrorMessage(message)
+      pushToast(message, 'error')
     } finally {
       setBusyConversationAction('')
     }

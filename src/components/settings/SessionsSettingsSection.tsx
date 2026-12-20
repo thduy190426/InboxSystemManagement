@@ -238,10 +238,12 @@ export function SessionsSettingsSection({
                             {t('accountSwitcher.activeNow', { defaultValue: 'Đang hoạt động' })}
                           </span>
                         ) : (
-                          <span className={`recent-account-session-badge ${isSessionActive ? 'is-active' : 'is-expired'}`}>
+                          <span className={`recent-account-session-badge ${isSessionActive ? 'is-active' : account.signedOut ? 'is-signed-out' : 'is-expired'}`}>
                             {isSessionActive
                               ? t('accountSwitcher.sessionReady', { defaultValue: 'Phiên sẵn sàng' })
-                              : t('accountSwitcher.sessionExpiredShort', { defaultValue: 'Hết phiên • Cần đăng nhập lại' })}
+                              : account.signedOut
+                                ? t('accountSwitcher.signedOutShort', { defaultValue: 'Đã đăng xuất • Nhấn để đăng nhập lại' })
+                                : t('accountSwitcher.sessionExpiredShort', { defaultValue: 'Hết phiên • Cần đăng nhập lại' })}
                           </span>
                         )}
                       </div>

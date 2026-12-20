@@ -10,6 +10,7 @@ import {
 } from '../../utils/inboxFormatters'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 
 export type ConversationRowProps = {
   conversation: Conversation
@@ -88,50 +89,60 @@ export function ConversationRow({
         </span>
         <span className="conversation-copy">
           <span className="conversation-topline">
-            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: '1 1 auto', fontSize: 'inherit', color: 'inherit' }}>
+            <span className="conversation-title-group">
               {conversation.type === 'secret' ? (
                 <Lock
                   size={13}
                   aria-label={t('secretChatBadge', { defaultValue: 'Hội thoại bí mật' })}
                   className="conversation-secret-icon"
-                  style={{ flexShrink: 0 }}
                 />
               ) : null}
               <strong>{resolvedName}</strong>
-              {conversation.muted ? <BellOff size={14} aria-label={t('mutedAria')} className="conversation-muted-icon" style={{ flexShrink: 0 }} /> : null}
+              {conversation.type !== 'group' && conversation.type !== 'support' ? (
+                <VerifiedBadge
+                  verified={conversation.isVerifiedBadge}
+                  role={conversation.userRole}
+                  size="xs"
+                />
+              ) : null}
+              {conversation.muted ? (
+                <BellOff size={13} aria-label={t('mutedAria')} className="conversation-muted-icon" />
+              ) : null}
             </span>
-          </span>
-          <span className="conversation-preview">{getConversationPreview(conversation, t, localeLanguage)}</span>
-        </span>
-        <span className="conversation-meta">
-          {activeFilter !== 'archived' ? (
-            <span className="conversation-time">
-              {formatConversationLastTime(conversation, dateLocale)}
-            </span>
-          ) : null}
-          {activeFilter === 'archived' ? (
-            <span className="restore-chip">
-              <ArchiveRestore size={14} />
-              <span>{t('restoreBtn')}</span>
-            </span>
-          ) : null}
-          {conversation.pinned ? <Pin size={14} aria-label={t('pinnedAria')} /> : null}
-          {conversation.unread > 0 && activeFilter !== 'archived' ? (
-            <span className="conversation-unread-badge">
-              {conversation.unread > 99 ? '99+' : conversation.unread}
-            </span>
-          ) : null}
-          {conversation.lastMessageByMe && conversation.lastMessageType !== 'system' ? (
-            messagesByConversation?.[conversation.id]?.at(-1)?.state === 'seen' ? (
-              <AvatarFallback
-                className="conversation-seen-avatar"
-                name={resolvedName}
-                src={conversation.avatar}
-              />
+            {activeFilter !== 'archived' ? (
+              <span className="conversation-time">
+                {formatConversationLastTime(conversation, dateLocale)}
+              </span>
             ) : (
-              <Check size={14} className="conversation-sent-icon" />
-            )
-          ) : null}
+              <span className="restore-chip">
+                <ArchiveRestore size={14} />
+                <span>{t('restoreBtn')}</span>
+              </span>
+            )}
+          </span>
+          <span className="conversation-bottomline">
+            <span className="conversation-preview">{getConversationPreview(conversation, t, localeLanguage)}</span>
+            {conversation.pinned || (conversation.unread > 0 && activeFilter !== 'archived') || (conversation.lastMessageByMe && conversation.lastMessageType !== 'system') ? (
+              <span className="conversation-meta">
+                {conversation.pinned ? <Pin size={13} aria-label={t('pinnedAria')} className="conversation-pin-icon" /> : null}
+                {conversation.unread > 0 && activeFilter !== 'archived' ? (
+                  <span className="conversation-unread-badge">
+                    {conversation.unread > 99 ? '99+' : conversation.unread}
+                  </span>
+                ) : conversation.lastMessageByMe && conversation.lastMessageType !== 'system' ? (
+                  messagesByConversation?.[conversation.id]?.at(-1)?.state === 'seen' ? (
+                    <AvatarFallback
+                      className="conversation-seen-avatar"
+                      name={resolvedName}
+                      src={conversation.avatar}
+                    />
+                  ) : (
+                    <Check size={14} className="conversation-sent-icon" />
+                  )
+                ) : null}
+              </span>
+            ) : null}
+          </span>
         </span>
       </button>
     </div>

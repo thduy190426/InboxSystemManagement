@@ -53,8 +53,9 @@ export function ReactionBar({
           className="message-reaction message-reaction-info-btn"
           onClick={() => onOpenReactionDetails(message)}
           title={t('whoReactedTitle', { defaultValue: 'Xem ai đã thả cảm xúc' })}
+          aria-label={t('whoReactedTitle', { defaultValue: 'Xem ai đã thả cảm xúc' })}
         >
-          <Users size={12} />
+          <Users size={13} strokeWidth={2.2} />
         </button>
       ) : null}
     </div>

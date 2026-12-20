@@ -108,8 +108,16 @@ export class ApiRequestError extends Error {
 }
 
 let lastExpireTimestamp = 0
+let suppressExpireUntil = 0
+
+export function suppressSessionExpired(durationMs = 2500) {
+  suppressExpireUntil = Math.max(suppressExpireUntil, Date.now() + durationMs)
+}
 
 export function expireSession() {
+  if (Date.now() < suppressExpireUntil) {
+    return
+  }
   invalidateVaultSessionBoundary()
   const now = Date.now()
   if (now - lastExpireTimestamp < 3000) {

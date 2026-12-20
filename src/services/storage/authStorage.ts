@@ -18,6 +18,7 @@ export type SavedAccount = {
   refreshToken?: string
   expiresAt?: string
   lastActiveAt: string
+  signedOut?: boolean
 }
 
 export function isSavedAccountSessionActive(account: SavedAccount): boolean {
@@ -103,6 +104,7 @@ export function saveAccountSession(
       refreshToken: currentSession?.refreshToken || accounts[existingIndex]?.refreshToken || '',
       expiresAt: currentSession?.expiresAt || accounts[existingIndex]?.expiresAt || '',
       lastActiveAt: new Date().toISOString(),
+      signedOut: false,
     }
 
     if (existingIndex >= 0) {
@@ -117,7 +119,10 @@ export function saveAccountSession(
   }
 }
 
-export function invalidateSavedAccountToken(userIdOrEmail: string | number): void {
+export function invalidateSavedAccountToken(
+  userIdOrEmail: string | number,
+  options?: { signedOut?: boolean },
+): void {
   try {
     const accounts = getSavedAccounts()
     const targetIndex = accounts.findIndex(
@@ -126,6 +131,7 @@ export function invalidateSavedAccountToken(userIdOrEmail: string | number): voi
     if (targetIndex >= 0) {
       accounts[targetIndex].refreshToken = ''
       accounts[targetIndex].expiresAt = ''
+      accounts[targetIndex].signedOut = Boolean(options?.signedOut)
       window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts))
     }
   } catch (error) {

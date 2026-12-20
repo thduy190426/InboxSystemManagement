@@ -5,10 +5,11 @@ import { useTheme } from '../providers/ThemeProvider'
 import {
   MoreHorizontal, RefreshCw, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock,
   PinOff, Calendar, X, SendHorizontal, Smile, Download, Flag, CheckSquare, Plus,
-  Users, UserPlus, UserMinus, ShieldCheck, ShieldAlert, Info, Lock, BarChart3,
+  Users, UserPlus, UserMinus, ShieldCheck, ShieldAlert, Info, Lock, BarChart3, MessageSquare,
 } from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 import { LikeIcon, isDefaultLikeEmoji } from '../ui/LikeIcon'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
 import { PollMessage } from './PollMessage'
@@ -91,12 +92,13 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     activeSearchMessageId, focusedMessageId, activeConversation, members,
     showReadReceipts = true, unreadAnchorMessageId = '', isMultiSelectMode = false,
     selectedMessageIds, canManageGroup = false, systemGroupCountById,
+    activeCommentMessageId = '',
   } = useChatState()
 
   const { 
     startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport, 
     handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing, 
-    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, onToggleSelectMessage, onStartMultiSelect, onResetE2eeSession
+    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, onToggleSelectMessage, onStartMultiSelect, onOpenComments, onResetE2eeSession
   } = useMessageActions()
 
   const vaultState = useVaultState()
@@ -295,6 +297,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                     searchMatches.some((match) => match.id === message.id) ? 'is-search-match' : '',
                     activeSearchMessageId === message.id ? 'is-search-active' : '',
                     focusedMessageId === message.id ? 'is-focused-message' : '',
+                    activeCommentMessageId === message.id ? 'has-active-comments' : '',
                     isSelectedForMulti ? 'is-multi-selected' : '',
                   ]
                     .filter(Boolean)
@@ -361,7 +364,12 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                       >
                         {shouldShowSenderName ? (
                           <span className="message-sender-name">
-                            {message.senderName || activeConversation.name}
+                            <span>{message.senderName || activeConversation.name}</span>
+                            <VerifiedBadge
+                              verified={message.senderVerifiedBadge}
+                              role={activeConversation.type === 'group' ? undefined : activeConversation.userRole}
+                              size="xs"
+                            />
                           </span>
                         ) : null}
                         {editingMessageId === message.id ? (
@@ -457,8 +465,12 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                             {renderAttachments(message)}
                           </>
                         )}
-                        <span className="message-time">
-                          {formatMessageTime(message)}
+                        <div className="message-footer-row">
+                          {renderReactions(message)}
+                          <span className="message-time">
+                            {!(effectiveAuthor === 'me' && message.state === 'seen' && canShowRead)
+                              ? formatMessageTime(message)
+                              : null}
                           {message.isEdited ? <span>{t('editedLabel')}</span> : null}
                           {effectiveAuthor === 'me' ? (
                             <span className="message-status-badge" title={getMessageStateLabel(message)}>
@@ -507,8 +519,8 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               )}
                             </span>
                           ) : null}
-                        </span>
-                        {renderReactions(message)}
+                          </span>
+                        </div>
                       </div>
 
                       {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && !isCallMessage ? (
@@ -658,6 +670,19 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                 {message.isPinned ? <PinOff size={14} /> : <Pin size={14} />}
                                 <span>{message.isPinned ? t('unpinBtn') : t('pinBtn')}</span>
                               </button>
+                              {!isSecretOrE2ee && onOpenComments ? (
+                                <button
+                                  disabled={Boolean(busyMessageId)}
+                                  onClick={() => {
+                                    setOpenActionMenuId('')
+                                    onOpenComments(message)
+                                  }}
+                                  type="button"
+                                >
+                                  <MessageSquare size={14} />
+                                  <span>{t('comments.menuAction', { defaultValue: 'Bình luận' })}</span>
+                                </button>
+                              ) : null}
                               {!isSecretOrE2ee ? (
                                 <button
                                   disabled={Boolean(busyMessageId)}
@@ -765,6 +790,24 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                       </span>
                     ) : null}
                   </div>
+                ) : null}
+                {!isSystem && !isCallMessage && !isSecretOrE2ee && !['sending', 'failed'].includes(message.state ?? '') && (message.commentCount ?? 0) > 0 && onOpenComments ? (
+                  <button
+                    className={`message-comments-trigger ${effectiveAuthor === 'me' ? 'is-outgoing' : 'is-incoming'} ${activeCommentMessageId === message.id ? 'is-active' : ''}`}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onOpenComments(message)
+                    }}
+                    type="button"
+                  >
+                    <MessageSquare size={12} aria-hidden="true" />
+                    <span>
+                      {t('comments.countLabel', {
+                        count: message.commentCount ?? 0,
+                        defaultValue: `${message.commentCount ?? 0} bình luận`,
+                      })}
+                    </span>
+                  </button>
                 ) : null}
               </div>
   )

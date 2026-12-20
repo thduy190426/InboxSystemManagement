@@ -23,6 +23,7 @@ import type { AppView } from '../../types'
 import { resolveClientEffectiveTier } from '../../utils/subscriptionPlans'
 import { useSettingsPageController } from '../../hooks/views/useSettingsPageController'
 import { SubscriptionSettingsSection } from '../settings/SubscriptionSettingsSection'
+import { SettingsSearchBar, type SettingsSearchItem } from '../settings/SettingsSearchBar'
 import { PrivacySettingsSection } from '../settings/PrivacySettingsSection'
 import { NotificationsSettingsSection } from '../settings/NotificationsSettingsSection'
 import { MilestoneSettingsSection } from '../settings/MilestoneSettingsSection'
@@ -132,6 +133,111 @@ export function SettingsPage(props: SettingsPageProps) {
   const effectivePlanTier =
     currentUser?.effectivePlanTier || resolveClientEffectiveTier(currentUser?.planTier, currentUser?.role)
 
+  const settingsSearchItems: SettingsSearchItem[] = [
+    {
+      id: 'subscription',
+      label: t('navSubscription', { defaultValue: 'Gói đăng ký' }),
+      description: t('subscription.settings.description', { defaultValue: 'Quản lý gói hiện tại, giới hạn sử dụng và lịch sử giao dịch' }),
+      keywords: ['subscription', 'plan', 'free', 'plus', 'pro', 'goi dang ky', 'nang cap', 'thanh toan', 'han muc'],
+      icon: <Crown size={15} />,
+    },
+    {
+      id: 'privacy-activity',
+      label: t('navPrivacy'),
+      description: t('activityDesc', { defaultValue: 'Trạng thái hoạt động, đang nhập và đã xem' }),
+      keywords: ['privacy', 'quyen rieng tu', 'online', 'dang nhap', 'da xem', 'read receipts', 'typing'],
+      icon: <Eye size={15} />,
+    },
+    {
+      id: 'device-settings',
+      label: t('navDevice'),
+      description: t('deviceDesc', { defaultValue: 'Quyền camera và micro cho cuộc gọi' }),
+      keywords: ['device', 'camera', 'microphone', 'mic', 'thiet bi', 'cuoc goi', 'video'],
+      icon: <Camera size={15} />,
+    },
+    {
+      id: 'app-settings',
+      label: t('appTitle'),
+      description: t('appDesc', { defaultValue: 'Giao diện sáng/tối, ngôn ngữ và bong bóng chat' }),
+      keywords: ['theme', 'dark', 'light', 'language', 'ngon ngu', 'giao dien', 'chat heads', 'bong bong chat'],
+      icon: <Settings size={15} />,
+    },
+    {
+      id: 'notification-settings',
+      label: t('notificationSettingsNav', { defaultValue: 'Thông báo' }),
+      description: t('notificationDesc', { defaultValue: 'Âm thanh, không làm phiền và thông báo đẩy' }),
+      keywords: ['notifications', 'thong bao', 'am thanh', 'sound', 'dnd', 'web push'],
+      icon: <Bell size={15} />,
+    },
+    {
+      id: 'milestone-settings',
+      label: t('milestoneSettingsNav', { defaultValue: 'Sự kiện & Cột mốc' }),
+      description: t('milestoneDesc', { defaultValue: 'Múi giờ nhắc sự kiện và sinh nhật' }),
+      keywords: ['milestone', 'birthday', 'sinh nhat', 'su kien', 'cot moc', 'mui gio', 'timezone'],
+      icon: <Cake size={15} />,
+    },
+    {
+      id: 'privacy-profile',
+      label: t('navProfile'),
+      description: t('profilePrivacyDesc', { defaultValue: 'Hiển thị số điện thoại, địa chỉ, ngày sinh và giới thiệu' }),
+      keywords: ['profile', 'ho so', 'so dien thoai', 'phone', 'dia chi', 'address', 'bio', 'gioi tinh', 'ngay sinh'],
+      icon: <IdCard size={15} />,
+    },
+    {
+      id: 'password',
+      label: t('navPassword'),
+      description: t('passwordDesc', { defaultValue: 'Đổi mật khẩu đăng nhập tài khoản' }),
+      keywords: ['password', 'mat khau', 'doi mat khau', 'security', 'bao mat'],
+      icon: <KeyRound size={15} />,
+    },
+    {
+      id: 'two-factor',
+      label: t('navTwoFactor'),
+      description: t('twoFactorDesc', { defaultValue: 'Bảo mật 2 lớp (2FA) cho tài khoản' }),
+      keywords: ['2fa', 'two factor', 'xac thuc 2 lop', 'bao mat', 'otp'],
+      icon: <ShieldCheck size={15} />,
+    },
+    {
+      id: 'sessions',
+      label: t('navSessions'),
+      description: t('sessionsDesc', { defaultValue: 'Quản lý các thiết bị đang đăng nhập' }),
+      keywords: ['sessions', 'phien dang nhap', 'thiet bi', 'dang xuat', 'logout'],
+      icon: <Laptop size={15} />,
+    },
+    {
+      id: 'switch-accounts',
+      label: t('accountSwitcher.title', { defaultValue: 'Chuyển tài khoản' }),
+      description: t('accountSwitcher.subtitle', { defaultValue: 'Chuyển đổi nhanh giữa các tài khoản đã lưu' }),
+      keywords: ['switch account', 'chuyen tai khoan', 'tai khoan da luu'],
+      icon: <Users size={15} />,
+    },
+    {
+      id: 'tutorial-settings',
+      label: t('navTutorial'),
+      description: t('tutorialDesc', { defaultValue: 'Xem lại hướng dẫn sử dụng hệ thống' }),
+      keywords: ['tutorial', 'guide', 'help', 'huong dan', 'tro giup'],
+      icon: <Compass size={15} />,
+    },
+    ...(!isAdminAccount
+      ? [
+          {
+            id: 'deactivate-account',
+            label: t('navDeactivate'),
+            description: t('deactivateDesc', { defaultValue: 'Tạm ẩn tài khoản và giữ nguyên dữ liệu' }),
+            keywords: ['deactivate', 'vo hieu hoa', 'tam khoa', 'tam an'],
+            icon: <PauseCircle size={15} />,
+          },
+          {
+            id: 'delete-account',
+            label: t('navDelete'),
+            description: t('deleteDesc', { defaultValue: 'Lên lịch xóa vĩnh viễn tài khoản sau 30 ngày' }),
+            keywords: ['delete', 'xoa tai khoan', 'xoa vinh vien'],
+            icon: <Trash2 size={15} />,
+          },
+        ]
+      : []),
+  ]
+
   return (
     <section ref={pageRef} className="sp-page" aria-labelledby="settings-title">
       <div className="sp-page-shell">
@@ -172,6 +278,7 @@ export function SettingsPage(props: SettingsPageProps) {
               </button>
             </div>
           </header>
+          <SettingsSearchBar items={settingsSearchItems} onSelect={scrollToSection} />
         </div>
 
         <main className="sp-page-body">

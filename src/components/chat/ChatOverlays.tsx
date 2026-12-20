@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Conversation, Message, MessageAttachment, MessagePoll } from '../../types'
@@ -76,6 +76,14 @@ export function ChatOverlays({
 }: ChatOverlaysProps) {
   const { t } = useTranslation('panels')
 
+  const [hasOpenedPinned, setHasOpenedPinned] = useState(isPinnedModalOpen)
+
+  useEffect(() => {
+    if (isPinnedModalOpen) {
+      setHasOpenedPinned(true)
+    }
+  }, [isPinnedModalOpen])
+
   return (
     <>
       {forwardingMessage && (
@@ -102,7 +110,7 @@ export function ChatOverlays({
           />
         </Suspense>
       )}
-      {isPinnedModalOpen && (
+      {(hasOpenedPinned || isPinnedModalOpen) && (
         <Suspense fallback={null}>
           <PinnedMessagesDrawer
             isPinnedModalOpen={isPinnedModalOpen}

@@ -421,20 +421,21 @@
 }
 
 .fch-popup-name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   font-size: 0.9rem;
   font-weight: 700;
   color: inherit;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.fch-popup-name > span {
+.fch-popup-name > span:not(.verified-badge) {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fch-inline-lock {
@@ -537,7 +538,7 @@
 .fch-msg-row {
   display: flex;
   flex-direction: column;
-  max-width: 82%;
+  max-width: 88%;
   gap: 2px;
 }
 
@@ -551,11 +552,37 @@
   align-items: flex-start;
 }
 
+.fch-msg-body-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.fch-msg-avatar-slot {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fch-msg-avatar-slot > * {
+  width: 24px !important;
+  height: 24px !important;
+  font-size: 11px !important;
+  border-radius: 50% !important;
+}
+
 .fch-msg-sender {
   font-size: 0.7rem;
   font-weight: 600;
   color: #64748b;
-  padding-inline: 6px;
+  padding-left: 34px;
+  padding-right: 6px;
 }
 
 :is(html.dark, [data-theme='dark']) .fch-msg-sender {
@@ -616,7 +643,8 @@
   gap: 4px;
   font-size: 0.68rem;
   color: #64748b;
-  padding-inline: 2px;
+  padding-left: 2px;
+  padding-right: 30px;
 }
 
 :is(html.dark, [data-theme='dark']) .fch-msg-meta {

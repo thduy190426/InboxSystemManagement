@@ -354,6 +354,8 @@ html.dark .app-shell.has-custom-theme .inbox-panel .inbox-brand-title {
 .composer-input input:focus-visible,
 .composer-input textarea:focus,
 .composer-input textarea:focus-visible,
+.mc-composer-pill textarea:focus,
+.mc-composer-pill textarea:focus-visible,
 .audit-filter-wrap select:focus,
 .audit-filter-wrap select:focus-visible {
   outline: none !important;
@@ -918,8 +920,35 @@ html:not(.dark) .app-shell.has-custom-theme .voice-preview {
 }
 
 .message-reaction-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 24px;
   padding: 2px 7px;
-  opacity: 0.8;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+  opacity: 1;
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.message-reaction-info-btn svg {
+  display: block;
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.message-reaction-info-btn:hover {
+  transform: scale(1.06);
+  background: #f8fafc;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 55%, rgba(15, 23, 42, 0.2));
+  color: #0f172a;
+}
+
+.message-reaction-info-btn:focus-visible {
+  outline: 2px solid var(--chat-theme-color, var(--primary, #14b8a6));
+  outline-offset: 2px;
 }
 
 .reaction-details-modal {
@@ -1278,21 +1307,36 @@ html.dark .chat-panel .outgoing .message-bubble.is-jumbo-emoji {
 
 .admin-password-eye {
   position: absolute;
-  right: 10px;
+  right: 8px;
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   background: transparent;
   border: none;
-  padding: 4px;
+  padding: 0;
   color: var(--subtle);
   cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
+  z-index: 2;
+}
+
+.admin-password-eye svg {
+  position: static;
+  left: auto;
+  top: auto;
+  transform: none;
+  color: inherit;
+  pointer-events: none;
 }
 
 .admin-password-eye:hover {
   color: var(--text);
+  background: rgba(148, 163, 184, 0.14);
 }
 
 .admin-subtab-btn {

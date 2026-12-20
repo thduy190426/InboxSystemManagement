@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Music, Smile, Trash2, Loader2, Users, Star, Clock, Search, Play, Pause, Check, Disc3, RotateCw } from 'lucide-react'
+import { X, Music, Smile, Trash2, Loader2, Users, Star, Clock, Search, Play, Pause, Check, Disc3, RotateCw, Send } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { noteApi } from '../../services/api/noteApi'
@@ -189,7 +189,7 @@ export function NoteCreatorModal({
             disabled={!canShare || isSaving || isDeleting}
             onClick={handleShare}
           >
-            {isSaving ? <Loader2 size={15} className="animate-spin" /> : null}
+            {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Send size={14} />}
             <span>{t('shareNoteBtn', { defaultValue: 'Chia sẻ' })}</span>
           </button>
         </header>
@@ -216,7 +216,6 @@ export function NoteCreatorModal({
                 </div>
               )}
               <textarea
-                autoFocus
                 className="note-editor-textarea"
                 maxLength={MAX_NOTE_LENGTH}
                 placeholder={t('shareThoughtPlaceholder', { defaultValue: 'Chia sẻ suy nghĩ...' })}

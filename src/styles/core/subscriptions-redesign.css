@@ -58,6 +58,103 @@
   border-color: rgba(245, 158, 11, 0.38);
 }
 
+/* Verified Blue Badge (tick xanh xác minh) */
+.verified-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+  line-height: 1;
+  user-select: none;
+}
+
+.verified-badge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.verified-badge__seal {
+  fill: #0b84ff;
+}
+
+.verified-badge__check {
+  stroke: #ffffff;
+}
+
+[data-theme='dark'] .verified-badge__seal {
+  fill: #1d9bf0;
+}
+
+[data-theme='dark'] .verified-badge__check {
+  stroke: #1b1f26;
+}
+
+.verified-badge--xs {
+  width: 13px;
+  height: 13px;
+}
+
+.verified-badge--sm {
+  width: 15px;
+  height: 15px;
+}
+
+.verified-badge--md {
+  width: 19px;
+  height: 19px;
+}
+
+.admin-verified-toggle-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(148, 163, 184, 0.25));
+  background: var(--surface-soft, rgba(148, 163, 184, 0.08));
+  cursor: pointer;
+}
+
+.admin-verified-toggle-row.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.82;
+}
+
+.admin-verified-toggle-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-verified-toggle-copy strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text, #0f172a);
+}
+
+.admin-verified-toggle-copy small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+}
+
+.admin-verified-toggle-row input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  accent-color: #0b84ff;
+  cursor: inherit;
+  flex-shrink: 0;
+}
+
 /* Shared Buttons */
 .sub-btn {
   display: inline-flex;
@@ -494,6 +591,42 @@ html.dark .sub-btn--danger:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.5);
 }
 
+.sub-usage-card.is-over-limit {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.sub-usage-card__head strong.is-over-limit {
+  color: #dc2626;
+}
+
+.sub-usage-bar.is-over-limit {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.sub-usage-bar__fill.is-over-limit {
+  background: #ef4444;
+}
+
+html.dark .sub-usage-card.is-over-limit,
+[data-theme='dark'] .sub-usage-card.is-over-limit {
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+html.dark .sub-usage-card__head strong.is-over-limit,
+[data-theme='dark'] .sub-usage-card__head strong.is-over-limit {
+  color: #f87171;
+}
+
+html.dark .sub-usage-bar.is-over-limit,
+[data-theme='dark'] .sub-usage-bar.is-over-limit {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+html.dark .sub-usage-bar__fill.is-over-limit,
+[data-theme='dark'] .sub-usage-bar__fill.is-over-limit {
+  background: #f87171;
+}
+
 .sub-tier-card__list li svg,
 .sub-modal-plan__features li svg {
   flex-shrink: 0;
@@ -644,8 +777,8 @@ html.dark .sub-modal-plan__features li.is-excluded span,
   justify-content: center;
   padding: 16px;
   background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: var(--app-blur, blur(8px));
-  -webkit-backdrop-filter: var(--app-blur, blur(8px));
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
   animation: subFadeIn var(--modal-motion-duration, 220ms) var(--modal-motion-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 

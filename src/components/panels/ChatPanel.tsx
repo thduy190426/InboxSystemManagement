@@ -1,6 +1,8 @@
 import type { FormEvent } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  ChevronRight,
+  List,
   Pin,
   SendHorizontal,
   Trash2,
@@ -98,6 +100,8 @@ export type ChatPanelProps = {
   onOpenMemberProfile?: (mention: { id: string; fullName: string; handle?: string | null; avatarUrl?: string | null }) => void
   onResetE2eeSession?: (peerNumericId?: string | number) => Promise<void> | void
   onOpenChatBubble?: (conversationId: string) => void
+  activeCommentMessageId?: string
+  onOpenComments?: (message: Message) => void
 }
 
 
@@ -242,6 +246,11 @@ export function ChatPanel(props: ChatPanelProps) {
     }
   }, [])
 
+  const [activePinnedIndex, setActivePinnedIndex] = useState(0)
+  useEffect(() => {
+    setActivePinnedIndex(0)
+  }, [activeConversation.id])
+
   const canInitiateCall =
     !isBlocked &&
     !activeConversation.restricted &&
@@ -332,13 +341,13 @@ export function ChatPanel(props: ChatPanelProps) {
     editingMessageId: editingMessageId as string, busyMessageId: busyMessageId as string,
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
     unreadAnchorMessageId: resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
-    systemGroupCountById,
+    systemGroupCountById, activeCommentMessageId: props.activeCommentMessageId || '',
   }), [
     activeConversation, currentUserId, members, searchMatches,
     activeSearchMessageId, focusedMessageId, editingMessageId, busyMessageId,
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
     resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
-    systemGroupCountById,
+    systemGroupCountById, props.activeCommentMessageId,
   ])
 
   const boundFormatMessageTime = useCallback(
@@ -353,12 +362,13 @@ export function ChatPanel(props: ChatPanelProps) {
     onToggleSelectMessage: handleToggleSelectMessage,
     onStartMultiSelect: handleStartMultiSelect,
     onOpenReactionDetails: setReactionDetailsMessage,
+    onOpenComments: props.onOpenComments,
     onResetE2eeSession,
   }), [
     startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
     handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
     setEditingText, handleEditSubmit, onVotePoll, onClosePoll, handleToggleSelectMessage, handleStartMultiSelect,
-    setReactionDetailsMessage, onResetE2eeSession,
+    setReactionDetailsMessage, props.onOpenComments, onResetE2eeSession,
   ])
 
   const chatUIValue = useMemo(() => ({
@@ -573,43 +583,69 @@ export function ChatPanel(props: ChatPanelProps) {
         </div>
       ) : null}
 
-      {(pinnedMessages || []).length > 0 ? (
-        <div className="chat-pinned-messages" aria-label={t('pinnedMessagesAria')}>
-          {(pinnedMessages || []).slice(0, 3).map((message) => (
+      {(() => {
+        const pinnedList = pinnedMessages || []
+        if (pinnedList.length === 0) return null
+        const safeIndex = activePinnedIndex % pinnedList.length
+        const currentPinned = pinnedList[safeIndex]
+        const pinnedTimeText = currentPinned.pinnedAt
+          ? new Date(currentPinned.pinnedAt).toLocaleTimeString(locale, {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : ''
+
+        return (
+          <div className="chat-pinned-messages" aria-label={t('pinnedMessagesAria')}>
             <button
               className="chat-pinned-message"
               disabled={Boolean(busyMessageId)}
-              key={message.id}
-              onClick={() => onJumpToMessage(message.id)}
+              onClick={() => onJumpToMessage(currentPinned.id)}
               title={t('openPinnedMsg')}
               type="button"
             >
-              <Pin size={14} />
-              <span>
-                <strong>{getReplyAuthorLabel(message)}</strong>
-                <small>
-                  {getReplyText(message)}
-                  {message.pinnedBy && message.pinnedAt && (
-                    <span style={{ display: 'block', color: activeConversation.backgroundImage ? 'rgba(255, 255, 255, 0.8)' : 'var(--muted)', fontSize: '0.85em', marginTop: '2px' }}>
-                      {t('pinnedBy', { name: message.pinnedBy, time: new Date(message.pinnedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) })}
+              <span className="chat-pinned-icon-badge" aria-hidden="true">
+                <Pin size={14} />
+              </span>
+              <span className="chat-pinned-copy">
+                <span className="chat-pinned-head">
+                  <strong>{getReplyAuthorLabel(currentPinned)}</strong>
+                  {currentPinned.pinnedBy && pinnedTimeText ? (
+                    <span className="chat-pinned-meta">
+                      {t('pinnedBy', { name: currentPinned.pinnedBy, time: pinnedTimeText })}
                     </span>
-                  )}
-                </small>
+                  ) : null}
+                </span>
+                <small>{getReplyText(currentPinned)}</small>
               </span>
             </button>
-          ))}
-          {(pinnedMessages || []).length > 3 ? (
-            <button
-              className="chat-pinned-more"
-              onClick={() => setIsPinnedModalOpen(true)}
-              title={t('viewAllPinned')}
-              type="button"
-            >
-              +{(pinnedMessages || []).length - 3}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+
+            <div className="chat-pinned-actions">
+              {pinnedList.length > 1 ? (
+                <button
+                  className="chat-pinned-cycle"
+                  onClick={() => setActivePinnedIndex((prev) => (prev + 1) % pinnedList.length)}
+                  title={t('openPinnedMsg')}
+                  type="button"
+                  aria-label={`${safeIndex + 1} / ${pinnedList.length}`}
+                >
+                  <span>{safeIndex + 1}/{pinnedList.length}</span>
+                  <ChevronRight size={13} aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                className="chat-pinned-more"
+                onClick={() => setIsPinnedModalOpen(true)}
+                title={t('viewAllPinned')}
+                aria-label={t('viewAllPinned')}
+                type="button"
+              >
+                <List size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )
+      })()}
 
       <div className="thread" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
         <Virtuoso

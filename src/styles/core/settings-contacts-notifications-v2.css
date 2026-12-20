@@ -2330,6 +2330,10 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
 }
 
 .np-guide-btn-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 9px 18px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
@@ -3219,7 +3223,9 @@ html:not(.dark) .cp-more-item--danger:hover:not(:disabled) {
   min-width: 0;
 }
 
-.pp-input:focus {
+.pp-input:focus,
+.pp-input:focus-visible {
+  outline: none !important;
   border-color: var(--color-accent, #6366f1);
   background: var(--color-surface, #ffffff);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent, #6366f1) 12%, transparent);

@@ -95,6 +95,7 @@ export function hasAuthUserProfileChanged(prev: AuthUser | null | undefined, nex
     (prev.displayName ?? null) !== (next.displayName ?? null) ||
     (prev.planTier ?? 'free') !== (next.planTier ?? 'free') ||
     (prev.effectivePlanTier ?? prev.planTier ?? 'free') !== (next.effectivePlanTier ?? next.planTier ?? 'free') ||
+    Boolean(prev.isVerifiedBadge) !== Boolean(next.isVerifiedBadge) ||
     prev.fullName !== next.fullName ||
     prev.updatedAt !== next.updatedAt
   )

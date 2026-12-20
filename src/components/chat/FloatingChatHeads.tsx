@@ -15,6 +15,8 @@ import {
 export type FloatingChatHeadsProps = {
   conversations: Conversation[]
   currentUserId?: string
+  currentUserName?: string
+  currentUserAvatar?: string | null
   bubbleIds: string[]
   activeBubbleId: string | null
   dockPosition: BubbleDockPosition
@@ -49,6 +51,8 @@ type DragSession = {
 export function FloatingChatHeads({
   conversations,
   currentUserId,
+  currentUserName,
+  currentUserAvatar,
   bubbleIds,
   activeBubbleId,
   dockPosition,
@@ -334,6 +338,8 @@ export function FloatingChatHeads({
         <MiniChatPopup
           conversation={activeBubbleConversation}
           currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          currentUserAvatar={currentUserAvatar}
           messages={messagesByConversation[activeBubbleConversation.id] ?? []}
           members={membersByConversation[activeBubbleConversation.id] ?? []}
           typingUsers={typingUsersByConversation[activeBubbleConversation.id] ?? []}

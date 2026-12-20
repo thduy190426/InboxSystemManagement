@@ -234,6 +234,10 @@ html.dark, [data-theme='dark'] {
     text-align: right;
   }
 
+  .admin-table td .user-cell .user-cell-name-row {
+    justify-content: flex-end;
+  }
+
   .admin-table td .action-buttons {
     width: auto;
     justify-content: flex-end;
@@ -1506,10 +1510,11 @@ html.dark .chat-panel .message-bubble mark,
 html.dark .chat-panel .message-pin-badge,
 .chat-panel.has-custom-bg .message-pin-badge,
 .chat-panel .outgoing .message-pin-badge {
-  background: rgba(255, 255, 255, 0.16) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
   color: #ffffff !important;
-  border-radius: 6px !important;
+  border-radius: 0 !important;
 }
 
 html.dark .chat-panel .message-pin-badge span,
@@ -2588,6 +2593,10 @@ html:not(.dark) .chat-panel .message-bubble.poll-only,
 }
 
 .poll-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   flex: 1 1 auto;
   height: 36px;
   padding: 0 14px;
@@ -2601,6 +2610,11 @@ html:not(.dark) .chat-panel .message-bubble.poll-only,
   transition: opacity 150ms ease, transform 150ms ease;
 }
 
+.poll-submit-btn svg,
+.poll-cancel-btn svg {
+  flex-shrink: 0;
+}
+
 .poll-submit-btn:hover:not(:disabled) {
   opacity: 0.92;
 }
@@ -2612,6 +2626,10 @@ html:not(.dark) .chat-panel .message-bubble.poll-only,
 }
 
 .poll-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 36px;
   padding: 0 12px;
   border-radius: 10px;
@@ -2767,6 +2785,26 @@ html.dark .chat-panel .message-reaction,
 
 html.dark .chat-panel .message-reaction strong,
 .chat-panel.has-custom-bg .message-reaction strong {
+  color: #ffffff !important;
+}
+
+html.dark .chat-panel .message-reaction-info-btn,
+.chat-panel.has-custom-bg .message-reaction-info-btn {
+  background: rgba(15, 23, 42, 0.56) !important;
+  border: 1px solid rgba(255, 255, 255, 0.36) !important;
+  color: #f8fafc !important;
+  opacity: 1 !important;
+}
+
+html.dark .chat-panel .message-reaction-info-btn svg,
+.chat-panel.has-custom-bg .message-reaction-info-btn svg {
+  color: #f8fafc !important;
+}
+
+html.dark .chat-panel .message-reaction-info-btn:hover,
+.chat-panel.has-custom-bg .message-reaction-info-btn:hover {
+  background: rgba(15, 23, 42, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.62) !important;
   color: #ffffff !important;
 }
 

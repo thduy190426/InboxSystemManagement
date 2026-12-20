@@ -173,7 +173,7 @@ html:not(.dark) .chat-panel.has-custom-bg .chat-profile-copy h2 {
   color: #0f172a !important;
 }
 
-.chat-header .chat-profile-title-row > span {
+.chat-header .chat-profile-title-row > span:not(.verified-badge) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

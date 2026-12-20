@@ -6,6 +6,7 @@ import { formatConversationActivityStatus } from '../../utils/presenceFormatters
 import { MessageSearchUi } from '../panels/MessageSearchUi'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 
 export type ChatHeaderProps = {
   activeConversation: Conversation
@@ -133,6 +134,13 @@ export function ChatHeader({
                   />
                 ) : null}
                 <span>{activeConversation.name}</span>
+                {!isGroup ? (
+                  <VerifiedBadge
+                    verified={activeConversation.isVerifiedBadge}
+                    role={activeConversation.userRole}
+                    size="sm"
+                  />
+                ) : null}
               </h2>
               {isGroup ? (
                 <p>

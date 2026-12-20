@@ -1876,6 +1876,22 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     [sendConversationMessage],
   )
 
+  const handleUpdateMessageCommentCount = useCallback(
+    (conversationId: string, messageId: string, totalCount: number) => {
+      const nextCount = Math.max(0, totalCount)
+      setMessagesByConversation((current) => {
+        const list = current[conversationId]
+        if (!list) return current
+        const idx = list.findIndex((item) => item.id === messageId)
+        if (idx === -1 || list[idx].commentCount === nextCount) return current
+        const nextList = [...list]
+        nextList[idx] = { ...nextList[idx], commentCount: nextCount }
+        return { ...current, [conversationId]: nextList }
+      })
+    },
+    [],
+  )
+
   return {
     filteredConversations,
     activeView, setActiveView, routeProfileId, setRouteProfileId, routeSearchQuery, routeSearchTab, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
@@ -1893,7 +1909,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage, handleSendBubbleMessage,
-    markConversationReadDeduped, floatingChatHeads,
+    markConversationReadDeduped, floatingChatHeads, handleUpdateMessageCommentCount,
     isVaultUnlocked: vaultState.status === 'unlocked' && vaultState.accountId === String(currentUser?.id ?? ''),
     t
   }

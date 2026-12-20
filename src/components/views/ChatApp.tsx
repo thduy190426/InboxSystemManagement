@@ -9,6 +9,7 @@ const AdminPage = lazy(() => import('./AdminPage').then(m => ({ default: m.Admin
 const CallOverlay = lazy(() => import('../media/CallOverlay').then(m => ({ default: m.CallOverlay })))
 import { ChatPanel } from '../panels/ChatPanel'
 import { FloatingChatHeads } from '../chat/FloatingChatHeads'
+import { MessageCommentsPanel } from '../chat/MessageCommentsPanel'
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
 const UserQrModal = lazy(() => import('../modals/UserQrModal').then(m => ({ default: m.UserQrModal })))
 const ForbiddenPage = lazy(() => import('../../pages/errors/ForbiddenPage').then(m => ({ default: m.ForbiddenPage })))
@@ -46,6 +47,16 @@ export function ChatApp(props: ChatAppProps) {
   const [fullProfileUser, setFullProfileUser] = useState<ContactUser | AuthUser | null>(null)
   const [chatMutualModalUser, setChatMutualModalUser] = useState<{ id: string; name: string } | null>(null)
   const [isInboxQrOpen, setIsInboxQrOpen] = useState(false)
+  const [activeCommentMessageId, setActiveCommentMessageId] = useState('')
+
+  // Clear open message comments panel when switching conversations
+  useEffect(() => {
+    setActiveCommentMessageId('')
+  }, [ctrl.activeConversation?.id])
+
+  const activeCommentMessage = activeCommentMessageId
+    ? ctrl.messages.find((m) => m.id === activeCommentMessageId) ?? null
+    : null
   useAutoTour(
     'chat',
     ctrl.activeView === 'chat' && !ctrl.isLoading && Boolean(ctrl.activeConversation),
@@ -574,7 +585,15 @@ export function ChatApp(props: ChatAppProps) {
           onUploadAttachment={ctrl.handleUploadAttachment}
           onSearchMessages={ctrl.handleSearchMessages}
           onJumpToMessage={ctrl.handleJumpToMessage}
-          onToggleDetails={() => ctrl.setIsDetailOpen((current) => !current)}
+          onToggleDetails={() => {
+            setActiveCommentMessageId('')
+            ctrl.setIsDetailOpen((current) => !current)
+          }}
+          activeCommentMessageId={activeCommentMessage ? activeCommentMessage.id : ''}
+          onOpenComments={(message) => {
+            ctrl.setIsDetailOpen(false)
+            setActiveCommentMessageId(message.id)
+          }}
           onOpenContactProfile={ctrl.handleOpenActiveContactProfile}
           onOpenMemberProfile={(mention) => {
             const matchedFriend = ctrl.friends.find((f) => f.id === mention.id)
@@ -613,14 +632,14 @@ export function ChatApp(props: ChatAppProps) {
             ctrl.floatingChatHeads.openChatBubble(conversationId, { openPopup: true })
           }}
         />
-        {ctrl.isDetailOpen ? (
-          <button
-            aria-label={ctrl.t('closeChatInfo')}
-            className="detail-backdrop"
-            onClick={() => ctrl.setIsDetailOpen(false)}
-            type="button"
-          />
-        ) : null}
+        <button
+          aria-hidden={!ctrl.isDetailOpen}
+          aria-label={ctrl.t('closeChatInfo')}
+          className={`detail-backdrop ${ctrl.isDetailOpen ? 'is-open' : ''}`}
+          onClick={() => ctrl.setIsDetailOpen(false)}
+          tabIndex={ctrl.isDetailOpen ? 0 : -1}
+          type="button"
+        />
         <DetailPanel
           activeConversation={ctrl.activeConversation}
           busyAction={ctrl.busyConversationAction}
@@ -661,6 +680,20 @@ export function ChatApp(props: ChatAppProps) {
           onResetE2eeSession={ctrl.handleResetE2eeSession}
           pushToast={ctrl.pushToast}
           onClose={() => ctrl.setIsDetailOpen(false)}
+        />
+        <MessageCommentsPanel
+          isOpen={Boolean(activeCommentMessage)}
+          conversation={ctrl.activeConversation}
+          message={activeCommentMessage}
+          currentUserId={props.currentUser?.id}
+          currentUserName={props.currentUser?.displayName || props.currentUser?.fullName}
+          currentUserAvatar={props.currentUser?.avatarUrl}
+          isBlocked={Boolean(ctrl.activeConversation.blocked)}
+          onClose={() => setActiveCommentMessageId('')}
+          onCommentCountChange={(messageId, totalCount) => {
+            if (!ctrl.activeConversation) return
+            ctrl.handleUpdateMessageCommentCount(ctrl.activeConversation.id, messageId, totalCount)
+          }}
         />
         {ctrl.profileContactToOpen && (
           <Suspense fallback={null}>
@@ -715,6 +748,8 @@ export function ChatApp(props: ChatAppProps) {
       <FloatingChatHeads
         conversations={ctrl.conversations}
         currentUserId={props.currentUser?.id}
+        currentUserName={props.currentUser?.displayName || props.currentUser?.fullName}
+        currentUserAvatar={props.currentUser?.avatarUrl}
         bubbleIds={ctrl.floatingChatHeads.bubbleIds}
         activeBubbleId={ctrl.floatingChatHeads.activeBubbleId}
         dockPosition={ctrl.floatingChatHeads.dockPosition}

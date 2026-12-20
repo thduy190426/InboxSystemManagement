@@ -520,7 +520,120 @@ export function useChatRealtime({
       )
     }
 
+    function handleMessageCommentCreated(payload: {
+      conversationId?: string
+      messageId?: string
+      comment?: import('../../types').MessageComment
+      totalCount?: number
+      parentCommentId?: string | null
+      parentDirectReplyCount?: number | null
+      actorUserId?: string
+      actorPublicId?: string
+    }) {
+      if (!payload?.conversationId || !payload?.messageId || !payload?.comment) return
+      const convId = String(payload.conversationId)
+      const msgId = String(payload.messageId)
+      if (typeof payload.totalCount === 'number') {
+        const nextCount = Math.max(0, payload.totalCount)
+        setMessagesByConversation((current) => {
+          const list = current[convId]
+          if (!list) return current
+          const idx = list.findIndex((m) => m.id === msgId)
+          if (idx === -1 || list[idx].commentCount === nextCount) return current
+          const nextList = [...list]
+          nextList[idx] = { ...nextList[idx], commentCount: nextCount }
+          return { ...current, [convId]: nextList }
+        })
+      }
+      window.dispatchEvent(
+        new CustomEvent('message-comments:event', {
+          detail: {
+            type: 'created',
+            conversationId: convId,
+            messageId: msgId,
+            comment: payload.comment,
+            totalCount: payload.totalCount ?? 0,
+            parentCommentId: payload.parentCommentId ?? null,
+            parentDirectReplyCount: payload.parentDirectReplyCount ?? null,
+            actorUserId: payload.actorUserId,
+            actorPublicId: payload.actorPublicId,
+          },
+        }),
+      )
+    }
+
+    function handleMessageCommentLiked(payload: {
+      conversationId?: string
+      messageId?: string
+      commentId?: string
+      likesCount?: number
+      likedByActor?: boolean
+      actorUserId?: string
+      actorPublicId?: string
+    }) {
+      if (!payload?.conversationId || !payload?.messageId || !payload?.commentId) return
+      window.dispatchEvent(
+        new CustomEvent('message-comments:event', {
+          detail: {
+            type: 'liked',
+            conversationId: String(payload.conversationId),
+            messageId: String(payload.messageId),
+            commentId: String(payload.commentId),
+            likesCount: Number(payload.likesCount || 0),
+            likedByActor: Boolean(payload.likedByActor),
+            actorUserId: payload.actorUserId,
+            actorPublicId: payload.actorPublicId,
+          },
+        }),
+      )
+    }
+
+    function handleMessageCommentDeleted(payload: {
+      conversationId?: string
+      messageId?: string
+      deletedCommentIds?: string[]
+      parentCommentId?: string | null
+      parentDirectReplyCount?: number | null
+      totalCount?: number
+      actorUserId?: string
+      actorPublicId?: string
+    }) {
+      if (!payload?.conversationId || !payload?.messageId || !Array.isArray(payload.deletedCommentIds)) return
+      const convId = String(payload.conversationId)
+      const msgId = String(payload.messageId)
+      if (typeof payload.totalCount === 'number') {
+        const nextCount = Math.max(0, payload.totalCount)
+        setMessagesByConversation((current) => {
+          const list = current[convId]
+          if (!list) return current
+          const idx = list.findIndex((m) => m.id === msgId)
+          if (idx === -1 || list[idx].commentCount === nextCount) return current
+          const nextList = [...list]
+          nextList[idx] = { ...nextList[idx], commentCount: nextCount }
+          return { ...current, [convId]: nextList }
+        })
+      }
+      window.dispatchEvent(
+        new CustomEvent('message-comments:event', {
+          detail: {
+            type: 'deleted',
+            conversationId: convId,
+            messageId: msgId,
+            deletedCommentIds: payload.deletedCommentIds.map(String),
+            parentCommentId: payload.parentCommentId ?? null,
+            parentDirectReplyCount: payload.parentDirectReplyCount ?? null,
+            totalCount: payload.totalCount ?? 0,
+            actorUserId: payload.actorUserId,
+            actorPublicId: payload.actorPublicId,
+          },
+        }),
+      )
+    }
+
     realtimeSocket.on('conversation:changed', handleConversationChanged)
+    realtimeSocket.on('message:comment:created', handleMessageCommentCreated)
+    realtimeSocket.on('message:comment:liked', handleMessageCommentLiked)
+    realtimeSocket.on('message:comment:deleted', handleMessageCommentDeleted)
     realtimeSocket.on('contacts:changed', handleContactsChanged)
     realtimeSocket.on('presence:changed', handlePresenceChanged)
     realtimeSocket.on('notifications:changed', handleNotificationsChanged)
@@ -612,6 +725,7 @@ export function useChatRealtime({
         } else {
           fetchConversations().then(setConversations).catch(() => undefined)
         }
+        window.dispatchEvent(new CustomEvent('realtime:reconnected'))
       }
     }
 
@@ -666,6 +780,9 @@ export function useChatRealtime({
       realtimeSocket.off('user:subscription_updated', handleSubscriptionUpdated)
       realtimeSocket.off('system:settings-updated', handleSystemSettingsUpdated)
       realtimeSocket.off('conversation:changed', handleConversationChanged)
+      realtimeSocket.off('message:comment:created', handleMessageCommentCreated)
+      realtimeSocket.off('message:comment:liked', handleMessageCommentLiked)
+      realtimeSocket.off('message:comment:deleted', handleMessageCommentDeleted)
       realtimeSocket.off('contacts:changed', handleContactsChanged)
       realtimeSocket.off('presence:changed', handlePresenceChanged)
       realtimeSocket.off('notifications:changed', handleNotificationsChanged)

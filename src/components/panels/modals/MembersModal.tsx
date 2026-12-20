@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { MoreHorizontal, Save, Search, Shield, ShieldCheck, Tag, Trash2, UserCog, Users, X } from 'lucide-react'
 import { AvatarFallback } from '../../ui/AvatarFallback'
+import { VerifiedBadge } from '../../ui/VerifiedBadge'
 import type { ConversationMember } from '../../../types'
 
 export type MembersModalProps = {
@@ -200,8 +201,11 @@ export function MembersModal({
                       </button>
                     </form>
                   ) : (
-                    <span>
-                      <strong>{member.nickname || member.fullName}</strong>
+                    <span className="member-name-meta">
+                      <strong className="member-name-row">
+                        <span title={member.nickname || member.fullName}>{member.nickname || member.fullName}</span>
+                        <VerifiedBadge verified={member.isVerifiedBadge} size="xs" />
+                      </strong>
                       <small className="members-modal-meta">
                         {member.nickname ? <span>{member.fullName} · </span> : null}
                         <span className={`members-modal-role is-${member.role}`}>{getRoleLabel(member.role)}</span>

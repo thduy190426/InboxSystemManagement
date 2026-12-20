@@ -21,6 +21,7 @@ export type MessageActionContextType = {
   onToggleSelectMessage?: (messageId: string) => void
   onStartMultiSelect?: (messageId: string) => void
   onOpenReactionDetails?: (message: Message) => void
+  onOpenComments?: (message: Message) => void
   onResetE2eeSession?: (peerNumericId?: string | number) => Promise<void> | void
 }
 
@@ -42,6 +43,7 @@ export type ChatStateContextType = {
   selectedMessageIds?: Set<string>
   canManageGroup?: boolean
   systemGroupCountById?: Record<string, number>
+  activeCommentMessageId?: string
 }
 
 export type ChatUIContextType = {

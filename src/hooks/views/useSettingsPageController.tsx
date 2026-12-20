@@ -228,10 +228,15 @@ export function useSettingsPageController(props: SettingsPageProps) {
     }
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedSection((prev) => (prev === id ? null : prev))
-    }, 950)
+    }, 1400)
 
     const target = document.getElementById(id)
     if (!target) return
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const scrollBehavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth'
 
     const container = pageRef.current
     isProgrammaticScrollRef.current = true
@@ -241,7 +246,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
     scrollReleaseTimerRef.current = window.setTimeout(() => {
       isProgrammaticScrollRef.current = false
       scrollReleaseTimerRef.current = null
-    }, 850)
+    }, 950)
 
     if (container && container.scrollHeight > container.clientHeight + 2) {
       const containerRect = container.getBoundingClientRect()
@@ -253,10 +258,10 @@ export function useSettingsPageController(props: SettingsPageProps) {
       )
       container.scrollTo({
         top: destinationTop,
-        behavior: 'smooth',
+        behavior: scrollBehavior,
       })
     } else {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      target.scrollIntoView({ behavior: scrollBehavior, block: 'start' })
     }
   }
 

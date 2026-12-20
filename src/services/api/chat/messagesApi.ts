@@ -1,4 +1,10 @@
-import type { Conversation, ConversationLink, Message } from '../../../types'
+import type {
+  Conversation,
+  ConversationLink,
+  Message,
+  MessageComment,
+  MessageCommentsPage,
+} from '../../../types'
 import i18n from '../../../i18n'
 import { API_BASE_URL, apiFetch, expireSession } from '../apiClient'
 import { getStoredRefreshToken } from '../../storage/authStorage'
@@ -463,4 +469,83 @@ export async function removeMessageReaction(
   )
 
   return response.message
+}
+
+export type CreateMessageCommentResponse = {
+  comment: MessageComment
+  totalCount: number
+  parentCommentId: string | null
+  parentDirectReplyCount: number | null
+}
+
+export type ToggleMessageCommentLikeResponse = {
+  commentId: string
+  likedByMe: boolean
+  likesCount: number
+}
+
+export type DeleteMessageCommentResponse = {
+  success: boolean
+  deletedCommentIds: string[]
+  parentCommentId: string | null
+  parentDirectReplyCount: number | null
+  totalCount: number
+}
+
+export async function fetchMessageComments(
+  conversationId: string,
+  messageId: string,
+  options: { parentId?: string | null; cursor?: string | null; limit?: number } = {},
+) {
+  const params = new URLSearchParams()
+  if (options.parentId) params.set('parentId', options.parentId)
+  if (options.cursor) params.set('cursor', options.cursor)
+  if (options.limit) params.set('limit', String(options.limit))
+  const qs = params.toString()
+  return request<MessageCommentsPage>(
+    `/conversations/${conversationId}/messages/${messageId}/comments${qs ? `?${qs}` : ''}`,
+  )
+}
+
+export async function createMessageComment(
+  conversationId: string,
+  messageId: string,
+  payload: { content: string; parentCommentId?: string | null },
+) {
+  return request<CreateMessageCommentResponse>(
+    `/conversations/${conversationId}/messages/${messageId}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        content: payload.content,
+        ...(payload.parentCommentId ? { parentCommentId: payload.parentCommentId } : {}),
+      }),
+    },
+  )
+}
+
+export async function toggleMessageCommentLike(
+  conversationId: string,
+  messageId: string,
+  commentId: string,
+) {
+  return request<ToggleMessageCommentLikeResponse>(
+    `/conversations/${conversationId}/messages/${messageId}/comments/${encodeURIComponent(commentId)}/like`,
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export async function deleteMessageComment(
+  conversationId: string,
+  messageId: string,
+  commentId: string,
+) {
+  return request<DeleteMessageCommentResponse>(
+    `/conversations/${conversationId}/messages/${messageId}/comments/${encodeURIComponent(commentId)}`,
+    {
+      method: 'DELETE',
+    },
+  )
 }

@@ -1,6 +1,7 @@
 import { Check, Copy, Settings2, ShieldCheck, UserPlus, Users, X } from 'lucide-react'
 import type { Conversation, ConversationMember, GroupJoinRequest } from '../../../types'
 import { AvatarFallback } from '../../ui/AvatarFallback'
+import { VerifiedBadge } from '../../ui/VerifiedBadge'
 
 type DetailGroupSectionProps = {
   activeConversation: Conversation
@@ -183,8 +184,11 @@ export function DetailGroupSection({
           <div className="group-detail-member" key={member.id}>
             <AvatarFallback name={member.fullName} src={member.avatarUrl} />
             <div className="group-member-body">
-              <span>
-                <strong>{member.nickname || member.fullName}</strong>
+              <span className="member-name-meta">
+                <strong className="member-name-row">
+                  <span title={member.nickname || member.fullName}>{member.nickname || member.fullName}</span>
+                  <VerifiedBadge verified={member.isVerifiedBadge} size="xs" />
+                </strong>
                 <small>
                   {member.nickname
                     ? `${member.fullName} · ${getRoleLabel(member.role)}`

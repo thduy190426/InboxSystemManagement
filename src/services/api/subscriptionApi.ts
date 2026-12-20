@@ -74,6 +74,7 @@ export type AdminSubscriptionSubscriber = {
   name: string
   email: string
   role: string
+  isVerifiedBadge?: boolean
   avatarUrl: string | null
   planTier: PlanTier
   effectiveTier: PlanTier

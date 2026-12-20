@@ -847,6 +847,12 @@ html:not(.dark) .recent-account-session-badge.is-expired {
   border-color: #fde68a;
 }
 
+html:not(.dark) .recent-account-session-badge.is-signed-out {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
 html:not(.dark) .auth-card .auth-reset-code {
   background: #f0fdfa !important;
   border-color: #99f6e4 !important;
@@ -1028,21 +1034,42 @@ html:not(.dark) .chat-panel:not(.has-custom-bg) .message-reaction strong {
   color: #0f172a !important;
 }
 
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-reaction-info-btn {
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.16) !important;
+  color: #0f172a !important;
+  opacity: 1 !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-reaction-info-btn svg {
+  color: #0f172a !important;
+}
+
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-reaction-info-btn:hover {
+  background: #f1f5f9 !important;
+  border-color: rgba(15, 23, 42, 0.28) !important;
+  color: #0f172a !important;
+}
+
 html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-messages {
   background: rgba(255, 255, 255, 0.94) !important;
   border-bottom: 1px solid var(--line) !important;
 }
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-message,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-cycle,
 html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-more {
   background: #f8fafc !important;
   border: 1px solid #e2e8f0 !important;
   color: #0f172a !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-message:hover {
-  background: #f0fdfa !important;
-  border-color: rgba(15, 159, 142, 0.4) !important;
+html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-message:hover,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-cycle:hover,
+html:not(.dark) .chat-panel:not(.has-custom-bg) .chat-pinned-more:hover {
+  background: color-mix(in srgb, var(--primary) 8%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--primary) 42%, #cbd5e1) !important;
 }
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .typing-indicator {
@@ -1160,8 +1187,9 @@ html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-reply-preview
 }
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .message-pin-badge {
-  background: #f0fdfa !important;
-  border: 1px solid #99f6e4 !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
   color: #0a756b !important;
 }
 

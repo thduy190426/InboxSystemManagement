@@ -2807,11 +2807,11 @@
 
   .conversation-row {
     min-width: 0;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: 44px minmax(0, 1fr);
   }
 
   .conversation-meta {
-    display: flex;
+    display: inline-flex;
   }
 
   .avatar-wrap {

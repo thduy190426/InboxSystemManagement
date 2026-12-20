@@ -14,6 +14,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  Phone,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -90,6 +91,7 @@ export function LoginPage({
   const [selectedAccount, setSelectedAccount] = useState<SavedAccount | null>(null)
   const [isVerifyingAccount, setIsVerifyingAccount] = useState<string | null>(null)
   const [prefilledEmail, setPrefilledEmail] = useState<string>(initialPrefilledEmail)
+  const [identifierValue, setIdentifierValue] = useState<string>(initialPrefilledEmail)
   const [rememberLogin, setRememberLogin] = useState(true)
   const [showPassword, setShowPassword] = useState(false)
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
@@ -111,6 +113,7 @@ export function LoginPage({
   useEffect(() => {
     if (initialPrefilledEmail) {
       setPrefilledEmail(initialPrefilledEmail)
+      setIdentifierValue(initialPrefilledEmail)
       setSelectedAccount(null)
       setShowStandardForm(true)
     }
@@ -458,10 +461,12 @@ export function LoginPage({
                               account.user.email
                             )}
                           </div>
-                          <span className={`recent-account-session-badge ${hasActiveSession ? 'is-active' : 'is-expired'}`}>
+                          <span className={`recent-account-session-badge ${hasActiveSession ? 'is-active' : account.signedOut ? 'is-signed-out' : 'is-expired'}`}>
                             {hasActiveSession
                               ? t('accountSwitcher.sessionReady', { defaultValue: 'Phiên sẵn sàng' })
-                              : t('accountSwitcher.sessionExpiredShort', { defaultValue: 'Hết phiên • Cần đăng nhập lại' })}
+                              : account.signedOut
+                                ? t('accountSwitcher.signedOutShort', { defaultValue: 'Đã đăng xuất • Nhấn để đăng nhập lại' })
+                                : t('accountSwitcher.sessionExpiredShort', { defaultValue: 'Hết phiên • Cần đăng nhập lại' })}
                           </span>
                         </div>
 
@@ -613,16 +618,21 @@ export function LoginPage({
                     <label className="auth-field" htmlFor="login-email">
                       <span>{t('login.emailLabel')}</span>
                       <div className="auth-input-row">
-                        <Mail size={18} />
+                        {/^\+?[0-9()\s.-]{3,}$/.test(identifierValue.trim()) && !identifierValue.includes('@') ? (
+                          <Phone size={18} />
+                        ) : (
+                          <Mail size={18} />
+                        )}
                         <input
                           key={prefilledEmail}
                           id="login-email"
-                          autoComplete="email"
+                          autoComplete="username"
                           defaultValue={prefilledEmail}
                           name="email"
+                          onChange={(e) => setIdentifierValue(e.target.value)}
                           placeholder={t('login.emailPlaceholder')}
                           required
-                          type="email"
+                          type="text"
                         />
                       </div>
                     </label>

@@ -84,6 +84,7 @@ html:not(.dark) .sp-page {
 /* 1. Head (Đầu): Unified Frosted Hero Card */
 .sp-page-head {
   position: relative;
+  z-index: 20;
   border-radius: 22px;
   padding: 20px 24px;
   background: var(--sp-surface);
@@ -91,15 +92,16 @@ html:not(.dark) .sp-page {
   box-shadow: var(--sp-shadow-card);
   backdrop-filter: var(--app-blur);
   -webkit-backdrop-filter: var(--app-blur);
-  overflow: hidden;
+  overflow: visible;
   animation: spFadeSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sp-page-head::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto 0;
+  inset: 0 18px auto 18px;
   height: 2px;
+  border-radius: 999px;
   background: var(--sp-accent);
   opacity: 0.65;
   pointer-events: none;
@@ -315,9 +317,30 @@ html:not(.dark) .sp-status-chip.is-warning {
 :is(.app-shell, .app-shell.has-custom-theme) .sp-page .sp-card--flash,
 .sp-page .sp-card--flash {
   border-color: var(--sp-accent) !important;
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--sp-accent) 26%, transparent),
-    var(--sp-shadow-card) !important;
+  animation: spCardFlashPulse 1350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes spCardFlashPulse {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--sp-accent) 0%, transparent),
+      var(--sp-shadow-card);
+  }
+  22% {
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--sp-accent) 32%, transparent),
+      var(--sp-shadow-card);
+  }
+  65% {
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--sp-accent) 22%, transparent),
+      var(--sp-shadow-card);
+  }
+  100% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--sp-accent) 0%, transparent),
+      var(--sp-shadow-card);
+  }
 }
 
 .sp-page .sp-card-header {
@@ -401,11 +424,23 @@ html:not(.dark) .sp-page .sp-card-icon--danger {
   border-top: 1px solid var(--sp-border-subtle) !important;
 }
 
-/* Toggle Rows & Switches (Full Theme Sync) */
+/* Toggle Rows & Switches (Responsive Grid + Full Theme Sync) */
 .sp-page .sp-toggle-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+
+.sp-page .sp-toggle-group > .sp-toggle-row--language,
+.sp-page .sp-toggle-group > .sp-milestone-select-row {
+  grid-column: 1 / -1;
+}
+
+.sp-page .sp-toggle-group > .sp-toggle-row:last-child:nth-child(odd):not(.sp-toggle-row--language):not(.sp-milestone-select-row),
+.sp-page .sp-toggle-group > .sp-toggle-row:nth-child(odd):has(+ .sp-toggle-row--language),
+.sp-page .sp-toggle-group > .sp-toggle-row:nth-child(odd):has(+ .sp-milestone-select-row) {
+  grid-column: 1 / -1;
 }
 
 .sp-page .sp-toggle-row {
@@ -413,11 +448,18 @@ html:not(.dark) .sp-page .sp-card-icon--danger {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+  height: 100%;
   padding: 12px 14px !important;
   border-radius: 14px !important;
   background: var(--sp-surface-row) !important;
   border: 1px solid var(--sp-border-subtle) !important;
   transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+@media (max-width: 900px) {
+  .sp-page .sp-toggle-group {
+    grid-template-columns: 1fr;
+  }
 }
 
 .sp-page .sp-toggle-row:hover {
@@ -1254,13 +1296,222 @@ html:not(.dark) .sp-btn--danger-outline {
   }
 }
 
+/* Settings Search Bar */
+.sp-search {
+  position: relative;
+  margin-top: 14px;
+  max-width: 560px;
+  width: 100%;
+  z-index: 30;
+}
+
+.sp-search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 12px 0 14px;
+  border-radius: 13px;
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 180ms ease, box-shadow 200ms ease, background-color 180ms ease;
+}
+
+.sp-search-field:focus-within,
+.sp-search-field.is-open {
+  border-color: var(--sp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp-accent) 20%, transparent);
+}
+
+.sp-search-icon {
+  flex-shrink: 0;
+  color: var(--sp-text-muted);
+  transition: color 160ms ease;
+}
+
+.sp-search-field:focus-within .sp-search-icon,
+.sp-search-field.is-open .sp-search-icon {
+  color: var(--sp-accent);
+}
+
+.sp-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: var(--sp-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 0;
+}
+
+.sp-search-input:focus,
+.sp-search-input:focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.sp-search-input::placeholder {
+  color: var(--sp-text-muted);
+  opacity: 0.85;
+}
+
+.sp-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--sp-surface-subtle);
+  color: var(--sp-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, color 150ms ease, transform 140ms ease;
+}
+
+.sp-search-clear:hover {
+  background: color-mix(in srgb, var(--sp-accent) 16%, var(--sp-surface-subtle));
+  color: var(--sp-text);
+}
+
+.sp-search-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--sp-border);
+  background: var(--sp-surface);
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.985);
+  pointer-events: none;
+  visibility: hidden;
+  transform-origin: top center;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 180ms ease;
+}
+
+.sp-search-dropdown::-webkit-scrollbar {
+  display: none;
+}
+
+.sp-search-dropdown.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.sp-search-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sp-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.sp-search-option.is-active,
+.sp-search-option:hover {
+  background: var(--sp-accent-soft);
+  border-color: var(--sp-accent-border);
+}
+
+.sp-search-option-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--sp-surface-subtle);
+  color: var(--sp-accent);
+}
+
+.sp-search-option.is-active .sp-search-option-icon,
+.sp-search-option:hover .sp-search-option-icon {
+  background: color-mix(in srgb, var(--sp-accent) 18%, transparent);
+}
+
+.sp-search-option-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sp-search-option-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--sp-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-search-option-desc {
+  font-size: 12px;
+  color: var(--sp-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-search-option-enter {
+  flex-shrink: 0;
+  color: var(--sp-text-muted);
+  opacity: 0;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.sp-search-option.is-active .sp-search-option-enter,
+.sp-search-option:hover .sp-search-option-enter {
+  opacity: 0.85;
+  transform: translateX(-2px);
+}
+
+.sp-search-empty {
+  padding: 18px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--sp-text-muted);
+}
+
+@media (max-width: 720px) {
+  .sp-search {
+    max-width: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sp-page {
     scroll-behavior: auto;
   }
 
   .sp-page-head,
-  .sp-lifecycle-panel {
+  .sp-lifecycle-panel,
+  .sp-card--flash {
     animation: none !important;
   }
 
@@ -1268,7 +1519,10 @@ html:not(.dark) .sp-btn--danger-outline {
   .sp-page .sp-card,
   .sp-page .sp-toggle-row,
   .sp-page .sp-nav-item,
-  .sp-lifecycle-option {
+  .sp-lifecycle-option,
+  .sp-search-field,
+  .sp-search-dropdown,
+  .sp-search-option {
     transition: none !important;
   }
 }

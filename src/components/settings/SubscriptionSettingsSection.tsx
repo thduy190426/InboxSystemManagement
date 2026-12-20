@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Check,
   Crown,
@@ -71,6 +71,11 @@ export function SubscriptionSettingsSection({
   const activeSub = summary?.subscription ?? null
   const usage = summary?.usage ?? { pinnedConversations: 0, storyHighlights: 0 }
   const transactions = summary?.transactions ?? []
+
+  useEffect(() => {
+    void refreshSubscription({ silent: Boolean(summary) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshSubscription])
 
   async function handleToggleRenewal(action: 'cancel' | 'resume') {
     if (isMutatingRenewal) return
@@ -197,46 +202,84 @@ export function SubscriptionSettingsSection({
         </div>
 
         <div className="sub-usage-grid">
-          <div className="sub-usage-card">
-            <div className="sub-usage-card__head">
-              <span className="sub-usage-card__label">
-                <Pin size={14} />
-                {t('subscription.usage.pinned', { defaultValue: 'Hội thoại đang ghim' })}
-              </span>
-              <strong>
-                {usage.pinnedConversations} /{' '}
-                {entitlements.maxPinnedConversations === null
-                  ? '∞'
-                  : entitlements.maxPinnedConversations}
-              </strong>
-            </div>
-            <div className="sub-usage-bar" role="progressbar" aria-valuenow={usage.pinnedConversations} aria-valuemin={0} aria-valuemax={entitlements.maxPinnedConversations ?? Math.max(10, usage.pinnedConversations)}>
-              <div
-                className="sub-usage-bar__fill"
-                style={{ width: `${computePercent(usage.pinnedConversations, entitlements.maxPinnedConversations)}%` }}
-              />
-            </div>
-          </div>
+          {(() => {
+            const isPinnedOverLimit =
+              entitlements.maxPinnedConversations !== null &&
+              usage.pinnedConversations > entitlements.maxPinnedConversations
+            const isHighlightsOverLimit =
+              entitlements.maxStoryHighlights !== null &&
+              usage.storyHighlights > entitlements.maxStoryHighlights
+            return (
+              <>
+                <div className={`sub-usage-card${isPinnedOverLimit ? ' is-over-limit' : ''}`}>
+                  <div className="sub-usage-card__head">
+                    <span className="sub-usage-card__label">
+                      <Pin size={14} />
+                      {t('subscription.usage.pinned', { defaultValue: 'Hội thoại đang ghim' })}
+                    </span>
+                    <strong className={isPinnedOverLimit ? 'is-over-limit' : undefined}>
+                      {usage.pinnedConversations} /{' '}
+                      {entitlements.maxPinnedConversations === null
+                        ? '∞'
+                        : entitlements.maxPinnedConversations}
+                    </strong>
+                  </div>
+                  <div
+                    className={`sub-usage-bar${isPinnedOverLimit ? ' is-over-limit' : ''}`}
+                    role="progressbar"
+                    aria-valuenow={usage.pinnedConversations}
+                    aria-valuemin={0}
+                    aria-valuemax={entitlements.maxPinnedConversations ?? Math.max(10, usage.pinnedConversations)}
+                  >
+                    <div
+                      className={`sub-usage-bar__fill${isPinnedOverLimit ? ' is-over-limit' : ''}`}
+                      style={{
+                        width: `${computePercent(usage.pinnedConversations, entitlements.maxPinnedConversations)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
 
-          <div className="sub-usage-card">
-            <div className="sub-usage-card__head">
-              <span className="sub-usage-card__label">
-                <Star size={14} />
-                {t('subscription.usage.highlights', { defaultValue: 'Tin nổi bật (Highlights)' })}
-              </span>
-              <strong>
-                {entitlements.maxStoryHighlights === 0
-                  ? t('subscription.usage.locked', { defaultValue: 'Chưa mở khóa' })
-                  : `${usage.storyHighlights} / ${entitlements.maxStoryHighlights === null ? '∞' : entitlements.maxStoryHighlights}`}
-              </strong>
-            </div>
-            <div className="sub-usage-bar" role="progressbar" aria-valuenow={usage.storyHighlights} aria-valuemin={0} aria-valuemax={entitlements.maxStoryHighlights === null ? Math.max(10, usage.storyHighlights) : Math.max(1, entitlements.maxStoryHighlights)}>
-              <div
-                className={`sub-usage-bar__fill${entitlements.maxStoryHighlights === 0 ? ' is-locked' : ''}`}
-                style={{ width: `${computePercent(usage.storyHighlights, entitlements.maxStoryHighlights)}%` }}
-              />
-            </div>
-          </div>
+                <div className={`sub-usage-card${isHighlightsOverLimit ? ' is-over-limit' : ''}`}>
+                  <div className="sub-usage-card__head">
+                    <span className="sub-usage-card__label">
+                      <Star size={14} />
+                      {t('subscription.usage.highlights', { defaultValue: 'Tin nổi bật (Highlights)' })}
+                    </span>
+                    <strong className={isHighlightsOverLimit ? 'is-over-limit' : undefined}>
+                      {entitlements.maxStoryHighlights === 0 && !isHighlightsOverLimit
+                        ? t('subscription.usage.locked', { defaultValue: 'Chưa mở khóa' })
+                        : `${usage.storyHighlights} / ${entitlements.maxStoryHighlights === null ? '∞' : entitlements.maxStoryHighlights}`}
+                    </strong>
+                  </div>
+                  <div
+                    className={`sub-usage-bar${isHighlightsOverLimit ? ' is-over-limit' : ''}`}
+                    role="progressbar"
+                    aria-valuenow={usage.storyHighlights}
+                    aria-valuemin={0}
+                    aria-valuemax={
+                      entitlements.maxStoryHighlights === null
+                        ? Math.max(10, usage.storyHighlights)
+                        : Math.max(1, entitlements.maxStoryHighlights)
+                    }
+                  >
+                    <div
+                      className={`sub-usage-bar__fill${
+                        entitlements.maxStoryHighlights === 0
+                          ? ' is-locked'
+                          : isHighlightsOverLimit
+                            ? ' is-over-limit'
+                            : ''
+                      }`}
+                      style={{
+                        width: `${computePercent(usage.storyHighlights, entitlements.maxStoryHighlights)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </>
+            )
+          })()}
         </div>
 
         <div className="sub-plans-head">

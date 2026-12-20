@@ -9,9 +9,11 @@ import {
   ListChecks,
   Lock,
   PieChart,
+  RefreshCw,
   Trophy,
   Users,
   Vote,
+  XCircle,
 } from 'lucide-react'
 import type { Message } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -649,7 +651,8 @@ export function PollMessage({
               onClick={handleSubmitVote}
               type="button"
             >
-              {hasVoted ? t('changeVoteBtn') : t('voteBtn')}
+              {hasVoted ? <RefreshCw size={14} /> : <Vote size={14} />}
+              <span>{hasVoted ? t('changeVoteBtn') : t('voteBtn')}</span>
             </button>
             {hasVoted && (
               <button
@@ -657,7 +660,8 @@ export function PollMessage({
                 onClick={handleCancelVote}
                 type="button"
               >
-                {t('cancelVoteBtn')}
+                <XCircle size={14} />
+                <span>{t('cancelVoteBtn')}</span>
               </button>
             )}
           </div>

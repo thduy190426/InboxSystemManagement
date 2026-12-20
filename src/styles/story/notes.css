@@ -11,38 +11,39 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
+  width: 72px;
   min-width: 72px;
 }
 
 .story-note-bubble {
   position: absolute;
-  top: -24px;
+  top: -21px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
-  max-width: 82px;
-  min-width: 62px;
-  padding: 5px 8px;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  max-width: 74px;
+  min-width: 52px;
+  padding: 4px 9px;
+  border-radius: 16px;
+  border: none;
   background: #2f333d;
   color: #f8fafc;
   font-size: 10.5px;
+  font-weight: 600;
   line-height: 1.25;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
   transition: transform 0.16s ease, background 0.16s ease;
 }
 
 html:not(.dark) .story-note-bubble {
-  background: #ffffff;
+  background: #f1f5f9;
   color: #0f172a;
-  border-color: rgba(15, 23, 42, 0.12);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
 }
 
 .story-note-bubble.is-empty {
@@ -71,29 +72,35 @@ html:not(.dark) .story-note-bubble.is-empty {
 .story-note-dot {
   position: absolute;
   border-radius: 50%;
-  background: inherit;
+  background: #2f333d;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
   pointer-events: none;
+}
+
+html:not(.dark) .story-note-dot {
+  background: #f1f5f9;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
 }
 
 .story-note-dot--lg {
   width: 8px;
   height: 8px;
-  left: 14px;
-  bottom: -5px;
+  left: calc(50% - 10px);
+  bottom: -4px;
 }
 
 .story-note-dot--sm {
-  width: 4px;
-  height: 4px;
-  left: 11px;
-  bottom: -10px;
+  width: 4.5px;
+  height: 4.5px;
+  left: calc(50% - 5px);
+  bottom: -9px;
 }
 
 .note-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 10025;
-  background: rgba(5, 7, 11, 0.86);
+  background: rgba(5, 7, 11, 0.48);
   backdrop-filter: var(--app-blur);
   -webkit-backdrop-filter: var(--app-blur);
   display: flex;
@@ -127,13 +134,13 @@ html:not(.dark) .story-note-bubble.is-empty {
 }
 
 @keyframes noteBackdropIn {
-  from { opacity: 0; backdrop-filter: blur(0px); }
+  from { opacity: 0; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
   to { opacity: 1; backdrop-filter: var(--app-blur); -webkit-backdrop-filter: var(--app-blur); }
 }
 
 @keyframes noteBackdropOut {
   from { opacity: 1; backdrop-filter: var(--app-blur); -webkit-backdrop-filter: var(--app-blur); }
-  to { opacity: 0; backdrop-filter: blur(0px); }
+  to { opacity: 0; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
 }
 
 @keyframes noteDialogIn {
@@ -247,15 +254,15 @@ html:not(.dark) .note-bubble-dot {
 .note-bubble-dot--lg {
   width: 14px;
   height: 14px;
-  left: 44px;
-  bottom: -9px;
+  left: calc(50% - 28px);
+  bottom: -8px;
 }
 
 .note-bubble-dot--sm {
-  width: 7px;
-  height: 7px;
-  left: 38px;
-  bottom: -18px;
+  width: 8px;
+  height: 8px;
+  left: calc(50% - 18px);
+  bottom: -16px;
 }
 
 .note-editor-textarea {

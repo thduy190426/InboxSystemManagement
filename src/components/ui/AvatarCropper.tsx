@@ -18,7 +18,14 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
   const [rotation, setRotation] = useState(0)
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
+  const [isClosing, setIsClosing] = useState(false)
   const [cropError, setCropError] = useState<string | null>(null)
+
+  const requestClose = useCallback(() => {
+    if (isClosing || isProcessing) return
+    setIsClosing(true)
+    window.setTimeout(() => onCancel(), 180)
+  }, [isClosing, isProcessing, onCancel])
 
   const onCropComplete = useCallback((_croppedArea: Area, croppedAreaPixels: Area) => {
     setCroppedAreaPixels(croppedAreaPixels)
@@ -26,11 +33,11 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isProcessing) onCancel()
+      if (e.key === 'Escape' && !isProcessing) requestClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isProcessing, onCancel])
+  }, [isProcessing, requestClose])
 
   const handleCrop = async () => {
     if (!croppedAreaPixels) return
@@ -59,17 +66,18 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
 
   return (
     <div
+      className={`avatar-cropper-backdrop${isClosing ? ' is-exiting' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={t('changeAvatar', { defaultValue: 'Cắt ảnh đại diện' })}
-      onClick={() => !isProcessing && onCancel()}
+      onClick={() => !isProcessing && requestClose()}
       style={{
         position: 'fixed',
         top: 0,
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: 'rgba(0,0,0,0.85)',
+        backgroundColor: 'rgba(5, 7, 11, 0.48)',
         zIndex: 99999,
         display: 'flex',
         flexDirection: 'column',
@@ -80,6 +88,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
       }}
     >
       <div
+        className={`avatar-cropper-panel${isClosing ? ' is-exiting' : ''}`}
         onClick={(e) => e.stopPropagation()}
         style={{
           position: 'relative',
@@ -125,6 +134,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
       )}
 
       <div
+        className={`avatar-cropper-controls${isClosing ? ' is-exiting' : ''}`}
         onClick={(e) => e.stopPropagation()}
         style={{
           marginTop: '18px',
@@ -179,7 +189,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
         <div style={{ display: 'flex', gap: '12px' }}>
           <button
             type="button"
-            onClick={onCancel}
+            onClick={requestClose}
             disabled={isProcessing}
             style={{
               display: 'flex',

@@ -19,10 +19,12 @@ export type Message = {
   pinnedAt?: string
   senderAvatar?: string | null
   senderName?: string | null
+  senderVerifiedBadge?: boolean
   replyTo?: MessageReply | null
   mentions?: MessageMention[]
   reactions?: MessageReaction[]
   attachments?: MessageAttachment[]
+  commentCount?: number
   poll?: MessagePoll
   senderId?: number
   isE2ee?: boolean
@@ -44,6 +46,82 @@ export type MessageMention = {
   handle?: string | null
   avatarUrl?: string | null
 }
+
+export type MessageCommentAuthor = {
+  id: string
+  fullName: string
+  displayName: string
+  handle?: string | null
+  avatarUrl?: string | null
+  isMessageAuthor: boolean
+}
+
+export type MessageCommentReplyTo = {
+  id: string
+  fullName: string
+  handle?: string | null
+}
+
+export type MessageComment = {
+  id: string
+  conversationId: string
+  messageId: string
+  parentCommentId: string | null
+  rootCommentId: string | null
+  depth: number
+  content: string
+  createdAt: string
+  updatedAt: string
+  author: MessageCommentAuthor
+  replyTo: MessageCommentReplyTo | null
+  likesCount: number
+  likedByMe: boolean
+  directReplyCount: number
+  canDelete: boolean
+}
+
+export type MessageCommentsPage = {
+  comments: MessageComment[]
+  hasMore: boolean
+  nextCursor: string | null
+  totalCount: number
+  parentCommentId?: string
+  directTotal?: number
+}
+
+export type MessageCommentRealtimeEvent =
+  | {
+      type: 'created'
+      conversationId: string
+      messageId: string
+      comment: MessageComment
+      totalCount: number
+      parentCommentId: string | null
+      parentDirectReplyCount: number | null
+      actorUserId?: string
+      actorPublicId?: string
+    }
+  | {
+      type: 'liked'
+      conversationId: string
+      messageId: string
+      commentId: string
+      likesCount: number
+      likedByActor: boolean
+      actorUserId?: string
+      actorPublicId?: string
+    }
+  | {
+      type: 'deleted'
+      conversationId: string
+      messageId: string
+      deletedCommentIds: string[]
+      parentCommentId: string | null
+      parentDirectReplyCount: number | null
+      totalCount: number
+      actorUserId?: string
+      actorPublicId?: string
+    }
 
 export type PollOption = {
   id: string
@@ -228,6 +306,7 @@ export type Conversation = {
   name: string
   role: string
   userRole?: string | null
+  isVerifiedBadge?: boolean
   status: string
   avatar: string | null
   backgroundImage?: string | null
@@ -281,6 +360,7 @@ export type ConversationMember = {
   nickname?: string | null
   email: string
   avatarUrl: string | null
+  isVerifiedBadge?: boolean
   role: 'member' | 'moderator' | 'admin' | 'owner'
   presence: 'online' | 'away' | 'busy' | 'offline'
   onlineSince?: string | null
@@ -316,6 +396,8 @@ export type ContactUser = {
   birthDate?: string | null
   avatarUrl: string | null
   coverUrl?: string | null
+  role?: string | null
+  isVerifiedBadge?: boolean
   bio: string | null
   statusMessage: string | null
   statusEmoji?: string | null

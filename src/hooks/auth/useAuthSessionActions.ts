@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { TFunction } from 'i18next'
 import type { RegisterErrors } from '../../pages/auth/RegisterPage'
+import { suppressSessionExpired } from '../../services/api/apiClient'
 import {
   ApiError,
   cancelAccountRecovery,
@@ -224,9 +225,10 @@ export function useAuthSessionActions({
   }
 
   async function handleLogout() {
+    suppressSessionExpired(3500)
     vault.lock('logout')
     if (currentUser?.id) {
-      invalidateSavedAccountToken(currentUser.id)
+      invalidateSavedAccountToken(currentUser.id, { signedOut: true })
     }
     await unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     await logout().catch(() => undefined)
@@ -243,9 +245,10 @@ export function useAuthSessionActions({
   }
 
   function handleAccountDeactivated() {
+    suppressSessionExpired(3500)
     void unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     if (currentUser?.id) {
-      invalidateSavedAccountToken(currentUser.id)
+      invalidateSavedAccountToken(currentUser.id, { signedOut: true })
     }
     setPausedUnrememberedSession(null)
     setPendingRecovery(null)
@@ -263,10 +266,11 @@ export function useAuthSessionActions({
   }
 
   function handleAccountDeleted(deletionScheduledAt?: string | null) {
+    suppressSessionExpired(3500)
     void unregisterWebPushSubscription({ unsubscribeBrowser: true }).catch(() => undefined)
     const deletedUserId = currentUser?.id
     if (deletedUserId) {
-      invalidateSavedAccountToken(deletedUserId)
+      invalidateSavedAccountToken(deletedUserId, { signedOut: true })
     }
     setPausedUnrememberedSession(null)
     setPendingRecovery(null)

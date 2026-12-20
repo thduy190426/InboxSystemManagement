@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Star, Search, Check, Plus, Loader2, RefreshCw } from 'lucide-react'
 import { fetchFriends } from '../../services/api/contactApi'
@@ -21,6 +21,33 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
   const [loadError, setLoadError] = useState<string | null>(null)
   const [pendingIds, setPendingIds] = useState<Set<number>>(new Set())
   const [mounted, setMounted] = useState(false)
+  const [isClosing, setIsClosing] = useState(false)
+  const closeTimerRef = useRef<number | null>(null)
+
+  const requestClose = useCallback(() => {
+    if (isClosing) return
+    setIsClosing(true)
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const delay = prefersReducedMotion ? 0 : 190
+    if (delay === 0) {
+      onClose()
+      return
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      onClose()
+    }, delay)
+  }, [isClosing, onClose])
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -52,11 +79,11 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') requestClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  }, [requestClose])
 
   const handleToggle = async (friendId: number) => {
     if (pendingIds.has(friendId)) return
@@ -120,13 +147,16 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
 
   return createPortal(
     <div
-      className="close-friends-overlay"
-      onClick={onClose}
+      className={`close-friends-overlay${isClosing ? ' is-closing' : ''}`}
+      onClick={requestClose}
       role="dialog"
       aria-modal="true"
       aria-label={t('manageCloseFriends')}
     >
-      <div className="close-friends-modal" onClick={e => e.stopPropagation()}>
+      <div
+        className={`close-friends-modal${isClosing ? ' is-closing' : ''}`}
+        onClick={e => e.stopPropagation()}
+      >
         <header className="close-friends-header">
           <h3>
             <Star size={20} fill="#10b981" color="#10b981" />
@@ -134,7 +164,7 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
           </h3>
           <button
             className="story-action-icon-btn"
-            onClick={onClose}
+            onClick={requestClose}
             type="button"
             aria-label={t('close', { defaultValue: 'Đóng' })}
           >
