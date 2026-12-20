@@ -71,6 +71,7 @@ async function authenticate(request, response, next) {
         users.email,
         users.avatar_url,
         users.role,
+        users.is_verified_badge,
         users.plan_tier,
         users.presence,
         users.show_activity_status,

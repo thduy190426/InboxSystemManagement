@@ -25,6 +25,21 @@
       "version": 5,
       "file": "005_account_lifecycle.sql",
       "checksum": "1974e8bbe7c5f0968630e148ce73915648d709140b98f8ad8dae66d99fff5514"
+    },
+    {
+      "version": 6,
+      "file": "006_message_comments.sql",
+      "checksum": "9fbe34b1e7ec42bd4b946d6d4033d1d5f17f60a577a45a0a15db9be9e053650d"
+    },
+    {
+      "version": 7,
+      "file": "007_post_comment_threads.sql",
+      "checksum": "127efc5c7b8270cd993ad0ae6b926e224c340d5da9f3c058c78191181bce372f"
+    },
+    {
+      "version": 8,
+      "file": "008_user_verified_badge.sql",
+      "checksum": "f9c70d961440c351f64f5d38a27df9ebf782c44bd50f75514da18b9fb5d9b027"
     }
   ]
 }

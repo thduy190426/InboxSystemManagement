@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { pool } = require('../../config/db');
 const { assertTargetUserAccess } = require('../../utils/adminAccessPolicy');
+const { emitToUsers } = require('../../realtime/socket');
 const logger = require('../../utils/logger');
 const { VALID_PRIVACIES } = require('../../services/story/storyContent.service');
 const {
@@ -186,25 +187,6 @@ exports.createHighlight = async (req, res, next) => {
       });
     }
 
-    if (maxHighlights !== null) {
-      const [[hlCountRow]] = await pool.query(
-        'SELECT COUNT(*) AS cnt FROM story_highlights WHERE user_id = ?',
-        [userId],
-      );
-      if (Number(hlCountRow?.cnt || 0) >= maxHighlights) {
-        const requiredTier = currentTier === 'free' ? 'plus' : 'pro';
-        return res.status(403).json(
-          buildUpgradeRequiredPayload({
-            feature: 'story_highlights',
-            requiredTier,
-            currentTier,
-            limit: maxHighlights,
-            message: `Gói hiện tại cho phép tối đa ${maxHighlights} bộ Tin nổi bật. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tạo thêm!`,
-          }),
-        );
-      }
-    }
-
     const highlightId = crypto.randomUUID();
     const preferredImageStory = ownedStories.find((s) => s.media_type === 'image') || ownedStories[0];
     let finalCover = typeof coverUrl === 'string' && coverUrl.trim() ? coverUrl.trim().slice(0, 500) : null;
@@ -212,17 +194,55 @@ exports.createHighlight = async (req, res, next) => {
       finalCover = preferredImageStory?.media_url || null;
     }
 
-    await pool.query(
-      'INSERT INTO story_highlights (id, user_id, title, cover_url) VALUES (?, ?, ?, ?)',
-      [highlightId, userId, cleanTitle, finalCover],
-    );
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      // Serialize concurrent highlight creations for the same user to enforce tier quota
+      await connection.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
 
-    const placeholders = uniqueStoryIds.map(() => '(?, ?, ?)').join(', ');
-    const values = uniqueStoryIds.flatMap((storyId, i) => [highlightId, storyId, i]);
-    await pool.query(
-      `INSERT INTO story_highlight_items (highlight_id, story_id, order_index) VALUES ${placeholders}`,
-      values,
-    );
+      if (maxHighlights !== null) {
+        const [[hlCountRow]] = await connection.query(
+          'SELECT COUNT(*) AS cnt FROM story_highlights WHERE user_id = ?',
+          [userId],
+        );
+        if (Number(hlCountRow?.cnt || 0) >= maxHighlights) {
+          await connection.rollback();
+          const requiredTier = currentTier === 'free' ? 'plus' : 'pro';
+          return res.status(403).json(
+            buildUpgradeRequiredPayload({
+              feature: 'story_highlights',
+              requiredTier,
+              currentTier,
+              limit: maxHighlights,
+              message: `Gói hiện tại cho phép tối đa ${maxHighlights} bộ Tin nổi bật. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tạo thêm!`,
+            }),
+          );
+        }
+      }
+
+      await connection.query(
+        'INSERT INTO story_highlights (id, user_id, title, cover_url) VALUES (?, ?, ?, ?)',
+        [highlightId, userId, cleanTitle, finalCover],
+      );
+
+      const placeholders = uniqueStoryIds.map(() => '(?, ?, ?)').join(', ');
+      const values = uniqueStoryIds.flatMap((storyId, i) => [highlightId, storyId, i]);
+      await connection.query(
+        `INSERT INTO story_highlight_items (highlight_id, story_id, order_index) VALUES ${placeholders}`,
+        values,
+      );
+
+      await connection.commit();
+    } catch (txError) {
+      await connection.rollback();
+      throw txError;
+    } finally {
+      connection.release();
+    }
+
+    emitToUsers([userId], 'user:subscription_updated', {
+      reason: 'highlights_usage_changed',
+    });
 
     res.status(201).json({
       success: true,
@@ -493,6 +513,10 @@ exports.deleteHighlight = async (req, res, next) => {
     }
 
     await pool.query('DELETE FROM story_highlights WHERE id = ?', [highlightId]);
+
+    emitToUsers([userId], 'user:subscription_updated', {
+      reason: 'highlights_usage_changed',
+    });
 
     res.json({
       success: true,

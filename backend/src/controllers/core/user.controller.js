@@ -15,6 +15,7 @@ const { attachMutualFriendsSummary } = require('../../services/mutualFriends.ser
 const { isPrivilegedAccountRole } = require('../../utils/adminAccessPolicy')
 const {
   formatDateOnly,
+  resolveVerifiedBadge,
   toPublicUser,
 } = require('../../utils/userDto')
 const { normalizePlanTier, resolveEffectiveTier } = require('../../services/subscriptions/subscriptionPlans')
@@ -50,6 +51,7 @@ async function getCurrentUser(userId) {
       status_emoji,
       status_expires_at,
       role,
+      is_verified_badge,
       plan_tier,
       presence,
       is_email_verified,
@@ -148,7 +150,7 @@ async function getPublicProfile(request, response, next) {
       `SELECT
         id, public_id, full_name, display_name, handle, email, phone, gender,
         address, birth_date, avatar_url, cover_url, bio, status_message, status_emoji,
-        status_expires_at, role, plan_tier, presence, last_seen_at, online_since,
+        status_expires_at, role, is_verified_badge, plan_tier, presence, last_seen_at, online_since,
         show_activity_status, show_phone, show_address, show_gender,
         show_birth_date, show_bio, show_status_message, created_at, updated_at
        FROM users
@@ -291,6 +293,7 @@ async function getPublicProfile(request, response, next) {
         statusEmoji: showStatus ? target.status_emoji || null : null,
         statusExpiresAt: showStatus ? target.status_expires_at || null : null,
         role: target.role,
+        isVerifiedBadge: resolveVerifiedBadge(target.is_verified_badge, target.role),
         planTier: normalizePlanTier(target.plan_tier),
         effectivePlanTier: resolveEffectiveTier(target.plan_tier, target.role),
         presence: canShowActivity ? target.presence : 'offline',

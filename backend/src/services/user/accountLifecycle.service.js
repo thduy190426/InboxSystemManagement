@@ -484,6 +484,7 @@ async function purgeScheduledAccountById(userId, options = {}) {
     await safeDelete(connection, 'DELETE FROM stories WHERE user_id = ?', [numericUserId])
     await safeDelete(connection, 'DELETE FROM profile_post_saves WHERE user_id = ?', [numericUserId])
     await safeDelete(connection, 'DELETE FROM profile_post_likes WHERE user_id = ?', [numericUserId])
+    await safeDelete(connection, 'DELETE FROM profile_post_comment_likes WHERE user_id = ?', [numericUserId])
     await safeDelete(connection, 'DELETE FROM profile_post_comments WHERE user_id = ?', [numericUserId])
     await safeDelete(connection, 'DELETE FROM profile_posts WHERE user_id = ?', [numericUserId])
     await safeDelete(connection, 'DELETE FROM user_milestone_preferences WHERE user_id = ?', [numericUserId])
@@ -497,6 +498,7 @@ async function purgeScheduledAccountById(userId, options = {}) {
     await safeDelete(connection, 'DELETE FROM group_join_requests WHERE user_id = ?', [numericUserId])
     await safeDelete(connection, 'DELETE FROM conversation_typing_events WHERE user_id = ?', [numericUserId])
     await safeDelete(connection, 'DELETE FROM message_hidden_entries WHERE user_id = ?', [numericUserId])
+    await safeDelete(connection, 'DELETE FROM message_comment_likes WHERE user_id = ?', [numericUserId])
 
     // Mark user as having left group chats while preserving direct conversations so peer history remains readable
     await safeDelete(

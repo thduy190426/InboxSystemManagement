@@ -4,6 +4,7 @@ const {
   emitToUsers,
 } = require('../../realtime/socket')
 const { canManageGroup } = require('../../utils/groupRoles')
+const { resolveVerifiedBadge } = require('../../utils/userDto')
 const {
   buildUpgradeRequiredPayload,
   getEntitlements,
@@ -84,6 +85,7 @@ async function listConversations(request, response, next) {
         other_users.full_name AS direct_name,
         other_users.avatar_url AS direct_avatar_url,
         other_users.role AS direct_user_role,
+        other_users.is_verified_badge AS direct_verified_badge,
         other_users.bio AS direct_role,
         other_users.status_message AS direct_status,
         other_users.show_activity_status AS direct_show_activity_status,
@@ -322,6 +324,7 @@ async function listConversations(request, response, next) {
         name: name || 'Hội thoại',
         role: isDirect ? (directBioVisible ? row.direct_role : null) || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
         userRole: isDirect ? (row.direct_user_role || 'user') : null,
+        isVerifiedBadge: isDirect ? resolveVerifiedBadge(row.direct_verified_badge, row.direct_user_role) : false,
         status: isDirect
           ? (directStatusVisible ? row.direct_status : null) || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
           : row.type === 'support'
@@ -870,6 +873,11 @@ async function updateConversationSettings(request, response, next) {
         const currentTier = resolveEffectiveTier(request.user.plan_tier, request.user.role)
         const maxPinned = getEntitlements(request.user.plan_tier, request.user.role).maxPinnedConversations
         if (maxPinned !== null) {
+          // Serialize concurrent pin requests for the same user inside the transaction
+          await connection.execute(
+            `SELECT id FROM users WHERE id = ? FOR UPDATE`,
+            [currentUserId],
+          )
           const [[pinCountRow]] = await connection.execute(
             `SELECT COUNT(*) AS cnt
              FROM conversation_participants
@@ -996,6 +1004,12 @@ async function updateConversationSettings(request, response, next) {
         conversationId: String(conversationId),
         actorUserId: String(currentUserId),
         eventType: 'conversation:settings',
+      })
+    }
+
+    if (hasPinned) {
+      emitToUsers([currentUserId], 'user:subscription_updated', {
+        reason: 'pinned_usage_changed',
       })
     }
 

@@ -15,6 +15,7 @@ const {
   normalizePlanTier,
   resolveEffectiveTier,
 } = require('./subscriptionPlans')
+const { resolveVerifiedBadge } = require('../../utils/userDto')
 
 function toSubscriptionDto(row) {
   if (!row) return null
@@ -713,6 +714,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
          u.email,
          u.avatar_url,
          u.role,
+         u.is_verified_badge,
          u.plan_tier,
          s.public_id AS sub_public_id,
          s.billing_cycle,
@@ -775,6 +777,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
       email: row.email,
       avatarUrl: row.avatar_url || null,
       role: row.role,
+      isVerifiedBadge: resolveVerifiedBadge(row.is_verified_badge, row.role),
       planTier: normalizePlanTier(row.plan_tier),
       effectiveTier: resolveEffectiveTier(row.plan_tier, row.role),
       subscription: row.sub_public_id

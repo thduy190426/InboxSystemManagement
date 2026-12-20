@@ -1,3 +1,5 @@
+const { resolveVerifiedBadge } = require('../../utils/userDto')
+
 const accentColors = ['#14b8a6', '#f97316', '#4f46e5', '#db2777', '#2563eb']
 
 function formatOfflineDuration(lastSeenAt) {
@@ -140,6 +142,7 @@ function mapMessage(
   attachmentsByMessage = {},
   reactionsByMessage = {},
   mentionsByMessage = {},
+  commentCountByMessage = {},
 ) {
   const replyTo = row.parent_message_id
     ? {
@@ -180,6 +183,7 @@ function mapMessage(
       type: 'system',
       senderAvatar: row.sender_avatar_url,
       senderName: row.sender_name,
+      senderVerifiedBadge: resolveVerifiedBadge(row.sender_verified_badge, row.sender_role),
       replyTo,
       mentions: [],
       reactions: [],
@@ -224,10 +228,12 @@ function mapMessage(
     isPinned: Boolean(row.pinned_at),
     senderAvatar: row.sender_avatar_url,
     senderName: row.sender_name,
+    senderVerifiedBadge: resolveVerifiedBadge(row.sender_verified_badge, row.sender_role),
     replyTo,
     mentions: mentionsByMessage[row.id] || [],
     reactions: reactionsByMessage[row.id] || [],
     attachments: attachmentsByMessage[row.id] || [],
+    commentCount: Number(commentCountByMessage[row.id] || 0),
   }
 }
 

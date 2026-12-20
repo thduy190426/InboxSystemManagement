@@ -6,6 +6,7 @@ const {
   isPrivilegedAccountRole,
 } = require('../../utils/adminAccessPolicy')
 const { ensureTimelineSchema, hydratePosts } = require('./timeline.controller')
+const { resolveVerifiedBadge } = require('../../utils/userDto')
 const {
   ALL_TAB_PEOPLE_LIMIT,
   ALL_TAB_POSTS_LIMIT,
@@ -453,6 +454,7 @@ async function queryRankedPeople({
       users.handle,
       users.avatar_url,
       users.role,
+      users.is_verified_badge,
       users.plan_tier,
       contacts.status AS friendship_status,
       contacts.id AS contact_id,
@@ -513,6 +515,7 @@ async function queryRankedPeople({
       handle: row.handle || null,
       avatarUrl: row.avatar_url || null,
       role: row.role || 'user',
+      isVerifiedBadge: resolveVerifiedBadge(row.is_verified_badge, row.role),
       planTier: normalizePlanTier(row.plan_tier),
       effectivePlanTier: resolveEffectiveTier(row.plan_tier, row.role),
     }
@@ -561,7 +564,8 @@ async function queryVisiblePosts({
       u.display_name AS author_display_name,
       u.avatar_url AS author_avatar_url,
       u.handle AS author_handle,
-      u.role AS author_role
+      u.role AS author_role,
+      u.is_verified_badge AS author_verified_badge
     FROM profile_posts p
     INNER JOIN users u ON u.id = p.user_id
     WHERE p.deleted_at IS NULL

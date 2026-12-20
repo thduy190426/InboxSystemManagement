@@ -25,6 +25,26 @@ function normalizePhone(value) {
   return phone.replace(/[()\s.-]/g, '')
 }
 
+function getPhoneLookupCandidates(value) {
+  const normalized = normalizePhone(value)
+  if (!normalized) return []
+
+  const candidates = new Set([normalized])
+  if (/^\+84[0-9]{8,10}$/.test(normalized)) {
+    const local = `0${normalized.slice(3)}`
+    candidates.add(local)
+    candidates.add(normalized.slice(1))
+  } else if (/^84[0-9]{8,10}$/.test(normalized)) {
+    candidates.add(`+${normalized}`)
+    candidates.add(`0${normalized.slice(2)}`)
+  } else if (/^0[0-9]{8,10}$/.test(normalized)) {
+    candidates.add(`+84${normalized.slice(1)}`)
+    candidates.add(`84${normalized.slice(1)}`)
+  }
+
+  return [...candidates]
+}
+
 function getPasswordErrors(password, fullName, email) {
   const errors = []
 
@@ -142,15 +162,38 @@ function validateRegisterPayload(payload) {
 
 function validateLoginPayload(payload) {
   const source = payload && typeof payload === 'object' ? payload : {}
-  const email = normalizeEmail(source.email)
+  const rawIdentifier =
+    typeof source.identifier === 'string' && source.identifier.trim()
+      ? source.identifier
+      : typeof source.email === 'string'
+        ? source.email
+        : ''
+  const trimmedIdentifier = normalizeString(rawIdentifier)
   const password = typeof source.password === 'string' ? source.password : ''
 
   const errors = {}
+  let email = null
+  let phone = null
+  let type = 'email'
 
-  if (!email) {
-    errors.email = 'Email là bắt buộc!'
-  } else if (!emailPattern.test(email)) {
-    errors.email = 'Email không hợp lệ!'
+  if (!trimmedIdentifier) {
+    errors.email = 'Email hoặc số điện thoại là bắt buộc!'
+  } else if (trimmedIdentifier.includes('@')) {
+    const candidateEmail = normalizeEmail(trimmedIdentifier)
+    if (!emailPattern.test(candidateEmail)) {
+      errors.email = 'Email không hợp lệ!'
+    } else {
+      email = candidateEmail
+      type = 'email'
+    }
+  } else {
+    const candidatePhone = normalizePhone(trimmedIdentifier)
+    if (!candidatePhone || !phonePattern.test(candidatePhone)) {
+      errors.email = 'Email hoặc số điện thoại không hợp lệ!'
+    } else {
+      phone = candidatePhone
+      type = 'phone'
+    }
   }
 
   if (!password) {
@@ -159,7 +202,10 @@ function validateLoginPayload(payload) {
 
   return {
     data: {
-      email,
+      identifier: trimmedIdentifier,
+      email: email || trimmedIdentifier,
+      phone,
+      type,
       password,
     },
     errors,
@@ -350,6 +396,8 @@ function validateChangePasswordPayload(payload, user = {}, options = {}) {
 }
 
 module.exports = {
+  getPhoneLookupCandidates,
+  normalizePhone,
   validateChangePasswordPayload,
   validateForgotPasswordPayload,
   validateLoginPayload,

@@ -5,6 +5,7 @@ const { canManageGroup } = require('../../utils/groupRoles')
 const logger = require('../../utils/logger')
 const { assertSchemaReady } = require('../schemaReadiness.service')
 const { formatRelativeTime } = require('./conversationFormatters.service')
+const { resolveVerifiedBadge } = require('../../utils/userDto')
 
 async function findActiveParticipant(connection, conversationId, userId) {
   const [participantRows] = await connection.execute(
@@ -371,6 +372,8 @@ async function loadConversationMembers(connection, conversationId, currentUserId
       users.handle,
       users.email,
       users.avatar_url,
+      users.role AS user_role,
+      users.is_verified_badge,
       users.show_activity_status,
       users.show_read_receipts,
       users.online_since,
@@ -431,6 +434,7 @@ async function loadConversationMembers(connection, conversationId, currentUserId
       nickname: row.custom_title || null,
       email: row.email,
       avatarUrl: row.avatar_url,
+      isVerifiedBadge: resolveVerifiedBadge(row.is_verified_badge, row.user_role),
       role: row.role,
       canNotifyMention,
       presence: row.presence,

@@ -1,6 +1,6 @@
 const express = require('express')
 const { postMediaUpload } = require('../../middleware/upload.middleware')
-const { updateProfileRateLimit } = require('../../middleware/rateLimit.middleware')
+const { commentRateLimit, reactionRateLimit, updateProfileRateLimit } = require('../../middleware/rateLimit.middleware')
 const timelineController = require('../../controllers/core/timeline.controller')
 const postCommentController = require('../../controllers/core/postComment.controller')
 const followController = require('../../controllers/core/follow.controller')
@@ -14,7 +14,9 @@ router.patch('/posts/:postId', updateProfileRateLimit, postMediaUpload.array('me
 router.delete('/posts/:postId', timelineController.deletePost)
 router.post('/posts/:postId/react', timelineController.togglePostReaction)
 router.post('/posts/:postId/save', timelineController.toggleSavePost)
-router.post('/posts/:postId/comments', postCommentController.addPostComment)
+router.get('/posts/:postId/comments', postCommentController.listPostComments)
+router.post('/posts/:postId/comments', commentRateLimit, postCommentController.addPostComment)
+router.post('/posts/:postId/comments/:commentId/like', reactionRateLimit, postCommentController.togglePostCommentLike)
 router.patch('/posts/:postId/comments/:commentId', postCommentController.updatePostComment)
 router.delete('/posts/:postId/comments/:commentId', postCommentController.deletePostComment)
 

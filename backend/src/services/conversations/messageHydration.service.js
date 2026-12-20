@@ -9,6 +9,7 @@ const {
   mapMessage,
 } = require('./conversationFormatters.service')
 const { isCurrentlyMuted } = require('./conversationMembership.service')
+const { resolveVerifiedBadge } = require('../../utils/userDto')
 
 async function loadConversationMessages(
   connection,
@@ -120,6 +121,8 @@ async function loadConversationMessages(
       MIN(message_pins.created_at) AS pinned_at,
       users.full_name AS sender_name,
       users.avatar_url AS sender_avatar_url,
+      users.role AS sender_role,
+      users.is_verified_badge AS sender_verified_badge,
       parent_messages.sender_id AS parent_sender_id,
       parent_messages.type AS parent_type,
       parent_messages.body AS parent_body,
@@ -168,6 +171,8 @@ async function loadConversationMessages(
       messages.updated_at,
       users.full_name,
       users.avatar_url,
+      users.role,
+      users.is_verified_badge,
       parent_messages.sender_id,
       parent_messages.type,
       parent_messages.body,
@@ -221,11 +226,12 @@ async function loadConversationMessages(
   let attachmentRows = []
   let reactionRows = []
   let mentionRows = []
+  let commentCountRows = []
 
   if (messageIds.length > 0) {
     const placeholders = messageIds.map(() => '?').join(',')
 
-    const [[attRes], [reactRes], [mentionRes]] = await Promise.all([
+    const [[attRes], [reactRes], [mentionRes], [commentCountRes]] = await Promise.all([
       pool.execute(
         `SELECT
           id,
@@ -269,10 +275,21 @@ async function loadConversationMessages(
         ORDER BY users.full_name ASC`,
         messageIds,
       ),
+      pool.execute(
+        `SELECT
+          message_id,
+          COUNT(*) AS comment_count
+        FROM message_comments
+        WHERE message_id IN (${placeholders})
+          AND deleted_at IS NULL
+        GROUP BY message_id`,
+        messageIds,
+      ),
     ])
     attachmentRows = attRes
     reactionRows = reactRes
     mentionRows = mentionRes
+    commentCountRows = commentCountRes
   }
 
   const attachmentsByMessage = attachmentRows.reduce((result, row) => {
@@ -390,8 +407,20 @@ async function loadConversationMessages(
     }
   }
 
+  const commentCountByMessage = commentCountRows.reduce((result, row) => {
+    result[row.message_id] = Number(row.comment_count || 0)
+    return result
+  }, {})
+
   const messages = visibleMessageRows.map((row) => {
-    const mapped = mapMessage(row, currentUserId, attachmentsByMessage, reactionsByMessage, mentionsByMessage)
+    const mapped = mapMessage(
+      row,
+      currentUserId,
+      attachmentsByMessage,
+      reactionsByMessage,
+      mentionsByMessage,
+      commentCountByMessage,
+    )
     if (pollsByMessage[row.id]) {
       mapped.poll = pollsByMessage[row.id]
     }
@@ -464,6 +493,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       other_users.full_name AS direct_name,
       other_users.avatar_url AS direct_avatar_url,
       other_users.role AS direct_user_role,
+      other_users.is_verified_badge AS direct_verified_badge,
       other_users.bio AS direct_role,
       other_users.show_bio AS direct_show_bio,
       other_users.status_message AS direct_status,
@@ -585,6 +615,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     name: name || 'Hội thoại',
     role: isDirect ? (directBioVisible ? row.direct_role : null) || 'Thành viên' : row.type === 'support' ? 'Nhóm hỗ trợ' : `${memberCount} thành viên`,
     userRole: isDirect ? (row.direct_user_role || 'user') : null,
+    isVerifiedBadge: isDirect ? resolveVerifiedBadge(row.direct_verified_badge, row.direct_user_role) : false,
     status: isDirect
       ? (directStatusVisible ? row.direct_status : null) || (directActivityVisible ? getPresenceLabel(row.direct_presence, row.direct_last_seen_at) : 'Ngoại tuyến')
       : row.type === 'support'

@@ -47,6 +47,7 @@ const {
   getUnverifiedChannels,
   getUserByEmail,
   getUserById,
+  getUserByPhone,
   getVerificationCooldownSeconds,
   hashPasswordResetCode,
   hashToken,
@@ -139,11 +140,11 @@ async function register(request, response, next) {
     if (existingUser) {
       const errors = {}
 
-      if (existingUser.email === email) {
+      if (existingUser.emailExists || existingUser.email === email) {
         errors.email = 'Email này đã được sử dụng!'
       }
 
-      if (phone && existingUser.phone === phone) {
+      if (phone && (existingUser.phoneExists || existingUser.phone === phone)) {
         errors.phone = 'Số điện thoại này đã được sử dụng!'
       }
 
@@ -248,12 +249,15 @@ async function login(request, response, next) {
       })
     }
 
-    const { email, password } = validation.data
-    const user = await getUserByEmail(email)
+    const { email, phone, type, password } = validation.data
+    const user =
+      type === 'phone' && phone
+        ? await getUserByPhone(phone)
+        : await getUserByEmail(email)
 
     if (!user) {
       return response.status(401).json({
-        message: 'Email hoặc mật khẩu không đúng!',
+        message: 'Email, số điện thoại hoặc mật khẩu không đúng!',
       })
     }
 
@@ -263,7 +267,7 @@ async function login(request, response, next) {
 
     if (!isPasswordValid) {
       return response.status(401).json({
-        message: 'Email hoặc mật khẩu không đúng!',
+        message: 'Email, số điện thoại hoặc mật khẩu không đúng!',
       })
     }
 

@@ -243,6 +243,14 @@ const reactionRateLimit = createRateLimiter({
   message: 'Thả cảm xúc quá nhanh. Vui lòng chậm lại một chút!',
 })
 
+const commentRateLimit = createRateLimiter({
+  keyPrefix: 'conversations:comments',
+  keyGenerator: userRateLimitKey,
+  limit: 30,
+  windowMs: 60 * 1000,
+  message: 'Bạn bình luận quá nhanh. Vui lòng chậm lại một chút!',
+})
+
 const reportMessageRateLimit = createRateLimiter({
   keyPrefix: 'conversations:report',
   keyGenerator: userRateLimitKey,
@@ -382,6 +390,7 @@ module.exports = {
   createGroupRateLimit,
   typingRateLimit,
   reactionRateLimit,
+  commentRateLimit,
   reportMessageRateLimit,
   groupInviteRateLimit,
   friendRequestRateLimit,

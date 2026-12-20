@@ -16,6 +16,7 @@ const {
   validateUploadFileAgainstModeration,
 } = require('../../services/platformSettings.service');
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns');
+const { resolveVerifiedBadge } = require('../../utils/userDto');
 const { assertTargetUserAccess } = require('../../utils/adminAccessPolicy');
 const { emitToUsers } = require('../../realtime/socket');
 const { sendWebPushToUsers } = require('../../services/push.service');
@@ -229,10 +230,15 @@ async function hydratePosts(postRows, viewerId = null) {
       postIds,
     ),
     pool.query(
-      `SELECT pc.id, pc.post_id, pc.content, pc.created_at, pc.updated_at,
-              u.public_id AS user_public_id, u.full_name, u.display_name, u.avatar_url, u.handle
+      `SELECT pc.id, pc.post_id, pc.parent_comment_id, pc.root_comment_id, pc.depth,
+              pc.content, pc.created_at, pc.updated_at,
+              u.public_id AS user_public_id, u.full_name, u.display_name, u.avatar_url, u.handle,
+              u.role AS user_role, u.is_verified_badge AS user_verified_badge,
+              ru.public_id AS reply_to_user_public_id, ru.full_name AS reply_to_full_name,
+              ru.display_name AS reply_to_display_name, ru.handle AS reply_to_handle
        FROM profile_post_comments pc
        JOIN users u ON u.id = pc.user_id
+       LEFT JOIN users ru ON ru.id = pc.reply_to_user_id
        WHERE pc.post_id IN (${placeholders})
          AND pc.deleted_at IS NULL
          AND u.is_active = 1
@@ -273,10 +279,22 @@ async function hydratePosts(postRows, viewerId = null) {
     commentsByPost.get(c.post_id).push({
       id: c.id,
       postId: c.post_id,
+      parentCommentId: c.parent_comment_id || null,
+      rootCommentId: c.root_comment_id || null,
+      depth: Number(c.depth || 0),
       userId: c.user_public_id,
       userName: c.display_name || c.full_name,
       userAvatar: c.avatar_url || null,
       userHandle: c.handle || null,
+      userRole: c.user_role || 'user',
+      userVerifiedBadge: resolveVerifiedBadge(c.user_verified_badge, c.user_role),
+      replyTo: c.reply_to_user_public_id
+        ? {
+            id: c.reply_to_user_public_id,
+            fullName: c.reply_to_display_name || c.reply_to_full_name || '',
+            handle: c.reply_to_handle || null,
+          }
+        : null,
       content: c.content,
       createdAt: c.created_at,
       updatedAt: c.updated_at,
@@ -296,11 +314,13 @@ async function hydratePosts(postRows, viewerId = null) {
     authorAvatar: p.author_avatar_url || null,
     authorHandle: p.author_handle || null,
     authorRole: p.author_role || 'user',
+    authorVerifiedBadge: resolveVerifiedBadge(p.author_verified_badge, p.author_role),
     content: p.content || '',
     mediaUrls: mediaByPost.get(p.id) || [],
     privacy: p.privacy || 'public',
     reactions: likesByPost.get(p.id) || [],
     comments: commentsByPost.get(p.id) || [],
+    commentsCount: (commentsByPost.get(p.id) || []).length,
     isSaved: savedPostIds.has(p.id),
     createdAt: p.created_at,
     updatedAt: p.updated_at,
@@ -311,7 +331,7 @@ async function fetchSingleHydratedPost(postId, viewerId = null) {
   const [rows] = await pool.query(
     `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
             u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
-            u.handle AS author_handle, u.role AS author_role
+            u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge
      FROM profile_posts p
      JOIN users u ON u.id = p.user_id
      WHERE p.id = ?
@@ -368,7 +388,7 @@ exports.listUserPosts = async (req, res, next) => {
       pool.query(
         `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
                 u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
-                u.handle AS author_handle, u.role AS author_role
+                u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge
          FROM profile_posts p
          JOIN users u ON u.id = p.user_id
          WHERE p.user_id = ? AND p.deleted_at IS NULL AND ${privacyFilter}
@@ -908,7 +928,7 @@ exports.listSavedPosts = async (req, res, next) => {
       pool.query(
         `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
                 u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
-                u.handle AS author_handle, u.role AS author_role
+                u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge
          FROM profile_post_saves ps
          JOIN profile_posts p ON p.id = ps.post_id
          JOIN users u ON u.id = p.user_id

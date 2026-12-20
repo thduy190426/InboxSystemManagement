@@ -1,4 +1,5 @@
 const { normalizePlanTier, resolveEffectiveTier } = require('../subscriptions/subscriptionPlans')
+const { resolveVerifiedBadge } = require('../../utils/userDto')
 
 const ALLOWED_ROLES = new Set(['user', 'agent', 'admin', 'owner'])
 const ROLE_RANK = { user: 1, agent: 2, admin: 3, owner: 4 }
@@ -35,6 +36,7 @@ function toAdminUser(row) {
     email: row.email,
     phone: row.phone || null,
     role: row.role,
+    isVerifiedBadge: resolveVerifiedBadge(row.is_verified_badge, row.role),
     planTier: normalizePlanTier(row.plan_tier),
     effectivePlanTier: resolveEffectiveTier(row.plan_tier, row.role),
     status: toAdminStatus(row),

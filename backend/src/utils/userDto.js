@@ -30,6 +30,10 @@ function countRemainingBackupCodes(rawValue) {
   }
 }
 
+function resolveVerifiedBadge(isVerifiedBadge, role) {
+  return role === 'admin' || role === 'owner' || Boolean(isVerifiedBadge)
+}
+
 function toPublicUser(row) {
   const twoFactorEnabled = Boolean(row.two_factor_enabled)
   const statusExpired =
@@ -53,6 +57,7 @@ function toPublicUser(row) {
     statusEmoji: statusExpired ? null : row.status_emoji || null,
     statusExpiresAt: statusExpired ? null : row.status_expires_at || null,
     role: row.role,
+    isVerifiedBadge: resolveVerifiedBadge(row.is_verified_badge, row.role),
     planTier: normalizePlanTier(row.plan_tier),
     effectivePlanTier: resolveEffectiveTier(row.plan_tier, row.role),
     presence: row.presence,
@@ -79,5 +84,6 @@ function toPublicUser(row) {
 module.exports = {
   countRemainingBackupCodes,
   formatDateOnly,
+  resolveVerifiedBadge,
   toPublicUser,
 }

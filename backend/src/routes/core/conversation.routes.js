@@ -59,6 +59,12 @@ const {
   updateMessage,
 } = require('../../controllers/core/messageActions.controller')
 const {
+  createMessageComment,
+  deleteMessageComment,
+  listMessageComments,
+  toggleMessageCommentLike,
+} = require('../../controllers/core/messageComment.controller')
+const {
   closePollMessage,
   createPollMessage,
   votePollMessage,
@@ -66,6 +72,7 @@ const {
 const { avatarUpload, messageUpload, backgroundUpload } = require('../../config/upload')
 const {
   attachmentUploadRateLimit,
+  commentRateLimit,
   createConversationRateLimit,
   createGroupRateLimit,
   groupInviteRateLimit,
@@ -119,6 +126,10 @@ router.post('/:conversationId/messages/:messageId/forward', sendMessageRateLimit
 router.post('/:conversationId/messages/:messageId/pin', toggleMessagePin)
 router.post('/:conversationId/messages/:messageId/report', reportMessageRateLimit, reportMessage)
 router.post('/:conversationId/messages/:messageId/reactions', reactionRateLimit, toggleMessageReaction)
+router.get('/:conversationId/messages/:messageId/comments', listMessageComments)
+router.post('/:conversationId/messages/:messageId/comments', commentRateLimit, createMessageComment)
+router.post('/:conversationId/messages/:messageId/comments/:commentId/like', reactionRateLimit, toggleMessageCommentLike)
+router.delete('/:conversationId/messages/:messageId/comments/:commentId', deleteMessageComment)
 router.post('/:conversationId/typing', typingRateLimit, updateTypingStatus)
 router.post('/:conversationId/archive', archiveConversation)
 router.post('/:conversationId/unarchive', unarchiveConversation)

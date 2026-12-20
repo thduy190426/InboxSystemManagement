@@ -11,6 +11,7 @@ const {
 } = require('../mail.service')
 const { toPublicUser } = require('../../utils/userDto')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
+const { getPhoneLookupCandidates } = require('../../utils/validation')
 const { emitPresenceChanged } = require('../presence.service')
 const logger = require('../../utils/logger')
 
@@ -46,18 +47,33 @@ async function ensureOtpAttemptColumnsOnce() {
 
 async function findExistingUser(email, phone) {
   const params = [email]
+  const phoneCandidates = phone ? getPhoneLookupCandidates(phone) : []
   let query = 'SELECT id, email, phone FROM users WHERE deleted_at IS NULL AND (email = ?'
 
-  if (phone) {
-    query += ' OR phone = ?'
-    params.push(phone)
+  if (phoneCandidates.length > 0) {
+    const placeholders = phoneCandidates.map(() => '?').join(', ')
+    query += ` OR phone IN (${placeholders})`
+    params.push(...phoneCandidates)
   }
 
-  query += ') LIMIT 1'
+  query += ')'
 
   const [rows] = await pool.execute(query, params)
+  if (!rows.length) return null
 
-  return rows[0] || null
+  const emailExists = rows.some((row) => String(row.email || '').toLowerCase() === String(email || '').toLowerCase())
+  const phoneCandidateSet = new Set(phoneCandidates)
+  const phoneExists =
+    phoneCandidates.length > 0 &&
+    rows.some((row) => row.phone && phoneCandidateSet.has(String(row.phone).replace(/[()\s.-]/g, '')))
+
+  return {
+    id: rows[0].id,
+    email: emailExists ? email : rows[0].email,
+    phone: phoneExists ? phone : rows[0].phone,
+    emailExists,
+    phoneExists,
+  }
 }
 
 async function getUserById(userId) {
@@ -82,6 +98,7 @@ async function getUserById(userId) {
       status_emoji,
       status_expires_at,
       role,
+      is_verified_badge,
       presence,
       is_email_verified,
       two_factor_enabled,
@@ -115,11 +132,7 @@ async function getUserById(userId) {
   return rows[0] || null
 }
 
-async function getUserByEmail(email) {
-  await ensureUserProfileColumns()
-
-  const [rows] = await pool.execute(
-    `SELECT
+const AUTH_USER_SELECT_COLUMNS = `
       id,
       public_id,
       full_name,
@@ -138,6 +151,7 @@ async function getUserByEmail(email) {
       status_emoji,
       status_expires_at,
       role,
+      is_verified_badge,
       presence,
       is_email_verified,
       is_active,
@@ -163,11 +177,34 @@ async function getUserByEmail(email) {
       deleted_at,
       (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired,
       created_at,
-      updated_at
+      updated_at`
+
+async function getUserByEmail(email) {
+  await ensureUserProfileColumns()
+
+  const [rows] = await pool.execute(
+    `SELECT ${AUTH_USER_SELECT_COLUMNS}
     FROM users
     WHERE email = ? AND deleted_at IS NULL
     LIMIT 1`,
     [email],
+  )
+
+  return rows[0] || null
+}
+
+async function getUserByPhone(phone) {
+  await ensureUserProfileColumns()
+  const candidates = getPhoneLookupCandidates(phone)
+  if (!candidates.length) return null
+
+  const placeholders = candidates.map(() => '?').join(', ')
+  const [rows] = await pool.execute(
+    `SELECT ${AUTH_USER_SELECT_COLUMNS}
+    FROM users
+    WHERE phone IN (${placeholders}) AND deleted_at IS NULL
+    LIMIT 1`,
+    candidates,
   )
 
   return rows[0] || null
@@ -526,6 +563,7 @@ module.exports = {
   getUnverifiedChannels,
   getUserByEmail,
   getUserById,
+  getUserByPhone,
   getVerificationCooldownSeconds,
   hashPasswordResetCode,
   hashToken,

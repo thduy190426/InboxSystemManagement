@@ -97,6 +97,7 @@ async function getAdminUsers(request, response, next) {
           gender,
           avatar_url,
           role,
+          is_verified_badge,
           plan_tier,
           presence,
           is_active,
@@ -219,6 +220,7 @@ async function createAdminUser(request, response, next) {
           gender,
           avatar_url,
           role,
+          is_verified_badge,
           plan_tier,
           presence,
           is_active,
@@ -268,6 +270,8 @@ async function updateAdminUser(request, response, next) {
         : payload.gender === null || String(payload.gender).trim() === '' || payload.gender === 'unknown'
           ? null
           : String(payload.gender).trim()
+    const isVerifiedBadge =
+      typeof payload.isVerifiedBadge === 'boolean' ? payload.isVerifiedBadge : undefined
     const errors = {}
 
     if (role !== undefined && !ALLOWED_ROLES.has(role)) {
@@ -294,7 +298,7 @@ async function updateAdminUser(request, response, next) {
       errors.gender = 'Giới tính không hợp lệ!'
     }
 
-    if (role === undefined && fullName === undefined && displayName === undefined && email === undefined && phone === undefined && gender === undefined) {
+    if (role === undefined && fullName === undefined && displayName === undefined && email === undefined && phone === undefined && gender === undefined && isVerifiedBadge === undefined) {
       errors.form = 'Vui lòng chọn thông tin cần cập nhật!'
     }
 
@@ -348,6 +352,16 @@ async function updateAdminUser(request, response, next) {
     if (role !== undefined) {
       assignments.push('role = ?')
       params.push(role)
+      if (isVerifiedBadge === undefined && (role === 'admin' || role === 'owner')) {
+        assignments.push('is_verified_badge = 1')
+      }
+    }
+
+    if (isVerifiedBadge !== undefined) {
+      const nextRole = role ?? targetUser.role
+      const coercedBadge = nextRole === 'admin' || nextRole === 'owner' ? 1 : isVerifiedBadge ? 1 : 0
+      assignments.push('is_verified_badge = ?')
+      params.push(coercedBadge)
     }
 
     if (fullName !== undefined) {
@@ -430,6 +444,7 @@ async function updateAdminUser(request, response, next) {
           gender,
           avatar_url,
           role,
+          is_verified_badge,
           plan_tier,
           presence,
           is_active,
@@ -441,7 +456,7 @@ async function updateAdminUser(request, response, next) {
         LIMIT 1`,
         [targetUser.id],
       )
-      const changedFields = ['role', 'fullName', 'displayName', 'email', 'phone', 'gender']
+      const changedFields = ['role', 'fullName', 'displayName', 'email', 'phone', 'gender', 'isVerifiedBadge']
         .filter((field) => payload[field] !== undefined)
       await logAdminAction(connection, request.user, 'update_user', 'user', userId, { changedFields })
       return updatedRows
