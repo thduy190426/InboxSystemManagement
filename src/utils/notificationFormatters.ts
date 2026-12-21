@@ -101,6 +101,7 @@ export function formatNotificationDisplay(
   const isCallNotification = notification.type === 'call' || Boolean(missedCallMatch)
   const isBirthday = notification.type === 'birthday'
   const isAnniversary = notification.type === 'friendship_anniversary'
+  const isLoginAlert = notification.type === 'login_alert'
 
   const resolvedConversationName =
     notification.conversationName === 'Nhóm chat'
@@ -299,7 +300,9 @@ export function formatNotificationDisplay(
   }
 
   let category = ''
-  if (isBirthday || isAnniversary) {
+  if (isLoginAlert) {
+    category = t('securityCategoryLabel', { defaultValue: 'Bảo mật đăng nhập' })
+  } else if (isBirthday || isAnniversary) {
     category = t('milestoneCategoryLabel', { defaultValue: 'Sự kiện & Cột mốc' })
   } else if (isContactReq || isContactAccepted) {
     category = t('contactRequestNotificationLabel')

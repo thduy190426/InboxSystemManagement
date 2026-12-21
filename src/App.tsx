@@ -226,9 +226,18 @@ export function App() {
 
   useEffect(() => {
     if (isRouteKnown && !isAuthenticated && isAppRoute() && !extractGroupJoinToken(window.location)) {
-      window.history.replaceState(null, '', toAuthPath('login'))
+      let nextScreen: AuthScreen = 'login'
+      try {
+        if (window.sessionStorage.getItem('post_logout_auth_screen') === 'forgot-password') {
+          window.sessionStorage.removeItem('post_logout_auth_screen')
+          nextScreen = 'forgot-password'
+        }
+      } catch {
+        // ignore storage errors
+      }
+      window.history.replaceState(null, '', toAuthPath(nextScreen))
       setIsRouteKnown(true)
-      setAuthScreen('login')
+      setAuthScreen(nextScreen)
     }
   }, [isAuthenticated, isRouteKnown])
 

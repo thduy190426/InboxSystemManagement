@@ -180,6 +180,13 @@ function makeHarness(options = {}) {
     '../../utils/validation': validation,
     '../../utils/userProfileColumns': { async ensureUserProfileColumns() {} },
     '../presence.service': presenceModule.exports,
+    '../security/loginAnomaly.service': {
+      recordLoginAttemptSafely() {},
+      resolveSessionContext: async () => ({
+        device: { deviceKeyHash: null, deviceName: null, browserName: null, osName: null, userAgent: null },
+        geo: { ipAddress: null, country: null, region: null, city: null, source: 'unavailable' },
+      }),
+    },
     '../../utils/logger': { warn() {}, error() {} },
   }
   vm.runInNewContext(
@@ -209,6 +216,7 @@ function makeHarness(options = {}) {
       recoverAccountWithToken: async () => null,
     },
     '../../services/presence.service': presenceModule.exports,
+    '../../services/security/loginAnomaly.service': { recordLoginAttemptSafely() {} },
     '../../services/auth/authSession.service': authSessionModule.exports,
     '../../utils/logger': { warn() {}, error() {} },
   }

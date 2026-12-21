@@ -325,6 +325,13 @@ function loadControllersHarness(options = {}) {
     '../../utils/validation': validation,
     '../../utils/userProfileColumns': { ensureUserProfileColumns: async () => {} },
     '../presence.service': presenceMock,
+    '../security/loginAnomaly.service': {
+      recordLoginAttemptSafely() {},
+      resolveSessionContext: async () => ({
+        device: { deviceKeyHash: null, deviceName: null, browserName: null, osName: null, userAgent: null },
+        geo: { ipAddress: null, country: null, region: null, city: null, source: 'unavailable' },
+      }),
+    },
     '../../utils/logger': { warn() {}, error() {}, info() {} },
   }
   vm.runInNewContext(readFileSync(authSessionPath, 'utf8'), {
@@ -358,6 +365,7 @@ function loadControllersHarness(options = {}) {
       recoverAccountWithToken: async () => null,
     },
     '../../services/presence.service': presenceMock,
+    '../../services/security/loginAnomaly.service': { recordLoginAttemptSafely() {} },
     '../../services/auth/authSession.service': authSessionModule.exports,
     '../../utils/logger': { warn() {}, error() {}, info() {} },
     otplib: { authenticator },

@@ -1239,6 +1239,16 @@ html:not(.dark) .np-page .np-guide-footer {
   color: var(--np-accent, #0f9f8e);
 }
 
+.np-call-badge.is-security-alert {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+
+html:not(.dark) .np-call-badge.is-security-alert {
+  background: #fef3c7;
+  color: #b45309;
+}
+
 .np-milestone-wish-btn {
   white-space: nowrap;
 }

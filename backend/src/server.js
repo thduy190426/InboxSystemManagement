@@ -21,6 +21,10 @@ const {
   startAccountLifecycleScheduler,
   stopAccountLifecycleScheduler,
 } = require('./services/user/accountLifecycleScheduler.service')
+const {
+  startLoginAlertScheduler,
+  stopLoginAlertScheduler,
+} = require('./services/security/loginAlertScheduler.service')
 const logger = require('./utils/logger')
 
 const port = Number(process.env.PORT || 4000)
@@ -42,6 +46,7 @@ async function gracefulShutdown(signal) {
     stopMilestoneScheduler()
     stopSubscriptionScheduler()
     stopAccountLifecycleScheduler()
+    stopLoginAlertScheduler()
     let io = null
     try {
       io = typeof getIO === 'function' ? getIO() : null
@@ -84,6 +89,7 @@ async function startServer() {
     startMilestoneScheduler()
     startSubscriptionScheduler()
     startAccountLifecycleScheduler()
+    startLoginAlertScheduler()
 
     server.listen(port, () => {
       const logCfg = typeof logger.getEffectiveConfig === 'function' ? logger.getEffectiveConfig() : null

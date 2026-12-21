@@ -10,6 +10,7 @@ import {
   Laptop,
   PauseCircle,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Users,
@@ -198,6 +199,13 @@ export function SettingsPage(props: SettingsPageProps) {
       icon: <ShieldCheck size={15} />,
     },
     {
+      id: 'login-activity',
+      label: t('navLoginActivity', { defaultValue: 'Hoạt động đăng nhập' }),
+      description: t('loginActivity.description', { defaultValue: 'Cảnh báo đăng nhập bất thường, thiết bị mới và thiết bị tin cậy' }),
+      keywords: ['login activity', 'hoat dong dang nhap', 'canh bao', 'thiet bi la', 'vi tri moi', 'trusted device', 'security alert'],
+      icon: <ShieldAlert size={15} />,
+    },
+    {
       id: 'sessions',
       label: t('navSessions'),
       description: t('sessionsDesc', { defaultValue: 'Quản lý các thiết bị đang đăng nhập' }),
@@ -366,6 +374,15 @@ export function SettingsPage(props: SettingsPageProps) {
             <ShieldCheck size={16} /> <span>{t('navTwoFactor')}</span>
           </button>
           <button
+            data-section-id="login-activity"
+            aria-current={activeSection === 'login-activity' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'login-activity' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('login-activity')}
+          >
+            <ShieldAlert size={16} /> <span>{t('navLoginActivity', { defaultValue: 'Hoạt động đăng nhập' })}</span>
+          </button>
+          <button
             data-section-id="sessions"
             aria-current={activeSection === 'sessions' ? 'location' : undefined}
             className={`sp-nav-item${activeSection === 'sessions' ? ' sp-nav-item--active' : ''}`}
@@ -478,6 +495,10 @@ export function SettingsPage(props: SettingsPageProps) {
             handlePasswordFieldChange={handlePasswordFieldChange}
             handlePasswordSubmit={handlePasswordSubmit}
             onUserChange={onUserChange}
+            onJumpToSection={scrollToSection}
+            onSessionRevoked={props.onSessionRevoked}
+            onOpenRecovery={props.onLogout}
+            lng={i18n.language}
             pushToast={pushToast}
             t={t}
           />

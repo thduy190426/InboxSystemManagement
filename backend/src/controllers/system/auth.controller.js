@@ -10,6 +10,7 @@ const {
   validateVerificationPayload,
 } = require('../../utils/validation')
 const { sendSecurityAlertEmail } = require('../../services/mail.service')
+const { recordLoginAttemptSafely } = require('../../services/security/loginAnomaly.service')
 const {
   deletePushSubscription,
   deletePushSubscriptionsByUser,
@@ -266,6 +267,12 @@ async function login(request, response, next) {
       : false
 
     if (!isPasswordValid) {
+      recordLoginAttemptSafely({
+        userId: user.id,
+        authMethod: 'password',
+        outcome: 'failed_password',
+        request,
+      })
       return response.status(401).json({
         message: 'Email, số điện thoại hoặc mật khẩu không đúng!',
       })
@@ -311,6 +318,7 @@ async function login(request, response, next) {
 
     return completeAuthenticatedLogin(user, request, response, {
       loginMessage: 'Đăng nhập thành công!',
+      authMethod: 'password',
     })
   } catch (error) {
     next(error)

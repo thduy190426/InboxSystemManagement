@@ -1,4 +1,4 @@
-import { Cake, CalendarHeart, Check, Heart, PhoneMissed, Sparkles, Trash2, UserCheck, X } from 'lucide-react'
+import { Cake, CalendarHeart, Check, Heart, PhoneMissed, ShieldAlert, Sparkles, Trash2, UserCheck, X } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { AppNotification, ContactUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -127,6 +127,11 @@ export function NotificationRowItem({
           {notification.type === 'friendship_anniversary' && (
             <span className="np-call-badge is-milestone" title={t('anniversaryBadgeTitle', { defaultValue: 'Kỷ niệm kết bạn' })}>
               <CalendarHeart size={16} />
+            </span>
+          )}
+          {notification.type === 'login_alert' && (
+            <span className="np-call-badge is-security-alert" title={t('loginAlertBadgeTitle', { defaultValue: 'Cảnh báo bảo mật' })}>
+              <ShieldAlert size={16} />
             </span>
           )}
 

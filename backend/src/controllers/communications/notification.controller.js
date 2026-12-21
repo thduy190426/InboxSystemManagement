@@ -15,7 +15,8 @@ function formatRelativeTime(value) {
 function mapNotification(row) {
   return {
     id: String(row.id),
-    type: row.event_type || row.type,
+    type: row.security_event_id ? 'login_alert' : (row.event_type || row.type),
+    securityEventId: row.security_event_id || null,
     milestoneYear: row.milestone_year ? Number(row.milestone_year) : null,
     leadDays:
       row.milestone_lead_days !== undefined && row.milestone_lead_days !== null
@@ -58,6 +59,7 @@ async function listNotifications(request, response, next) {
         notifications.id,
         notifications.type,
         notifications.event_type,
+        notifications.security_event_id,
         notifications.milestone_year,
         notifications.milestone_lead_days,
         DATE_FORMAT(notifications.milestone_event_date, '%Y-%m-%d') AS milestone_event_date,

@@ -155,6 +155,8 @@ export type AppNotification = {
     | 'system'
     | 'birthday'
     | 'friendship_anniversary'
+    | 'login_alert'
+  securityEventId?: string | null
   milestoneYear?: number | null
   leadDays?: number | null
   eventDate?: string | null

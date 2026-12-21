@@ -395,6 +395,111 @@ async function sendWebPushToUsers(userIds, payload, options = {}) {
   }
 }
 
+async function sendWebPushToSessions(userId, sessionIds, payload, options = {}) {
+  const config = configureWebPush()
+  const uniqueSessionIds = [...new Set((Array.isArray(sessionIds) ? sessionIds : []).map((id) => Number(id)).filter((id) => Number.isSafeInteger(id) && id > 0))]
+  if (!config || !userId || !uniqueSessionIds.length) {
+    return { sentCount: 0, skipped: !config || !uniqueSessionIds.length }
+  }
+
+  await ensurePushSubscriptionsTable()
+  const placeholders = uniqueSessionIds.map(() => '?').join(', ')
+  const [subscriptions] = await pool.execute(
+    `SELECT p.endpoint, p.endpoint_hash, p.p256dh_key, p.auth_key, p.user_id, p.session_id
+     FROM push_subscriptions p
+     INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
+     INNER JOIN users u ON u.id = p.user_id
+     WHERE p.user_id = ? AND p.session_id IN (${placeholders})
+       AND s.revoked_at IS NULL
+       AND s.expires_at > CURRENT_TIMESTAMP
+       AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
+    [userId, ...uniqueSessionIds],
+  )
+
+  if (!subscriptions.length) {
+    return { sentCount: 0, skipped: true }
+  }
+
+  const pushOptions = {
+    timeout: 10000,
+    TTL: Number.isFinite(Number(options.TTL)) ? Number(options.TTL) : 86400,
+    urgency: options.urgency || 'high',
+    ...(options.topic ? { topic: String(options.topic).slice(0, 32) } : {}),
+  }
+
+  let sentCount = 0
+  let failedCount = 0
+  let suppressedCount = 0
+  await Promise.allSettled(
+    subscriptions.map(async (subscription) => {
+      if (!isSafePushEndpoint(subscription.endpoint)) {
+        await removeFailedSubscription(subscription.endpoint_hash)
+        failedCount += 1
+        return
+      }
+      try {
+        const [active] = await pool.execute(
+          `SELECT p.notification_preferences FROM push_subscriptions p
+           INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
+           INNER JOIN users u ON u.id = p.user_id
+           WHERE p.endpoint_hash = ? AND p.user_id = ? AND p.session_id = ?
+             AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP
+             AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
+          [subscription.endpoint_hash, subscription.user_id, subscription.session_id],
+        )
+        if (!active.length) {
+          suppressedCount += 1
+          return
+        }
+        const prefs = normalizePushPreferences(active[0].notification_preferences)
+        if (!prefs.webPushEnabled || prefs.doNotDisturb) {
+          suppressedCount += 1
+          return
+        }
+        const devicePayload = prefs.hidePreviewOnLockScreen
+          ? { title: 'Inbox', body: 'Cảnh báo bảo mật tài khoản', url: '/settings?section=login-activity', tag: payload?.tag || 'security-login-alert', previewHidden: true }
+          : payload
+        const serializedPayload = buildCappedPushPayload({
+          ...devicePayload,
+          silent: !prefs.soundEnabled || Boolean(payload?.silent),
+        })
+        await webPush.sendNotification(
+          {
+            endpoint: subscription.endpoint,
+            keys: {
+              p256dh: subscription.p256dh_key,
+              auth: subscription.auth_key,
+            },
+          },
+          serializedPayload,
+          pushOptions,
+        )
+        sentCount += 1
+        pool
+          .execute(
+            `UPDATE push_subscriptions SET last_used_at = CURRENT_TIMESTAMP, failure_count = 0 WHERE endpoint_hash = ?`,
+            [subscription.endpoint_hash],
+          )
+          .catch(() => undefined)
+      } catch (error) {
+        if (error.statusCode === 404 || error.statusCode === 410) {
+          await removeFailedSubscription(subscription.endpoint_hash)
+          suppressedCount += 1
+        } else {
+          failedCount += 1
+          await recordSubscriptionFailure(subscription.endpoint_hash).catch(() => undefined)
+          logger.warn('[WEB_PUSH] Gửi cảnh báo bảo mật thất bại:', {
+            statusCode: error?.statusCode,
+            message: error?.message,
+          })
+        }
+      }
+    }),
+  )
+
+  return { sentCount, failedCount, suppressedCount, skipped: false }
+}
+
 module.exports = {
   configureWebPush,
   deletePushSubscription,
@@ -403,5 +508,6 @@ module.exports = {
   getVapidConfig,
   isSafePushEndpoint,
   savePushSubscription,
+  sendWebPushToSessions,
   sendWebPushToUsers,
 }

@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs')
 const { pool } = require('../../config/db')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { sendSecurityAlertEmail } = require('../../services/mail.service')
+const { recordLoginAttemptSafely } = require('../../services/security/loginAnomaly.service')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { getSystemSettings } = require('../../services/platformSettings.service')
 const { guardAccountLifecycleOnLogin } = require('../../services/user/accountLifecycle.service')
@@ -344,6 +345,13 @@ async function login2FA(req, res, next) {
     }
 
     if (!isValid) {
+      recordLoginAttemptSafely({
+        userId: user.id,
+        authMethod: '2fa',
+        outcome: 'failed_2fa',
+        request: req,
+        challengeKey: trimmedTempToken,
+      })
       const nextAttempts = Number(cached.attempts || 0) + 1
       if (nextAttempts >= MAX_TWO_FACTOR_ATTEMPTS) {
         await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
@@ -379,7 +387,7 @@ async function login2FA(req, res, next) {
       return lifecycleResponse
     }
 
-    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!' })
+    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!', authMethod: '2fa' })
   } catch (e) {
     if (connection && transactionOpen) {
       try {

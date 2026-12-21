@@ -40,6 +40,16 @@
       "version": 8,
       "file": "008_user_verified_badge.sql",
       "checksum": "f9c70d961440c351f64f5d38a27df9ebf782c44bd50f75514da18b9fb5d9b027"
+    },
+    {
+      "version": 9,
+      "file": "009_login_security_alerts.sql",
+      "checksum": "c3493e325264330d2514a44ed630de587e5394823088e54878577cdd02533b25"
+    },
+    {
+      "version": 10,
+      "file": "010_login_security_hardening.sql",
+      "checksum": "1600b322f8ee472c922ebab871841a7a4a46f7b1552b72954e819f693153176b"
     }
   ]
 }

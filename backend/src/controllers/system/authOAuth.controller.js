@@ -105,7 +105,7 @@ async function googleLogin(req, res, next) {
       return lifecycleResponse
     }
 
-    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!' })
+    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!', authMethod: 'google' })
   } catch (error) {
     next(error)
   }
@@ -211,7 +211,7 @@ async function facebookLogin(req, res, next) {
       return lifecycleResponse
     }
 
-    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!' })
+    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!', authMethod: 'facebook' })
   } catch (error) {
     next(error)
   }

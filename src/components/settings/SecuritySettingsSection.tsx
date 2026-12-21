@@ -3,6 +3,7 @@ import { KeyRound, Lock, ShieldCheck } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import type { ChangePasswordPayload } from '../../services/api/userApi'
 import { TwoFactorSettings } from '../views/TwoFactorSettings'
+import { LoginActivitySection } from './LoginActivitySection'
 import { Card } from './SettingsPrimitives'
 
 type SecuritySettingsSectionProps = {
@@ -14,6 +15,10 @@ type SecuritySettingsSectionProps = {
   handlePasswordFieldChange: (event: ChangeEvent<HTMLInputElement>) => void
   handlePasswordSubmit: (event: FormEvent<HTMLFormElement>) => void
   onUserChange: (user: AuthUser) => void
+  onJumpToSection?: (sectionId: string) => void
+  onSessionRevoked?: () => void
+  onOpenRecovery?: () => void
+  lng?: string
   pushToast: (text: string, tone?: 'info' | 'error') => void
   t: any
 }
@@ -27,6 +32,10 @@ export function SecuritySettingsSection({
   handlePasswordFieldChange,
   handlePasswordSubmit,
   onUserChange,
+  onJumpToSection,
+  onSessionRevoked,
+  onOpenRecovery,
+  lng,
   pushToast,
   t,
 }: SecuritySettingsSectionProps) {
@@ -147,6 +156,16 @@ export function SecuritySettingsSection({
           pushToast={pushToast}
         />
       </Card>
+
+      <LoginActivitySection
+        isHighlighted={highlightedSection === 'login-activity'}
+        onJumpToSection={onJumpToSection}
+        onSessionRevoked={onSessionRevoked}
+        onOpenRecovery={onOpenRecovery}
+        pushToast={pushToast}
+        lng={lng}
+        t={t}
+      />
     </>
   )
 }

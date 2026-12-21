@@ -147,14 +147,49 @@ async function sendEmailVerificationCode({ email, fullName, code }) {
   );
 }
 
-async function sendSecurityAlertEmail({ email, fullName, subject, title, description }) {
+async function sendSecurityAlertEmail({
+  email,
+  fullName,
+  subject,
+  title,
+  description,
+  severity,
+  badgeLabel,
+  details,
+  reasons,
+  primaryAction,
+  secondaryActions,
+  tips,
+  footerNote,
+  text,
+}) {
+  const fallbackTextLines = [
+    `${title}`,
+    `Xin chào ${fullName || 'bạn'},`,
+    description,
+    ...(Array.isArray(details) ? details.filter((d) => d && d.label && d.value).map((d) => `- ${d.label}: ${d.value}`) : []),
+    ...(primaryAction?.url ? [`${primaryAction.label || 'Kiểm tra'}: ${primaryAction.url}`] : []),
+  ].filter(Boolean);
+
   return await sendMailWrapper(
     {
       from: getSender(),
       to: email,
       subject,
-      text: `${title}: ${description}`,
-      html: buildSecurityAlertEmailHtml({ fullName, title, description }),
+      text: text || fallbackTextLines.join('\n'),
+      html: buildSecurityAlertEmailHtml({
+        fullName,
+        title,
+        description,
+        severity,
+        badgeLabel,
+        details,
+        reasons,
+        primaryAction,
+        secondaryActions,
+        tips,
+        footerNote,
+      }),
     },
     { kind: title },
   );

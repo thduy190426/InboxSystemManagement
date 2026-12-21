@@ -326,6 +326,7 @@ async function recoverAccountWithToken(recoveryToken, request, response, deps = 
       loginMessage,
       wasReactivated: hadPendingDeletion || wasDeactivated,
       recoveryMode: challenge.kind,
+      authMethod: 'recovery',
     })
   } catch (error) {
     if (inTransaction) {

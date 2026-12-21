@@ -111,6 +111,13 @@ export function useNotificationActions({
       markNotificationRead(notification.id).catch(() => undefined)
     }
 
+    if (notification.type === 'login_alert') {
+      // Opening a security alert only marks it read and takes the user to Login Activity to review & step-up verify.
+      window.history.pushState(null, '', '/settings?section=login-activity')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      return
+    }
+
     if (notification.conversationId && notification.messageId) {
       handleSelectConversationMessage(notification.conversationId, notification.messageId)
       return

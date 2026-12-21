@@ -21,6 +21,15 @@ const {
   revokeSession,
 } = require('../../controllers/core/session.controller')
 const {
+  acknowledgeLoginActivity,
+  confirmLoginActivity,
+  listLoginActivity,
+  listTrustedDevices,
+  rejectLoginActivity,
+  requestSecurityReauthOtp,
+  revokeTrustedDevice,
+} = require('../../controllers/core/loginSecurity.controller')
+const {
   blockUser,
   deactivateAccount,
   deleteAccount,
@@ -40,6 +49,13 @@ router.patch('/me/cover', uploadAvatarRateLimit, coverUpload.single('cover'), up
 router.get('/me/sessions', listSessions)
 router.delete('/me/sessions/others', revokeOtherSessions)
 router.delete('/me/sessions/:sessionId', revokeSession)
+router.get('/me/security/login-activity', listLoginActivity)
+router.post('/me/security/login-activity/reauth-challenge', changePasswordRateLimit, requestSecurityReauthOtp)
+router.post('/me/security/login-activity/:eventId/confirm', changePasswordRateLimit, confirmLoginActivity)
+router.post('/me/security/login-activity/:eventId/reject', changePasswordRateLimit, rejectLoginActivity)
+router.post('/me/security/login-activity/:eventId/acknowledge', changePasswordRateLimit, acknowledgeLoginActivity)
+router.get('/me/security/trusted-devices', listTrustedDevices)
+router.delete('/me/security/trusted-devices/:deviceId', revokeTrustedDevice)
 router.post('/me/deactivate', changePasswordRateLimit, deactivateAccount)
 router.delete('/me', changePasswordRateLimit, deleteAccount)
 

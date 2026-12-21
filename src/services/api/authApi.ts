@@ -1,4 +1,5 @@
 import { apiFetch, ApiRequestError, requestJson, API_BASE_URL, type ApiErrorMeta } from './apiClient'
+import { getDeviceHeaders } from '../storage/deviceId'
 
 export type AuthUser = {
   id: string
@@ -202,6 +203,7 @@ async function requestAuth(path: string, payload: LoginPayload | RegisterPayload
       {
         auth: false,
         method: 'POST',
+        headers: getDeviceHeaders(),
         body: JSON.stringify(payload),
       }
     )
@@ -228,6 +230,7 @@ async function requestAuthJson<T>(
       {
         auth: false,
         method: 'POST',
+        headers: getDeviceHeaders(),
         body: JSON.stringify(payload),
       }
     )

@@ -20,6 +20,7 @@ export const SETTINGS_SECTION_IDS = [
   'privacy-profile',
   'password',
   'two-factor',
+  'login-activity',
   'sessions',
   'switch-accounts',
   'tutorial-settings',

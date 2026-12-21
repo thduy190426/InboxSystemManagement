@@ -266,6 +266,22 @@ export function useSettingsPageController(props: SettingsPageProps) {
   }
 
   useEffect(() => {
+    const syncSectionFromUrl = () => {
+      const targetSection = new URLSearchParams(window.location.search).get('section')?.trim()
+      if (targetSection && (SETTINGS_SECTION_IDS as readonly string[]).includes(targetSection)) {
+        window.requestAnimationFrame(() => scrollToSection(targetSection))
+      }
+    }
+    const timer = window.setTimeout(syncSectionFromUrl, 120)
+    window.addEventListener('popstate', syncSectionFromUrl)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('popstate', syncSectionFromUrl)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
     setShowActivityStatus(currentUser?.showActivityStatus ?? true)
     setShowTypingIndicator(currentUser?.showTypingIndicator ?? true)
     setShowReadReceipts(currentUser?.showReadReceipts ?? true)

@@ -1,0 +1,449 @@
+const { randomUUID, createHash } = require('crypto')
+const { pool: defaultPool } = require('../../config/db')
+const { emitToUsers: defaultEmitToUsers } = require('../../realtime/socket')
+const { extractDeviceInfo } = require('./deviceFingerprint')
+const { resolveTrustedGeo, buildLocationKey } = require('./geoIp.service')
+const { getLoginAnomalyConfig } = require('./loginAnomalyConfig')
+const {
+  enqueueAlertDeliveries,
+  parseReasons,
+  scheduleEventDeliveryAsync,
+} = require('./loginAlertDelivery.service')
+const logger = require('../../utils/logger')
+
+const SEVERITY_RANK = {
+  info: 0,
+  warning: 1,
+  high: 2,
+  critical: 3,
+}
+
+function pickHighestSeverity(reasons) {
+  let max = 'info'
+  for (const reason of reasons) {
+    let level = 'warning'
+    if (reason === 'success_after_failures') level = 'critical'
+    else if (reason === 'two_factor_failed') level = 'high'
+    if (SEVERITY_RANK[level] > SEVERITY_RANK[max]) max = level
+  }
+  return max
+}
+
+async function resolveSessionContext(userId, request, options = {}) {
+  const device = extractDeviceInfo(userId, request)
+  const geo = await resolveTrustedGeo(request, options)
+  return { device, geo }
+}
+
+async function isDeviceTrusted(userId, deviceKeyHash, dbPool = defaultPool) {
+  if (!userId || !deviceKeyHash) return false
+  const [rows] = await dbPool.execute(
+    `SELECT id FROM trusted_devices
+     WHERE user_id = ? AND device_key_hash = ? AND revoked_at IS NULL
+     LIMIT 1`,
+    [userId, deviceKeyHash],
+  )
+  return Boolean(rows[0])
+}
+
+async function isLocationKnown(userId, locationKey, dbPool = defaultPool) {
+  if (!userId || !locationKey) return true // Missing location never triggers a new-location alert
+  const [rows] = await dbPool.execute(
+    `SELECT id FROM user_known_locations
+     WHERE user_id = ? AND location_key = ?
+     LIMIT 1`,
+    [userId, locationKey],
+  )
+  return Boolean(rows[0])
+}
+
+async function countRecentOutcome(userId, outcome, windowMinutes, dbPool = defaultPool) {
+  const [rows] = await dbPool.execute(
+    `SELECT COUNT(*) AS cnt, MIN(created_at) AS first_at
+     FROM login_activity_events
+     WHERE user_id = ?
+       AND outcome = ?
+       AND created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)`,
+    [userId, outcome, windowMinutes],
+  )
+  return {
+    count: Number(rows[0]?.cnt || 0),
+    firstAt: rows[0]?.first_at || null,
+  }
+}
+
+async function findRecentAnomalyByReason(userId, outcome, reasonCode, windowMinutes, dbPool = defaultPool) {
+  const [rows] = await dbPool.execute(
+    `SELECT id, public_id, attempt_count, reasons_json, severity, window_started_at, created_at
+     FROM login_activity_events
+     WHERE user_id = ?
+       AND outcome = ?
+       AND is_anomaly = 1
+       AND JSON_CONTAINS(reasons_json, JSON_QUOTE(?))
+       AND created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)
+     ORDER BY id DESC
+     LIMIT 1`,
+    [userId, outcome, reasonCode, windowMinutes],
+  )
+  return rows[0] || null
+}
+
+async function hasRecentFailedThreshold(userId, windowMinutes, threshold, dbPool = defaultPool) {
+  const [anomalyRows] = await dbPool.execute(
+    `SELECT id FROM login_activity_events
+     WHERE user_id = ?
+       AND outcome = 'failed_password'
+       AND is_anomaly = 1
+       AND JSON_CONTAINS(reasons_json, JSON_QUOTE('failed_threshold'))
+       AND created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL ? MINUTE)
+     LIMIT 1`,
+    [userId, windowMinutes],
+  )
+  if (anomalyRows[0]) return true
+
+  const recent = await countRecentOutcome(userId, 'failed_password', windowMinutes, dbPool)
+  return recent.count >= threshold
+}
+
+async function insertLoginEvent(dbPool, payload) {
+  const publicId = payload.publicId || randomUUID()
+  const reasonsJson = payload.reasons?.length ? JSON.stringify([...new Set(payload.reasons)]) : null
+  try {
+    const [result] = await dbPool.execute(
+      `INSERT INTO login_activity_events (
+        public_id,
+        user_id,
+        session_id,
+        auth_method,
+        outcome,
+        is_anomaly,
+        severity,
+        reasons_json,
+        attempt_count,
+        window_started_at,
+        window_ended_at,
+        dedup_key,
+        device_key_hash,
+        device_name,
+        browser_name,
+        os_name,
+        user_agent,
+        ip_address,
+        geo_country,
+        geo_region,
+        geo_city,
+        geo_source,
+        resolution_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        publicId,
+        payload.userId,
+        payload.sessionId || null,
+        payload.authMethod || 'password',
+        payload.outcome,
+        payload.isAnomaly ? 1 : 0,
+        payload.severity || 'info',
+        reasonsJson,
+        Number(payload.attemptCount || 1),
+        payload.windowStartedAt || null,
+        payload.windowEndedAt || null,
+        payload.dedupKey || null,
+        payload.device?.deviceKeyHash || null,
+        payload.device?.deviceName || null,
+        payload.device?.browserName || null,
+        payload.device?.osName || null,
+        payload.device?.userAgent || null,
+        payload.geo?.ipAddress || null,
+        payload.geo?.country || null,
+        payload.geo?.region || null,
+        payload.geo?.city || null,
+        payload.geo?.source || null,
+        payload.resolutionStatus || 'none',
+      ],
+    )
+    return { id: result.insertId, publicId, duplicate: false }
+  } catch (err) {
+    if (err?.code === 'ER_DUP_ENTRY' && payload.dedupKey) {
+      const [existingRows] = await dbPool.execute(
+        `SELECT id, public_id FROM login_activity_events WHERE user_id = ? AND dedup_key = ? LIMIT 1`,
+        [payload.userId, payload.dedupKey],
+      )
+      const existing = existingRows[0]
+      if (existing) {
+        await dbPool.execute(
+          `UPDATE login_activity_events
+           SET attempt_count = attempt_count + 1, window_ended_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+          [existing.id],
+        )
+        return { id: existing.id, publicId: existing.public_id, duplicate: true }
+      }
+    }
+    throw err
+  }
+}
+
+async function recordLoginAttempt({
+  userId,
+  sessionId = null,
+  authMethod = 'password',
+  outcome,
+  request = null,
+  context = null,
+  challengeKey = null,
+}, deps = {}) {
+  if (!userId || !outcome) return null
+  const dbPool = deps.pool || defaultPool
+  const env = deps.env || process.env
+  const emitToUsers = deps.emitToUsers || defaultEmitToUsers
+  const cfg = getLoginAnomalyConfig(env)
+  const resolvedContext = context || (await resolveSessionContext(userId, request, { env, fetchImpl: deps.fetchImpl }))
+  const { device, geo } = resolvedContext
+  const nowDate = new Date()
+
+  if (outcome === 'failed_password') {
+    const existingCoalesced = await findRecentAnomalyByReason(
+      userId,
+      'failed_password',
+      'failed_threshold',
+      cfg.failedCoalesceMinutes,
+      dbPool,
+    )
+
+    if (existingCoalesced) {
+      await dbPool.execute(
+        `UPDATE login_activity_events
+         SET attempt_count = attempt_count + 1,
+           window_ended_at = CURRENT_TIMESTAMP,
+           ip_address = COALESCE(?, ip_address),
+           device_name = COALESCE(?, device_name),
+           browser_name = COALESCE(?, browser_name),
+           os_name = COALESCE(?, os_name),
+           geo_country = COALESCE(?, geo_country),
+           geo_region = COALESCE(?, geo_region),
+           geo_city = COALESCE(?, geo_city)
+         WHERE id = ?`,
+        [
+          geo.ipAddress,
+          device.deviceName,
+          device.browserName,
+          device.osName,
+          geo.country,
+          geo.region,
+          geo.city,
+          existingCoalesced.id,
+        ],
+      )
+      // Also record the raw attempt row as non-anomaly so sliding-window math stays accurate.
+      await insertLoginEvent(dbPool, {
+        userId,
+        authMethod,
+        outcome: 'failed_password',
+        isAnomaly: false,
+        severity: 'info',
+        reasons: [],
+        attemptCount: 1,
+        device,
+        geo,
+        resolutionStatus: 'none',
+      })
+      try {
+        emitToUsers([userId], 'security:login-activity-changed', { eventId: existingCoalesced.public_id })
+      } catch {
+        // non-fatal
+      }
+      return { id: existingCoalesced.id, publicId: existingCoalesced.public_id, coalesced: true, isAnomaly: true, reasons: ['failed_threshold'] }
+    }
+
+    const recentFailures = await countRecentOutcome(userId, 'failed_password', cfg.failedWindowMinutes, dbPool)
+    const totalAttempts = recentFailures.count + 1
+    const crossedThreshold = totalAttempts >= cfg.failedThreshold
+
+    const inserted = await insertLoginEvent(dbPool, {
+      userId,
+      authMethod,
+      outcome: 'failed_password',
+      isAnomaly: crossedThreshold,
+      severity: crossedThreshold ? 'warning' : 'info',
+      reasons: crossedThreshold ? ['failed_threshold'] : [],
+      attemptCount: crossedThreshold ? totalAttempts : 1,
+      windowStartedAt: crossedThreshold ? (recentFailures.firstAt || nowDate) : null,
+      windowEndedAt: crossedThreshold ? nowDate : null,
+      dedupKey: crossedThreshold ? `failed_threshold:${userId}:${Math.floor(Date.now() / (cfg.failedCoalesceMinutes * 60000))}` : null,
+      device,
+      geo,
+      resolutionStatus: crossedThreshold ? 'pending' : 'none',
+    })
+
+    if (crossedThreshold && !inserted.duplicate) {
+      await enqueueAlertDeliveries(inserted.id, userId, { pool: dbPool, env })
+      if (deps.deliverImmediately) {
+        await deps.deliverImmediately(inserted.id)
+      } else {
+        scheduleEventDeliveryAsync(inserted.id, deps)
+      }
+    }
+    return { ...inserted, coalesced: Boolean(inserted.duplicate), isAnomaly: crossedThreshold, reasons: crossedThreshold ? ['failed_threshold'] : [] }
+  }
+
+  if (outcome === 'failed_2fa') {
+    const burstKey = challengeKey
+      ? `2fa:${createHash('sha256').update(String(challengeKey)).digest('hex').slice(0, 24)}`
+      : null
+    const existing2FA = burstKey
+      ? (await dbPool.execute(
+          `SELECT id, public_id FROM login_activity_events
+           WHERE user_id = ? AND outcome = 'failed_2fa' AND is_anomaly = 1 AND dedup_key = ?
+           ORDER BY id DESC LIMIT 1`,
+          [userId, burstKey],
+        ))[0][0]
+      : await findRecentAnomalyByReason(userId, 'failed_2fa', 'two_factor_failed', cfg.twoFactorCoalesceMinutes, dbPool)
+
+    if (existing2FA) {
+      await dbPool.execute(
+        `UPDATE login_activity_events
+         SET attempt_count = attempt_count + 1,
+           window_ended_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [existing2FA.id],
+      )
+      try {
+        emitToUsers([userId], 'security:login-activity-changed', { eventId: existing2FA.public_id })
+      } catch {
+        // non-fatal
+      }
+      return { id: existing2FA.id, publicId: existing2FA.public_id, coalesced: true, isAnomaly: true, reasons: ['two_factor_failed'] }
+    }
+
+    const inserted = await insertLoginEvent(dbPool, {
+      userId,
+      authMethod: '2fa',
+      outcome: 'failed_2fa',
+      isAnomaly: true,
+      severity: 'high',
+      reasons: ['two_factor_failed'],
+      attemptCount: 1,
+      windowStartedAt: nowDate,
+      windowEndedAt: nowDate,
+      dedupKey: burstKey || `2fa_window:${userId}:${Math.floor(Date.now() / (cfg.twoFactorCoalesceMinutes * 60000))}`,
+      device,
+      geo,
+      resolutionStatus: 'pending',
+    })
+
+    if (!inserted.duplicate) {
+      await enqueueAlertDeliveries(inserted.id, userId, { pool: dbPool, env })
+      if (deps.deliverImmediately) {
+        await deps.deliverImmediately(inserted.id)
+      } else {
+        scheduleEventDeliveryAsync(inserted.id, deps)
+      }
+    }
+    return { ...inserted, coalesced: Boolean(inserted.duplicate), isAnomaly: true, reasons: ['two_factor_failed'] }
+  }
+
+  if (outcome === 'success') {
+    const reasons = []
+    const [deviceTrusted, locationKnown, hadRecentFailedBurst, recentSuccesses] = await Promise.all([
+      isDeviceTrusted(userId, device.deviceKeyHash, dbPool),
+      geo.country ? isLocationKnown(userId, geo.locationKey || buildLocationKey(geo.country, geo.region), dbPool) : Promise.resolve(true),
+      hasRecentFailedThreshold(userId, cfg.successAfterFailureWindowMinutes, cfg.failedThreshold, dbPool),
+      countRecentOutcome(userId, 'success', cfg.successWindowMinutes, dbPool),
+    ])
+
+    if (!deviceTrusted) {
+      reasons.push('new_device')
+    }
+    if (geo.country && !locationKnown) {
+      reasons.push('new_location')
+    }
+    if (hadRecentFailedBurst) {
+      reasons.push('success_after_failures')
+    }
+
+    const totalSuccesses = recentSuccesses.count + 1
+    let alreadyAlertedHighFreq = false
+    if (totalSuccesses >= cfg.successThreshold) {
+      alreadyAlertedHighFreq = Boolean(
+        await findRecentAnomalyByReason(userId, 'success', 'high_success_frequency', cfg.successWindowMinutes, dbPool),
+      )
+      if (!alreadyAlertedHighFreq) {
+        reasons.push('high_success_frequency')
+      }
+    }
+
+    const isAnomaly = reasons.length > 0
+    const severity = isAnomaly ? pickHighestSeverity(reasons) : 'info'
+
+    // Touch last_seen_at for known trusted device / known location without creating false confirmations.
+    if (deviceTrusted && device.deviceKeyHash) {
+      dbPool.execute(
+        `UPDATE trusted_devices
+         SET last_seen_at = CURRENT_TIMESTAMP,
+           last_ip_address = COALESCE(?, last_ip_address),
+           last_geo_country = COALESCE(?, last_geo_country),
+           last_geo_region = COALESCE(?, last_geo_region),
+           last_geo_city = COALESCE(?, last_geo_city)
+         WHERE user_id = ? AND device_key_hash = ? AND revoked_at IS NULL`,
+        [geo.ipAddress, geo.country, geo.region, geo.city, userId, device.deviceKeyHash],
+      ).catch(() => undefined)
+    }
+    if (geo.country && locationKnown) {
+      const locKey = geo.locationKey || buildLocationKey(geo.country, geo.region)
+      if (locKey) {
+        dbPool.execute(
+          `UPDATE user_known_locations SET last_seen_at = CURRENT_TIMESTAMP WHERE user_id = ? AND location_key = ?`,
+          [userId, locKey],
+        ).catch(() => undefined)
+      }
+    }
+
+    const inserted = await insertLoginEvent(dbPool, {
+      userId,
+      sessionId,
+      authMethod,
+      outcome: 'success',
+      isAnomaly,
+      severity,
+      reasons,
+      attemptCount: reasons.includes('high_success_frequency') ? totalSuccesses : 1,
+      windowStartedAt: reasons.includes('high_success_frequency') ? (recentSuccesses.firstAt || nowDate) : null,
+      windowEndedAt: reasons.includes('high_success_frequency') ? nowDate : null,
+      dedupKey: reasons.includes('high_success_frequency') && reasons.length === 1
+        ? `high_freq:${userId}:${Math.floor(Date.now() / (cfg.successWindowMinutes * 60000))}`
+        : null,
+      device,
+      geo,
+      resolutionStatus: isAnomaly ? 'pending' : 'none',
+    })
+
+    if (isAnomaly && !inserted.duplicate) {
+      await enqueueAlertDeliveries(inserted.id, userId, { pool: dbPool, env })
+      if (deps.deliverImmediately) {
+        await deps.deliverImmediately(inserted.id)
+      } else {
+        scheduleEventDeliveryAsync(inserted.id, deps)
+      }
+    }
+
+    return { ...inserted, coalesced: Boolean(inserted.duplicate), isAnomaly, severity, reasons }
+  }
+
+  return null
+}
+
+function recordLoginAttemptSafely(params, deps = {}) {
+  Promise.resolve()
+    .then(() => recordLoginAttempt(params, deps))
+    .catch((err) => {
+      logger.warn('[LOGIN_ANOMALY] Không thể ghi nhận sự kiện đăng nhập (không ảnh hưởng đăng nhập):', err?.message || err)
+    })
+}
+
+module.exports = {
+  parseReasons,
+  pickHighestSeverity,
+  recordLoginAttempt,
+  recordLoginAttemptSafely,
+  resolveSessionContext,
+}

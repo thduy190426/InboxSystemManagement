@@ -13,6 +13,10 @@ const { toPublicUser } = require('../../utils/userDto')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { getPhoneLookupCandidates } = require('../../utils/validation')
 const { emitPresenceChanged } = require('../presence.service')
+const {
+  recordLoginAttemptSafely,
+  resolveSessionContext,
+} = require('../security/loginAnomaly.service')
 const logger = require('../../utils/logger')
 
 let otpAttemptColumnsReadyPromise = null
@@ -357,29 +361,64 @@ function getTokenFromRequest(request) {
   return scheme === 'Bearer' ? token : null
 }
 
-async function createUserSession(userId, request) {
+async function createUserSession(userId, request, preResolvedContext = null) {
   const refreshToken = createRefreshToken()
   const refreshTokenHash = hashToken(refreshToken)
   const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30)
-  const deviceName = request.get('x-device-name') || null
   const userAgent = request.get('user-agent') || null
   const ipAddress = request.ip || null
+  let securityContext = preResolvedContext
+  if (!securityContext) {
+    try {
+      securityContext = await resolveSessionContext(userId, request)
+    } catch {
+      securityContext = {
+        device: { deviceKeyHash: null, deviceName: request.get('x-device-name') || null, browserName: null, osName: null, userAgent },
+        geo: { ipAddress, country: null, region: null, city: null, source: 'unavailable' },
+      }
+    }
+  }
+  const deviceName = request.get('x-device-name') || securityContext?.device?.deviceName || null
+  const resolvedIp = securityContext?.geo?.ipAddress || ipAddress
 
-  await pool.execute(
+  const [result] = await pool.execute(
     `INSERT INTO user_sessions (
       user_id,
       refresh_token_hash,
       device_name,
+      device_key_hash,
+      browser_name,
+      os_name,
       ip_address,
+      geo_country,
+      geo_region,
+      geo_city,
+      geo_source,
       user_agent,
       expires_at
-    ) VALUES (?, ?, ?, ?, ?, ?)`,
-    [userId, refreshTokenHash, deviceName, ipAddress, userAgent, expiresAt],
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      userId,
+      refreshTokenHash,
+      deviceName,
+      securityContext?.device?.deviceKeyHash || null,
+      securityContext?.device?.browserName || null,
+      securityContext?.device?.osName || null,
+      resolvedIp,
+      securityContext?.geo?.country || null,
+      securityContext?.geo?.region || null,
+      securityContext?.geo?.city || null,
+      securityContext?.geo?.source || null,
+      userAgent,
+      expiresAt,
+    ],
   )
 
   return {
+    sessionId: result.insertId,
     refreshToken,
     expiresAt,
+    securityContext,
   }
 }
 
@@ -431,7 +470,7 @@ async function completeAuthenticatedLogin(
   user,
   request,
   response,
-  { loginMessage = 'Đăng nhập thành công!', wasReactivated = false, recoveryMode = null } = {},
+  { loginMessage = 'Đăng nhập thành công!', wasReactivated = false, recoveryMode = null, authMethod = 'password' } = {},
 ) {
   if (user.deleted_at || user.deactivated_at || user.deletion_scheduled_at) {
     return response.status(403).json({
@@ -441,6 +480,15 @@ async function completeAuthenticatedLogin(
   }
 
   const session = await createUserSession(user.id, request)
+
+  recordLoginAttemptSafely({
+    userId: user.id,
+    sessionId: session.sessionId,
+    authMethod,
+    outcome: 'success',
+    request,
+    context: session.securityContext,
+  })
 
   await pool.execute(
     `UPDATE users

@@ -51,7 +51,6 @@ import {
   writePendingVerifyEmail,
 } from '../../utils/otpUtils'
 import { vault } from '../../lib/e2ee/vault'
-import { keyManager } from '../../lib/e2ee/KeyManager'
 import { disconnectRealtimeSocket } from '../../services/realtime/realtime'
 import {
   bindVaultSession,
@@ -66,7 +65,7 @@ export function resetClientSessionResources(clearedUserId?: string, invalidateSh
   if (invalidateSharedSession) invalidateVaultSessionBoundary()
   else vault.setAccount(null)
   queryClient.clear()
-  keyManager.resetSession()
+  vault.notifySessionReset()
   disconnectRealtimeSocket()
 }
 
@@ -236,12 +235,23 @@ export function useAuthSessionActions({
     resetClientSessionResources()
     await clearStoredAuthSession()
     void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
-    window.history.replaceState(null, '', toAuthPath('login'))
+    let nextAuthScreen: AuthScreen = 'login'
+    try {
+      if (window.sessionStorage.getItem('post_logout_auth_screen') === 'forgot-password') {
+        window.sessionStorage.removeItem('post_logout_auth_screen')
+        nextAuthScreen = 'forgot-password'
+      }
+    } catch {
+      // ignore storage errors
+    }
+    window.history.replaceState(null, '', toAuthPath(nextAuthScreen))
     setIsRouteKnown(true)
     setIsAuthenticated(false)
     setCurrentUser(null)
-    setAuthScreen('login')
-    pushToast(t('logoutSuccess'), 'info')
+    setAuthScreen(nextAuthScreen)
+    if (nextAuthScreen === 'login') {
+      pushToast(t('logoutSuccess'), 'info')
+    }
   }
 
   function handleAccountDeactivated() {

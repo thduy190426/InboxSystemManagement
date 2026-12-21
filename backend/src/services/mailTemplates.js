@@ -344,20 +344,340 @@ function buildEmailVerificationHtml({ fullName, code }) {
   `;
 }
 
-function buildSecurityAlertEmailHtml({ fullName, title, description }) {
+function safeActionUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const SEVERITY_THEME = {
+  critical: {
+    bar: 'linear-gradient(90deg, #dc2626 0%, #ef4444 55%, #f97316 100%)',
+    iconBg: 'linear-gradient(135deg, #dc2626 0%, #b91c1c 100%)',
+    badgeBg: '#fef2f2',
+    badgeBorder: '#fecaca',
+    badgeText: '#b91c1c',
+    badgeDarkBg: '#3b1619',
+    badgeDarkBorder: '#7f1d1d',
+    badgeDarkText: '#fca5a5',
+    badgeLabel: 'ƯU TIÊN CAO',
+    ctaBg: '#dc2626',
+  },
+  high: {
+    bar: 'linear-gradient(90deg, #ea580c 0%, #f97316 55%, #f59e0b 100%)',
+    iconBg: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
+    badgeBg: '#fff7ed',
+    badgeBorder: '#fed7aa',
+    badgeText: '#c2410c',
+    badgeDarkBg: '#3b2112',
+    badgeDarkBorder: '#7c2d12',
+    badgeDarkText: '#fdba74',
+    badgeLabel: 'CẢNH BÁO CAO',
+    ctaBg: '#ea580c',
+  },
+  warning: {
+    bar: 'linear-gradient(90deg, #d97706 0%, #f59e0b 55%, #0f9f8e 100%)',
+    iconBg: 'linear-gradient(135deg, #0f9f8e 0%, #0d7d70 100%)',
+    badgeBg: '#fffbeb',
+    badgeBorder: '#fde68a',
+    badgeText: '#b45309',
+    badgeDarkBg: '#33270d',
+    badgeDarkBorder: '#78350f',
+    badgeDarkText: '#fcd34d',
+    badgeLabel: 'CẢNH BÁO BẢO MẬT',
+    ctaBg: '#0f9f8e',
+  },
+  info: {
+    bar: 'linear-gradient(90deg, #0f9f8e 0%, #14b8a6 55%, #5eead4 100%)',
+    iconBg: 'linear-gradient(135deg, #0f9f8e 0%, #0d7d70 100%)',
+    badgeBg: '#f0fdfa',
+    badgeBorder: '#99f6e4',
+    badgeText: '#0f766e',
+    badgeDarkBg: '#0d2420',
+    badgeDarkBorder: '#115e59',
+    badgeDarkText: '#5eead4',
+    badgeLabel: 'THÔNG BÁO BẢO MẬT',
+    ctaBg: '#0f9f8e',
+  },
+};
+
+function buildSecurityAlertEmailHtml({
+  fullName,
+  title,
+  description,
+  severity = 'warning',
+  badgeLabel = null,
+  details = [],
+  reasons = [],
+  primaryAction = null,
+  secondaryActions = [],
+  tips = [],
+  footerNote = null,
+}) {
+  const theme = SEVERITY_THEME[severity] || SEVERITY_THEME.warning;
+  const resolvedBadge = badgeLabel || theme.badgeLabel;
+  const safeDetails = Array.isArray(details)
+    ? details.filter((item) => item && item.label && item.value !== undefined && item.value !== null && String(item.value).trim() !== '')
+    : [];
+  const safeReasons = Array.isArray(reasons)
+    ? reasons.map((r) => String(r || '').trim()).filter(Boolean)
+    : [];
+  const safeTips = Array.isArray(tips) && tips.length > 0
+    ? tips.map((t) => String(t || '').trim()).filter(Boolean)
+    : [
+        'Mở Cài đặt → Bảo mật → Hoạt động đăng nhập để xác nhận hoặc thu hồi phiên lạ.',
+        'Đổi mật khẩu ngay nếu bạn nghi ngờ tài khoản đã bị lộ.',
+        'Bật xác thực 2 bước (2FA) để tăng thêm lớp bảo vệ khi đăng nhập.',
+      ];
+
+  const primaryHref = primaryAction ? safeActionUrl(primaryAction.url) : null;
+  const validSecondaryActions = Array.isArray(secondaryActions)
+    ? secondaryActions
+        .map((action) => ({ label: String(action?.label || '').trim(), url: safeActionUrl(action?.url) }))
+        .filter((action) => action.label && action.url)
+    : [];
+
+  const detailsRowsHtml = safeDetails
+    .map((item, idx) => {
+      const borderTop = idx === 0 ? 'none' : '1px solid #e5e7eb';
+      return `
+        <tr>
+          <td class="detail-row-label" valign="top" style="padding:10px 12px 10px 0;border-top:${borderTop};color:#64748b;font-size:13px;line-height:19px;font-weight:500;width:36%;white-space:nowrap;">${escapeHtml(item.label)}</td>
+          <td class="detail-row-value" valign="top" style="padding:10px 0;border-top:${borderTop};color:#0f172a;font-size:13px;line-height:19px;font-weight:600;word-break:break-word;">${escapeHtml(item.value)}</td>
+        </tr>`;
+    })
+    .join('');
+
+  const reasonsHtml = safeReasons.length
+    ? `
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 18px 0;">
+        <tr>
+          <td style="padding:0 0 6px 0;color:#64748b;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">Lý do phát hiện</td>
+        </tr>
+        <tr>
+          <td>
+            ${safeReasons
+              .map(
+                (reason) =>
+                  `<span class="reason-pill" style="display:inline-block;margin:0 6px 6px 0;padding:4px 10px;border-radius:999px;background-color:${theme.badgeBg};border:1px solid ${theme.badgeBorder};color:${theme.badgeText};font-size:12px;font-weight:600;line-height:16px;">${escapeHtml(reason)}</span>`,
+              )
+              .join('')}
+          </td>
+        </tr>
+      </table>`
+    : '';
+
+  const detailsCardHtml = safeDetails.length
+    ? `
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="details-card" style="margin:0 0 22px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+        <tr>
+          <td style="padding:6px 16px;">
+            <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+              ${detailsRowsHtml}
+            </table>
+          </td>
+        </tr>
+      </table>`
+    : '';
+
+  const ctaHtml = primaryHref
+    ? `
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 ${validSecondaryActions.length ? '10px' : '22px'} 0;">
+        <tr>
+          <td align="center" style="border-radius:11px;background-color:${theme.ctaBg};">
+            <a href="${escapeHtml(primaryHref)}" target="_blank" rel="noopener noreferrer" class="cta-primary" style="display:block;padding:13px 20px;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;text-align:center;border-radius:11px;letter-spacing:0.01em;">
+              ${escapeHtml(primaryAction.label || 'Kiểm tra hoạt động đăng nhập')}
+            </a>
+          </td>
+        </tr>
+      </table>`
+    : '';
+
+  const secondaryHtml = validSecondaryActions.length
+    ? `
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 22px 0;">
+        <tr>
+          ${validSecondaryActions
+            .map((action, idx) => {
+              const padLeft = idx > 0 ? 'padding-left:6px;' : '';
+              const padRight = idx < validSecondaryActions.length - 1 ? 'padding-right:6px;' : '';
+              return `
+                <td class="secondary-col" width="${Math.floor(100 / validSecondaryActions.length)}%" style="${padLeft}${padRight}">
+                  <a href="${escapeHtml(action.url)}" target="_blank" rel="noopener noreferrer" class="cta-secondary" style="display:block;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background-color:#ffffff;color:#0f172a;font-size:12.5px;font-weight:600;text-decoration:none;text-align:center;">
+                    ${escapeHtml(action.label)}
+                  </a>
+                </td>`;
+            })
+            .join('')}
+        </tr>
+      </table>`
+    : '';
+
+  const tipsHtml = `
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="tips-box" style="margin:0 0 4px 0;background-color:#f0fdfa;border:1px solid #ccfbf1;border-radius:12px;">
+      <tr>
+        <td style="padding:14px 16px;">
+          <p class="tips-title" style="margin:0 0 8px 0;color:#0f766e;font-size:13px;font-weight:700;line-height:18px;">
+            Nếu đây không phải thao tác của bạn:
+          </p>
+          <ul class="tips-list" style="margin:0;padding:0 0 0 18px;color:#334155;font-size:12.5px;line-height:20px;">
+            ${safeTips.map((tip) => `<li style="margin:0 0 3px 0;">${escapeHtml(tip)}</li>`).join('')}
+          </ul>
+        </td>
+      </tr>
+    </table>`;
+
   return `
-        <!DOCTYPE html>
-        <html lang="vi">
-        <body style="margin:0;padding:24px;background:#f3f4f6;font-family:Inter,Arial,sans-serif;color:#111827;">
-          <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;padding:28px;">
-            <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">${escapeHtml(title)}</h2>
-            <p style="margin:0 0 12px;font-size:14px;line-height:22px;color:#374151;">Xin chào <strong>${escapeHtml(fullName || 'bạn')}</strong>,</p>
-            <p style="margin:0 0 16px;font-size:14px;line-height:22px;color:#374151;">${escapeHtml(description)}</p>
-            <p style="margin:0;font-size:12px;line-height:18px;color:#6b7280;">Nếu bạn không thực hiện thao tác này, hãy đổi mật khẩu và kiểm tra các phiên đăng nhập ngay lập tức.</p>
-          </div>
-        </body>
-        </html>
-      `;
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="color-scheme" content="light dark">
+      <meta name="supported-color-schemes" content="light dark">
+      <title>${escapeHtml(title)}</title>
+      <style>
+        body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+        table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+        img { -ms-interpolation-mode: bicubic; border: 0; }
+        @media (prefers-color-scheme: dark) {
+          .email-bg { background-color: #0b111b !important; }
+          .email-card { background-color: #131c2a !important; border-color: #243044 !important; }
+          .email-heading { color: #f1f5f9 !important; }
+          .email-text { color: #cbd5e1 !important; }
+          .email-muted { color: #94a3b8 !important; }
+          .brand-name { color: #f1f5f9 !important; }
+          .severity-badge { background-color: ${theme.badgeDarkBg} !important; border-color: ${theme.badgeDarkBorder} !important; color: ${theme.badgeDarkText} !important; }
+          .reason-pill { background-color: ${theme.badgeDarkBg} !important; border-color: ${theme.badgeDarkBorder} !important; color: ${theme.badgeDarkText} !important; }
+          .details-card { background-color: #0f172a !important; border-color: #243044 !important; }
+          .detail-row-label { color: #94a3b8 !important; border-top-color: #1e293b !important; }
+          .detail-row-value { color: #f1f5f9 !important; border-top-color: #1e293b !important; }
+          .cta-secondary { background-color: #1e293b !important; border-color: #334155 !important; color: #f1f5f9 !important; }
+          .tips-box { background-color: #0d2420 !important; border-color: #115e59 !important; }
+          .tips-title { color: #5eead4 !important; }
+          .tips-list { color: #cbd5e1 !important; }
+          .divider { border-top-color: #1e293b !important; }
+        }
+        @media screen and (max-width: 600px) {
+          .email-wrapper { padding: 20px 10px !important; }
+          .card-padding { padding: 24px 18px !important; }
+          .heading-text { font-size: 20px !important; line-height: 26px !important; }
+          .secondary-col { display: block !important; width: 100% !important; padding: 0 0 8px 0 !important; }
+          .detail-row-label { width: 42% !important; font-size: 12.5px !important; }
+          .detail-row-value { font-size: 12.5px !important; }
+        }
+      </style>
+    </head>
+    <body class="email-bg" style="margin:0;padding:0;background-color:#f3f6fb;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;width:100%!important;">
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="email-bg" style="background-color:#f3f6fb;">
+        <tr>
+          <td align="center" class="email-wrapper" style="padding:36px 16px;">
+            <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width:520px;margin:0 auto;">
+
+              <tr>
+                <td align="center" style="padding-bottom:18px;">
+                  <table role="presentation" border="0" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td valign="middle" style="padding-right:10px;">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="40" height="40" style="width:40px;height:40px;border-radius:12px;background:${theme.iconBg};">
+                          <tr>
+                            <td align="center" valign="middle">
+                              <span style="color:#ffffff;font-size:18px;font-weight:800;line-height:1;">&#9889;</span>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                      <td valign="middle">
+                        <span class="brand-name" style="font-size:17px;font-weight:800;color:#0f172a;letter-spacing:-0.02em;">TDuyyMessage</span>
+                        <br>
+                        <span class="email-muted" style="font-size:11.5px;font-weight:600;color:#64748b;letter-spacing:0.02em;">Inbox System Security</span>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+
+              <tr>
+                <td class="email-card" style="background-color:#ffffff;border-radius:18px;border:1px solid #e2e8f0;overflow:hidden;box-shadow:0 12px 32px rgba(15,23,42,0.06);">
+                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                    <tr>
+                      <td style="height:4px;background:${theme.bar};font-size:0;line-height:4px;">&nbsp;</td>
+                    </tr>
+                    <tr>
+                      <td class="card-padding" style="padding:30px 28px 24px 28px;">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:0 0 14px 0;">
+                          <tr>
+                            <td>
+                              <span class="severity-badge" style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:${theme.badgeBg};border:1px solid ${theme.badgeBorder};color:${theme.badgeText};font-size:11px;font-weight:700;letter-spacing:0.05em;">
+                                ${escapeHtml(resolvedBadge)}
+                              </span>
+                            </td>
+                          </tr>
+                        </table>
+
+                        <h1 class="email-heading heading-text" style="margin:0 0 12px 0;color:#0f172a;font-size:22px;line-height:28px;font-weight:800;letter-spacing:-0.02em;">
+                          ${escapeHtml(title)}
+                        </h1>
+
+                        <p class="email-text" style="margin:0 0 10px 0;color:#334155;font-size:14.5px;line-height:22px;">
+                          Xin chào <strong class="email-heading" style="color:#0f172a;">${escapeHtml(fullName || 'bạn')}</strong>,
+                        </p>
+
+                        <p class="email-text" style="margin:0 0 18px 0;color:#475569;font-size:14px;line-height:22px;">
+                          ${escapeHtml(description)}
+                        </p>
+
+                        ${reasonsHtml}
+                        ${detailsCardHtml}
+                        ${ctaHtml}
+                        ${secondaryHtml}
+                        ${tipsHtml}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="padding:0 28px 24px 28px;">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="divider" style="border-top:1px solid #eef2f7;">
+                          <tr>
+                            <td style="padding-top:16px;text-align:center;">
+                              <p class="email-muted" style="margin:0 0 4px 0;color:#94a3b8;font-size:12px;line-height:18px;">
+                                ${escapeHtml(footerNote || 'Email này được gửi tự động từ hệ thống bảo mật TDuyyMessage · Inbox System.')}
+                              </p>
+                              <p class="email-muted" style="margin:0;color:#94a3b8;font-size:11.5px;line-height:16px;">
+                                © 2026 Inbox System. All rights reserved.
+                              </p>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+
+              <tr>
+                <td align="center" style="padding:16px 8px 0 8px;">
+                  <p class="email-muted" style="margin:0;color:#94a3b8;font-size:11.5px;line-height:17px;">
+                    Vui lòng không phản hồi trực tiếp email này. Nếu cần hỗ trợ, hãy mở Trung tâm Hỗ trợ trong ứng dụng.
+                  </p>
+                </td>
+              </tr>
+
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
 }
 
 module.exports = {
