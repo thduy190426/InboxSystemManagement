@@ -1,14 +1,18 @@
 import { lazy, Suspense, useRef } from 'react'
 import {
+  BadgeCheck,
   Ban,
   BookUser,
   Check,
+  ChevronDown,
   EyeOff,
+  Filter,
   Ghost,
   IdCard,
   Inbox,
   MapPin,
   QrCode,
+  RotateCcw,
   ScanLine,
   Search,
   SearchX,
@@ -38,6 +42,7 @@ import {
   getGenderLabel,
   getPrimaryContactName,
 } from '../../utils/contactFormatters'
+import type { ContactGenderFilter, ContactSortOrder } from '../../utils/contactFilters'
 
 export { ContactProfile }
 
@@ -79,6 +84,13 @@ export function ContactsPanel({
     setStatusFilter,
     sortOrder,
     setSortOrder,
+    advancedFilters,
+    updateAdvancedFilter,
+    isAdvancedFilterOpen,
+    setIsAdvancedFilterOpen,
+    activeAdvancedFilterCount,
+    hasActiveFilters,
+    resetAllFilters,
     query,
     results,
     friends,
@@ -99,6 +111,8 @@ export function ContactsPanel({
     setMutualModalUser,
     onlineCount,
     recentCount,
+    offlineCount,
+    activeListCount,
     filteredFriends,
     filteredSuggestions,
     filteredRequests,
@@ -134,6 +148,8 @@ export function ContactsPanel({
   })
 
   const totalBlockedCount = blockedUsers.length + restrictedUsers.length
+  const showAdvancedToolbar = activeTab !== 'blocked'
+  const hasFilterOrSort = hasActiveFilters || sortOrder !== 'default'
   const pageRef = useRef<HTMLElement | null>(null)
   useAutoTour('contacts', true, currentUser?.id)
 
@@ -313,50 +329,273 @@ export function ContactsPanel({
 
         {message && <p className="cp-search-hint">{message}</p>}
 
-        {activeTab === 'friends' && (
-          <div className="cp-toolbar-actions">
-            <div className="cp-filter-chips">
-              <button
-                className={`cp-filter-chip ${statusFilter === 'all' ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter('all')}
-                type="button"
-              >
-                {t('filterAll', { defaultValue: 'Tất cả' })} ({friends.length})
-              </button>
-              <button
-                className={`cp-filter-chip ${statusFilter === 'online' ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter('online')}
-                type="button"
-              >
-                <span className="cp-status-dot cp-status-dot--online" />
-                {t('filterOnline', { defaultValue: 'Đang online' })} ({onlineCount})
-              </button>
-              <button
-                className={`cp-filter-chip ${statusFilter === 'recent' ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter('recent')}
-                type="button"
-              >
-                <span className="cp-status-dot cp-status-dot--recent" />
-                {t('filterRecent', { defaultValue: 'Hoạt động gần đây' })} ({recentCount})
-              </button>
+        {showAdvancedToolbar ? (
+          <>
+            <div className="cp-toolbar-actions">
+              <div className="cp-filter-chips" role="group" aria-label={t('statusFilterLabel', { defaultValue: 'Lọc theo trạng thái' })}>
+                <button
+                  className={`cp-filter-chip ${statusFilter === 'all' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('all')}
+                  type="button"
+                >
+                  {t('filterAll', { defaultValue: 'Tất cả' })} ({activeListCount})
+                </button>
+                <button
+                  className={`cp-filter-chip ${statusFilter === 'online' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('online')}
+                  type="button"
+                >
+                  <span className="cp-status-dot cp-status-dot--online" />
+                  {t('filterOnline', { defaultValue: 'Đang online' })} ({onlineCount})
+                </button>
+                <button
+                  className={`cp-filter-chip ${statusFilter === 'recent' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('recent')}
+                  type="button"
+                >
+                  <span className="cp-status-dot cp-status-dot--recent" />
+                  {t('filterRecent', { defaultValue: 'Hoạt động gần đây' })} ({recentCount})
+                </button>
+                <button
+                  className={`cp-filter-chip ${statusFilter === 'offline' ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter('offline')}
+                  type="button"
+                >
+                  <span className="cp-status-dot cp-status-dot--offline" />
+                  {t('filterOffline', { defaultValue: 'Ngoại tuyến' })} ({offlineCount})
+                </button>
+              </div>
+
+              <div className="cp-toolbar-controls">
+                <button
+                  aria-controls="cp-advanced-filters-panel"
+                  aria-expanded={isAdvancedFilterOpen}
+                  className={`cp-adv-toggle-btn ${isAdvancedFilterOpen || activeAdvancedFilterCount > 0 ? 'is-active' : ''}`}
+                  onClick={() => setIsAdvancedFilterOpen((prev) => !prev)}
+                  type="button"
+                >
+                  <Filter size={14} aria-hidden="true" />
+                  <span>{t('advancedFiltersBtn', { defaultValue: 'Bộ lọc nâng cao' })}</span>
+                  {activeAdvancedFilterCount > 0 && (
+                    <span className="cp-adv-badge">{activeAdvancedFilterCount}</span>
+                  )}
+                  <ChevronDown
+                    size={14}
+                    aria-hidden="true"
+                    className={`cp-adv-chevron ${isAdvancedFilterOpen ? 'is-open' : ''}`}
+                  />
+                </button>
+
+                <div className="cp-sort-container">
+                  <SlidersHorizontal size={14} className="cp-sort-icon" aria-hidden="true" />
+                  <label htmlFor="cp-sort-select" className="cp-sort-label">
+                    {t('sortLabel', { defaultValue: 'Sắp xếp:' })}
+                  </label>
+                  <div className="cp-select-wrap">
+                    <select
+                      id="cp-sort-select"
+                      className="cp-sort-select"
+                      value={sortOrder}
+                      onChange={(e) => setSortOrder(e.target.value as ContactSortOrder)}
+                    >
+                      <option value="default">{t('sortDefault', { defaultValue: 'Mặc định' })}</option>
+                      <option value="recent_active">{t('sortRecentActive', { defaultValue: 'Hoạt động gần đây' })}</option>
+                      <option value="mutual_desc">{t('sortMutualDesc', { defaultValue: 'Nhiều bạn chung nhất' })}</option>
+                      <option value="newest">{t('sortNewest', { defaultValue: 'Mới nhất' })}</option>
+                      <option value="az">{t('sortAZ', { defaultValue: 'Tên A → Z' })}</option>
+                      <option value="za">{t('sortZA', { defaultValue: 'Tên Z → A' })}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <div className="cp-sort-container">
-              <SlidersHorizontal size={14} className="cp-sort-icon" />
-              <label htmlFor="cp-sort-select" className="cp-sort-label">{t('sortLabel', { defaultValue: 'Sắp xếp:' })}</label>
-              <select
-                id="cp-sort-select"
-                className="cp-sort-select"
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value as 'default' | 'az' | 'za')}
-              >
-                <option value="default">{t('sortDefault', { defaultValue: 'Mặc định' })}</option>
-                <option value="az">{t('sortAZ', { defaultValue: 'Tên A → Z' })}</option>
-                <option value="za">{t('sortZA', { defaultValue: 'Tên Z → A' })}</option>
-              </select>
+            <div
+              id="cp-advanced-filters-panel"
+              className={`cp-adv-panel-wrap ${isAdvancedFilterOpen ? 'is-open' : ''}`}
+              aria-hidden={!isAdvancedFilterOpen}
+            >
+              <div className="cp-adv-panel-inner">
+                <div className="cp-adv-panel">
+                  <div className="cp-adv-grid">
+                    <div className="cp-adv-field">
+                      <label htmlFor="cp-filter-gender" className="cp-adv-field-label">
+                        {t('filterGenderLabel', { defaultValue: 'Giới tính' })}
+                      </label>
+                      <select
+                        id="cp-filter-gender"
+                        className="cp-adv-select"
+                        tabIndex={isAdvancedFilterOpen ? 0 : -1}
+                        value={advancedFilters.gender}
+                        onChange={(e) =>
+                          updateAdvancedFilter('gender', e.target.value as ContactGenderFilter)
+                        }
+                      >
+                        <option value="all">{t('filterGenderAll', { defaultValue: 'Tất cả giới tính' })}</option>
+                        <option value="male">{t('genderM', { defaultValue: 'Nam' })}</option>
+                        <option value="female">{t('genderF', { defaultValue: 'Nữ' })}</option>
+                        <option value="other">{t('genderO', { defaultValue: 'Khác' })}</option>
+                      </select>
+                    </div>
+
+                    <div className="cp-adv-field">
+                      <label htmlFor="cp-filter-location" className="cp-adv-field-label">
+                        {t('filterLocationLabel', { defaultValue: 'Khu vực / Địa chỉ' })}
+                      </label>
+                      <div className="cp-adv-input-wrap">
+                        <MapPin size={14} className="cp-adv-input-icon" aria-hidden="true" />
+                        <input
+                          id="cp-filter-location"
+                          type="text"
+                          className="cp-adv-input"
+                          tabIndex={isAdvancedFilterOpen ? 0 : -1}
+                          placeholder={t('filterLocationPlaceholder', { defaultValue: 'VD: Đà Lạt, Hà Nội...' })}
+                          value={advancedFilters.location}
+                          onChange={(e) => updateAdvancedFilter('location', e.target.value)}
+                        />
+                        {advancedFilters.location && (
+                          <button
+                            type="button"
+                            className="cp-adv-input-clear"
+                            tabIndex={isAdvancedFilterOpen ? 0 : -1}
+                            aria-label={t('clearSearchBtn', { defaultValue: 'Xóa' })}
+                            onClick={() => updateAdvancedFilter('location', '')}
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="cp-adv-field">
+                      <span className="cp-adv-field-label">
+                        {t('filterAccountTraitsLabel', { defaultValue: 'Đặc điểm tài khoản' })}
+                      </span>
+                      <div className="cp-adv-toggle-group">
+                        <button
+                          type="button"
+                          tabIndex={isAdvancedFilterOpen ? 0 : -1}
+                          aria-pressed={advancedFilters.verifiedOnly}
+                          className={`cp-adv-trait-chip ${advancedFilters.verifiedOnly ? 'is-active' : ''}`}
+                          onClick={() => updateAdvancedFilter('verifiedOnly', !advancedFilters.verifiedOnly)}
+                        >
+                          <BadgeCheck size={14} aria-hidden="true" />
+                          <span>{t('filterVerifiedOnly', { defaultValue: 'Đã xác minh' })}</span>
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={isAdvancedFilterOpen ? 0 : -1}
+                          aria-pressed={advancedFilters.mutualOnly}
+                          className={`cp-adv-trait-chip ${advancedFilters.mutualOnly ? 'is-active' : ''}`}
+                          onClick={() => updateAdvancedFilter('mutualOnly', !advancedFilters.mutualOnly)}
+                        >
+                          <Users size={14} aria-hidden="true" />
+                          <span>{t('filterMutualOnly', { defaultValue: 'Có bạn chung' })}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+
+            {hasFilterOrSort && (activeAdvancedFilterCount > 0 || statusFilter !== 'all' || sortOrder !== 'default') && (
+              <div className="cp-active-filters" aria-label={t('activeFiltersLabel', { defaultValue: 'Bộ lọc đang áp dụng' })}>
+                <span className="cp-active-filters-label">
+                  {t('activeFiltersLabel', { defaultValue: 'Đang lọc:' })}
+                </span>
+                {statusFilter !== 'all' && (
+                  <button
+                    type="button"
+                    className="cp-active-tag"
+                    onClick={() => setStatusFilter('all')}
+                  >
+                    <span>
+                      {statusFilter === 'online'
+                        ? t('filterOnline', { defaultValue: 'Đang online' })
+                        : statusFilter === 'recent'
+                        ? t('filterRecent', { defaultValue: 'Hoạt động gần đây' })
+                        : t('filterOffline', { defaultValue: 'Ngoại tuyến' })}
+                    </span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {advancedFilters.gender !== 'all' && (
+                  <button
+                    type="button"
+                    className="cp-active-tag"
+                    onClick={() => updateAdvancedFilter('gender', 'all')}
+                  >
+                    <span>{getGenderLabel(advancedFilters.gender, t)}</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {advancedFilters.verifiedOnly && (
+                  <button
+                    type="button"
+                    className="cp-active-tag"
+                    onClick={() => updateAdvancedFilter('verifiedOnly', false)}
+                  >
+                    <BadgeCheck size={12} aria-hidden="true" />
+                    <span>{t('filterVerifiedOnly', { defaultValue: 'Đã xác minh' })}</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {advancedFilters.mutualOnly && (
+                  <button
+                    type="button"
+                    className="cp-active-tag"
+                    onClick={() => updateAdvancedFilter('mutualOnly', false)}
+                  >
+                    <Users size={12} aria-hidden="true" />
+                    <span>{t('filterMutualOnly', { defaultValue: 'Có bạn chung' })}</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {advancedFilters.location.trim() && (
+                  <button
+                    type="button"
+                    className="cp-active-tag"
+                    onClick={() => updateAdvancedFilter('location', '')}
+                  >
+                    <MapPin size={12} aria-hidden="true" />
+                    <span>{advancedFilters.location.trim()}</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {sortOrder !== 'default' && (
+                  <button
+                    type="button"
+                    className="cp-active-tag"
+                    onClick={() => setSortOrder('default')}
+                  >
+                    <span>
+                      {t('sortLabel', { defaultValue: 'Sắp xếp:' })}{' '}
+                      {sortOrder === 'az'
+                        ? t('sortAZ', { defaultValue: 'Tên A → Z' })
+                        : sortOrder === 'za'
+                        ? t('sortZA', { defaultValue: 'Tên Z → A' })
+                        : sortOrder === 'recent_active'
+                        ? t('sortRecentActive', { defaultValue: 'Hoạt động gần đây' })
+                        : sortOrder === 'mutual_desc'
+                        ? t('sortMutualDesc', { defaultValue: 'Nhiều bạn chung nhất' })
+                        : t('sortNewest', { defaultValue: 'Mới nhất' })}
+                    </span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="cp-active-reset-btn"
+                  onClick={resetAllFilters}
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>{t('resetFiltersBtn', { defaultValue: 'Đặt lại' })}</span>
+                </button>
+              </div>
+            )}
+          </>
+        ) : null}
       </div>
 
       <div
@@ -422,7 +661,7 @@ export function ContactsPanel({
             loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
             emptyIcon={<Users size={28} strokeWidth={1.5} />}
             emptyText={
-              query || statusFilter !== 'all'
+              hasActiveFilters
                 ? t('noFilteredFriends', { defaultValue: 'Không tìm thấy bạn bè phù hợp!' })
                 : t('noFriends')
             }
@@ -453,7 +692,11 @@ export function ContactsPanel({
             isLoading={isDirectoryLoading}
             loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
             emptyIcon={<Ghost size={28} strokeWidth={1.5} />}
-            emptyText={t('noFriendRequests')}
+            emptyText={
+              hasActiveFilters
+                ? t('noFilteredContacts', { defaultValue: 'Không tìm thấy tài khoản phù hợp với bộ lọc.' })
+                : t('noFriendRequests')
+            }
           >
             <div className="cp-cards-grid">
               {filteredRequests.map((request) => {
@@ -551,7 +794,11 @@ export function ContactsPanel({
             isLoading={isDirectoryLoading}
             loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
             emptyIcon={<Send size={28} strokeWidth={1.5} />}
-            emptyText={t('noSentRequests', { defaultValue: 'Bạn chưa gửi lời mời kết bạn nào đang chờ.' })}
+            emptyText={
+              hasActiveFilters
+                ? t('noFilteredContacts', { defaultValue: 'Không tìm thấy tài khoản phù hợp với bộ lọc.' })
+                : t('noSentRequests', { defaultValue: 'Bạn chưa gửi lời mời kết bạn nào đang chờ.' })
+            }
           >
             <div className="cp-cards-grid">
               {filteredSentRequests.map((reqUser) => (
@@ -588,7 +835,11 @@ export function ContactsPanel({
             isLoading={isDirectoryLoading}
             loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
             emptyIcon={<UserPlus size={28} strokeWidth={1.5} />}
-            emptyText={t('noSuggestions')}
+            emptyText={
+              hasActiveFilters
+                ? t('noFilteredContacts', { defaultValue: 'Không tìm thấy tài khoản phù hợp với bộ lọc.' })
+                : t('noSuggestions')
+            }
           >
             <div className="cp-cards-grid">
               {filteredSuggestions.map((user) => (

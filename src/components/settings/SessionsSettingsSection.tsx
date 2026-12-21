@@ -251,37 +251,37 @@ export function SessionsSettingsSection({
                     </div>
                   </div>
 
-                  <div className="sp-account-actions">
-                    {!isCurrent && onSwitchAccount && (
-                      <button
-                        type="button"
-                        className="sp-btn sp-btn--ghost sp-btn--sm"
-                        disabled={Boolean(switchingId)}
-                        onClick={async () => {
-                          setSwitchingId(account.user.id)
-                          try {
-                            await onSwitchAccount?.(account)
-                          } finally {
-                            setSwitchingId(null)
-                            setSavedAccounts(getSavedAccounts())
-                          }
-                        }}
-                      >
-                        {switchingId === account.user.id ? (
-                          <>
-                            <RefreshCw size={14} className="animate-spin" />
-                            <span>{t('accountSwitcher.switchAccount', { defaultValue: 'Chuyển' })}</span>
-                          </>
-                        ) : (
-                          <>
-                            <ArrowLeftRight size={14} />
-                            <span>{t('accountSwitcher.switchAccount', { defaultValue: 'Chuyển' })}</span>
-                          </>
-                        )}
-                      </button>
-                    )}
+                  {!isCurrent ? (
+                    <div className="sp-account-actions">
+                      {onSwitchAccount && (
+                        <button
+                          type="button"
+                          className="sp-btn sp-btn--ghost sp-btn--sm"
+                          disabled={Boolean(switchingId)}
+                          onClick={async () => {
+                            setSwitchingId(account.user.id)
+                            try {
+                              await onSwitchAccount?.(account)
+                            } finally {
+                              setSwitchingId(null)
+                              setSavedAccounts(getSavedAccounts())
+                            }
+                          }}
+                        >
+                          {switchingId === account.user.id ? (
+                            <>
+                              <RefreshCw size={14} className="animate-spin" />
+                              <span>{t('accountSwitcher.switchAccount', { defaultValue: 'Chuyển' })}</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArrowLeftRight size={14} />
+                              <span>{t('accountSwitcher.switchAccount', { defaultValue: 'Chuyển' })}</span>
+                            </>
+                          )}
+                        </button>
+                      )}
 
-                    {!isCurrent && (
                       <button
                         type="button"
                         className="sp-btn sp-btn--danger sp-btn--sm"
@@ -307,8 +307,8 @@ export function SessionsSettingsSection({
                         <Trash2 size={14} />
                         <span>{t('accountSwitcher.removeBtn', { defaultValue: 'Xóa' })}</span>
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ) : null}
                 </div>
               )
             })}

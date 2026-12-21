@@ -4,6 +4,7 @@ import {
   Search,
   Filter,
   Download,
+  FileSpreadsheet,
   Loader2,
   RefreshCw,
   Shield,
@@ -42,7 +43,7 @@ const AUDIT_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'ip', defaultWidth: 135, minWidth: 105, maxWidth: 240 },
   { key: 'time', defaultWidth: 165, minWidth: 120, maxWidth: 260 },
 ]
-import { exportToCSV } from '../../../utils/exportUtils'
+import { exportToCSV, exportToExcel } from '../../../utils/exportUtils'
 import {
   formatAuditDetailsText,
   formatLastLogin,
@@ -69,6 +70,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     totalPages: 1,
   })
   const [isLoading, setIsLoading] = useState(true)
+  const [isExporting, setIsExporting] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [actionFilter, setActionFilter] = useState<string>('all')
@@ -184,29 +186,82 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     }
   }
 
-  const handleExportCSV = () => {
-    const headers = [
-      'ID',
-      t('colAdmin'),
-      'Admin ID',
-      t('colAction'),
-      t('colTarget'),
-      t('colDetails'),
-      t('colIpAddress', { defaultValue: 'Địa chỉ IP' }),
-      t('colTime'),
-    ]
-    const data = logs.map((l) => [
-      l.id,
-      l.adminName,
-      l.adminId,
-      l.action,
-      `${l.targetType}:${l.targetId || ''}`,
-      formatAuditDetailsText(l.details, t),
-      l.ipAddress || '',
-      l.createdAt,
-    ])
-    exportToCSV('admin_audit_logs.csv', headers, data)
-    pushToast?.(t('exportAuditCSV'), 'info')
+  const getAuditActionLabel = (action: string) => {
+    switch (action) {
+      case 'create_user':
+        return t('auditActionCreateUser', { defaultValue: 'Tạo tài khoản' })
+      case 'update_user':
+        return t('auditActionUpdateUser', { defaultValue: 'Cập nhật thông tin' })
+      case 'lock_user':
+        return t('auditActionLockUser', { defaultValue: 'Khóa tài khoản' })
+      case 'unlock_user':
+        return t('auditActionUnlockUser', { defaultValue: 'Mở khóa tài khoản' })
+      case 'delete_user':
+        return t('auditActionDeleteUser', { defaultValue: 'Xóa tài khoản' })
+      case 'revoke_sessions':
+        return t('auditActionRevokeSessions', { defaultValue: 'Thu hồi phiên' })
+      case 'resolve_report':
+        return t('auditActionResolveReport', { defaultValue: 'Xử lý báo cáo tin nhắn' })
+      case 'resolve_user_report':
+        return t('auditActionResolveUserReport', { defaultValue: 'Xử lý báo cáo user' })
+      case 'update_moderation':
+        return t('auditActionUpdateModeration', { defaultValue: 'Cấu hình kiểm duyệt' })
+      case 'update_settings':
+        return t('auditActionUpdateSettings', { defaultValue: 'Cấu hình hệ thống' })
+      case 'verify_user_email':
+        return t('auditActionVerifyEmail', { defaultValue: 'Xác minh email' })
+      case 'reset_2fa':
+        return t('auditActionReset2FA', { defaultValue: 'Gỡ 2FA khẩn cấp' })
+      case 'resolve_support_ticket':
+        return t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' })
+      default:
+        return action
+    }
+  }
+
+  const handleExportAuditLogs = (format: 'csv' | 'xlsx') => {
+    if (isExporting || logs.length === 0) return
+    setIsExporting(true)
+    try {
+      const headers = [
+        'ID',
+        t('colAdmin'),
+        'Admin ID',
+        t('colAction'),
+        t('colTarget'),
+        t('colDetails'),
+        t('colIpAddress', { defaultValue: 'Địa chỉ IP' }),
+        t('colTime'),
+      ]
+      const data = logs.map((l) => [
+        l.id,
+        l.adminName,
+        l.adminId,
+        getAuditActionLabel(l.action),
+        l.targetId ? `${l.targetType} #${l.targetId}` : l.targetType,
+        formatAuditDetailsText(l.details, t),
+        l.ipAddress || '',
+        formatLastLogin(l.createdAt, t),
+      ])
+      const dateStamp = new Date().toISOString().slice(0, 10)
+      if (format === 'xlsx') {
+        exportToExcel(`admin_audit_logs_${dateStamp}.xlsx`, headers, data, {
+          sheetName: t('auditSheetName', { defaultValue: 'Nhật ký Quản trị' }),
+        })
+        pushToast?.(
+          t('exportAuditExcelSuccess', {
+            count: logs.length,
+            defaultValue: `Đã xuất ${logs.length} dòng nhật ký ra file Excel!`,
+          }),
+          'info',
+        )
+      } else {
+        exportToCSV(`admin_audit_logs_${dateStamp}.csv`, headers, data)
+        pushToast?.(t('exportAuditCSV'), 'info')
+      }
+    } finally {
+      window.setTimeout(() => setIsExporting(false), 250)
+    }
   }
 
   const renderActionBadge = (action: string) => {
@@ -420,11 +475,21 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
             <button
               type="button"
               className="btn-secondary audit-btn"
-              onClick={handleExportCSV}
-              disabled={isLoading || logs.length === 0}
+              onClick={() => handleExportAuditLogs('csv')}
+              disabled={isLoading || isExporting || logs.length === 0}
             >
-              <Download size={15} />
+              {isExporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
               {t('exportCSVBtn')}
+            </button>
+
+            <button
+              type="button"
+              className="btn-secondary admin-btn-excel audit-btn"
+              onClick={() => handleExportAuditLogs('xlsx')}
+              disabled={isLoading || isExporting || logs.length === 0}
+            >
+              {isExporting ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}
+              {t('exportExcelBtn', { defaultValue: 'Xuất Excel' })}
             </button>
 
             <button

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
-import { HardDrive, ShieldCheck, X } from 'lucide-react'
+import { HardDrive, Plus, ShieldCheck, X } from 'lucide-react'
 import { useModerationSettings } from '../../hooks/useModerationSettings'
 
 export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone?: 'info' | 'error') => void }) {
@@ -181,7 +181,8 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
               placeholder={t('keywordPlaceholder')}
               style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--surface)', color: 'var(--text)' }}
             />
-            <button onClick={() => void handleAddBannedWord()} disabled={isSaving} type="button" className="primary-button" style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
+            <button onClick={() => void handleAddBannedWord()} disabled={isSaving} type="button" className="primary-button" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
+              <Plus size={16} aria-hidden="true" />
               {t('addBtn')}
             </button>
           </div>
@@ -219,7 +220,8 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
               placeholder={t('formatPlaceholder')}
               style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--surface)', color: 'var(--text)' }}
             />
-            <button onClick={() => void handleAddBlockedFile()} disabled={isSaving} type="button" className="primary-button" style={{ padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
+            <button onClick={() => void handleAddBlockedFile()} disabled={isSaving} type="button" className="primary-button" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
+              <Plus size={16} aria-hidden="true" />
               {t('addBtn')}
             </button>
           </div>

@@ -204,7 +204,7 @@ export function AdminSupportTab({
               <input
                 type="text"
                 placeholder={t('searchSupportPlaceholder', {
-                  defaultValue: 'Tìm mã phiếu, tên, email, tiêu đề...',
+                  defaultValue: 'Tìm phiếu hỗ trợ...',
                 })}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

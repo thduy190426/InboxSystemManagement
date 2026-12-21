@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { preloadAppView } from '../../services/core/lazyRouteLoader'
 import { createPortal } from 'react-dom'
 import {
   Bell,
   ChevronLeft,
   ChevronRight,
-  ChevronsUpDown,
+  RefreshCw,
   LogOut,
   MessageCircle,
   MoreHorizontal,
@@ -255,7 +256,7 @@ export function NavRail({
       <div className="nav-rail-header">
         <div className="nav-brand-lockup" aria-hidden={!isOpen}>
           <span className="nav-brand-logo">
-            <img src="/Favicon.png" alt="" width={24} height={24} />
+            <img src="/Favicon.png" alt="" width={24} height={24} decoding="async" />
           </span>
           <span className="nav-brand-title">TDuyyMessage</span>
         </div>
@@ -284,7 +285,7 @@ export function NavRail({
         <span className="nav-account-avatar-wrap">
           <span className="profile-avatar-button nav-account-avatar">
             {currentUser?.avatarUrl ? (
-              <img alt="" src={currentUser.avatarUrl} />
+              <img alt="" src={currentUser.avatarUrl} decoding="async" />
             ) : (
               <span>{currentUser?.displayName?.[0] || currentUser?.fullName?.[0] || 'T'}</span>
             )}
@@ -303,7 +304,7 @@ export function NavRail({
                   : t('roleMember')}
           </small>
         </span>
-        <ChevronsUpDown size={15} className="nav-account-chevron" aria-hidden="true" />
+        <RefreshCw size={15} className="nav-account-chevron" aria-hidden="true" />
       </button>
 
       <AccountSwitcherMenu
@@ -404,6 +405,12 @@ export function NavRail({
               className={itemClasses}
               key={item.value}
               onClick={handleClick}
+              onMouseEnter={() => {
+                if (item.value !== 'more') preloadAppView(item.value as AppView)
+              }}
+              onFocus={() => {
+                if (item.value !== 'more') preloadAppView(item.value as AppView)
+              }}
               aria-label={badgeAriaLabel ? `${t(item.value)} (${badgeAriaLabel})` : t(item.value)}
               aria-current={isActive ? 'page' : undefined}
               type="button"
@@ -488,7 +495,7 @@ export function NavRail({
             <div className="nav-sheet-user-card">
               <div className="nav-sheet-user-avatar">
                 {currentUser?.avatarUrl ? (
-                  <img src={currentUser.avatarUrl} alt="" />
+                  <img src={currentUser.avatarUrl} alt="" decoding="async" />
                 ) : (
                   <span>{currentUser?.displayName?.[0] || currentUser?.fullName?.[0] || 'U'}</span>
                 )}
@@ -547,6 +554,8 @@ export function NavRail({
                 <button
                   type="button"
                   className={`nav-sheet-menu-item ${activeView === 'admin' ? 'is-active' : ''}`}
+                  onMouseEnter={() => preloadAppView('admin')}
+                  onFocus={() => preloadAppView('admin')}
                   onClick={() => {
                     acknowledgeNavItem('admin')
                     onChangeView('admin')
@@ -576,6 +585,8 @@ export function NavRail({
               <button
                 type="button"
                 className={`nav-sheet-menu-item ${activeView === 'settings' ? 'is-active' : ''}`}
+                onMouseEnter={() => preloadAppView('settings')}
+                onFocus={() => preloadAppView('settings')}
                 onClick={() => {
                   acknowledgeNavItem('settings')
                   onChangeView('settings')

@@ -1,6 +1,18 @@
-import { ArrowLeft, CheckCircle2, FileText, ShieldCheck, BookOpen, Lock, Users, AlertTriangle, RefreshCw, Scale } from 'lucide-react'
+import {
+  AlertTriangle,
+  BadgeCheck,
+  BookOpen,
+  CheckCircle2,
+  FileText,
+  Lock,
+  LockKeyhole,
+  RefreshCw,
+  Scale,
+  ShieldCheck,
+  Users,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { LegalPageLayout, type LegalSectionItem } from '../../components/legal/LegalPageLayout'
 
 type LegalPageProps = {
   isAuthenticated?: boolean
@@ -13,87 +25,36 @@ export function TermsPage({ isAuthenticated = false, onNavigate }: LegalPageProp
   const backHref = isAuthenticated ? '/chat' : '/register'
   const backLabel = isAuthenticated ? t('backToApp') : t('backToRegister')
 
-  const termsSections = [
-    { icon: BookOpen, title: t('s1Title'), body: t('s1Body') },
-    { icon: Users, title: t('s2Title'), body: t('s2Body') },
-    { icon: ShieldCheck, title: t('s3Title'), body: t('s3Body') },
-    { icon: Lock, title: t('s4Title'), body: t('s4Body') },
-    { icon: AlertTriangle, title: t('s5Title'), body: t('s5Body') },
-    { icon: Scale, title: t('s6Title'), body: t('s6Body') },
+  const termsSections: LegalSectionItem[] = [
+    { id: 'terms-s1', icon: BookOpen, title: t('s1Title'), body: t('s1Body') },
+    { id: 'terms-s2', icon: Users, title: t('s2Title'), body: t('s2Body') },
+    { id: 'terms-s3', icon: ShieldCheck, title: t('s3Title'), body: t('s3Body') },
+    { id: 'terms-s4', icon: Lock, title: t('s4Title'), body: t('s4Body') },
+    { id: 'terms-s5', icon: BadgeCheck, title: t('s5Title'), body: t('s5Body') },
+    { id: 'terms-s6', icon: AlertTriangle, title: t('s6Title'), body: t('s6Body') },
+    { id: 'terms-s7', icon: Scale, title: t('s7Title'), body: t('s7Body') },
+    { id: 'terms-s8', icon: RefreshCw, title: t('s8Title'), body: t('s8Body') },
   ]
 
-  function handleNavClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
-    if (onNavigate) {
-      event.preventDefault()
-      onNavigate(path)
-    }
-  }
-
   return (
-    <main className="legal-shell">
-      <div className="auth-top-controls">
-        <AuthLanguageSwitcher />
-      </div>
-      <article className="legal-document" aria-labelledby="terms-title">
-        <div className="legal-top-bar">
-          <a
-            className="legal-back-link"
-            href={backHref}
-            onClick={(e) => handleNavClick(e, backHref)}
-          >
-            <ArrowLeft size={18} />
-            {backLabel}
-          </a>
-          <div className="legal-nav-links">
-            <a
-              className="legal-back-link"
-              href="/privacy"
-              onClick={(e) => handleNavClick(e, '/privacy')}
-            >
-              <RefreshCw size={15} />
-              {t('privacy:title')}
-            </a>
-          </div>
-        </div>
-
-        <header className="legal-hero">
-          <div className="legal-icon">
-            <FileText size={30} />
-          </div>
-          <div>
-            <span className="section-kicker">{t('kicker')}</span>
-            <h1 id="terms-title">{t('title')}</h1>
-            <p>
-              {t('description')}
-            </p>
-          </div>
-        </header>
-
-        <section className="legal-summary" aria-label={t('summary')}>
-          <div>
-            <ShieldCheck size={18} />
-            <span>{t('lastUpdate')}</span>
-          </div>
-          <div>
-            <CheckCircle2 size={18} />
-            <span>{t('appliesTo')}</span>
-          </div>
-        </section>
-
-        <div className="legal-section-list">
-          {termsSections.map((section) => (
-            <section className="legal-section" key={section.title}>
-              <div className="legal-section-icon">
-                <section.icon size={24} />
-              </div>
-              <div className="legal-section-content">
-                <h2>{section.title}</h2>
-                <p>{section.body}</p>
-              </div>
-            </section>
-          ))}
-        </div>
-      </article>
-    </main>
+    <LegalPageLayout
+      titleId="terms-title"
+      kicker={t('kicker')}
+      title={t('title')}
+      description={t('description')}
+      heroIcon={<FileText size={26} />}
+      summaryAriaLabel={t('summary')}
+      summaryPills={[
+        { icon: ShieldCheck, label: t('lastUpdate') },
+        { icon: CheckCircle2, label: t('appliesTo') },
+      ]}
+      sections={termsSections}
+      backHref={backHref}
+      backLabel={backLabel}
+      siblingHref="/privacy"
+      siblingLabel={t('privacy:title')}
+      siblingIcon={<LockKeyhole size={15} aria-hidden="true" />}
+      onNavigate={onNavigate}
+    />
   )
 }

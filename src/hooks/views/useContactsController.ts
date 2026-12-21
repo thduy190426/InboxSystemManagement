@@ -25,6 +25,17 @@ import {
   readContactsQuery,
   updateContactsQuery,
 } from '../../utils/contactFormatters'
+import {
+  countActiveAdvancedFilters,
+  DEFAULT_CONTACT_ADVANCED_FILTERS,
+  filterAndSortContacts,
+  hasAnyContactFilter,
+  matchesContactQuery,
+  sortContacts,
+  type ContactAdvancedFilters,
+  type ContactSortOrder,
+  type ContactStatusFilter,
+} from '../../utils/contactFilters'
 
 export type ContactsTab = 'friends' | 'requests' | 'sent' | 'suggestions' | 'blocked'
 
@@ -53,8 +64,12 @@ export function useContactsController({
   const [activeTab, setActiveTab] = useState<ContactsTab>('friends')
   const [qrModalMode, setQrModalMode] = useState<UserQrModalMode | null>(null)
   const [hasOpenedQrModal, setHasOpenedQrModal] = useState(false)
-  const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'recent'>('all')
-  const [sortOrder, setSortOrder] = useState<'default' | 'az' | 'za'>('default')
+  const [statusFilter, setStatusFilter] = useState<ContactStatusFilter>('all')
+  const [sortOrder, setSortOrder] = useState<ContactSortOrder>('default')
+  const [advancedFilters, setAdvancedFilters] = useState<ContactAdvancedFilters>(
+    DEFAULT_CONTACT_ADVANCED_FILTERS,
+  )
+  const [isAdvancedFilterOpen, setIsAdvancedFilterOpen] = useState(false)
   const [query, setQuery] = useState(readContactsQuery)
   const deferredQuery = useDeferredValue(query)
   const [results, setResults] = useState<ContactUser[]>([])
@@ -95,83 +110,112 @@ export function useContactsController({
 
   const sortLocale = i18n.language?.startsWith('en') ? 'en' : 'vi'
 
+  const activeListForCounts = useMemo(() => {
+    if (activeTab === 'requests') return requests
+    if (activeTab === 'sent') return sentRequests
+    if (activeTab === 'suggestions') return suggestions
+    return friends
+  }, [activeTab, friends, requests, sentRequests, suggestions])
+
   const onlineCount = useMemo(
-    () => friends.filter((f) => f.presence === 'online').length,
-    [friends],
+    () => activeListForCounts.filter((f) => f.presence === 'online').length,
+    [activeListForCounts],
   )
 
   const recentCount = useMemo(
-    () => friends.filter((f) => ['online', 'away', 'busy'].includes(f.presence)).length,
-    [friends],
+    () => activeListForCounts.filter((f) => ['online', 'away', 'busy'].includes(f.presence)).length,
+    [activeListForCounts],
   )
 
-  const matchesQuery = (user: ContactUser, q: string) =>
-    user.nickname?.toLowerCase().includes(q) ||
-    user.displayName?.toLowerCase().includes(q) ||
-    user.fullName?.toLowerCase().includes(q) ||
-    user.handle?.toLowerCase().includes(q) ||
-    user.email?.toLowerCase().includes(q) ||
-    user.phone?.toLowerCase().includes(q)
+  const offlineCount = useMemo(
+    () => activeListForCounts.filter((f) => f.presence === 'offline').length,
+    [activeListForCounts],
+  )
 
-  const filteredFriends = useMemo(() => {
-    let list = friends.slice()
-    const q = deferredQuery.trim().toLowerCase()
-    if (q) {
-      list = list.filter((friend) => matchesQuery(friend, q))
-    }
+  const activeAdvancedFilterCount = useMemo(
+    () => countActiveAdvancedFilters(advancedFilters),
+    [advancedFilters],
+  )
 
-    if (statusFilter === 'online') {
-      list = list.filter((f) => f.presence === 'online')
-    } else if (statusFilter === 'recent') {
-      list = list.filter((f) => ['online', 'away', 'busy'].includes(f.presence))
-    }
+  const hasActiveFilters = useMemo(
+    () => hasAnyContactFilter(statusFilter, advancedFilters, query),
+    [statusFilter, advancedFilters, query],
+  )
 
-    if (sortOrder === 'az') {
-      list.sort((a, b) =>
-        getContactDisplayTitle(a).localeCompare(getContactDisplayTitle(b), sortLocale, {
-          sensitivity: 'base',
-        }),
-      )
-    } else if (sortOrder === 'za') {
-      list.sort((a, b) =>
-        getContactDisplayTitle(b).localeCompare(getContactDisplayTitle(a), sortLocale, {
-          sensitivity: 'base',
-        }),
-      )
-    }
+  const resetAllFilters = () => {
+    setStatusFilter('all')
+    setAdvancedFilters(DEFAULT_CONTACT_ADVANCED_FILTERS)
+    setSortOrder('default')
+  }
 
-    return list
-  }, [friends, deferredQuery, statusFilter, sortOrder, sortLocale])
+  const updateAdvancedFilter = <K extends keyof ContactAdvancedFilters>(
+    key: K,
+    value: ContactAdvancedFilters[K],
+  ) => {
+    setAdvancedFilters((prev) => ({ ...prev, [key]: value }))
+  }
 
-  const filteredSuggestions = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase()
-    if (!q) return suggestions
-    return suggestions.filter((user) => matchesQuery(user, q))
-  }, [suggestions, deferredQuery])
+  const filteredFriends = useMemo(
+    () =>
+      filterAndSortContacts(friends, {
+        query: deferredQuery,
+        statusFilter,
+        advancedFilters,
+        sortOrder,
+        sortLocale,
+      }),
+    [friends, deferredQuery, statusFilter, advancedFilters, sortOrder, sortLocale],
+  )
 
-  const filteredRequests = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase()
-    if (!q) return requests
-    return requests.filter((req) => matchesQuery(req, q))
-  }, [requests, deferredQuery])
+  const filteredSuggestions = useMemo(
+    () =>
+      filterAndSortContacts(suggestions, {
+        query: deferredQuery,
+        statusFilter,
+        advancedFilters,
+        sortOrder,
+        sortLocale,
+      }),
+    [suggestions, deferredQuery, statusFilter, advancedFilters, sortOrder, sortLocale],
+  )
 
-  const filteredSentRequests = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase()
-    if (!q) return sentRequests
-    return sentRequests.filter((req) => matchesQuery(req, q))
-  }, [sentRequests, deferredQuery])
+  const filteredRequests = useMemo(
+    () =>
+      filterAndSortContacts(requests, {
+        query: deferredQuery,
+        statusFilter,
+        advancedFilters,
+        sortOrder,
+        sortLocale,
+      }),
+    [requests, deferredQuery, statusFilter, advancedFilters, sortOrder, sortLocale],
+  )
+
+  const filteredSentRequests = useMemo(
+    () =>
+      filterAndSortContacts(sentRequests, {
+        query: deferredQuery,
+        statusFilter,
+        advancedFilters,
+        sortOrder,
+        sortLocale,
+      }),
+    [sentRequests, deferredQuery, statusFilter, advancedFilters, sortOrder, sortLocale],
+  )
 
   const filteredBlockedUsers = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase()
-    if (!q) return blockedUsers
-    return blockedUsers.filter((user) => matchesQuery(user, q))
-  }, [blockedUsers, deferredQuery])
+    const matched = deferredQuery.trim()
+      ? blockedUsers.filter((user) => matchesContactQuery(user, deferredQuery))
+      : blockedUsers
+    return sortContacts(matched, sortOrder, sortLocale)
+  }, [blockedUsers, deferredQuery, sortOrder, sortLocale])
 
   const filteredRestrictedUsers = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase()
-    if (!q) return restrictedUsers
-    return restrictedUsers.filter((user) => matchesQuery(user, q))
-  }, [restrictedUsers, deferredQuery])
+    const matched = deferredQuery.trim()
+      ? restrictedUsers.filter((user) => matchesContactQuery(user, deferredQuery))
+      : restrictedUsers
+    return sortContacts(matched, sortOrder, sortLocale)
+  }, [restrictedUsers, deferredQuery, sortOrder, sortLocale])
 
   function handleViewFullProfile(user: ContactUser) {
     setSelectedUser(null)
@@ -597,6 +641,13 @@ export function useContactsController({
     setStatusFilter,
     sortOrder,
     setSortOrder,
+    advancedFilters,
+    updateAdvancedFilter,
+    isAdvancedFilterOpen,
+    setIsAdvancedFilterOpen,
+    activeAdvancedFilterCount,
+    hasActiveFilters,
+    resetAllFilters,
     query,
     results,
     friends,
@@ -617,6 +668,8 @@ export function useContactsController({
     setMutualModalUser,
     onlineCount,
     recentCount,
+    offlineCount,
+    activeListCount: activeListForCounts.length,
     filteredFriends,
     filteredSuggestions,
     filteredRequests,

@@ -9,6 +9,7 @@ export type ContactSectionProps = {
   loadingText?: string
   emptyIcon: ReactNode
   emptyText: string
+  emptyAction?: ReactNode
   children: ReactNode
 }
 
@@ -20,6 +21,7 @@ export function ContactSection({
   loadingText,
   emptyIcon,
   emptyText,
+  emptyAction,
   children,
 }: ContactSectionProps) {
   return (
@@ -41,6 +43,7 @@ export function ContactSection({
           <div className="cp-empty">
             <span className="cp-empty-icon">{emptyIcon}</span>
             <span>{emptyText}</span>
+            {emptyAction ? <div className="cp-empty-action">{emptyAction}</div> : null}
           </div>
         )}
       </div>

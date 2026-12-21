@@ -12,6 +12,7 @@ import {
 import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { ProfileTabSkeleton } from '../ui/PageSkeletons'
 import { timelineApi } from '../../services/api/timelineApi'
 import { ProfileCover } from '../profile/ProfileCover'
 import { ProfileHeader } from '../profile/ProfileHeader'
@@ -205,16 +206,6 @@ export function ProfilePage({
     )
   }
 
-  const resolvedHandle =
-    'handle' in displayUser && displayUser.handle
-      ? `@${String(displayUser.handle).replace(/^@/, '')}`
-      : null
-  const topbarLabel =
-    resolvedHandle ||
-    ('displayName' in displayUser && displayUser.displayName) ||
-    displayUser.fullName ||
-    null
-
   return (
     <div className="public-profile-viewport" ref={profileViewportRef}>
       <section className="public-profile-shell" aria-labelledby="profile-heading">
@@ -233,11 +224,6 @@ export function ProfilePage({
               <span />
             )}
             <div className="profile-route-meta">
-              {topbarLabel && (
-                <span className="profile-route-slug" title={topbarLabel}>
-                  {topbarLabel}
-                </span>
-              )}
               <button
                 className="profile-btn profile-btn--secondary profile-route-copy-btn"
                 onClick={handleCopyProfileLink}
@@ -381,7 +367,7 @@ export function ProfilePage({
           )}
 
           {activeTab === 'about' && (
-            <Suspense fallback={<div className="skeleton-loader" style={{ height: 220, borderRadius: 16 }} />}>
+            <Suspense fallback={<ProfileTabSkeleton />}>
               <AboutTab
                 isEditing={isEditingAbout}
                 isOwnProfile={isOwnProfile}
@@ -394,7 +380,7 @@ export function ProfilePage({
           )}
 
           {activeTab === 'friends' && (
-            <Suspense fallback={<div className="skeleton-loader" style={{ height: 220, borderRadius: 16 }} />}>
+            <Suspense fallback={<ProfileTabSkeleton />}>
               <FriendsTab
                 friends={friends}
                 isLoading={isFriendsLoading}
@@ -405,7 +391,7 @@ export function ProfilePage({
           )}
 
           {activeTab === 'followers' && (
-            <Suspense fallback={<div className="skeleton-loader" style={{ height: 220, borderRadius: 16 }} />}>
+            <Suspense fallback={<ProfileTabSkeleton />}>
               <FollowersTab
                 followers={followers}
                 following={following}

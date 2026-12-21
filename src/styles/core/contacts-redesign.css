@@ -73,14 +73,15 @@ html:not(.dark) .cp-page {
   min-width: 0;
 }
 
-/* Enforce single outer focus ring across all Contacts controls (no 2-line focus) */
+/* Enforce single crisp outer focus ring across all Contacts controls (no 2-line focus) */
 .cp-page :is(button, input, select, [role='tab'], [role='button']):focus {
   outline: none !important;
 }
 
 .cp-page :is(button, select, [role='tab'], [role='button']):focus-visible {
   outline: none !important;
-  box-shadow: 0 0 0 2px var(--cp-ring-offset), 0 0 0 4px color-mix(in srgb, var(--cp-accent) 72%, transparent) !important;
+  border-color: var(--cp-accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cp-accent) 42%, transparent) !important;
 }
 
 /* 1. Head (Đầu): Frosted Hero Card matching NotificationsPage & SettingsPage */
@@ -289,7 +290,7 @@ html:not(.dark) .cp-page {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 10px 12px;
 }
 
 .cp-page .cp-filter-chips {
@@ -300,7 +301,10 @@ html:not(.dark) .cp-page {
 }
 
 .cp-page .cp-filter-chip {
-  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
   padding: 5px 12px;
   border-radius: 999px;
   font-size: 12.5px;
@@ -308,6 +312,14 @@ html:not(.dark) .cp-page {
   background: var(--cp-surface) !important;
   border: 1px solid var(--cp-border) !important;
   color: var(--cp-text-muted) !important;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.cp-page .cp-filter-chip:hover {
+  border-color: var(--cp-accent-border) !important;
+  color: var(--cp-text) !important;
 }
 
 .cp-page .cp-filter-chip.is-active {
@@ -316,12 +328,334 @@ html:not(.dark) .cp-page {
   color: color-mix(in srgb, var(--cp-accent) 88%, var(--cp-text)) !important;
 }
 
+.cp-page .cp-status-dot--offline {
+  background-color: #64748b;
+}
+
+.cp-page .cp-toolbar-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.cp-page .cp-adv-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface);
+  color: var(--cp-text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.cp-page .cp-adv-toggle-btn:hover {
+  border-color: var(--cp-accent-border);
+  color: var(--cp-text);
+  background: var(--cp-surface-subtle);
+}
+
+.cp-page .cp-adv-toggle-btn.is-active {
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
+  color: color-mix(in srgb, var(--cp-accent) 90%, var(--cp-text));
+}
+
+.cp-page .cp-adv-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--cp-accent-deep);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cp-page .cp-adv-chevron {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cp-page .cp-adv-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.cp-page .cp-sort-container {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cp-page .cp-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .cp-page .cp-sort-select {
   min-height: 34px;
+  padding: 0 12px;
   background: var(--cp-surface) !important;
   border: 1px solid var(--cp-border) !important;
   color: var(--cp-text) !important;
   border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.cp-page .cp-sort-select:hover {
+  border-color: var(--cp-accent-border) !important;
+}
+
+/* Smooth collapsible advanced filters panel */
+.cp-page .cp-adv-panel-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  pointer-events: none;
+}
+
+.cp-page .cp-adv-panel-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cp-page .cp-adv-panel-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.cp-page .cp-adv-panel {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--cp-surface);
+  border: 1px solid var(--cp-border);
+  box-shadow: var(--cp-shadow-card);
+}
+
+.cp-page .cp-adv-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.9fr) minmax(200px, 1.2fr) minmax(220px, 1.2fr);
+  gap: 14px;
+  align-items: end;
+}
+
+.cp-page .cp-adv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cp-page .cp-adv-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-text-muted);
+}
+
+.cp-page .cp-adv-select {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-card);
+  color: var(--cp-text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.cp-page .cp-adv-select:hover {
+  border-color: var(--cp-accent-border);
+}
+
+html:not(.dark) .cp-page .cp-adv-select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.cp-page .cp-adv-select option {
+  background: #181c26;
+  color: #e8eaf2;
+}
+
+.cp-page .cp-adv-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-card);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.cp-page .cp-adv-input-wrap:focus-within {
+  border-color: var(--cp-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cp-accent) 32%, transparent);
+}
+
+.cp-page .cp-adv-input-icon {
+  color: var(--cp-text-muted);
+  flex-shrink: 0;
+  margin-right: 7px;
+}
+
+.cp-page .cp-adv-input {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cp-text);
+  font-size: 13px;
+  padding: 6px 0;
+}
+
+.cp-page .cp-adv-input::placeholder {
+  color: var(--cp-text-muted);
+  opacity: 0.85;
+}
+
+.cp-page .cp-adv-input-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cp-surface-subtle);
+  color: var(--cp-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.cp-page .cp-adv-input-clear:hover {
+  background: var(--cp-accent-soft);
+  color: var(--cp-text);
+}
+
+.cp-page .cp-adv-toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cp-page .cp-adv-trait-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border);
+  background: var(--cp-surface-card);
+  color: var(--cp-text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.cp-page .cp-adv-trait-chip:hover {
+  border-color: var(--cp-accent-border);
+  color: var(--cp-text);
+}
+
+.cp-page .cp-adv-trait-chip.is-active {
+  background: var(--cp-accent-soft);
+  border-color: var(--cp-accent-border);
+  color: color-mix(in srgb, var(--cp-accent) 90%, var(--cp-text));
+}
+
+/* Active filter tags row */
+.cp-page .cp-active-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.cp-page .cp-active-filters-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-text-muted);
+  margin-right: 2px;
+}
+
+.cp-page .cp-active-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-accent-border);
+  background: var(--cp-accent-soft);
+  color: color-mix(in srgb, var(--cp-accent) 92%, var(--cp-text));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cp-page .cp-active-tag:hover {
+  border-color: var(--cp-accent);
+  background: color-mix(in srgb, var(--cp-accent) 22%, transparent);
+}
+
+.cp-page .cp-active-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.08);
+  color: #f87171;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+html:not(.dark) .cp-page .cp-active-reset-btn {
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.06);
+  border-color: rgba(220, 38, 38, 0.28);
+}
+
+.cp-page .cp-active-reset-btn:hover {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.cp-page .cp-empty-action {
+  margin-top: 10px;
 }
 
 /* Section Container */
@@ -604,14 +938,25 @@ html:not(.dark) .cp-page {
     display: none;
   }
 
-  .cp-page .cp-sort-container {
+  .cp-page .cp-toolbar-controls {
     width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+
+  .cp-page .cp-adv-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .cp-page .cp-sort-container {
+    width: auto;
     justify-content: flex-start !important;
     gap: 8px;
   }
 
   .cp-page .cp-sort-select {
-    margin-left: auto;
+    margin-left: 0;
   }
 }
 
@@ -741,7 +1086,9 @@ html:not(.dark) .cp-page {
 @media (prefers-reduced-motion: reduce) {
   .cp-page-head,
   .cp-page .cp-card,
-  .cp-page .cp-tab-btn {
+  .cp-page .cp-tab-btn,
+  .cp-page .cp-adv-panel-wrap,
+  .cp-page .cp-adv-chevron {
     animation: none !important;
     transition: none !important;
   }

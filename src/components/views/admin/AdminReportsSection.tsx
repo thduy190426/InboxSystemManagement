@@ -528,7 +528,7 @@ export function AdminReportsSection({
                           </span>
                         ) : report.attachment.url && report.attachment.mimeType.startsWith('image/') ? (
                           <a href={report.attachment.url} target="_blank" rel="noreferrer" className="report-attachment-thumb">
-                            <img src={report.attachment.url} alt={report.attachment.fileName} />
+                            <img src={report.attachment.url} alt={report.attachment.fileName} loading="lazy" decoding="async" />
                             <span>{report.attachment.fileName}</span>
                           </a>
                         ) : report.attachment.url ? (
