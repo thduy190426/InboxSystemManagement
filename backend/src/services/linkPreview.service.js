@@ -13,11 +13,157 @@ const previewCache = new Map();
 const inFlightFetches = new Map();
 
 const MAX_CACHE_ENTRIES = 500;
-const CACHE_TTL_MS = 60 * 60 * 1000;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 5000;
 const MAX_REDIRECTS = 4;
 const MAX_HTML_BYTES = 512 * 1024;
+const MAX_OEMBED_BYTES = 128 * 1024;
 const MAX_CONTENT_LENGTH_HEADER = 5 * 1024 * 1024;
+
+function isYouTubeUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = normalizeHostname(parsed.hostname).replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      return parsed.pathname.length > 1;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      return (
+        parsed.pathname === '/watch' ||
+        parsed.pathname.startsWith('/shorts/') ||
+        parsed.pathname.startsWith('/live/') ||
+        parsed.pathname.startsWith('/embed/')
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function isTikTokUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = normalizeHostname(parsed.hostname).replace(/^www\./, '');
+    return (
+      host === 'tiktok.com' ||
+      host === 'm.tiktok.com' ||
+      host === 'vt.tiktok.com' ||
+      host === 'vm.tiktok.com'
+    ) && parsed.pathname.length > 1;
+  } catch {
+    return false;
+  }
+}
+
+function isTikTokShortUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = normalizeHostname(parsed.hostname).replace(/^www\./, '');
+    return host === 'vt.tiktok.com' || host === 'vm.tiktok.com';
+  } catch {
+    return false;
+  }
+}
+
+function isInstagramUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = normalizeHostname(parsed.hostname).replace(/^www\./, '');
+    return host === 'instagram.com' || host === 'm.instagram.com' || host === 'instagr.am';
+  } catch {
+    return false;
+  }
+}
+
+function isInstagramVideoUrl(rawUrl) {
+  if (!isInstagramUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    return /^\/(reel|reels|tv)\//i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isFacebookUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = normalizeHostname(parsed.hostname).replace(/^www\./, '');
+    return (
+      host === 'facebook.com' ||
+      host === 'm.facebook.com' ||
+      host === 'web.facebook.com' ||
+      host === 'fb.watch' ||
+      host === 'fb.com'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isFacebookVideoUrl(rawUrl) {
+  if (!isFacebookUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = normalizeHostname(parsed.hostname).replace(/^www\./, '');
+    if (host === 'fb.watch') return true;
+    return (
+      /^\/(reel|watch)(\/|$)/i.test(parsed.pathname) ||
+      /\/videos\//i.test(parsed.pathname) ||
+      parsed.searchParams.has('v')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isZaloUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    const host = normalizeHostname(parsed.hostname).replace(/^www\./, '');
+    return (
+      host === 'zalo.me' ||
+      host === 'chat.zalo.me' ||
+      host === 'oa.zalo.me' ||
+      host === 'news.zalo.me' ||
+      host === 'zaloapp.com'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function inferKnownSiteMeta(rawUrl) {
+  if (isYouTubeUrl(rawUrl)) {
+    return { siteName: 'YouTube', favicon: 'https://www.youtube.com/favicon.ico', mediaType: 'video.other' };
+  }
+  if (isTikTokUrl(rawUrl)) {
+    return { siteName: 'TikTok', favicon: 'https://www.tiktok.com/favicon.ico', mediaType: 'video.other' };
+  }
+  if (isInstagramUrl(rawUrl)) {
+    return {
+      siteName: 'Instagram',
+      favicon: 'https://www.instagram.com/favicon.ico',
+      mediaType: isInstagramVideoUrl(rawUrl) ? 'video.other' : undefined,
+    };
+  }
+  if (isFacebookUrl(rawUrl)) {
+    return {
+      siteName: 'Facebook',
+      favicon: 'https://www.facebook.com/favicon.ico',
+      mediaType: isFacebookVideoUrl(rawUrl) ? 'video.other' : undefined,
+    };
+  }
+  if (isZaloUrl(rawUrl)) {
+    return {
+      siteName: 'Zalo',
+      favicon: 'https://zalo.me/favicon.ico',
+      mediaType: undefined,
+    };
+  }
+  return null;
+}
 
 function normalizeCacheKey(rawUrl) {
   const parsed = new URL(rawUrl);
@@ -344,6 +490,204 @@ function setCachedPreview(cacheKey, data) {
   }
 }
 
+function requestBoundedJson(resolvedTarget, signal, maxBytes = MAX_OEMBED_BYTES) {
+  return new Promise((resolve, reject) => {
+    const urlObj = new URL(resolvedTarget.href);
+    const transport = urlObj.protocol === 'https:' ? https : http;
+
+    const req = transport.request(
+      urlObj,
+      {
+        method: 'GET',
+        lookup: createPinnedLookup(resolvedTarget.hostname, resolvedTarget.records),
+        signal,
+        headers: {
+          'user-agent': 'InboxSystemManagement-LinkPreview/1.0 (+https://github.com)',
+          accept: 'application/json',
+        },
+      },
+      (res) => {
+        const statusCode = res.statusCode || 0;
+        if (statusCode < 200 || statusCode >= 300) {
+          res.resume();
+          req.destroy();
+          reject(new Error(`oEmbed responded with status ${statusCode}`));
+          return;
+        }
+        const chunks = [];
+        let totalBytes = 0;
+        let settled = false;
+
+        const finish = (err, text) => {
+          if (settled) return;
+          settled = true;
+          if (err) reject(err);
+          else resolve(text);
+        };
+
+        res.on('data', (chunk) => {
+          if (settled) return;
+          totalBytes += chunk.length;
+          if (totalBytes > maxBytes) {
+            req.destroy();
+            finish(new Error('oEmbed response exceeds max allowed bytes'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (signal?.aborted) {
+            finish(signal.reason || new Error('oEmbed fetch aborted'));
+            return;
+          }
+          finish(null, Buffer.concat(chunks).toString('utf8'));
+        });
+        res.on('error', (err) => finish(err));
+      },
+    );
+
+    req.on('error', (err) => reject(err));
+    req.end();
+  });
+}
+
+async function fetchProviderOEmbed({ oembedUrl, targetUrl, siteName, defaultFavicon, mediaType }) {
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort(new Error('oEmbed timeout')), FETCH_TIMEOUT_MS);
+  try {
+    const resolvedOembed = await assertSafeExternalUrl(oembedUrl);
+    const bodyText = await requestBoundedJson(resolvedOembed, controller.signal, MAX_OEMBED_BYTES);
+    const json = JSON.parse(bodyText);
+    if (!json || typeof json !== 'object' || (!json.title && !json.author_name && !json.thumbnail_url)) {
+      return null;
+    }
+    return sanitizePreviewPayload(
+      {
+        url: targetUrl,
+        title: typeof json.title === 'string' && json.title.trim() ? json.title : (typeof json.author_name === 'string' ? json.author_name : siteName),
+        description: typeof json.author_name === 'string' && json.title ? json.author_name : undefined,
+        siteName: typeof json.provider_name === 'string' ? json.provider_name : siteName,
+        ...(mediaType ? { mediaType } : {}),
+        contentType: 'text/html',
+        images: typeof json.thumbnail_url === 'string' ? [json.thumbnail_url] : [],
+        favicons: defaultFavicon ? [defaultFavicon] : [],
+        videos: [],
+      },
+      '',
+      targetUrl,
+    );
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+}
+
+async function resolveSafeRedirectUrl(initialResolved) {
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort(new Error('Redirect resolve timeout')), FETCH_TIMEOUT_MS);
+  try {
+    let current = initialResolved;
+    for (let hop = 0; hop < MAX_REDIRECTS; hop += 1) {
+      const response = await requestSingleHop(current, controller.signal);
+      if (!response.redirectLocation) {
+        return current.href;
+      }
+      const nextHref = new URL(response.redirectLocation, current.href).href;
+      current = await assertSafeExternalUrl(nextHref);
+    }
+    return current.href;
+  } catch {
+    return initialResolved.href;
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+}
+
+async function fetchYouTubeOEmbed(targetUrl) {
+  if (!isYouTubeUrl(targetUrl)) return null;
+  return fetchProviderOEmbed({
+    oembedUrl: `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`,
+    targetUrl,
+    siteName: 'YouTube',
+    defaultFavicon: 'https://www.youtube.com/favicon.ico',
+    mediaType: 'video.other',
+  });
+}
+
+async function fetchTikTokOEmbed(resolvedTarget) {
+  if (!isTikTokUrl(resolvedTarget.href)) return null;
+  const canonicalUrl = isTikTokShortUrl(resolvedTarget.href)
+    ? await resolveSafeRedirectUrl(resolvedTarget)
+    : resolvedTarget.href;
+  if (!isTikTokUrl(canonicalUrl)) return null;
+  return fetchProviderOEmbed({
+    oembedUrl: `https://www.tiktok.com/oembed?url=${encodeURIComponent(canonicalUrl)}`,
+    targetUrl: canonicalUrl,
+    siteName: 'TikTok',
+    defaultFavicon: 'https://www.tiktok.com/favicon.ico',
+    mediaType: 'video.other',
+  });
+}
+
+async function fetchMetaOEmbed(targetUrl) {
+  const accessToken = (process.env.META_OEMBED_ACCESS_TOKEN || '').trim();
+  if (!accessToken) return null;
+  if (isInstagramUrl(targetUrl)) {
+    return fetchProviderOEmbed({
+      oembedUrl: `https://graph.facebook.com/v21.0/instagram_oembed?url=${encodeURIComponent(targetUrl)}&access_token=${encodeURIComponent(accessToken)}`,
+      targetUrl,
+      siteName: 'Instagram',
+      defaultFavicon: 'https://www.instagram.com/favicon.ico',
+      mediaType: isInstagramVideoUrl(targetUrl) ? 'video.other' : undefined,
+    });
+  }
+  if (isFacebookUrl(targetUrl)) {
+    const isVideo = isFacebookVideoUrl(targetUrl);
+    const endpoint = isVideo ? 'oembed_video' : 'oembed_post';
+    return fetchProviderOEmbed({
+      oembedUrl: `https://graph.facebook.com/v21.0/${endpoint}?url=${encodeURIComponent(targetUrl)}&access_token=${encodeURIComponent(accessToken)}`,
+      targetUrl,
+      siteName: 'Facebook',
+      defaultFavicon: 'https://www.facebook.com/favicon.ico',
+      mediaType: isVideo ? 'video.other' : undefined,
+    });
+  }
+  return null;
+}
+
+function enrichKnownSiteDefaults(cleanData, targetUrl) {
+  const known = inferKnownSiteMeta(targetUrl);
+  if (!known) return cleanData;
+  return {
+    ...cleanData,
+    siteName: cleanData.siteName || known.siteName,
+    mediaType: cleanData.mediaType || known.mediaType,
+    favicons: cleanData.favicons.length > 0 ? cleanData.favicons : [known.favicon],
+  };
+}
+
+function sanitizeClientLinkPreviewMetadata(rawMetadata) {
+  if (!rawMetadata || typeof rawMetadata !== 'object' || Array.isArray(rawMetadata)) {
+    return null;
+  }
+  const result = {};
+  if (rawMetadata.linkPreviewDisabled === true) {
+    result.linkPreviewDisabled = true;
+    return result;
+  }
+  if (rawMetadata.linkPreview && typeof rawMetadata.linkPreview === 'object' && !Array.isArray(rawMetadata.linkPreview)) {
+    const candidateUrl = sanitizeExternalAssetUrl(rawMetadata.linkPreview.url);
+    if (candidateUrl) {
+      const cleanPreview = sanitizePreviewPayload(rawMetadata.linkPreview, '', candidateUrl);
+      if (cleanPreview.title || cleanPreview.description || cleanPreview.images.length > 0 || cleanPreview.siteName) {
+        result.linkPreview = cleanPreview;
+      }
+    }
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
 async function resolveLinkPreview(resolvedTarget) {
   const cacheKey = normalizeCacheKey(resolvedTarget.href);
   const cached = getCachedPreview(cacheKey);
@@ -354,6 +698,25 @@ async function resolveLinkPreview(resolvedTarget) {
   let fetchPromise = inFlightFetches.get(cacheKey);
   if (!fetchPromise) {
     fetchPromise = (async () => {
+      if (isYouTubeUrl(resolvedTarget.href)) {
+        const oembedData = await fetchYouTubeOEmbed(resolvedTarget.href);
+        if (oembedData) {
+          setCachedPreview(cacheKey, oembedData);
+          return oembedData;
+        }
+      } else if (isTikTokUrl(resolvedTarget.href)) {
+        const oembedData = await fetchTikTokOEmbed(resolvedTarget);
+        if (oembedData) {
+          setCachedPreview(cacheKey, oembedData);
+          return oembedData;
+        }
+      } else if (isInstagramUrl(resolvedTarget.href) || isFacebookUrl(resolvedTarget.href)) {
+        const oembedData = await fetchMetaOEmbed(resolvedTarget.href);
+        if (oembedData) {
+          setCachedPreview(cacheKey, oembedData);
+          return oembedData;
+        }
+      }
       const fetched = await fetchBoundedExternalHtml(resolvedTarget);
       const parsed = await getPreviewFromContent(
         {
@@ -363,7 +726,10 @@ async function resolveLinkPreview(resolvedTarget) {
         },
         {},
       );
-      const cleanData = sanitizePreviewPayload(parsed, fetched.data, fetched.url);
+      const cleanData = enrichKnownSiteDefaults(
+        sanitizePreviewPayload(parsed, fetched.data, fetched.url),
+        fetched.url,
+      );
       setCachedPreview(cacheKey, cleanData);
       return cleanData;
     })().finally(() => {
@@ -376,10 +742,21 @@ async function resolveLinkPreview(resolvedTarget) {
 }
 
 module.exports = {
+  CACHE_TTL_MS,
+  FETCH_TIMEOUT_MS,
   assertSafeExternalUrl,
+  inferKnownSiteMeta,
+  isFacebookUrl,
+  isFacebookVideoUrl,
+  isInstagramUrl,
+  isInstagramVideoUrl,
   isPrivateOrReservedIp,
+  isTikTokUrl,
+  isYouTubeUrl,
+  isZaloUrl,
   normalizeCacheKey,
   resolveLinkPreview,
+  sanitizeClientLinkPreviewMetadata,
   sanitizeExternalAssetUrl,
   sanitizePreviewPayload,
 };

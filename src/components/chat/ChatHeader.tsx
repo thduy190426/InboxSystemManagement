@@ -5,7 +5,6 @@ import type { CallSession, Conversation, ConversationMember } from '../../types'
 import { formatConversationActivityStatus } from '../../utils/presenceFormatters'
 import { MessageSearchUi } from '../panels/MessageSearchUi'
 import { AvatarFallback } from '../ui/AvatarFallback'
-import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
 import { VerifiedBadge } from '../ui/VerifiedBadge'
 
 export type ChatHeaderProps = {
@@ -112,16 +111,7 @@ export function ChatHeader({
             <span className="avatar-wrap compact">
               <AvatarFallback name={activeConversation.name} src={activeConversation.avatar} />
               {!isGroup && !activeConversation.restricted ? (
-                <>
-                  <span className={`presence-dot ${activeConversation.presence}`} />
-                  <OnlineDurationBadge
-                    compact
-                    lastSeenAt={activeConversation.lastSeenAt}
-                    onlineSince={activeConversation.onlineSince}
-                    status={activeConversation.status}
-                    presence={activeConversation.presence}
-                  />
-                </>
+                <span className={`presence-dot ${activeConversation.presence}`} />
               ) : null}
             </span>
             <span className="chat-profile-copy">

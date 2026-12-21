@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  extractFirstUrl,
   extractUrlsFromText,
   normalizeExtractableUrl,
   splitTextWithUrls,
@@ -32,5 +33,17 @@ describe('urlExtract utilities', () => {
       { type: 'url', value: 'https://example.com/a', href: 'https://example.com/a' },
       { type: 'text', value: ')!' },
     ])
+  })
+
+  it('extracts only the first valid URL for single-preview rules and returns null when removed', () => {
+    assert.equal(
+      extractFirstUrl('Check ftp://invalid.local and https://first.example.com/a then https://second.example.com/b'),
+      'https://first.example.com/a',
+    )
+    assert.equal(
+      extractFirstUrl('Updated to https://changed.example.com/new'),
+      'https://changed.example.com/new',
+    )
+    assert.equal(extractFirstUrl('No URLs left here'), null)
   })
 })

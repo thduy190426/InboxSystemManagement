@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Globe, Image as ImageIcon, Video, FileText } from 'lucide-react'
-import { fetchLinkPreview } from '../../services/api/linkApi'
+import { Globe, Image as ImageIcon, Video, FileText, X } from 'lucide-react'
+import { fetchLinkPreview, type LinkPreviewData } from '../../services/api/linkApi'
 import { useTutorialStore } from '../../features/tutorial'
 
 export interface LinkPreviewProps {
   url: string
+  initialData?: LinkPreviewData | null
+  variant?: 'bubble' | 'composer'
+  onDismiss?: () => void
+  forceLoading?: boolean
 }
 
-function toSafeHttpUrl(rawUrl: string | undefined): string | null {
+export function toSafeHttpUrl(rawUrl: string | undefined): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null
   try {
     const parsed = new URL(rawUrl.trim())
@@ -46,17 +50,43 @@ function getHostname(urlStr: string): string {
 }
 
 function isVideoDomain(urlStr: string): boolean {
-  const host = getHostname(urlStr).toLowerCase()
-  return (
-    host === 'youtube.com' ||
-    host.endsWith('.youtube.com') ||
-    host === 'youtu.be' ||
-    host === 'tiktok.com' ||
-    host.endsWith('.tiktok.com')
-  )
+  try {
+    const parsed = new URL(urlStr)
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase()
+    const path = parsed.pathname.toLowerCase()
+    if (
+      host === 'youtube.com' ||
+      host.endsWith('.youtube.com') ||
+      host === 'youtu.be' ||
+      host === 'tiktok.com' ||
+      host.endsWith('.tiktok.com') ||
+      host === 'fb.watch'
+    ) {
+      return true
+    }
+    if (host === 'facebook.com' || host.endsWith('.facebook.com') || host === 'fb.com') {
+      return (
+        /^\/(reel|watch)(\/|$)/.test(path) ||
+        path.includes('/videos/') ||
+        parsed.searchParams.has('v')
+      )
+    }
+    if (host === 'instagram.com' || host.endsWith('.instagram.com') || host === 'instagr.am') {
+      return /^\/(reel|reels|tv)\//.test(path)
+    }
+    return false
+  } catch {
+    return false
+  }
 }
 
-export function LinkPreview({ url }: LinkPreviewProps) {
+export function LinkPreview({
+  url,
+  initialData = null,
+  variant = 'bubble',
+  onDismiss,
+  forceLoading = false,
+}: LinkPreviewProps) {
   const { t } = useTranslation('panels')
   const markFeatureInteracted = useTutorialStore((state) => state.markFeatureInteracted)
   const [imageIndex, setImageIndex] = useState(0)
@@ -68,15 +98,20 @@ export function LinkPreview({ url }: LinkPreviewProps) {
   }, [url])
 
   const safeHref = toSafeHttpUrl(url)
+  const hasInitialData = Boolean(initialData && typeof initialData === 'object' && toSafeHttpUrl(initialData.url))
 
-  const { data: preview, isLoading, isError } = useQuery({
+  const { data: queriedPreview, isLoading: isQueryLoading, isError } = useQuery({
     queryKey: ['linkPreview', safeHref],
     queryFn: ({ signal }) => fetchLinkPreview(safeHref!, signal),
-    enabled: Boolean(safeHref),
-    staleTime: 1000 * 60 * 60,
+    enabled: Boolean(safeHref) && !hasInitialData && !forceLoading,
+    staleTime: 1000 * 60 * 60 * 24,
     retry: 1,
     refetchOnWindowFocus: false,
   })
+
+  const preview = hasInitialData ? initialData : queriedPreview
+  const isLoading = forceLoading || (!hasInitialData && isQueryLoading)
+  const isComposer = variant === 'composer'
 
   if (!safeHref) {
     return null
@@ -85,7 +120,7 @@ export function LinkPreview({ url }: LinkPreviewProps) {
   if (isLoading) {
     return (
       <div
-        className={`link-preview-skeleton animate-pulse${isVideoDomain(safeHref) ? ' is-vertical' : ''}`}
+        className={`link-preview-skeleton animate-pulse${isVideoDomain(safeHref) && !isComposer ? ' is-vertical' : ''}${isComposer ? ' is-composer' : ''}`}
         role="status"
         aria-busy="true"
         aria-label={t('linkPreviewLoading', { defaultValue: 'Đang tải xem trước liên kết' })}
@@ -96,11 +131,22 @@ export function LinkPreview({ url }: LinkPreviewProps) {
           <div className="skeleton-desc" />
           <div className="skeleton-domain" />
         </div>
+        {isComposer && onDismiss ? (
+          <button
+            type="button"
+            className="link-preview-dismiss-btn"
+            onClick={onDismiss}
+            aria-label={t('dismissLinkPreview', { defaultValue: 'Ẩn xem trước liên kết' })}
+            title={t('dismissLinkPreview', { defaultValue: 'Ẩn xem trước liên kết' })}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
     )
   }
 
-  if (isError || !preview) {
+  if ((!hasInitialData && isError) || !preview) {
     return null
   }
 
@@ -136,14 +182,14 @@ export function LinkPreview({ url }: LinkPreviewProps) {
     defaultValue: `Mở liên kết ${displayLabel} (${domain}) trong tab mới`,
   })
 
-  return (
+  const cardElement = (
     <a
       href={targetUrl}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={externalAriaLabel}
       onClick={() => markFeatureInteracted('linkPreview')}
-      className={`link-preview-card ${isVideo ? 'layout-vertical' : 'layout-horizontal'}`}
+      className={`link-preview-card ${isVideo && !isComposer ? 'layout-vertical' : 'layout-horizontal'}${isComposer ? ' is-composer' : ''}`}
     >
       {image && (
         <div className="link-preview-image-container">
@@ -152,6 +198,7 @@ export function LinkPreview({ url }: LinkPreviewProps) {
             alt={title ? '' : t('linkPreviewImageAlt', { domain, defaultValue: `Ảnh xem trước từ ${domain}` })}
             className="link-preview-image"
             loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImageIndex((prev) => prev + 1)}
           />
@@ -163,6 +210,22 @@ export function LinkPreview({ url }: LinkPreviewProps) {
         </div>
       )}
       <div className="link-preview-content">
+        <div className="link-preview-footer">
+          {favicon ? (
+            <img
+              src={favicon}
+              alt=""
+              className="link-preview-favicon"
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setFaviconFailed(true)}
+            />
+          ) : (
+            <Icon size={13} className="link-preview-icon" aria-hidden="true" />
+          )}
+          <span className="link-preview-domain">{siteName || domain}</span>
+        </div>
         {title && (
           <div className="link-preview-title" title={title}>
             {title}
@@ -173,23 +236,34 @@ export function LinkPreview({ url }: LinkPreviewProps) {
             {description}
           </div>
         )}
-        <div className="link-preview-footer">
-          {favicon ? (
-            <img
-              src={favicon}
-              alt=""
-              className="link-preview-favicon"
-              referrerPolicy="no-referrer"
-              onError={() => setFaviconFailed(true)}
-            />
-          ) : (
-            <Icon size={14} className="link-preview-icon" aria-hidden="true" />
-          )}
-          <span className="link-preview-domain">{siteName || domain}</span>
-        </div>
       </div>
     </a>
   )
+
+  if (isComposer) {
+    return (
+      <div className="composer-link-preview">
+        {cardElement}
+        {onDismiss ? (
+          <button
+            type="button"
+            className="link-preview-dismiss-btn"
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              onDismiss()
+            }}
+            aria-label={t('dismissLinkPreview', { defaultValue: 'Ẩn xem trước liên kết' })}
+            title={t('dismissLinkPreview', { defaultValue: 'Ẩn xem trước liên kết' })}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+    )
+  }
+
+  return cardElement
 }
 
 function PlayIcon() {

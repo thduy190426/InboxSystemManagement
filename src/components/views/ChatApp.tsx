@@ -1,3 +1,4 @@
+import '../../styles/story.css'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { FilterX, Lock, MessageSquare, RotateCcw, ShieldAlert, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
@@ -5,7 +6,17 @@ import type { ContactUser } from '../../types'
 import { useChatAppController } from '../../hooks/chat/useChatAppController'
 import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
 import { MutualFriendsModal } from '../ui/MutualFriendsModal'
-const AdminPage = lazy(() => import('./AdminPage').then(m => ({ default: m.AdminPage })))
+import { createLazyLoader, registerAppViewPreloader } from '../../services/core/lazyRouteLoader'
+import {
+  AdminSkeleton,
+  ContactsSkeleton,
+  NotificationsSkeleton,
+  ProfileSkeleton,
+  SearchSkeleton,
+  SettingsSkeleton,
+} from '../ui/PageSkeletons'
+const adminPageLoader = createLazyLoader(() => import('./AdminPage').then(m => ({ default: m.AdminPage })))
+const AdminPage = adminPageLoader.Component
 const CallOverlay = lazy(() => import('../media/CallOverlay').then(m => ({ default: m.CallOverlay })))
 import { ChatPanel } from '../panels/ChatPanel'
 import { FloatingChatHeads } from '../chat/FloatingChatHeads'
@@ -13,17 +24,29 @@ import { MessageCommentsPanel } from '../chat/MessageCommentsPanel'
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
 const UserQrModal = lazy(() => import('../modals/UserQrModal').then(m => ({ default: m.UserQrModal })))
 const ForbiddenPage = lazy(() => import('../../pages/errors/ForbiddenPage').then(m => ({ default: m.ForbiddenPage })))
-const ContactsPanel = lazy(() => import('../panels/ContactsPanel').then(m => ({ default: m.ContactsPanel })))
+const contactsPanelLoader = createLazyLoader(() => import('../panels/ContactsPanel').then(m => ({ default: m.ContactsPanel })))
+const ContactsPanel = contactsPanelLoader.Component
 const ContactProfile = lazy(() => import('../panels/ContactsPanel').then(m => ({ default: m.ContactProfile })))
 import { DetailPanel } from '../panels/DetailPanel'
 import { InboxPanel } from '../panels/InboxPanel'
 import { InboxSkeleton, ChatSkeleton } from '../ui/AppSkeleton'
 import { NavRail } from '../layout/NavRail'
-const NotificationsPanel = lazy(() => import('../panels/NotificationsPanel').then(m => ({ default: m.NotificationsPanel })))
-const ProfilePage = lazy(() => import('./ProfilePage').then(m => ({ default: m.ProfilePage })))
-const SearchPage = lazy(() => import('./SearchPage').then(m => ({ default: m.SearchPage })))
-const SettingsPage = lazy(() => import('./SettingsPage').then(m => ({ default: m.SettingsPage })))
+const notificationsPanelLoader = createLazyLoader(() => import('../panels/NotificationsPanel').then(m => ({ default: m.NotificationsPanel })))
+const NotificationsPanel = notificationsPanelLoader.Component
+const profilePageLoader = createLazyLoader(() => import('./ProfilePage').then(m => ({ default: m.ProfilePage })))
+const ProfilePage = profilePageLoader.Component
+const searchPageLoader = createLazyLoader(() => import('./SearchPage').then(m => ({ default: m.SearchPage })))
+const SearchPage = searchPageLoader.Component
+const settingsPageLoader = createLazyLoader(() => import('./SettingsPage').then(m => ({ default: m.SettingsPage })))
+const SettingsPage = settingsPageLoader.Component
 const VaultPanel = lazy(() => import('../vault/VaultPanel').then(m => ({ default: m.VaultPanel })))
+
+registerAppViewPreloader('contacts', contactsPanelLoader.preload)
+registerAppViewPreloader('notifications', notificationsPanelLoader.preload)
+registerAppViewPreloader('profile', profilePageLoader.preload)
+registerAppViewPreloader('search', searchPageLoader.preload)
+registerAppViewPreloader('settings', settingsPageLoader.preload)
+registerAppViewPreloader('admin', adminPageLoader.preload)
 
 import { useAutoTour } from '../../features/tutorial'
 import { SubscriptionProvider } from '../providers/SubscriptionProvider'
@@ -255,7 +278,7 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} contacts-shell`} style={shellStyle}>
           {renderNavRail()}
-          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+          <Suspense fallback={<ContactsSkeleton />}>
             <ContactsPanel
               currentUser={props.currentUser}
               onAccepted={ctrl.handleAcceptedFriend}
@@ -285,7 +308,7 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} profile-shell`} style={shellStyle}>
           {renderNavRail()}
-          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+          <Suspense fallback={<ProfileSkeleton />}>
             <ProfilePage
               currentUser={props.currentUser}
               onBackToChat={() => ctrl.handleChangeView('chat')}
@@ -318,7 +341,7 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} profile-shell settings-shell`} style={shellStyle}>
           {renderNavRail()}
-          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+          <Suspense fallback={<SettingsSkeleton />}>
             <SettingsPage
               currentUser={props.currentUser}
               onAccountDeactivated={props.onAccountDeactivated}
@@ -342,7 +365,7 @@ export function ChatApp(props: ChatAppProps) {
         return (
           <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
             {renderNavRail()}
-            <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+            <Suspense fallback={<AdminSkeleton />}>
               <ForbiddenPage
                 message={ctrl.t('adminAccessDenied')}
                 onBackToChat={() => ctrl.handleChangeView('chat')}
@@ -359,7 +382,7 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} admin-shell`} style={shellStyle}>
           {renderNavRail()}
-          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+          <Suspense fallback={<AdminSkeleton />}>
             <AdminPage
               currentUser={props.currentUser}
               pushToast={ctrl.pushToast}
@@ -373,7 +396,7 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} profile-shell search-shell`} style={shellStyle}>
           {renderNavRail()}
-          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+          <Suspense fallback={<SearchSkeleton />}>
             <SearchPage
               currentUser={props.currentUser}
               onChangeTab={(nextTab) => ctrl.handleOpenSearch(ctrl.routeSearchQuery, nextTab)}
@@ -393,7 +416,7 @@ export function ChatApp(props: ChatAppProps) {
       return (
         <main className={`${shellClassName} notifications-shell`} style={shellStyle}>
           {renderNavRail()}
-          <Suspense fallback={<div className="skeleton-loader" style={{ flex: 1, margin: '16px', borderRadius: '16px' }} />}>
+          <Suspense fallback={<NotificationsSkeleton />}>
             <NotificationsPanel
               browserNotificationPermission={ctrl.browserNotificationPermission}
               currentUserId={props.currentUser?.id}
@@ -627,6 +650,7 @@ export function ChatApp(props: ChatAppProps) {
           onJoinActiveCall={() => void ctrl.handleJoinActiveCall()}
           onSubmit={ctrl.handleSubmit}
           onSendSticker={ctrl.handleSendSticker}
+          composerLinkPreview={ctrl.composerLinkPreview}
           onResetE2eeSession={ctrl.handleResetE2eeSession}
           onOpenChatBubble={(conversationId) => {
             ctrl.floatingChatHeads.openChatBubble(conversationId, { openPopup: true })

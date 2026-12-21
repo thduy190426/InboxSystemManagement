@@ -10,6 +10,9 @@ const EmojiPicker = lazy(() => import('emoji-picker-react'))
 import { useChatInput } from './ChatContexts'
 import { LocationShareBar } from './LocationShareBar'
 import { LikeIcon, isDefaultLikeEmoji } from '../ui/LikeIcon'
+import { LinkPreview } from '../ui/LinkPreview'
+
+const MAX_MESSAGE_LENGTH = 4000
 
 export type MessageInputProps = {
 }
@@ -24,7 +27,7 @@ export function MessageInput({}: MessageInputProps) {
     isComposerEmojiOpen, setIsGifPickerOpen, setIsComposerEmojiOpen, handleSendComposerEmoji,
     isGifPickerOpen, gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
     isSharingLocation, locationState, handleShareLocation, handleCancelLocationShare, handleConfirmSendLocation, setIsPollModalOpen, onUploadAttachment,
-    onSpawnReaction, onSendQuickEmoji, onSendSticker
+    onSpawnReaction, onSendQuickEmoji, onSendSticker, composerLinkPreview
   } = useChatInput()
   const isComposerDisabled = Boolean(isBlocked || isSendRestrictedByGroup)
   const isSecretConversation = activeConversation?.type === 'secret'
@@ -184,28 +187,70 @@ export function MessageInput({}: MessageInputProps) {
     }
   }
 
+  const isMessageTooLong = draft.length > MAX_MESSAGE_LENGTH
+  const messageLengthError = isMessageTooLong
+    ? t('messageTooLongErr', {
+        max: MAX_MESSAGE_LENGTH,
+        current: draft.length,
+        defaultValue: `Tin nhắn vượt quá giới hạn ${MAX_MESSAGE_LENGTH} ký tự (${draft.length}/${MAX_MESSAGE_LENGTH}).`,
+      })
+    : ''
+  const showComposerLinkPreview = Boolean(
+    !isSecretConversation &&
+      !isBlocked &&
+      composerLinkPreview &&
+      composerLinkPreview.firstUrl &&
+      !composerLinkPreview.isDismissed &&
+      (composerLinkPreview.isLoading || composerLinkPreview.preview),
+  )
   const hasComposerHead = Boolean(
     replyingTo ||
+      showComposerLinkPreview ||
       recordedMediaUrl ||
       recordingKind ||
       recordingError ||
       locationError ||
       locationState.status !== 'idle' ||
       attachmentError ||
+      isMessageTooLong ||
       isBlocked ||
       isSendRestrictedByGroup ||
       mentionSuggestions.length > 0,
   )
-  const composerStatusError = recordingError || locationError || attachmentError || (isBlocked ? t('blockedUser') : isSendRestrictedByGroup ? t('onlyAdminsCanSendNotice', { defaultValue: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn.' }) : '')
+  const composerStatusError =
+    messageLengthError ||
+    recordingError ||
+    locationError ||
+    attachmentError ||
+    (isBlocked
+      ? t('blockedUser')
+      : isSendRestrictedByGroup
+        ? t('onlyAdminsCanSendNotice', { defaultValue: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn.' })
+        : '')
 
   return (
       <form
-        className={`composer${isComposerDisabled ? ' is-disabled' : ''}${isSecretConversation ? ' is-secret' : ''}`}
+        className={`composer${isComposerDisabled ? ' is-disabled' : ''}${isSecretConversation ? ' is-secret' : ''}${isMessageTooLong ? ' is-over-limit' : ''}`}
         data-tour="chat-message-input"
-        onSubmit={onSubmit}
+        onSubmit={(event) => {
+          if (isMessageTooLong) {
+            event.preventDefault()
+            return
+          }
+          onSubmit(event)
+        }}
       >
         {hasComposerHead ? (
           <div className="composer-head">
+            {showComposerLinkPreview && composerLinkPreview?.firstUrl ? (
+              <LinkPreview
+                url={composerLinkPreview.firstUrl}
+                initialData={composerLinkPreview.preview}
+                forceLoading={composerLinkPreview.isLoading && !composerLinkPreview.preview}
+                variant="composer"
+                onDismiss={composerLinkPreview.dismiss}
+              />
+            ) : null}
             {replyingTo ? (
               <div className="composer-reply-preview">
                 <Reply size={16} />
@@ -307,7 +352,7 @@ export function MessageInput({}: MessageInputProps) {
                     onClick={() => insertMention(member.handle || member.nickname || member.fullName)}
                     type="button"
                   >
-                    {member.avatarUrl ? <img alt="" src={member.avatarUrl} /> : <span />}
+                    {member.avatarUrl ? <img alt="" src={member.avatarUrl} loading="lazy" decoding="async" /> : <span />}
                     <strong>{member.handle ? `@${member.handle}` : member.nickname || member.fullName}</strong>
                   </button>
                 ))}
@@ -372,7 +417,7 @@ export function MessageInput({}: MessageInputProps) {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
-                    if (draft.trim() && !isComposerDisabled && !isUploadingAttachment) {
+                    if (draft.trim() && !isComposerDisabled && !isUploadingAttachment && !isMessageTooLong) {
                       event.currentTarget.form?.requestSubmit()
                       event.currentTarget.style.height = 'auto'
                     }
@@ -687,8 +732,8 @@ export function MessageInput({}: MessageInputProps) {
           ) : (
             <button
               className="send-button composer-cta-btn"
-              disabled={isBlocked || isUploadingAttachment}
-              title={t('sendTitle')}
+              disabled={isBlocked || isUploadingAttachment || isMessageTooLong}
+              title={isMessageTooLong ? messageLengthError : t('sendTitle')}
               type="submit"
             >
               <Send size={18} />
@@ -696,21 +741,12 @@ export function MessageInput({}: MessageInputProps) {
           )}
         </div>
 
-        {isSecretConversation || draft.length > 0 ? (
+        {isSecretConversation ? (
           <div className="composer-tail">
             <span className="composer-tail-hint">
-              {isSecretConversation ? (
-                <>
-                  <Lock size={11} aria-hidden="true" />
-                  <span>{t('detailFooterSecretHint', { defaultValue: 'Mã hóa đầu cuối trên thiết bị' })}</span>
-                </>
-              ) : null}
+              <Lock size={11} aria-hidden="true" />
+              <span>{t('detailFooterSecretHint', { defaultValue: 'Mã hóa đầu cuối trên thiết bị' })}</span>
             </span>
-            {draft.length > 0 ? (
-              <span className="composer-tail-counter">
-                {t('composerCharCount', { count: draft.length, defaultValue: `${draft.length} ký tự` })}
-              </span>
-            ) : null}
           </div>
         ) : null}
       </form>

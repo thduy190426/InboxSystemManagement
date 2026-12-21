@@ -1,7 +1,6 @@
 import { useModerationSettings } from '../../hooks/useModerationSettings'
 import { getErrorMessage } from '../../utils/errorMessage'
 import { formatNotificationDisplay } from '../../utils/notificationFormatters'
-import { keyManager } from '../../lib/e2ee/KeyManager'
 import { vault } from '../../lib/e2ee/vault'
 import { useVaultState } from './useVaultState'
 import { useVaultDrafts } from './useVaultDrafts'
@@ -35,6 +34,7 @@ import { useConversationActions } from '../../hooks/chat/useConversationActions'
 import { useChatMessageActions } from '../../hooks/chat/useChatMessageActions'
 import { useChatRealtime } from '../../hooks/chat/useChatRealtime'
 import { useFloatingChatHeads } from '../../hooks/chat/useFloatingChatHeads'
+import { useComposerLinkPreview } from '../../hooks/chat/useComposerLinkPreview'
 import { getClientEntitlements } from '../../utils/subscriptionPlans'
 import type { SearchTab } from '../../utils/searchUtils'
 import { buildPostShareUrl } from '../../utils/postShare'
@@ -131,9 +131,20 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   useEffect(() => {
     if (vaultState.status !== 'unlocked') return
-    void keyManager.initializeKeysIfNeeded(currentUser?.id).catch(() => {
-      toast.error('Secret keys are unavailable. Open the vault panel to check migration.')
-    })
+    let cancelled = false
+    void import('../../lib/e2ee/KeyManager')
+      .then(({ keyManager }) => {
+        if (cancelled || !vault.isUnlocked()) return
+        return keyManager.initializeKeysIfNeeded(currentUser?.id)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          toast.error('Secret keys are unavailable. Open the vault panel to check migration.')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
   }, [currentUser?.id, vaultState.status])
   const {
     handleResizerMouseDown,
@@ -1659,9 +1670,16 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }, 2500)
   }
 
+  const composerLinkPreview = useComposerLinkPreview(draft, {
+    disabled: !activeConversation || activeConversation.type === 'secret' || Boolean(activeConversation.blocked),
+    conversationId: activeConversation?.id,
+  })
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    await sendActiveConversationMessage(draft, true)
+    const linkPreviewMeta = composerLinkPreview.getSubmitMetadata(draft)
+    composerLinkPreview.reset()
+    await sendActiveConversationMessage(draft, true, undefined, linkPreviewMeta)
   }
 
   async function handleConfirmDialog() {
@@ -1909,7 +1927,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage, handleSendBubbleMessage,
-    markConversationReadDeduped, floatingChatHeads, handleUpdateMessageCommentCount,
+    markConversationReadDeduped, floatingChatHeads, composerLinkPreview, handleUpdateMessageCommentCount,
     isVaultUnlocked: vaultState.status === 'unlocked' && vaultState.accountId === String(currentUser?.id ?? ''),
     t
   }

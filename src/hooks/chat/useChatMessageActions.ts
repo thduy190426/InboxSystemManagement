@@ -223,6 +223,7 @@ export function useChatMessageActions({
       retryMessage?: Message
       useReplyContext?: boolean
       scrollMainToLatest?: boolean
+      metadata?: Record<string, unknown> | null
     } = {},
   ): Promise<boolean> {
     const {
@@ -230,6 +231,7 @@ export function useChatMessageActions({
       retryMessage,
       useReplyContext = false,
       scrollMainToLatest = false,
+      metadata = null,
     } = options
 
     if (!targetConversation) return false
@@ -264,11 +266,14 @@ export function useChatMessageActions({
       return false
     }
 
+    const isSecret = targetConversation.type === 'secret'
+    const outboundMetadata = !isSecret ? (metadata ?? retryMessage?.metadata ?? null) : null
     const temporaryMessage: Message =
       retryMessage ?? {
         id: `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         author: 'me',
         text,
+        ...(outboundMetadata ? { metadata: outboundMetadata } : {}),
         time: t('now'),
         createdAt: new Date().toISOString(),
         type: 'text',
@@ -289,7 +294,6 @@ export function useChatMessageActions({
       }
     const accountId = currentUser?.id
     if (!accountId || currentUserIdRef.current !== accountId) return false
-    const isSecret = targetConversation.type === 'secret'
     let secretSnapshot: SecretOutboxSnapshot | undefined
     let secretPrepared = false
     const isCurrentOperation = () => {
@@ -396,7 +400,7 @@ export function useChatMessageActions({
         ? await deliverSecretOutbox(vault, secretSnapshot!, temporaryMessage.id, (entry) =>
           sendMessage(entry.conversationId, entry.ciphertext, entry.parentMessageId, true, entry.type, entry.clientMessageId),
         )
-        : await sendMessage(targetConversation.id, text, parentMessageId, false, undefined, temporaryMessage.id)
+        : await sendMessage(targetConversation.id, text, parentMessageId, false, undefined, temporaryMessage.id, outboundMetadata)
       if (!isCurrentOperation()) return false
       if (!isSecret) await removeQueuedMessage(temporaryMessage.id, accountId)
       if (!isCurrentOperation()) return false
@@ -488,6 +492,7 @@ export function useChatMessageActions({
     textValue: string,
     clearDraft = false,
     retryMessage?: Message,
+    metadata?: Record<string, unknown> | null,
   ) {
     if (!activeConversation) return
     await sendConversationMessage(activeConversation, textValue, {
@@ -495,6 +500,7 @@ export function useChatMessageActions({
       retryMessage,
       useReplyContext: true,
       scrollMainToLatest: true,
+      metadata,
     })
   }
 

@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { LinkPreview } from '../ui/LinkPreview'
 import { StoryReplyCard } from '../chat/StoryReplyCard'
 import { isCallSystemText } from '../../utils/callFormatters'
-import { extractUrlsFromText } from '../../utils/urlExtract'
+import { extractFirstUrl } from '../../utils/urlExtract'
 import { classifySystemMessageVisual, type SystemMessageKind } from '../../utils/systemMessageFormatters'
 import {
   clearE2eeMemoryCache,
@@ -450,13 +450,18 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                   if (!message.text || originalMessage.isE2ee || activeConversation?.type === 'secret') {
                                     return null
                                   }
-                                  const uniqueUrls = extractUrlsFromText(message.text).slice(0, 3)
-                                  if (uniqueUrls.length === 0) return null
+                                  if (message.metadata?.linkPreviewDisabled === true) {
+                                    return null
+                                  }
+                                  const firstUrl = extractFirstUrl(message.text)
+                                  if (!firstUrl) return null
                                   return (
-                                    <div className="message-link-previews" style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-                                      {uniqueUrls.map((url) => (
-                                        <LinkPreview key={url} url={url} />
-                                      ))}
+                                    <div className="message-link-previews">
+                                      <LinkPreview
+                                        key={firstUrl}
+                                        url={firstUrl}
+                                        initialData={message.metadata?.linkPreview || null}
+                                      />
                                     </div>
                                   )
                                 })()}

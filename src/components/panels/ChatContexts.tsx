@@ -65,6 +65,7 @@ export type ChatUIContextType = {
 }
 
 import type { LocationShareState } from './LocationShareBar'
+import type { ComposerLinkPreviewState } from '../../hooks/chat/useComposerLinkPreview'
 
 export type ChatInputContextType = {
   onSubmit: (e: FormEvent<HTMLFormElement>) => void
@@ -112,6 +113,7 @@ export type ChatInputContextType = {
   onSpawnReaction?: (emoji: string) => void
   onSendQuickEmoji?: (emoji: string) => void
   onSendSticker?: (url: string) => void
+  composerLinkPreview?: ComposerLinkPreviewState
 }
 
 export const MessageActionContext = createContext<MessageActionContextType | null>(null)

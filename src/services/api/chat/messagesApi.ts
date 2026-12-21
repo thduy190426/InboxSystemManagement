@@ -169,6 +169,7 @@ export async function sendMessage(
   isE2ee?: boolean,
   e2eeType?: number,
   clientMessageId?: string,
+  metadata?: Record<string, unknown> | null,
 ) {
   const secretSnapshot = isE2ee ? vault.snapshot() : null
   if (secretSnapshot) {
@@ -188,6 +189,7 @@ export async function sendMessage(
         isE2ee,
         e2eeType,
         clientMessageId,
+        ...(!isE2ee && metadata ? { metadata } : {}),
       }),
     },
   )

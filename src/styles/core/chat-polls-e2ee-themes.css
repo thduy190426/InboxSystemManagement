@@ -707,7 +707,7 @@ html.dark .sp-select option {
   text-decoration: none;
   color: var(--ink, #0f172a);
   margin-top: 8px;
-  max-width: 400px;
+  max-width: 100%;
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
@@ -845,7 +845,7 @@ html.dark .link-preview-footer {
   display: flex;
   flex-direction: row;
   width: 100%;
-  max-width: 400px;
+  max-width: 100%;
   min-height: 100px;
   background: var(--surface, #ffffff);
   border: 1px solid var(--border-color, #e2e8f0);
@@ -883,6 +883,148 @@ html.dark .link-preview-skeleton,
 .link-preview-skeleton.is-vertical .skeleton-img {
   width: 100%;
   height: 180px;
+}
+
+.message-link-previews {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.composer-link-preview {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  max-width: 100%;
+  animation: linkPreviewSlideIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes linkPreviewSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.link-preview-card.is-composer,
+.link-preview-skeleton.is-composer {
+  margin-top: 0;
+  max-width: 100%;
+  min-height: 76px;
+  padding-right: 36px;
+  border-radius: 12px;
+  position: relative;
+}
+
+.link-preview-card.is-composer:hover {
+  transform: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+
+.link-preview-card.is-composer .link-preview-image-container,
+.link-preview-skeleton.is-composer .skeleton-img {
+  width: 82px;
+  min-height: 76px;
+}
+
+.link-preview-card.is-composer .link-preview-content {
+  padding: 8px 10px;
+  gap: 2px;
+  justify-content: center;
+}
+
+.link-preview-card.is-composer .link-preview-desc {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.link-preview-card.is-composer .link-preview-footer {
+  margin-top: 0;
+  margin-bottom: 1px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.link-preview-card.is-composer .link-preview-play-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.link-preview-card.is-composer .link-preview-play-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.link-preview-dismiss-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.35));
+  background: var(--surface, rgba(255, 255, 255, 0.92));
+  color: var(--muted, #475569);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+html.dark .link-preview-dismiss-btn {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+}
+
+.link-preview-dismiss-btn:hover {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #ef4444;
+  transform: scale(1.06);
+}
+
+.link-preview-card .link-preview-footer {
+  margin-top: 0;
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 640px) {
+  .link-preview-card {
+    max-width: 100%;
+  }
+
+  .link-preview-card.is-composer .link-preview-image-container,
+  .link-preview-skeleton.is-composer .skeleton-img {
+    width: 68px;
+    min-height: 68px;
+  }
+
+  .layout-horizontal .link-preview-image-container {
+    width: 84px;
+    min-height: 84px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-link-preview {
+    animation: none;
+  }
 }
 
 html.dark .skeleton-img,
@@ -940,7 +1082,7 @@ html.dark .skeleton-domain,
   font-size: 12px;
   color: var(--text-muted, #8e94a5);
   line-height: 1.2;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
   user-select: none;
 }
 
@@ -1085,7 +1227,7 @@ html.dark .skeleton-domain,
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 
 .mf-close-btn:hover {
@@ -1240,7 +1382,7 @@ html.dark .skeleton-domain,
   border-radius: 8px;
   border: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 
 .mf-action-btn--primary {
@@ -1280,12 +1422,16 @@ html.dark .chat-panel .message-bubble p,
 
 html.dark .chat-panel .message-bubble:not(.media-only):not(.is-jumbo-emoji),
 .chat-panel.has-custom-bg .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
-  background: rgba(32, 37, 49, 0.9) !important;
+  background: rgba(32, 37, 49, 0.94) !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42) !important;
   color: #ffffff !important;
+}
+
+.chat-panel.has-custom-bg .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
+  background: rgba(32, 37, 49, 0.88) !important;
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 .chat-panel .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji),
@@ -1293,8 +1439,6 @@ html.dark .chat-panel .outgoing .message-bubble:not(.media-only):not(.is-jumbo-e
 .chat-panel.has-custom-bg .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
   background: #0d9488 !important;
   border: 1px solid rgba(45, 212, 191, 0.45) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
   box-shadow: 0 4px 18px rgba(15, 159, 142, 0.28) !important;
   color: #ffffff !important;
 }
@@ -1312,7 +1456,7 @@ html.dark .chat-panel .message-bubble a:not(.attachment-download-button):not(.li
   text-decoration-thickness: 1.5px !important;
   font-weight: 500 !important;
   word-break: break-all;
-  transition: all 0.2s ease !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease !important;
 }
 
 .chat-panel .outgoing .message-link:hover,
@@ -1405,13 +1549,17 @@ html.dark .chat-panel .message-time .message-status-failed,
 
 html.dark .chat-panel .link-preview-card,
 .chat-panel.has-custom-bg .link-preview-card {
-  background: rgba(18, 22, 32, 0.75) !important;
+  background: rgba(18, 22, 32, 0.88) !important;
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
   border-radius: 12px !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
   color: #ffffff !important;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25) !important;
+}
+
+.chat-panel.has-custom-bg .link-preview-card {
+  background: rgba(18, 22, 32, 0.75) !important;
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 html.dark .chat-panel .link-preview-card:hover,
@@ -1572,13 +1720,16 @@ html.dark .chat-panel .chat-pinned-more,
 
 html.dark .chat-panel .day-divider.message-time-divider span,
 .chat-panel.has-custom-bg .day-divider.message-time-divider span {
-  background: rgba(25, 30, 42, 0.9) !important;
+  background: rgba(25, 30, 42, 0.94) !important;
   border: 1px solid rgba(255, 255, 255, 0.15) !important;
   color: #ffffff !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35) !important;
   font-weight: 600 !important;
+}
+
+.chat-panel.has-custom-bg .day-divider.message-time-divider span {
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 html.dark .chat-panel .day-divider.message-time-divider::before,
@@ -1587,12 +1738,10 @@ html.dark .chat-panel .day-divider.message-time-divider::before,
 }
 
 html.dark .chat-panel .system-message {
-  background: rgba(30, 41, 59, 0.72) !important;
+  background: rgba(30, 41, 59, 0.88) !important;
   border: 1px solid rgba(148, 163, 184, 0.16) !important;
   color: rgba(226, 232, 240, 0.92) !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 .chat-panel.has-custom-bg .system-message {
@@ -1766,9 +1915,12 @@ html.dark .chat-panel .audio-play-btn,
 
 html.dark .chat-panel .message-call-card,
 .chat-panel.has-custom-bg .message-call-card {
-  background: rgba(26, 30, 42, 0.9) !important;
+  background: rgba(26, 30, 42, 0.94) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   color: #ffffff !important;
+}
+
+.chat-panel.has-custom-bg .message-call-card {
   backdrop-filter: var(--app-blur) !important;
   -webkit-backdrop-filter: var(--app-blur) !important;
 }
@@ -1819,9 +1971,12 @@ html.dark .chat-panel .call-action-btn:hover,
 
 html.dark .chat-panel .poll-message-card,
 .chat-panel.has-custom-bg .poll-message-card {
-  background: rgba(20, 26, 38, 0.94) !important;
+  background: rgba(20, 26, 38, 0.96) !important;
   border: 1px solid rgba(148, 163, 184, 0.2) !important;
   color: #f8fafc !important;
+}
+
+.chat-panel.has-custom-bg .poll-message-card {
   backdrop-filter: var(--app-blur) !important;
   -webkit-backdrop-filter: var(--app-blur) !important;
 }
@@ -2411,7 +2566,7 @@ html:not(.dark) .chat-panel .message-bubble.poll-only,
   font-weight: 600;
   cursor: pointer;
   max-width: 100%;
-  transition: all 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease, opacity 140ms ease;
 }
 
 .poll-filter-chip:hover {
@@ -2746,12 +2901,15 @@ html:not(.dark) .chat-panel .poll-status-badge.is-ended {
 
 html.dark .chat-panel .typing-indicator,
 .chat-panel.has-custom-bg .typing-indicator {
-  background: rgba(30, 35, 46, 0.85) !important;
+  background: rgba(30, 35, 46, 0.94) !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
   padding: 6px 12px;
   border-radius: 999px;
+}
+
+.chat-panel.has-custom-bg .typing-indicator {
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 html.dark .chat-panel .typing-indicator strong,
@@ -2777,8 +2935,11 @@ html.dark .chat-panel .thread-empty-state svg,
 
 html.dark .chat-panel .message-reaction,
 .chat-panel.has-custom-bg .message-reaction {
-  background: rgba(255, 255, 255, 0.12) !important;
+  background: rgba(30, 41, 59, 0.88) !important;
   border: 1px solid rgba(255, 255, 255, 0.2) !important;
+}
+
+.chat-panel.has-custom-bg .message-reaction {
   backdrop-filter: var(--app-blur) !important;
   -webkit-backdrop-filter: var(--app-blur) !important;
 }
@@ -2851,7 +3012,7 @@ html.dark .chat-panel .mobile-menu,
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   color: #ffffff !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2) !important;
-  transition: all 160ms ease !important;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease !important;
 }
 
 html.dark .chat-header .icon-button svg,
@@ -2929,7 +3090,7 @@ html.dark .chat-panel .header-actions button:disabled svg,
   background: rgba(255, 255, 255, 0.08) !important;
   border: 1px solid rgba(255, 255, 255, 0.2) !important;
   color: #ffffff !important;
-  transition: all 180ms ease;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease, transform 180ms ease, opacity 180ms ease;
 }
 
 html.dark .message-search-field:focus-within,
@@ -2972,7 +3133,7 @@ html.dark .message-search-field input::-webkit-search-cancel-button,
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   color: #ffffff !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15) !important;
-  transition: all 180ms ease;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease, transform 180ms ease, opacity 180ms ease;
 }
 
 html.dark .message-search-button svg,
@@ -3119,7 +3280,7 @@ html.dark .inbox-panel .panel-header-actions .icon-button {
   background: rgba(255, 255, 255, 0.08) !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
   color: #ffffff !important;
-  transition: all 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
 
 html.dark .inbox-panel .panel-header-actions .icon-button:hover {
@@ -3264,7 +3425,7 @@ html.dark .inbox-panel .quick-filters button {
   color: rgba(255, 255, 255, 0.7) !important;
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
   border-radius: 8px;
-  transition: all 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
 
 html.dark .inbox-panel .quick-filters button:hover {

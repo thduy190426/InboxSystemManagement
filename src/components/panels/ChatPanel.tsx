@@ -72,6 +72,7 @@ export type ChatPanelProps = {
   onDiscardFailedMessage?: (messageId: string) => Promise<void> | void
   onSendGif: (gif: GifSearchResult) => Promise<void> | void
   onSendSticker?: (url: string) => Promise<void> | void
+  composerLinkPreview?: import('../../hooks/chat/useComposerLinkPreview').ComposerLinkPreviewState
   onLoadOlderMessages: () => Promise<void> | void
   onSendQuickMessage: (text: string) => Promise<void> | void
   onAutoScrollComplete: () => void
@@ -230,7 +231,7 @@ export function ChatPanel(props: ChatPanelProps) {
   } = useChatPanelController(props)
 
   const {
-    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, hasActiveCall = false, activeConversationCall = null, onJoinActiveCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, onResetE2eeSession, showReadReceipts = true
+    activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, hasActiveCall = false, activeConversationCall = null, onJoinActiveCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, composerLinkPreview, onResetE2eeSession, showReadReceipts = true
   } = props
   const [isBrowserOffline, setIsBrowserOffline] = useState(
     () => typeof navigator !== 'undefined' && !navigator.onLine,
@@ -423,7 +424,7 @@ export function ChatPanel(props: ChatPanelProps) {
     gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
     isSharingLocation, locationState, handleShareLocation, handleCancelLocationShare, handleConfirmSendLocation, setIsPollModalOpen,
     onUploadAttachment, onSpawnReaction: handleSpawnReaction,
-    onSendQuickEmoji: handleSendQuickEmoji, onSendSticker,
+    onSendQuickEmoji: handleSendQuickEmoji, onSendSticker, composerLinkPreview,
   }), [
     onSubmit, replyingTo, getReplyAuthorLabel, getReplyText, onCancelReply,
     isUploadingAttachment, locationError, attachmentError, isBlocked, isSendRestrictedByGroup,
@@ -432,7 +433,7 @@ export function ChatPanel(props: ChatPanelProps) {
     setIsComposerEmojiOpen, handleSendComposerEmoji, isGifPickerOpen,
     gifQuery, setGifQuery, gifError, isLoadingGifs, gifResults, handleSendGif,
     isSharingLocation, locationState, handleShareLocation, handleCancelLocationShare, handleConfirmSendLocation, setIsPollModalOpen,
-    onUploadAttachment, handleSpawnReaction, handleSendQuickEmoji, onSendSticker,
+    onUploadAttachment, handleSpawnReaction, handleSendQuickEmoji, onSendSticker, composerLinkPreview,
   ])
 
   const chatSectionStyle: React.CSSProperties = {

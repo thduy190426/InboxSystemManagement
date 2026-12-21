@@ -65,6 +65,10 @@ export function extractUrlsFromText(text: string): string[] {
   return result
 }
 
+export function extractFirstUrl(text: string): string | null {
+  return extractUrlsFromText(text)[0] ?? null
+}
+
 export type TextUrlSegment =
   | { type: 'text'; value: string }
   | { type: 'url'; value: string; href: string }

@@ -2,6 +2,7 @@ const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const { emitToUsers } = require('../../realtime/socket')
 const { applyTextModeration } = require('../../services/platformSettings.service')
+const { sanitizeClientLinkPreviewMetadata } = require('../../services/linkPreview.service')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 const {
   formatRelativeTime,
@@ -290,6 +291,7 @@ async function createMessage(request, response, next) {
 
     let finalBody = ''
     let finalE2eeType = null
+    let messageMetadataJson = null
     if (isE2ee) {
       if (e2eeType !== 1 && e2eeType !== 3) {
         return response.status(422).json({
@@ -310,6 +312,12 @@ async function createMessage(request, response, next) {
           message: 'Nội dung tin nhắn là bắt buộc!',
         })
       }
+      if (trimmed.length > 4000) {
+        return response.status(422).json({
+          code: 'MESSAGE_TOO_LONG',
+          message: 'Tin nhắn vượt quá giới hạn tối đa 4000 ký tự!',
+        })
+      }
       const moderationResult = await applyTextModeration(trimmed, { isE2ee: false })
       if (moderationResult.blocked) {
         return response.status(422).json({
@@ -318,6 +326,10 @@ async function createMessage(request, response, next) {
         })
       }
       finalBody = moderationResult.text
+      const cleanMeta = sanitizeClientLinkPreviewMetadata(request.body.metadata)
+      if (cleanMeta) {
+        messageMetadataJson = JSON.stringify(cleanMeta)
+      }
     }
 
     await assertSchemaReady()
@@ -402,12 +414,13 @@ async function createMessage(request, response, next) {
             parent_message_id,
             type,
             body,
+            metadata,
             status,
             is_e2ee,
             e2ee_type,
             client_message_id
-          ) VALUES (?, ?, ?, ?, 'text', ?, 'sent', ?, ?, ?)`,
-          [randomUUID(), conversationId, currentUserId, parentMessageId, finalBody, isE2ee, finalE2eeType, clientMessageId],
+          ) VALUES (?, ?, ?, ?, 'text', ?, ?, 'sent', ?, ?, ?)`,
+          [randomUUID(), conversationId, currentUserId, parentMessageId, finalBody, messageMetadataJson, isE2ee, finalE2eeType, clientMessageId],
         )
       } catch (insertError) {
         if (insertError && insertError.code === 'ER_DUP_ENTRY' && clientMessageId) {

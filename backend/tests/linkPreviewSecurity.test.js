@@ -1,12 +1,23 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const {
+  CACHE_TTL_MS,
+  FETCH_TIMEOUT_MS,
+  inferKnownSiteMeta,
+  isFacebookUrl,
+  isFacebookVideoUrl,
+  isInstagramUrl,
+  isInstagramVideoUrl,
   isPrivateOrReservedIp,
+  isTikTokUrl,
+  isYouTubeUrl,
+  isZaloUrl,
   assertSafeExternalUrl,
   normalizeCacheKey,
+  sanitizeClientLinkPreviewMetadata,
   sanitizeExternalAssetUrl,
   sanitizePreviewPayload,
-} = require('../src/controllers/core/link.controller')
+} = require('../src/services/linkPreview.service')
 
 describe('link preview SSRF and sanitization security', () => {
   it('identifies private, loopback, link-local, CGNAT, and mapped IPv6 addresses', () => {
@@ -70,5 +81,73 @@ describe('link preview SSRF and sanitization security', () => {
     assert.deepEqual(clean.images, ['https://example.com/hero.jpg'])
     assert.deepEqual(clean.favicons, ['https://example.com/favicon.ico'])
     assert.deepEqual(clean.videos, [])
+  })
+
+  it('uses 24-hour cache TTL and 5-second fetch timeout', () => {
+    assert.equal(CACHE_TTL_MS, 24 * 60 * 60 * 1000)
+    assert.equal(FETCH_TIMEOUT_MS, 5000)
+  })
+
+  it('detects YouTube watch, short, shorts, live, and music URLs', () => {
+    assert.equal(isYouTubeUrl('https://www.youtube.com/watch?v=UKKaahoGaJA'), true)
+    assert.equal(isYouTubeUrl('https://youtu.be/UKKaahoGaJA'), true)
+    assert.equal(isYouTubeUrl('https://www.youtube.com/shorts/abc123'), true)
+    assert.equal(isYouTubeUrl('https://m.youtube.com/watch?v=abc123'), true)
+    assert.equal(isYouTubeUrl('https://www.youtube.com/'), false)
+    assert.equal(isYouTubeUrl('https://example.com/watch?v=abc123'), false)
+    assert.equal(isYouTubeUrl('not-a-url'), false)
+  })
+
+  it('detects TikTok, Instagram, Facebook, and Zalo URLs and infers video/branding defaults', () => {
+    assert.equal(isTikTokUrl('https://www.tiktok.com/@user/video/1234567890'), true)
+    assert.equal(isTikTokUrl('https://vt.tiktok.com/ZS12345/'), true)
+    assert.equal(isTikTokUrl('https://www.tiktok.com/'), false)
+
+    assert.equal(isInstagramUrl('https://www.instagram.com/reel/C12345/'), true)
+    assert.equal(isInstagramVideoUrl('https://www.instagram.com/reel/C12345/'), true)
+    assert.equal(isInstagramVideoUrl('https://www.instagram.com/p/C12345/'), false)
+
+    assert.equal(isFacebookUrl('https://fb.watch/abc123/'), true)
+    assert.equal(isFacebookVideoUrl('https://fb.watch/abc123/'), true)
+    assert.equal(isFacebookVideoUrl('https://www.facebook.com/page/posts/123'), false)
+    assert.equal(isFacebookVideoUrl('https://www.facebook.com/reel/12345'), true)
+
+    assert.equal(isZaloUrl('https://zalo.me/0901234567'), true)
+    assert.equal(isZaloUrl('https://oa.zalo.me/home'), true)
+
+    assert.equal(inferKnownSiteMeta('https://vt.tiktok.com/ZS123/')?.siteName, 'TikTok')
+    assert.equal(inferKnownSiteMeta('https://www.instagram.com/p/abc/')?.siteName, 'Instagram')
+    assert.equal(inferKnownSiteMeta('https://www.facebook.com/watch/?v=1')?.mediaType, 'video.other')
+    assert.equal(inferKnownSiteMeta('https://zalo.me/0901234567')?.siteName, 'Zalo')
+    assert.equal(inferKnownSiteMeta('https://example.com/article'), null)
+  })
+
+  it('sanitizes client link preview metadata and preserves dismiss choice', () => {
+    assert.equal(sanitizeClientLinkPreviewMetadata(null), null)
+    assert.equal(sanitizeClientLinkPreviewMetadata('bad'), null)
+    assert.deepEqual(
+      sanitizeClientLinkPreviewMetadata({ linkPreviewDisabled: true, extra: 'ignored' }),
+      { linkPreviewDisabled: true },
+    )
+    assert.equal(
+      sanitizeClientLinkPreviewMetadata({
+        linkPreview: { url: 'http://127.0.0.1/secret', title: 'Nope' },
+      }),
+      null,
+    )
+    const clean = sanitizeClientLinkPreviewMetadata({
+      linkPreview: {
+        url: 'https://www.youtube.com/watch?v=UKKaahoGaJA',
+        title: 'Demo Video',
+        description: 'Channel Name',
+        siteName: 'YouTube',
+        mediaType: 'video.other',
+        images: ['javascript:alert(1)', 'https://i.ytimg.com/vi/UKKaahoGaJA/hqdefault.jpg'],
+        favicons: ['http://192.168.1.1/icon.png', 'https://www.youtube.com/favicon.ico'],
+      },
+    })
+    assert.equal(clean.linkPreview.title, 'Demo Video')
+    assert.deepEqual(clean.linkPreview.images, ['https://i.ytimg.com/vi/UKKaahoGaJA/hqdefault.jpg'])
+    assert.deepEqual(clean.linkPreview.favicons, ['https://www.youtube.com/favicon.ico'])
   })
 })
