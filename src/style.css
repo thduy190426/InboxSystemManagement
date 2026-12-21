@@ -22,9 +22,9 @@
 @import './styles/core/settings-redesign.css';
 @import './styles/core/otp-redesign.css';
 @import './styles/core/floating-chat-heads.css';
-@import './styles/core/call-redesign.css';
-@import './styles/core/post-composer-redesign.css';
 @import './styles/core/subscriptions-redesign.css';
 @import './styles/core/search-redesign.css';
 @import './styles/core/message-comments.css';
 @import './styles/core/post-comments-threaded.css';
+@import './styles/core/lazy-skeletons.css';
+@import './styles/core/legal-redesign.css';

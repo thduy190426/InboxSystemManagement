@@ -44,6 +44,7 @@ export class EncryptedVault {
   private ownerRelease: (() => void) | undefined
   private sessionGuard: () => void = () => {}
   private readonly listeners = new Set<() => void>()
+  private readonly resetListeners = new Set<() => void>()
   private readonly activeAborts = new Set<() => void>()
   private lastActivity = 0
   private detachActivity: (() => void) | undefined
@@ -59,6 +60,15 @@ export class EncryptedVault {
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
+  }
+  onSessionReset(listener: () => void): () => void {
+    this.resetListeners.add(listener)
+    return () => { this.resetListeners.delete(listener) }
+  }
+  notifySessionReset(): void {
+    for (const listener of this.resetListeners) {
+      try { listener() } catch { /* Subscriber cannot block security teardown. */ }
+    }
   }
   setSessionGuard(guard: () => void): void { this.sessionGuard = guard }
   private publish(status: VaultState['status'], error: string | null = null): void {

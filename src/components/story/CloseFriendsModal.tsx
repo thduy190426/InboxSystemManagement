@@ -1,3 +1,4 @@
+import '../../styles/story/studio-creator.css'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Star, Search, Check, Plus, Loader2, RefreshCw } from 'lucide-react'

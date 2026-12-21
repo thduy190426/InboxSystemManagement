@@ -1351,7 +1351,7 @@ html.dark .chat-panel .outgoing .message-bubble.is-jumbo-emoji {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease, opacity 0.16s ease;
 }
 
 .admin-subtab-btn:hover {

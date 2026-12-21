@@ -1,3 +1,5 @@
+import '../../styles/story.css'
+import '../../styles/story/studio-creator.css'
 import { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Camera, Image as ImageIcon, Loader2 } from 'lucide-react'

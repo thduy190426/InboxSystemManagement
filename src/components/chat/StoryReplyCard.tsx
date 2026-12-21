@@ -78,6 +78,8 @@ export function StoryReplyCard({ message }: StoryReplyCardProps) {
                 src={storyMediaUrl}
                 alt="Story thumbnail"
                 className="story-reply-thumb"
+                loading="lazy"
+                decoding="async"
                 onError={() => setMediaBroken(true)}
               />
             )}
@@ -136,7 +138,7 @@ export function StoryReplyCard({ message }: StoryReplyCardProps) {
             {storyMediaType === 'video' ? (
               <video src={storyMediaUrl} controls autoPlay playsInline className="story-media" />
             ) : (
-              <img src={storyMediaUrl} alt="Story Preview" className="story-media" />
+              <img src={storyMediaUrl} alt="Story Preview" className="story-media" loading="lazy" decoding="async" />
             )}
           </div>
         </div>,

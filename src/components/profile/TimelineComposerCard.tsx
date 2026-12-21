@@ -1,3 +1,4 @@
+import '../../styles/core/post-composer-redesign.css'
 import { useRef, useState, type DragEvent } from 'react'
 import { FileText, Image as ImageIcon, SmilePlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'

@@ -264,6 +264,8 @@ export function AccountSwitcherMenu({
                   <img
                     src={currentUser.avatarUrl}
                     alt={currentUser.fullName || ''}
+                    loading="lazy"
+                    decoding="async"
                     style={{
                       width: '40px',
                       height: '40px',
@@ -424,6 +426,8 @@ export function AccountSwitcherMenu({
                     <img
                       src={account.user.avatarUrl}
                       alt={account.user.fullName || ''}
+                      loading="lazy"
+                      decoding="async"
                       style={{
                         width: '36px',
                         height: '36px',

@@ -1,3 +1,4 @@
+import '../../styles/core/post-composer-redesign.css'
 import {
   lazy,
   Suspense,

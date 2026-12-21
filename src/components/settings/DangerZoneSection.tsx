@@ -89,7 +89,7 @@ export function DangerZoneSection({
       <div className="sp-lifecycle">
         <div className="sp-lifecycle-account" aria-label={t('lifecycleActingAccount', { defaultValue: 'Tài khoản đang thao tác' })}>
           {currentUser?.avatarUrl ? (
-            <img src={currentUser.avatarUrl} alt="" className="sp-lifecycle-avatar" />
+            <img src={currentUser.avatarUrl} alt="" className="sp-lifecycle-avatar" loading="lazy" decoding="async" />
           ) : (
             <div className="sp-lifecycle-avatar-fallback" aria-hidden="true">
               {avatarInitial}

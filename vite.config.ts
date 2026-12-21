@@ -31,7 +31,7 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'push-service-worker.js',
-      injectRegister: 'auto',
+      injectRegister: 'script-defer',
       devOptions: {
         enabled: true,
         type: 'module',
@@ -39,8 +39,12 @@ export default defineConfig({
       injectManifest: {
         globIgnores: [
           '**/mediapipe-vendor*.js',
-          '**/charts-vendor*.js',
-          '**/emoji-vendor*.js',
+          '**/vision_bundle*.js',
+          '**/AdminCharts*.js',
+          '**/emoji-picker*.js',
+          '**/crypto-vendor*.js',
+          '**/LoginBG*.jpg',
+          '**/RegisterBG*.jpg',
         ],
       },
       manifest: {
@@ -80,17 +84,21 @@ export default defineConfig({
     rollupOptions: {
       output: {
           manualChunks: (id) => {
-            if (id.includes('node_modules')) {
-              if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('\\react\\') || id.includes('\\react-dom\\')) return 'react-core'
-              if (id.includes('@mediapipe')) return 'mediapipe-vendor'
-              if (id.includes('emoji-picker-react')) return 'emoji-vendor'
-              if (id.includes('recharts') || id.includes('d3-')) return 'charts-vendor'
-              if (id.includes('@privacyresearch')) return 'crypto-vendor'
-              if (id.includes('lucide-react')) return 'icons-vendor'
-              if (id.includes('@tanstack')) return 'tanstack-vendor'
-              if (id.includes('react-virtuoso')) return 'virtuoso-vendor'
-              if (id.includes('i18next')) return 'i18n-vendor'
-              return 'vendor'
+            const norm = id.replace(/\\/g, '/')
+            if (norm.includes('/node_modules/')) {
+              if (
+                norm.includes('/node_modules/react/') ||
+                norm.includes('/node_modules/react-dom/') ||
+                norm.includes('/node_modules/scheduler/') ||
+                norm.includes('/node_modules/react-is/') ||
+                norm.includes('/node_modules/use-sync-external-store/')
+              ) return 'react-core'
+              if (norm.includes('/node_modules/@privacyresearch/')) return 'crypto-vendor'
+              if (norm.includes('/node_modules/lucide-react/')) return 'icons-vendor'
+              if (norm.includes('/node_modules/@tanstack/')) return 'tanstack-vendor'
+              if (norm.includes('/node_modules/react-virtuoso/')) return 'virtuoso-vendor'
+              if (norm.includes('/node_modules/i18next')) return 'i18n-vendor'
+              return undefined
             }
           }
       }

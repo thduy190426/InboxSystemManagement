@@ -139,7 +139,7 @@ html.dark .auth-shell::before {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
 
 .auth-secondary:hover {
@@ -232,7 +232,7 @@ html.dark .auth-shell::before {
   -webkit-backdrop-filter: var(--app-blur);
   color: #f8fafc;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
 
 .auth-theme-btn:hover {
@@ -2323,7 +2323,7 @@ html.dark .nf-path-card {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
 
 .nf-copy-btn:hover {

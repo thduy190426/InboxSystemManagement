@@ -1,3 +1,4 @@
+import '../../styles/story/studio-creator.css'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Music, Smile, Trash2, Loader2, Users, Star, Clock, Search, Play, Pause, Check, Disc3, RotateCw, Send } from 'lucide-react'
@@ -200,7 +201,7 @@ export function NoteCreatorModal({
               {music && (
                 <div className="note-music-chip">
                   {music.artworkUrl ? (
-                    <img src={music.artworkUrl} alt="" className="note-music-chip-art" />
+                    <img src={music.artworkUrl} alt="" className="note-music-chip-art" loading="lazy" decoding="async" />
                   ) : (
                     <Music size={12} />
                   )}
@@ -377,7 +378,7 @@ export function NoteCreatorModal({
                       >
                         <div className="note-track-cover-wrap">
                           {track.artworkUrl ? (
-                            <img src={track.artworkUrl} alt="" className="note-track-cover-img" loading="lazy" />
+                            <img src={track.artworkUrl} alt="" className="note-track-cover-img" loading="lazy" decoding="async" />
                           ) : (
                             <div className="note-track-cover-fallback">
                               <Disc3 size={15} />

@@ -336,6 +336,7 @@ export function StoryMusicPicker({
                         alt=""
                         className="story-music-cover-img"
                         loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <div className="story-music-cover-fallback">

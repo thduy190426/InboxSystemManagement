@@ -122,7 +122,7 @@ export function NoteViewerModal({ note, onClose, pushToast }: NoteViewerModalPro
               {activeNote.music && (
                 <div className={`note-music-chip${activeNote.music.previewUrl ? ' is-playable' : ''}`}>
                   {activeNote.music.artworkUrl ? (
-                    <img src={activeNote.music.artworkUrl} alt="" className="note-music-chip-art" />
+                    <img src={activeNote.music.artworkUrl} alt="" className="note-music-chip-art" loading="lazy" decoding="async" />
                   ) : (
                     <Music size={12} />
                   )}

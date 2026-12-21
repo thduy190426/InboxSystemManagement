@@ -519,6 +519,7 @@ export function UserQrModal({
                   <img
                     alt={`QR code ${subjectName}`}
                     className="qr-code-image"
+                    decoding="async"
                     src={qrDataUrl}
                   />
                 ) : (

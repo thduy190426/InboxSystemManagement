@@ -186,7 +186,7 @@ test('KeyManager blocks legacy or incomplete identities instead of silently repl
     if (partial) await vault.set('signal', 'registrationId', 123)
     let generated = 0
     const { keyManager } = load('KeyManager', {
-      './vault': { vault }, './SignalProtocolStore': storeModule,
+      './vault': { vault: { ...vault, onSessionReset: () => () => {} } }, './SignalProtocolStore': storeModule,
       './legacyVaultMigration': { hasLegacySignalRecords: async () => true },
       '../../services/api/apiClient': { requestJson: async () => { throw new Error('No network allowed') } },
       '@privacyresearch/libsignal-protocol-typescript': { KeyHelper: { generateRegistrationId: () => { generated++; return 1 } } },

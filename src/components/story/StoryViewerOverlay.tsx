@@ -1,3 +1,5 @@
+import '../../styles/story.css'
+import '../../styles/story/studio-creator.css'
 import { createPortal } from 'react-dom'
 import {
   X,

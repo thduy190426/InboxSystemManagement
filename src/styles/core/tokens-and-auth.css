@@ -390,7 +390,7 @@ img {
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.2);
   color: #fff;
-  transition: all 0.3s ease;
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease, opacity 0.3s ease;
 }
 
 .auth-input-row:focus-within {
@@ -431,7 +431,7 @@ img {
   background: transparent;
   color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s, opacity 0.2s;
 }
 
 .password-toggle:hover {
@@ -597,7 +597,7 @@ img {
   color: #5eead4;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s, opacity 0.2s;
 }
 
 .auth-text-button:hover,
@@ -622,7 +622,7 @@ img {
   border-radius: 6px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
   border: 1px solid rgba(15, 159, 142, 0.3);
   margin: 12px auto 0;
 }
@@ -940,7 +940,7 @@ img {
   color: var(--muted);
   font-weight: 800;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
 
 .not-found-secondary:hover {
@@ -1064,7 +1064,7 @@ img {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 @media (min-width: 640px) {

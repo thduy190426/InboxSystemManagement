@@ -165,7 +165,11 @@ export async function startTour(
   }))
 
   try {
-    const { driver } = await import('driver.js')
+    const [{ driver }] = await Promise.all([
+      import('driver.js'),
+      import('driver.js/dist/driver.css'),
+      import('../../styles/tour.css'),
+    ])
     if (launchId !== activeLaunchId) return false
 
     if (activeDriverInstance) {

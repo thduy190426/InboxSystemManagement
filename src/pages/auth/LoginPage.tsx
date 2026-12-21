@@ -329,7 +329,7 @@ export function LoginPage({
 
                 <div className="auth-recovery-account">
                   {pendingRecovery.account.avatarUrl ? (
-                    <img src={pendingRecovery.account.avatarUrl} alt="" className="auth-recovery-avatar" />
+                    <img src={pendingRecovery.account.avatarUrl} alt="" className="auth-recovery-avatar" loading="lazy" decoding="async" />
                   ) : (
                     <div className="auth-recovery-avatar-fallback" aria-hidden="true">
                       {(pendingRecovery.account.displayName || pendingRecovery.account.fullName || 'U')[0]}

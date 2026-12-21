@@ -69,7 +69,7 @@ export function AuthShowcasePanel({
       <div className="auth-showcase-top">
         <div className="auth-brand-lockup">
           <span className="auth-brand-mark">
-            <img src="/Favicon.png" alt="TDuyyMessage" width={28} height={28} />
+            <img src="/Favicon.png" alt="TDuyyMessage" width={28} height={28} decoding="async" />
           </span>
           <div className="auth-brand-copy">
             <strong>TDuyyMessage</strong>

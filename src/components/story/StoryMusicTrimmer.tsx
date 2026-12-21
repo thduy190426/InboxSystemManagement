@@ -360,7 +360,7 @@ export function StoryMusicTrimmer({
 
         <div className="story-music-trimmer-trackmeta">
           {track.artworkUrl ? (
-            <img src={track.artworkUrl} alt="" className="story-music-trimmer-art" />
+            <img src={track.artworkUrl} alt="" className="story-music-trimmer-art" loading="lazy" decoding="async" />
           ) : (
             <div className="story-music-trimmer-art story-music-trimmer-art--fallback">
               <Disc3 size={18} />

@@ -2,6 +2,7 @@ import { Suspense, lazy } from 'react'
 import { BarChart3, Crown, FileText, Filter, Flag, LifeBuoy, Search, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { AdminTabSkeleton } from '../ui/PageSkeletons'
 import { formatNumber } from './admin/AdminUtils'
 import { AdminUsersTab } from './admin/AdminUsersTab'
 import { AdminDashboardTab } from './admin/AdminDashboardTab'
@@ -282,7 +283,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       )}
 
       {activeTab === 'moderation' && (
-        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+        <Suspense fallback={<AdminTabSkeleton />}>
           <div className="admin-tab-pane admin-tab-moderation">
             <ModerationPanel pushToast={pushToast} />
 
@@ -302,7 +303,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       )}
 
       {activeTab === 'subscriptions' && (
-        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+        <Suspense fallback={<AdminTabSkeleton />}>
           <AdminSubscriptionsTab
             pushToast={pushToast}
             onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
@@ -311,7 +312,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       )}
 
       {activeTab === 'support' && (
-        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+        <Suspense fallback={<AdminTabSkeleton />}>
           <div className="admin-tab-pane admin-tab-support">
             <AdminSupportTab
               onStatsRefresh={() => void refreshStats()}
@@ -323,7 +324,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       )}
 
       {activeTab === 'audit' && (
-        <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
+        <Suspense fallback={<AdminTabSkeleton />}>
           <div className="admin-tab-pane admin-tab-audit">
             <AdminAuditLogsTab pushToast={pushToast} />
           </div>

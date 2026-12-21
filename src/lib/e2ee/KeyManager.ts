@@ -142,3 +142,7 @@ export class E2EEKeyManager {
 }
 
 export const keyManager = new E2EEKeyManager()
+
+vault.onSessionReset(() => {
+  keyManager.resetSession()
+})

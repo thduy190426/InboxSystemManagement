@@ -1,3 +1,4 @@
+import '../../styles/core/call-redesign.css'
 import {
   Mic,
   MicOff,

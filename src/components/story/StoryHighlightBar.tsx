@@ -1,3 +1,5 @@
+import '../../styles/story.css'
+import '../../styles/story/studio-creator.css'
 import { useState, useEffect, useCallback } from 'react'
 import { Plus, Loader2, Bookmark, Archive, Pencil, Trash2 } from 'lucide-react'
 import { storyApi } from '../../services/api/storyApi'

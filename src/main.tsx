@@ -4,14 +4,16 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import './i18n'
 import './style.css'
-import 'driver.js/dist/driver.css'
-import './styles/tour.css'
-import './styles/story.css'
 import { App } from './App'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { ThemeProvider } from './components/providers/ThemeProvider'
 import { Toaster } from 'sonner'
 import { queryClient, queryPersistenceOptions } from './services/core/queryClient'
+
+const interFontLink = document.getElementById('google-fonts-inter') as HTMLLinkElement | null
+if (interFontLink && interFontLink.rel !== 'stylesheet') {
+  interFontLink.rel = 'stylesheet'
+}
 
 window.addEventListener('vite:preloadError', () => {
   const isReloading = sessionStorage.getItem('vite-preload-error-reload')

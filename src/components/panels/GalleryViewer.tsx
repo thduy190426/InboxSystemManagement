@@ -123,6 +123,7 @@ export function GalleryViewer({
             <img
               alt={galleryImage.name}
               src={galleryImage.url}
+              decoding="async"
               style={{
                 transform: `scale(${zoom})`,
                 transformOrigin: 'center center',
