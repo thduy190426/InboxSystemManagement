@@ -1,5 +1,5 @@
-import { Suspense, lazy } from 'react'
-import { BarChart3, Crown, FileText, Filter, Flag, LifeBuoy, Search, Users } from 'lucide-react'
+import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { BarChart3, Check, ChevronDown, Crown, FileText, Filter, Flag, LifeBuoy, Search, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { AdminTabSkeleton } from '../ui/PageSkeletons'
@@ -131,18 +131,16 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             </div>
           ) : null}
           {activeTab === 'dashboard' ? (
-            <div className="admin-filter" style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--surface)', padding: '8px 12px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-              <Filter size={16} color="var(--muted)" />
-              <select
-                value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value)}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text)', outline: 'none' }}
-              >
-                <option value="7days">{t('filter7Days')}</option>
-                <option value="30days">{t('filter30Days')}</option>
-                <option value="all">{t('filterAllTime')}</option>
-              </select>
-            </div>
+            <AdminTimeFilterDropdown
+              value={timeFilter}
+              onChange={setTimeFilter}
+              ariaLabel={t('filterTimeRange', { defaultValue: 'Lọc theo khoảng thời gian' })}
+              options={[
+                { value: '7days', label: t('filter7Days') },
+                { value: '30days', label: t('filter30Days') },
+                { value: 'all', label: t('filterAllTime') },
+              ]}
+            />
           ) : null}
         </div>
       </header>
@@ -397,6 +395,110 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => void handleConfirmDialog()}
       />
+    </div>
+  )
+}
+
+function AdminTimeFilterDropdown({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+}: {
+  value: string
+  onChange: (value: string) => void
+  options: Array<{ value: string; label: string }>
+  ariaLabel: string
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  const currentIndex = Math.max(
+    0,
+    options.findIndex((item) => item.value === value),
+  )
+  const selected = options[currentIndex] ?? options[0]
+
+  useEffect(() => {
+    if (!open) return undefined
+    const handlePointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        setOpen(true)
+        return
+      }
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = (currentIndex + delta + options.length) % options.length
+      onChange(options[nextIndex].value)
+    }
+  }
+
+  return (
+    <div className="composer-privacy-picker admin-time-filter-picker" ref={rootRef}>
+      <button
+        type="button"
+        ref={triggerRef}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={ariaLabel}
+        className={`composer-privacy-select composer-privacy-trigger${open ? ' is-open' : ''}`}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        <Filter size={14} aria-hidden="true" />
+        <span>{selected?.label}</span>
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+          className={`composer-privacy-chevron${open ? ' is-rotated' : ''}`}
+        />
+      </button>
+
+      {open ? (
+        <div aria-label={ariaLabel} className="composer-privacy-menu" role="listbox">
+          {options.map((option) => {
+            const isSelected = option.value === selected?.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`composer-privacy-option${isSelected ? ' is-selected' : ''}`}
+                onClick={() => {
+                  onChange(option.value)
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                }}
+              >
+                <span className="composer-privacy-option-label">{option.label}</span>
+                {isSelected ? <Check size={14} className="composer-privacy-check" aria-hidden="true" /> : null}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
     </div>
   )
 }

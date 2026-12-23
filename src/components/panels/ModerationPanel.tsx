@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { HardDrive, Plus, ShieldCheck, X } from 'lucide-react'
 import { useModerationSettings } from '../../hooks/useModerationSettings'
+import { AdminSelect } from '../views/admin/AdminSelect'
 
 export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone?: 'info' | 'error') => void }) {
   const { t } = useTranslation('panels')
@@ -141,22 +142,22 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
             </button>
           </label>
 
-          <select
-            aria-label={t('modPanelTitle')}
+          <AdminSelect
+            ariaLabel={t('modPanelTitle')}
             disabled={isSaving}
+            align="right"
             value={settings.bannedWordAction}
-            onChange={(e) => {
-              const nextAction = e.target.value as 'mask' | 'block'
+            onChange={(nextAction) => {
               void saveModerationPatch(
-                { bannedWordAction: nextAction },
+                { bannedWordAction: nextAction as 'mask' | 'block' },
                 t('modActionUpdated', { defaultValue: 'Đã cập nhật chế độ xử lý từ khóa cấm' }),
               )
             }}
-            style={{ height: '38px', minHeight: '38px', padding: '0 12px', lineHeight: '36px', borderRadius: '8px', background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}
-          >
-            <option value="mask">{t('actionMask')}</option>
-            <option value="block">{t('actionBlock')}</option>
-          </select>
+            options={[
+              { value: 'mask', label: t('actionMask') },
+              { value: 'block', label: t('actionBlock') },
+            ]}
+          />
         </div>
       </div>
 

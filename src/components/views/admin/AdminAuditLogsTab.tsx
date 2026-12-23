@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import {
   type AdminAuditLog,
+  type AdminPlatformSystemSettings,
   type AdminUsersPagination,
   fetchAdminAuditLogs,
   fetchAdminSystemSettings,
@@ -34,6 +35,11 @@ import {
 } from '../../../services/api/adminApi'
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
+import { AdminSelect } from './AdminSelect'
+import {
+  AdminSystemConfigPanel,
+  DEFAULT_ADMIN_SYSTEM_SETTINGS,
+} from './AdminSystemConfigPanel'
 
 const AUDIT_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'admin', defaultWidth: 210, minWidth: 150, maxWidth: 360 },
@@ -75,17 +81,17 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [actionFilter, setActionFilter] = useState<string>('all')
 
-  const [maintenanceMode, setMaintenanceMode] = useState<boolean>(false)
-  const [allowRegistration, setAllowRegistration] = useState<boolean>(true)
-  const [autoModeration, setAutoModeration] = useState<boolean>(true)
+  const [systemSettings, setSystemSettings] = useState<AdminPlatformSystemSettings>(
+    DEFAULT_ADMIN_SYSTEM_SETTINGS,
+  )
   const [isSavingSetting, setIsSavingSetting] = useState(false)
   const { columnWidths, resizingKey, startResize, resetColumnWidth } = useResizableColumns(
     'admin-audit',
     AUDIT_TABLE_COLUMNS,
   )
 
-  const settingsRef = useRef({ maintenanceMode, allowRegistration, autoModeration })
-  settingsRef.current = { maintenanceMode, allowRegistration, autoModeration }
+  const settingsRef = useRef(systemSettings)
+  settingsRef.current = systemSettings
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -124,25 +130,18 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     fetchAdminSystemSettings()
       .then((res) => {
         if (res?.settings) {
-          setMaintenanceMode(res.settings.maintenanceMode)
-          setAllowRegistration(res.settings.allowRegistration)
-          setAutoModeration(res.settings.autoModeration)
+          setSystemSettings({ ...DEFAULT_ADMIN_SYSTEM_SETTINGS, ...res.settings })
         }
       })
       .catch(() => undefined)
 
     const onSystemSettingsUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ settings?: Partial<typeof settingsRef.current> }>).detail
+      const detail = (event as CustomEvent<{ settings?: Partial<AdminPlatformSystemSettings> }>).detail
       if (!detail?.settings) return
-      if (detail.settings.maintenanceMode !== undefined) {
-        setMaintenanceMode(Boolean(detail.settings.maintenanceMode))
-      }
-      if (detail.settings.allowRegistration !== undefined) {
-        setAllowRegistration(Boolean(detail.settings.allowRegistration))
-      }
-      if (detail.settings.autoModeration !== undefined) {
-        setAutoModeration(Boolean(detail.settings.autoModeration))
-      }
+      setSystemSettings((prev) => ({
+        ...prev,
+        ...detail.settings,
+      }))
     }
     window.addEventListener('system:settings-updated', onSystemSettingsUpdated)
     return () => window.removeEventListener('system:settings-updated', onSystemSettingsUpdated)
@@ -154,29 +153,55 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
   ) => {
     if (isSavingSetting) return
     const currentSettings = settingsRef.current
-    const nextSettings = {
+    const nextSettings: AdminPlatformSystemSettings = {
       ...currentSettings,
       [key]: !currentSettings[key],
     }
 
-    setMaintenanceMode(nextSettings.maintenanceMode)
-    setAllowRegistration(nextSettings.allowRegistration)
-    setAutoModeration(nextSettings.autoModeration)
+    setSystemSettings(nextSettings)
     setIsSavingSetting(true)
 
     try {
       const response = await updateAdminSystemSettings(nextSettings)
-      const confirmed = response?.settings || nextSettings
-      setMaintenanceMode(confirmed.maintenanceMode)
-      setAllowRegistration(confirmed.allowRegistration)
-      setAutoModeration(confirmed.autoModeration)
+      const confirmed = response?.settings
+        ? { ...DEFAULT_ADMIN_SYSTEM_SETTINGS, ...response.settings }
+        : nextSettings
+      setSystemSettings(confirmed)
       window.dispatchEvent(new CustomEvent('system:settings-updated', { detail: { settings: confirmed } }))
       pushToast?.(t('settingUpdated', { setting: label }), 'info')
       void loadLogs()
     } catch (error) {
-      setMaintenanceMode(currentSettings.maintenanceMode)
-      setAllowRegistration(currentSettings.allowRegistration)
-      setAutoModeration(currentSettings.autoModeration)
+      setSystemSettings(currentSettings)
+      pushToast?.(
+        getErrorMessage(error, t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống!' })),
+        'error',
+      )
+    } finally {
+      setIsSavingSetting(false)
+    }
+  }
+
+  const handleSaveAdvancedSettings = async (partial: Partial<AdminPlatformSystemSettings>) => {
+    if (isSavingSetting) return
+    const currentSettings = settingsRef.current
+    const nextSettings: AdminPlatformSystemSettings = {
+      ...currentSettings,
+      ...partial,
+    }
+    setIsSavingSetting(true)
+    try {
+      const response = await updateAdminSystemSettings(nextSettings)
+      const confirmed = response?.settings
+        ? { ...DEFAULT_ADMIN_SYSTEM_SETTINGS, ...response.settings }
+        : nextSettings
+      setSystemSettings(confirmed)
+      window.dispatchEvent(new CustomEvent('system:settings-updated', { detail: { settings: confirmed } }))
+      pushToast?.(
+        t('settingsSavedSuccess', { defaultValue: 'Đã lưu thông số cấu hình hệ thống!' }),
+        'info',
+      )
+      void loadLogs()
+    } catch (error) {
       pushToast?.(
         getErrorMessage(error, t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống!' })),
         'error',
@@ -387,19 +412,19 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                 key: 'maintenanceMode' as const,
                 title: t('maintenanceMode'),
                 desc: t('maintenanceModeDesc'),
-                checked: maintenanceMode,
+                checked: systemSettings.maintenanceMode,
               },
               {
                 key: 'allowRegistration' as const,
                 title: t('allowRegistration'),
                 desc: t('allowRegistrationDesc'),
-                checked: allowRegistration,
+                checked: systemSettings.allowRegistration,
               },
               {
                 key: 'autoModeration' as const,
                 title: t('autoModeration'),
                 desc: t('autoModerationDesc'),
-                checked: autoModeration,
+                checked: systemSettings.autoModeration,
               },
             ]
           ).map((item) => (
@@ -423,6 +448,13 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
             </label>
           ))}
         </div>
+
+        <AdminSystemConfigPanel
+          settings={systemSettings}
+          isSaving={isSavingSetting}
+          onSave={handleSaveAdvancedSettings}
+          onNotify={pushToast}
+        />
       </div>
 
       <div className="admin-content-section admin-audit-section">
@@ -446,31 +478,33 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
               />
             </div>
 
-            <div className="audit-filter-wrap">
-              <Filter size={15} />
-              <select
-                value={actionFilter}
-                onChange={(e) => {
-                  setActionFilter(e.target.value)
-                  setPage(1)
-                }}
-              >
-                <option value="all">{t('filterAllActions')}</option>
-                <option value="create_user">{t('auditActionCreateUser', { defaultValue: 'Tạo tài khoản' })}</option>
-                <option value="update_user">{t('auditActionUpdateUser', { defaultValue: 'Cập nhật thông tin' })}</option>
-                <option value="lock_user">{t('auditActionLockUser', { defaultValue: 'Khóa tài khoản' })}</option>
-                <option value="unlock_user">{t('auditActionUnlockUser', { defaultValue: 'Mở khóa tài khoản' })}</option>
-                <option value="delete_user">{t('auditActionDeleteUser', { defaultValue: 'Xóa tài khoản' })}</option>
-                <option value="revoke_sessions">{t('auditActionRevokeSessions', { defaultValue: 'Thu hồi phiên' })}</option>
-                <option value="resolve_report">{t('auditActionResolveReport', { defaultValue: 'Xử lý báo cáo tin nhắn' })}</option>
-                <option value="resolve_user_report">{t('auditActionResolveUserReport', { defaultValue: 'Xử lý báo cáo user' })}</option>
-                <option value="update_moderation">{t('auditActionUpdateModeration', { defaultValue: 'Cấu hình kiểm duyệt' })}</option>
-                <option value="update_settings">{t('auditActionUpdateSettings', { defaultValue: 'Cấu hình hệ thống' })}</option>
-                <option value="verify_user_email">{t('auditActionVerifyEmail', { defaultValue: 'Xác minh email' })}</option>
-                <option value="reset_2fa">{t('auditActionReset2FA', { defaultValue: 'Gỡ 2FA khẩn cấp' })}</option>
-                <option value="resolve_support_ticket">{t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' })}</option>
-              </select>
-            </div>
+            <AdminSelect
+              value={actionFilter}
+              ariaLabel={t('filterAllActions')}
+              icon={<Filter size={15} />}
+              className="audit-action-filter-picker"
+              menuClassName="audit-action-filter-menu"
+              onChange={(nextAction) => {
+                setActionFilter(nextAction)
+                setPage(1)
+              }}
+              options={[
+                { value: 'all', label: t('filterAllActions') },
+                { value: 'create_user', label: t('auditActionCreateUser', { defaultValue: 'Tạo tài khoản' }) },
+                { value: 'update_user', label: t('auditActionUpdateUser', { defaultValue: 'Cập nhật thông tin' }) },
+                { value: 'lock_user', label: t('auditActionLockUser', { defaultValue: 'Khóa tài khoản' }) },
+                { value: 'unlock_user', label: t('auditActionUnlockUser', { defaultValue: 'Mở khóa tài khoản' }) },
+                { value: 'delete_user', label: t('auditActionDeleteUser', { defaultValue: 'Xóa tài khoản' }) },
+                { value: 'revoke_sessions', label: t('auditActionRevokeSessions', { defaultValue: 'Thu hồi phiên' }) },
+                { value: 'resolve_report', label: t('auditActionResolveReport', { defaultValue: 'Xử lý báo cáo tin nhắn' }) },
+                { value: 'resolve_user_report', label: t('auditActionResolveUserReport', { defaultValue: 'Xử lý báo cáo user' }) },
+                { value: 'update_moderation', label: t('auditActionUpdateModeration', { defaultValue: 'Cấu hình kiểm duyệt' }) },
+                { value: 'update_settings', label: t('auditActionUpdateSettings', { defaultValue: 'Cấu hình hệ thống' }) },
+                { value: 'verify_user_email', label: t('auditActionVerifyEmail', { defaultValue: 'Xác minh email' }) },
+                { value: 'reset_2fa', label: t('auditActionReset2FA', { defaultValue: 'Gỡ 2FA khẩn cấp' }) },
+                { value: 'resolve_support_ticket', label: t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' }) },
+              ]}
+            />
 
             <button
               type="button"

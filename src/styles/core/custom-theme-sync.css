@@ -357,7 +357,9 @@ html.dark .app-shell.has-custom-theme .inbox-panel .inbox-brand-title {
 .mc-composer-pill textarea:focus,
 .mc-composer-pill textarea:focus-visible,
 .audit-filter-wrap select:focus,
-.audit-filter-wrap select:focus-visible {
+.audit-filter-wrap select:focus-visible,
+.admin-plan-input-group input:focus,
+.admin-plan-input-group input:focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }
@@ -403,10 +405,11 @@ html.dark .app-shell.has-custom-theme .message-search-button.is-active svg,
 }
 
 /* Comprehensive Project-Wide Theme Synchronization (Calls, Chat, Inbox, Detail, Profile, Contacts, Notifications, Settings, Admin) */
+.app-shell.has-custom-theme .message-row.outgoing .message-bubble.call-only,
 .app-shell.has-custom-theme .message-row.outgoing .message-bubble.media-only:has(.message-call-card) {
-  background: var(--chat-theme-color, var(--primary)) !important;
-  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 65%, #ffffff) !important;
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--chat-theme-color, var(--primary)) 26%, transparent) !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .app-shell.has-custom-theme .message-call-card .call-icon:not(.is-danger),
@@ -433,18 +436,10 @@ html.dark .app-shell.has-custom-theme .composer-more-actions button:hover:not(:d
 html.dark .app-shell.has-custom-theme .composer-more-actions button.is-active,
 .app-shell.has-custom-theme .detail-action-btn:hover:not(:disabled) .detail-action-icon,
 .app-shell.has-custom-theme .detail-more-item.is-active,
-.app-shell.has-custom-theme .member-role-actions button,
-.app-shell.has-custom-theme .group-leave-button,
-.app-shell.has-custom-theme .group-disband-button {
+.app-shell.has-custom-theme .member-role-actions button {
   background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 16%, transparent) !important;
   border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 48%, transparent) !important;
   color: var(--primary-strong) !important;
-}
-
-.app-shell.has-custom-theme .group-leave-button:hover:not(:disabled),
-.app-shell.has-custom-theme .group-disband-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 24%, transparent) !important;
-  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary)) 65%, transparent) !important;
 }
 
 .app-shell.has-custom-theme .message-reply-preview,

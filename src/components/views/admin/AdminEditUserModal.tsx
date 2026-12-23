@@ -1,6 +1,8 @@
-import type { Dispatch, SetStateAction } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import {
+  Check,
   CheckCircle2,
+  ChevronDown,
   Loader2,
   Lock,
   Mail,
@@ -28,6 +30,9 @@ type AdminEditUserModalProps = {
   t: any
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_PATTERN = /^[+\d][\d\s().-]{5,24}$/
+
 export function AdminEditUserModal({
   visibleEditUser,
   isEditExiting,
@@ -40,6 +45,36 @@ export function AdminEditUserModal({
   handleSaveUser,
   t,
 }: AdminEditUserModalProps) {
+  const original = visibleEditUser.user
+  const trimmedFullName = visibleEditUser.fullName.trim()
+  const trimmedDisplayName = visibleEditUser.displayName.trim()
+  const trimmedEmail = visibleEditUser.email.trim()
+  const trimmedPhone = visibleEditUser.phone.trim()
+
+  const effectiveOriginalVerified = Boolean(
+    original.isVerifiedBadge || original.role === 'admin' || original.role === 'owner',
+  )
+  const effectiveNextVerified = Boolean(
+    visibleEditUser.isVerifiedBadge ||
+      visibleEditUser.role === 'admin' ||
+      visibleEditUser.role === 'owner',
+  )
+
+  const hasChanges =
+    trimmedFullName !== (original.fullName || '').trim() ||
+    trimmedDisplayName !== (original.displayName || '').trim() ||
+    trimmedEmail !== (original.email || '').trim() ||
+    trimmedPhone !== (original.phone || '').trim() ||
+    visibleEditUser.gender !== (original.gender || 'unknown') ||
+    visibleEditUser.role !== original.role ||
+    effectiveNextVerified !== effectiveOriginalVerified
+
+  const isValid =
+    trimmedFullName.length >= 2 &&
+    EMAIL_PATTERN.test(trimmedEmail) &&
+    (!trimmedPhone || PHONE_PATTERN.test(trimmedPhone))
+
+  const canSave = hasChanges && isValid && !isSavingUser && !isEditExiting
   return (
     <div
       className={isEditExiting ? 'admin-edit-backdrop is-exiting' : 'admin-edit-backdrop'}
@@ -151,50 +186,57 @@ export function AdminEditUserModal({
             </span>
             {editFieldErrors.phone ? <span className="admin-field-error">{editFieldErrors.phone}</span> : null}
           </label>
-          <label>
-            {t('genderFilterLabel')}
-            <select
+          <div className="admin-edit-field">
+            <span className="admin-edit-field-label">{t('genderFilterLabel')}</span>
+            <AdminEditModalSelect
               value={visibleEditUser.gender}
-              onChange={(event) =>
+              ariaLabel={t('genderFilterLabel')}
+              disabled={isSavingUser || isEditExiting}
+              onChange={(nextGender) =>
                 setVisibleEditUser((current) =>
-                  current ? { ...current, gender: event.target.value } : current,
+                  current ? { ...current, gender: nextGender } : current,
                 )
               }
-            >
-              <option value="unknown">{t('genderUnknown')}</option>
-              <option value="male">{t('genderMale')}</option>
-              <option value="female">{t('genderFemale')}</option>
-              <option value="other">{t('genderOther')}</option>
-              <option value="prefer_not_to_say">{t('genderHidden')}</option>
-            </select>
+              options={[
+                { value: 'unknown', label: t('genderUnknown') },
+                { value: 'male', label: t('genderMale') },
+                { value: 'female', label: t('genderFemale') },
+                { value: 'other', label: t('genderOther') },
+                { value: 'prefer_not_to_say', label: t('genderHidden') },
+              ]}
+            />
             {editFieldErrors.gender ? <span className="admin-field-error">{editFieldErrors.gender}</span> : null}
-          </label>
-          <label>
-            {t('roleLabel')}
-            <span className="admin-input-with-icon">
-              <ShieldCheck size={16} />
-              <select
-                disabled={
-                  visibleEditUser.user.id === currentUser?.id ||
-                  (currentUser?.role !== 'owner' && (visibleEditUser.user.role === 'admin' || visibleEditUser.user.role === 'owner'))
-                }
-                value={visibleEditUser.role}
-                onChange={(event) =>
-                  setVisibleEditUser((current) =>
-                    current ? { ...current, role: event.target.value as AdminUserRole } : current,
-                  )
-                }
-              >
-                <option value="user">user</option>
-                <option value="agent">agent</option>
-                {currentUser?.role === 'owner' || visibleEditUser.role === 'admin' ? (
-                  <option value="admin">admin</option>
-                ) : null}
-                {visibleEditUser.role === 'owner' ? <option value="owner">owner</option> : null}
-              </select>
-            </span>
+          </div>
+          <div className="admin-edit-field">
+            <span className="admin-edit-field-label">{t('roleLabel')}</span>
+            <AdminEditModalSelect
+              value={visibleEditUser.role}
+              ariaLabel={t('roleLabel')}
+              icon={<ShieldCheck size={16} />}
+              disabled={
+                isSavingUser ||
+                isEditExiting ||
+                visibleEditUser.user.id === currentUser?.id ||
+                (currentUser?.role !== 'owner' && (visibleEditUser.user.role === 'admin' || visibleEditUser.user.role === 'owner'))
+              }
+              onChange={(nextRole) =>
+                setVisibleEditUser((current) =>
+                  current ? { ...current, role: nextRole as AdminUserRole } : current,
+                )
+              }
+              options={[
+                { value: 'user', label: 'user' },
+                { value: 'agent', label: 'agent' },
+                ...(currentUser?.role === 'owner' || visibleEditUser.role === 'admin'
+                  ? [{ value: 'admin', label: 'admin' }]
+                  : []),
+                ...(visibleEditUser.role === 'owner'
+                  ? [{ value: 'owner', label: 'owner' }]
+                  : []),
+              ]}
+            />
             {editFieldErrors.role ? <span className="admin-field-error">{editFieldErrors.role}</span> : null}
-          </label>
+          </div>
           {(() => {
             const isRoleForcedVerified =
               visibleEditUser.role === 'admin' || visibleEditUser.role === 'owner'
@@ -222,6 +264,7 @@ export function AdminEditUserModal({
                 </span>
                 <input
                   type="checkbox"
+                  className="admin-verified-checkbox"
                   checked={checked}
                   disabled={isSavingUser || isEditExiting || isRoleForcedVerified}
                   onChange={(event) => {
@@ -243,16 +286,140 @@ export function AdminEditUserModal({
         </div>
 
         <div className="admin-edit-actions">
-          <button disabled={isSavingUser || isEditExiting} type="button" onClick={() => { setEditUser(null); setEditFieldErrors({}) }}>
+          <button
+            className="admin-btn-cancel"
+            disabled={isSavingUser || isEditExiting}
+            type="button"
+            onClick={() => { setEditUser(null); setEditFieldErrors({}) }}
+          >
             <X size={16} />
             {t('cancelBtn')}
           </button>
-          <button disabled={isSavingUser || isEditExiting} type="button" onClick={() => void handleSaveUser()}>
+          <button
+            disabled={!canSave}
+            type="button"
+            onClick={() => {
+              if (!canSave) return
+              void handleSaveUser()
+            }}
+          >
             {isSavingUser ? <Loader2 size={16} /> : <CheckCircle2 size={16} />}
             {isSavingUser ? t('savingBtn') : t('saveBtn')}
           </button>
         </div>
       </section>
+    </div>
+  )
+}
+
+function AdminEditModalSelect({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  icon,
+  disabled = false,
+}: {
+  value: string
+  onChange: (value: string) => void
+  options: Array<{ value: string; label: string }>
+  ariaLabel: string
+  icon?: ReactNode
+  disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  const currentIndex = Math.max(
+    0,
+    options.findIndex((item) => item.value === value),
+  )
+  const selected = options[currentIndex] ?? options[0]
+
+  useEffect(() => {
+    if (!open) return undefined
+    const handlePointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        setOpen(true)
+        return
+      }
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = (currentIndex + delta + options.length) % options.length
+      onChange(options[nextIndex].value)
+    }
+  }
+
+  return (
+    <div className="composer-privacy-picker admin-edit-select-picker" ref={rootRef}>
+      <button
+        type="button"
+        ref={triggerRef}
+        disabled={disabled}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={ariaLabel}
+        className={`composer-privacy-select composer-privacy-trigger admin-edit-select-trigger${open ? ' is-open' : ''}`}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev)
+        }}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        {icon ? <span className="admin-edit-select-icon">{icon}</span> : null}
+        <span className="admin-edit-select-value">{selected?.label}</span>
+        <ChevronDown
+          size={15}
+          aria-hidden="true"
+          className={`composer-privacy-chevron${open ? ' is-rotated' : ''}`}
+        />
+      </button>
+
+      {open ? (
+        <div aria-label={ariaLabel} className="composer-privacy-menu admin-edit-select-menu" role="listbox">
+          {options.map((option) => {
+            const isSelected = option.value === selected?.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`composer-privacy-option${isSelected ? ' is-selected' : ''}`}
+                onClick={() => {
+                  onChange(option.value)
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                }}
+              >
+                <span className="composer-privacy-option-label">{option.label}</span>
+                {isSelected ? <Check size={14} className="composer-privacy-check" aria-hidden="true" /> : null}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
     </div>
   )
 }

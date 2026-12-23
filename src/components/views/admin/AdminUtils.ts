@@ -11,6 +11,28 @@ export function formatNumber(value: number) {
   return new Intl.NumberFormat('vi-VN').format(value)
 }
 
+export function formatAdminDate(value: string | null | undefined, fallback = '—'): string {
+  if (!value) return fallback
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return fallback === '' ? '' : value
+  const dd = date.getDate().toString().padStart(2, '0')
+  const MM = (date.getMonth() + 1).toString().padStart(2, '0')
+  const yyyy = date.getFullYear()
+  return `${dd}/${MM}/${yyyy}`
+}
+
+export function formatAdminDateTime(value: string | null | undefined, fallback = '—'): string {
+  if (!value) return fallback
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return fallback === '' ? '' : value
+  const hh = date.getHours().toString().padStart(2, '0')
+  const mm = date.getMinutes().toString().padStart(2, '0')
+  const dd = date.getDate().toString().padStart(2, '0')
+  const MM = (date.getMonth() + 1).toString().padStart(2, '0')
+  const yyyy = date.getFullYear()
+  return `${hh}:${mm} | ${dd}/${MM}/${yyyy}`
+}
+
 export function formatLastLogin(value: string | null, t: any) {
   if (!value) {
     return t('notLoggedIn')
@@ -39,10 +61,7 @@ export function formatReportTime(value: string, t: any) {
     return t('unknownTime')
   }
 
-  return new Intl.DateTimeFormat('vi-VN', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(date)
+  return formatAdminDateTime(value, t('unknownTime'))
 }
 
 export function getReportStatusLabel(status: MessageReportStatus, t: any) {
@@ -263,6 +282,50 @@ export function getAuditDetailEntries(
     return entries
   }
 
+  if ('promotionName' in parsed) {
+    const entries: AuditDetailEntry[] = []
+    if (parsed.promotionName) {
+      entries.push({
+        key: 'promotionName',
+        label: t('promoAuditName', { defaultValue: 'Khuyến mãi' }),
+        value: String(parsed.promotionName),
+        tone: 'primary',
+      })
+    }
+    if (parsed.occasion) {
+      entries.push({
+        key: 'occasion',
+        label: t('promoAuditOccasion', { defaultValue: 'Dịp lễ' }),
+        value: String(parsed.occasion),
+        tone: 'neutral',
+      })
+    }
+    if (parsed.discountType && parsed.discountValue !== undefined && parsed.discountValue !== null) {
+      const valueText =
+        parsed.discountType === 'fixed'
+          ? `-${formatNumber(Number(parsed.discountValue))}₫`
+          : `-${parsed.discountValue}%`
+      entries.push({
+        key: 'discount',
+        label: t('promoAuditDiscount', { defaultValue: 'Giảm giá' }),
+        value: valueText,
+        tone: 'success',
+      })
+    }
+    if ('isActive' in parsed && parsed.isActive !== null) {
+      const active = Boolean(parsed.isActive)
+      entries.push({
+        key: 'isActive',
+        label: t('promoAuditState', { defaultValue: 'Trạng thái' }),
+        value: active
+          ? t('settingStateOn', { defaultValue: 'Bật' })
+          : t('settingStateOff', { defaultValue: 'Tắt' }),
+        tone: active ? 'success' : 'neutral',
+      })
+    }
+    return entries
+  }
+
   if ('twoFactorReset' in parsed) {
     return [{
       key: 'twoFactorReset',
@@ -279,6 +342,36 @@ export function getAuditDetailEntries(
       value: t('emailVerifiedBadge', { defaultValue: 'Đã xác thực' }),
       tone: 'success',
     }]
+  }
+
+  if ('changedFields' in parsed && Array.isArray(parsed.changedFields)) {
+    const fieldLabelMap: Record<string, string> = {
+      maintenanceMode: t('maintenanceModeShort', { defaultValue: 'Bảo trì' }),
+      maintenanceMessage: t('maintenanceMessageShort', { defaultValue: 'Thông báo bảo trì' }),
+      allowRegistration: t('allowRegistrationShort', { defaultValue: 'Đăng ký' }),
+      autoModeration: t('autoModerationShort', { defaultValue: 'Tự kiểm duyệt' }),
+      linkPreviewEnabled: t('linkPreviewShort', { defaultValue: 'Xem trước link' }),
+      linkPreviewTimeoutMs: t('linkPreviewTimeoutShort', { defaultValue: 'Timeout link' }),
+      linkPreviewCacheTtlHours: t('linkPreviewCacheShort', { defaultValue: 'Cache link' }),
+      accountDeletionGraceDays: t('deletionGraceShort', { defaultValue: 'Chờ xóa TK' }),
+      loginAlertFailedThreshold: t('alertFailedThresholdShort', { defaultValue: 'Ngưỡng sai MK' }),
+      loginAlertFailedWindowMinutes: t('alertFailedWindowShort', { defaultValue: 'Cửa sổ sai MK' }),
+      loginAlertFailedCoalesceMinutes: t('alertFailedCoalesceShort', { defaultValue: 'Gộp sai MK' }),
+      loginAlertTwoFactorCoalesceMinutes: t('alert2faCoalesceShort', { defaultValue: 'Gộp lỗi 2FA' }),
+      loginAlertSuccessAfterFailureWindowMinutes: t('alertSuccessAfterFailShort', { defaultValue: 'Sau chuỗi sai' }),
+      loginAlertSuccessThreshold: t('alertSuccessThresholdShort', { defaultValue: 'Ngưỡng thành công' }),
+      loginAlertSuccessWindowMinutes: t('alertSuccessWindowShort', { defaultValue: 'Cửa sổ thành công' }),
+      loginAlertDeliveryMaxAttempts: t('alertRetryShort', { defaultValue: 'Thử gửi lại' }),
+    }
+    const labels = parsed.changedFields.map((field) => fieldLabelMap[String(field)] || String(field))
+    return [
+      {
+        key: 'changedFields',
+        label: t('changedFieldsLabel', { defaultValue: 'Đã cập nhật' }),
+        value: labels.join(', '),
+        tone: 'primary',
+      },
+    ]
   }
 
   return Object.entries(parsed).map(([key, val]) => ({

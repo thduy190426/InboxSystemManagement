@@ -22,6 +22,7 @@ import {
   updateAdminSupportTicketStatus,
 } from '../../../services/api/adminApi'
 import { formatLastLogin, formatNumber, getErrorMessage } from './AdminUtils'
+import { AdminSelect } from './AdminSelect'
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
 
@@ -211,25 +212,23 @@ export function AdminSupportTab({
               />
             </div>
 
-            <div className="audit-filter-wrap">
-              <Filter size={15} />
-              <select
-                aria-label={t('supportCategoryFilterLabel', { defaultValue: 'Lọc phân loại phiếu' })}
-                value={categoryFilter}
-                onChange={(e) => {
-                  setCategoryFilter(e.target.value as SupportTicketCategory | 'all')
-                  setPage(1)
-                }}
-              >
-                {CATEGORY_OPTIONS.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat === 'all'
-                      ? t('supportCategoryAll', { defaultValue: 'Tất cả phân loại' })
-                      : getCategoryLabel(cat)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <AdminSelect
+              value={categoryFilter}
+              icon={<Filter size={15} />}
+              align="right"
+              ariaLabel={t('supportCategoryFilterLabel', { defaultValue: 'Lọc phân loại phiếu' })}
+              onChange={(nextCategory) => {
+                setCategoryFilter(nextCategory as SupportTicketCategory | 'all')
+                setPage(1)
+              }}
+              options={CATEGORY_OPTIONS.map((cat) => ({
+                value: cat,
+                label:
+                  cat === 'all'
+                    ? t('supportCategoryAll', { defaultValue: 'Tất cả phân loại' })
+                    : getCategoryLabel(cat),
+              }))}
+            />
 
             <button
               type="button"

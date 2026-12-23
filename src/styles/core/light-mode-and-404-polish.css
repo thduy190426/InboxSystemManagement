@@ -286,6 +286,12 @@ html.dark .not-found-panel {
   background: rgba(6, 11, 20, 0.68);
   backdrop-filter: var(--app-blur);
   -webkit-backdrop-filter: var(--app-blur);
+  animation: modal-backdrop-in var(--modal-motion-duration, 180ms) var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+}
+
+.profile-modal-backdrop.is-exiting {
+  animation: modal-backdrop-out 140ms ease-in both;
+  pointer-events: none;
 }
 
 .profile-modal-card {
@@ -299,6 +305,22 @@ html.dark .not-found-panel {
   color: var(--text);
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.4);
   overflow: hidden;
+  transform-origin: center;
+  animation: modal-panel-in var(--modal-motion-duration, 180ms) var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+  will-change: transform, opacity;
+}
+
+.profile-modal-backdrop.is-exiting .profile-modal-card {
+  animation: modal-panel-out 140ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-modal-backdrop,
+  .profile-modal-backdrop.is-exiting,
+  .profile-modal-card,
+  .profile-modal-backdrop.is-exiting .profile-modal-card {
+    animation: none;
+  }
 }
 
 .profile-modal-header {

@@ -720,7 +720,202 @@ html:not(.dark) .btn-drawer-action.btn-delete {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 16px;
-  padding: 20px 24px 24px;
+  padding: 20px 24px 16px;
+}
+
+.admin-advanced-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 24px 24px;
+  border-top: 1px solid var(--line);
+}
+
+.admin-advanced-settings__header h3 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.admin-advanced-settings__header p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.admin-config-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.admin-config-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft, var(--surface));
+}
+
+.admin-config-group__title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.admin-config-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-config-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.admin-config-field__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.admin-config-field__hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.admin-config-field input,
+.admin-config-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  padding: 8px 11px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.admin-config-field input {
+  height: 38px;
+  padding: 0 11px;
+}
+
+.admin-config-field textarea {
+  resize: vertical;
+  min-height: 62px;
+  line-height: 1.45;
+}
+
+.admin-config-field input:focus,
+.admin-config-field textarea:focus {
+  outline: none;
+  border-color: var(--chat-theme-color, var(--primary, #0f9f8e));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 18%, transparent);
+}
+
+.admin-config-field input[aria-invalid='true'],
+.admin-config-field textarea[aria-invalid='true'] {
+  border-color: #dc2626;
+}
+
+.admin-config-field__error {
+  color: #dc2626;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.admin-config-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.admin-config-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.admin-config-actions__left,
+.admin-config-actions__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+html.dark .admin-config-group,
+html[data-theme='dark'] .admin-config-group {
+  background: rgba(15, 23, 42, 0.52);
+}
+
+html.dark .admin-config-field input,
+html.dark .admin-config-field textarea,
+html.dark .admin-config-toggle-row,
+html[data-theme='dark'] .admin-config-field input,
+html[data-theme='dark'] .admin-config-field textarea,
+html[data-theme='dark'] .admin-config-toggle-row {
+  background: #0f172a;
+}
+
+@media (max-width: 1120px) {
+  .admin-config-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .admin-advanced-settings {
+    padding: 16px;
+  }
+  .admin-config-grid,
+  .admin-config-grid--2 {
+    grid-template-columns: 1fr;
+  }
+  .admin-config-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-config-actions__left,
+  .admin-config-actions__right {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 .admin-setting-card {
@@ -897,6 +1092,24 @@ html:not(.dark) .btn-drawer-action.btn-delete {
 .audit-filter-wrap select option {
   background: var(--surface, #1e293b);
   color: var(--text, #ffffff);
+}
+
+.admin-time-filter-picker .composer-privacy-trigger {
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-time-filter-picker .composer-privacy-menu {
+  left: auto;
+  right: 0;
+  min-width: 170px;
+}
+
+.audit-action-filter-menu {
+  min-width: 224px;
 }
 
 /* Secondary Button & Audit Action Buttons */
@@ -1270,12 +1483,29 @@ html:not(.dark) .audit-detail-chip.tone-danger {
 
 @media (max-width: 640px) {
   .audit-search-wrap,
-  .audit-filter-wrap {
+  .audit-filter-wrap,
+  .audit-action-filter-picker,
+  .report-status-filter-picker {
     flex: 1 1 100%;
     min-width: 0;
   }
   .audit-filter-wrap select {
     width: 100%;
+  }
+  .audit-action-filter-picker .admin-toolbar-select-trigger,
+  .report-status-filter-picker .admin-toolbar-select-trigger {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .audit-action-filter-picker .admin-toolbar-select-value,
+  .report-status-filter-picker .admin-toolbar-select-value {
+    flex: 1;
+    text-align: left;
+  }
+  .audit-action-filter-picker .admin-toolbar-select-menu,
+  .report-status-filter-picker .admin-toolbar-select-menu {
+    width: 100%;
+    max-width: 100%;
   }
   .audit-btn {
     flex: 1 1 calc(50% - 5px);

@@ -186,8 +186,12 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
   const [pageError, setPageError] = useState<string | null>(null)
   const [editUser, setEditUser] = useState<EditUserState | null>(null)
   const [visibleEditUser, setVisibleEditUser] = useState<EditUserState | null>(null)
+  const visibleEditUserRef = useRef<EditUserState | null>(null)
+  visibleEditUserRef.current = visibleEditUser
   const [createUser, setCreateUser] = useState<CreateUserState | null>(null)
   const [visibleCreateUser, setVisibleCreateUser] = useState<CreateUserState | null>(null)
+  const visibleCreateUserRef = useRef<CreateUserState | null>(null)
+  visibleCreateUserRef.current = visibleCreateUser
   const [isEditExiting, setIsEditExiting] = useState(false)
   const [isCreateExiting, setIsCreateExiting] = useState(false)
   const [isSavingUser, setIsSavingUser] = useState(false)
@@ -351,7 +355,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
       return
     }
 
-    if (!visibleEditUser) {
+    if (!visibleEditUserRef.current) {
       return
     }
 
@@ -362,7 +366,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     }, EDIT_EXIT_DURATION_MS)
 
     return () => window.clearTimeout(timer)
-  }, [editUser, visibleEditUser])
+  }, [editUser])
 
   useEffect(() => {
     if (createUser) {
@@ -371,7 +375,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
       return
     }
 
-    if (!visibleCreateUser) {
+    if (!visibleCreateUserRef.current) {
       return
     }
 
@@ -382,7 +386,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     }, EDIT_EXIT_DURATION_MS)
 
     return () => window.clearTimeout(timer)
-  }, [createUser, visibleCreateUser])
+  }, [createUser])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -735,7 +739,10 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
         try {
           const response = isLocked ? await unlockAdminUser(user.id) : await lockAdminUser(user.id)
           updateUserInList(response.user)
-          pushToast?.(isLocked ? t('unlockedSuccess') : t('lockedSuccess'))
+          pushToast?.(
+            isLocked ? t('unlockedSuccess') : t('lockedSuccess'),
+            isLocked ? 'info' : 'error',
+          )
           void refreshStats()
         } finally {
           setBusyLockUserId(null)
@@ -809,7 +816,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
               shouldLock
                 ? t('bulkLockSuccess', { count: succeeded })
                 : t('bulkUnlockSuccess', { count: succeeded }),
-              'info',
+              shouldLock ? 'error' : 'info',
             )
           }
           if (failed > 0) {

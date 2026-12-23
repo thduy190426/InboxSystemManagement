@@ -31,6 +31,7 @@ import {
 } from '../../../services/api/adminApi'
 import { exportToCSV } from '../../../utils/exportUtils'
 import { ConfirmDialog, type ConfirmDialogState } from '../../ui/ConfirmDialog'
+import { AdminSelect } from './AdminSelect'
 import { formatReportTime, getErrorMessage, getReportStatusLabel } from './AdminUtils'
 
 type ReportSubTab = 'messages' | 'users'
@@ -414,19 +415,22 @@ export function AdminReportsSection({
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </div>
-          <select
+          <AdminSelect
             value={reportStatus}
-            onChange={(event) => {
+            ariaLabel={t('reportStatusFilterAria', { defaultValue: 'Lọc trạng thái báo cáo' })}
+            className="report-status-filter-picker"
+            onChange={(nextStatus) => {
               setMsgPage(1)
               setUsrPage(1)
-              onChangeReportStatus(event.target.value as MessageReportStatus | 'all')
+              onChangeReportStatus(nextStatus as MessageReportStatus | 'all')
             }}
-          >
-            <option value="pending">{t('filterPending')}</option>
-            <option value="reviewed">{t('filterReviewed')}</option>
-            <option value="dismissed">{t('filterDismissed')}</option>
-            <option value="all">{t('filterAll')}</option>
-          </select>
+            options={[
+              { value: 'pending', label: t('filterPending') },
+              { value: 'reviewed', label: t('filterReviewed') },
+              { value: 'dismissed', label: t('filterDismissed') },
+              { value: 'all', label: t('filterAll') },
+            ]}
+          />
           <button
             className="btn-secondary"
             disabled={isLoadingCurrent}

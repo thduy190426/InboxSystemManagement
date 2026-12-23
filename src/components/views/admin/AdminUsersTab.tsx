@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  Users,
+  RefreshCw,
   Loader2,
   Download,
   FileSpreadsheet,
@@ -35,6 +35,7 @@ import { PlanBadge } from '../../ui/PlanBadge';
 import { VerifiedBadge } from '../../ui/VerifiedBadge';
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns';
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts';
+import { AdminSelect } from './AdminSelect';
 
 const USERS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'select', defaultWidth: 48, minWidth: 44, maxWidth: 64, resizable: false },
@@ -246,10 +247,11 @@ export function AdminUsersTab({
                 className={isLocked ? 'text-success' : 'text-warning'}
                 disabled={isLockBusy || !mutable}
                 title={isLocked ? t('unlockAccountTitle') : t('lockAccountTitle')}
+                aria-label={isLocked ? t('unlockAccountTitle') : t('lockAccountTitle')}
                 type="button"
                 onClick={() => openLockDialog(user)}
               >
-                {isLockBusy ? <Loader2 size={16} /> : isLocked ? <Unlock size={16} /> : <Lock size={16} />}
+                {isLockBusy ? <Loader2 size={16} /> : isLocked ? <Lock size={16} /> : <Unlock size={16} />}
               </button>
               <button
                 title={t('deleteTitle')}
@@ -288,7 +290,7 @@ export function AdminUsersTab({
         <h2>{t('userListSection')}</h2>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button className="btn-secondary" disabled={isUsersLoading} onClick={() => void refreshUsers(true)} type="button">
-            {isUsersLoading ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />}
+            {isUsersLoading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
             {t('refreshBtn')}
           </button>
           <button className="btn-secondary" disabled={isExporting || isUsersLoading} onClick={() => handleExportUsers('csv')} type="button">
@@ -310,39 +312,42 @@ export function AdminUsersTab({
 
       <div className="admin-user-toolbar">
         <div className="admin-user-filters">
-          <label>
+          <div className="admin-user-filter-item">
             <span>{t('roleFilterLabel')}</span>
-            <select
+            <AdminSelect
               value={roleFilter}
-              onChange={(event) => handleUserFilterChange(setRoleFilter, event.target.value as AdminUserRole | 'all')}
-            >
-              {USER_ROLES.map((role) => (
-                <option key={role} value={role}>{getRoleLabel(role, t)}</option>
-              ))}
-            </select>
-          </label>
-          <label>
+              ariaLabel={t('roleFilterLabel')}
+              onChange={(nextRole) => handleUserFilterChange(setRoleFilter, nextRole as AdminUserRole | 'all')}
+              options={USER_ROLES.map((role) => ({
+                value: role,
+                label: getRoleLabel(role, t),
+              }))}
+            />
+          </div>
+          <div className="admin-user-filter-item">
             <span>{t('accountFilterLabel')}</span>
-            <select
+            <AdminSelect
               value={statusFilter}
-              onChange={(event) => handleUserFilterChange(setStatusFilter, event.target.value as AdminUserStatus | 'all')}
-            >
-              {USER_STATUSES.map((status) => (
-                <option key={status} value={status}>{getUserStatusFilterLabel(status, t)}</option>
-              ))}
-            </select>
-          </label>
-          <label>
+              ariaLabel={t('accountFilterLabel')}
+              onChange={(nextStatus) => handleUserFilterChange(setStatusFilter, nextStatus as AdminUserStatus | 'all')}
+              options={USER_STATUSES.map((status) => ({
+                value: status,
+                label: getUserStatusFilterLabel(status, t),
+              }))}
+            />
+          </div>
+          <div className="admin-user-filter-item">
             <span>{t('genderFilterLabel')}</span>
-            <select
+            <AdminSelect
               value={genderFilter}
-              onChange={(event) => handleUserFilterChange(setGenderFilter, event.target.value as UserGenderFilter)}
-            >
-              {USER_GENDERS.map((gender) => (
-                <option key={gender} value={gender}>{getGenderFilterLabel(gender, t)}</option>
-              ))}
-            </select>
-          </label>
+              ariaLabel={t('genderFilterLabel')}
+              onChange={(nextGender) => handleUserFilterChange(setGenderFilter, nextGender as UserGenderFilter)}
+              options={USER_GENDERS.map((gender) => ({
+                value: gender,
+                label: getGenderFilterLabel(gender, t),
+              }))}
+            />
+          </div>
           <button
             disabled={!hasUserFilters}
             type="button"

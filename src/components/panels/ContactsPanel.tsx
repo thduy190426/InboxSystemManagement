@@ -33,6 +33,7 @@ import { MutualFriendsBadge } from '../ui/MutualFriendsBadge'
 import { MutualFriendsModal } from '../ui/MutualFriendsModal'
 import { ContactProfile } from '../contacts/ContactProfile'
 import { ContactCard } from '../contacts/ContactCard'
+import { AdminSelect } from '../views/admin/AdminSelect'
 import { ContactSection } from '../contacts/ContactSection'
 import { useContactsController } from '../../hooks/views/useContactsController'
 import { useAutoTour } from '../../features/tutorial'
@@ -133,7 +134,6 @@ export function ContactsPanel({
     handleStartSecretChatUser,
     handleConfirmDialog,
     confirmUnfriend,
-    openContactProfile,
     closeContactProfile,
     handleTabKeyDown,
   } = useContactsController({
@@ -388,24 +388,23 @@ export function ContactsPanel({
 
                 <div className="cp-sort-container">
                   <SlidersHorizontal size={14} className="cp-sort-icon" aria-hidden="true" />
-                  <label htmlFor="cp-sort-select" className="cp-sort-label">
+                  <span className="cp-sort-label">
                     {t('sortLabel', { defaultValue: 'Sắp xếp:' })}
-                  </label>
-                  <div className="cp-select-wrap">
-                    <select
-                      id="cp-sort-select"
-                      className="cp-sort-select"
-                      value={sortOrder}
-                      onChange={(e) => setSortOrder(e.target.value as ContactSortOrder)}
-                    >
-                      <option value="default">{t('sortDefault', { defaultValue: 'Mặc định' })}</option>
-                      <option value="recent_active">{t('sortRecentActive', { defaultValue: 'Hoạt động gần đây' })}</option>
-                      <option value="mutual_desc">{t('sortMutualDesc', { defaultValue: 'Nhiều bạn chung nhất' })}</option>
-                      <option value="newest">{t('sortNewest', { defaultValue: 'Mới nhất' })}</option>
-                      <option value="az">{t('sortAZ', { defaultValue: 'Tên A → Z' })}</option>
-                      <option value="za">{t('sortZA', { defaultValue: 'Tên Z → A' })}</option>
-                    </select>
-                  </div>
+                  </span>
+                  <AdminSelect
+                    value={sortOrder}
+                    align="right"
+                    ariaLabel={t('sortLabel', { defaultValue: 'Sắp xếp:' })}
+                    onChange={(nextOrder) => setSortOrder(nextOrder as ContactSortOrder)}
+                    options={[
+                      { value: 'default', label: t('sortDefault', { defaultValue: 'Mặc định' }) },
+                      { value: 'recent_active', label: t('sortRecentActive', { defaultValue: 'Hoạt động gần đây' }) },
+                      { value: 'mutual_desc', label: t('sortMutualDesc', { defaultValue: 'Nhiều bạn chung nhất' }) },
+                      { value: 'newest', label: t('sortNewest', { defaultValue: 'Mới nhất' }) },
+                      { value: 'az', label: t('sortAZ', { defaultValue: 'Tên A → Z' }) },
+                      { value: 'za', label: t('sortZA', { defaultValue: 'Tên Z → A' }) },
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -630,7 +629,7 @@ export function ContactsPanel({
                   key={user.id}
                   user={user}
                   busyId={busyId}
-                  onProfile={openContactProfile}
+                  onProfile={handleViewFullProfile}
                   onMessage={handleMessageUser}
                   onStartSecretChat={onStartSecretChat ? handleStartSecretChatUser : undefined}
                   onOpenMutualModal={openMutualModal}
@@ -672,7 +671,7 @@ export function ContactsPanel({
                   key={friend.id}
                   user={friend}
                   busyId={busyId}
-                  onProfile={openContactProfile}
+                  onProfile={handleViewFullProfile}
                   onMessage={handleMessageUser}
                   onStartSecretChat={onStartSecretChat ? handleStartSecretChatUser : undefined}
                   onCallContact={onCallContact ? (u, type) => void onCallContact(u, type) : undefined}
@@ -707,11 +706,11 @@ export function ContactsPanel({
                     <div
                       aria-label={`${t('profileBtn')}: ${requestDisplayName}`}
                       className="cp-card-avatar-wrap"
-                      onClick={() => openContactProfile(request)}
+                      onClick={() => handleViewFullProfile(request)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault()
-                          openContactProfile(request)
+                          handleViewFullProfile(request)
                         }
                       }}
                       role="button"
@@ -724,11 +723,11 @@ export function ContactsPanel({
                       <div className="cp-card-title-row">
                         <strong
                           className="cp-card-name"
-                          onClick={() => openContactProfile(request)}
+                          onClick={() => handleViewFullProfile(request)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault()
-                              openContactProfile(request)
+                              handleViewFullProfile(request)
                             }
                           }}
                           role="button"
@@ -764,7 +763,7 @@ export function ContactsPanel({
                     <button
                       aria-label={`${t('profileBtn')}: ${requestDisplayName}`}
                       className="cp-btn cp-btn--ghost cp-btn--sm cp-btn--icon"
-                      onClick={() => openContactProfile(request)}
+                      onClick={() => handleViewFullProfile(request)}
                       title={t('profileBtn')}
                       type="button"
                     >
@@ -806,7 +805,7 @@ export function ContactsPanel({
                   key={reqUser.id}
                   user={reqUser}
                   busyId={busyId}
-                  onProfile={openContactProfile}
+                  onProfile={handleViewFullProfile}
                   onMessage={handleMessageUser}
                   onOpenMutualModal={openMutualModal}
                   action={
@@ -847,7 +846,7 @@ export function ContactsPanel({
                   key={user.id}
                   user={user}
                   busyId={busyId}
-                  onProfile={openContactProfile}
+                  onProfile={handleViewFullProfile}
                   onMessage={handleMessageUser}
                   onOpenMutualModal={openMutualModal}
                   action={
@@ -978,7 +977,10 @@ export function ContactsPanel({
           isOpen={Boolean(mutualModalUser)}
           onClose={() => setMutualModalUser(null)}
           onMessage={handleMessageUser}
-          onProfile={openContactProfile}
+          onProfile={(user) => {
+            setMutualModalUser(null)
+            handleViewFullProfile(user)
+          }}
         />
       )}
 

@@ -279,7 +279,8 @@ html.dark, [data-theme='dark'] {
     gap: 8px;
   }
 
-  .admin-user-filters label {
+  .admin-user-filters label,
+  .admin-user-filters .admin-user-filter-item {
     flex: 1 1 100%;
     justify-content: space-between;
     width: 100%;
@@ -294,7 +295,18 @@ html.dark, [data-theme='dark'] {
     max-height: 38px;
   }
 
-  .admin-user-filters button,
+  .admin-user-filters .admin-user-filter-item .admin-toolbar-select-picker {
+    flex: 0 1 200px;
+    width: 58%;
+    max-width: 100%;
+  }
+
+  .admin-user-filters .admin-user-filter-item .admin-toolbar-select-trigger {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .admin-user-filters > button,
   .admin-bulk-actions button {
     flex: 1 1 130px;
   }

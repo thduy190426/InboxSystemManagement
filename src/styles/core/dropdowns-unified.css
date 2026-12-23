@@ -1,0 +1,283 @@
+/* Unified dropdown surface & item tokens matching PostPrivacySelect (.composer-privacy-menu) */
+
+:is(
+  .composer-privacy-menu,
+  .profile-options-dropdown,
+  .cp-page .cp-more-menu,
+  .cp-more-menu,
+  .detail-panel .detail-more-menu,
+  .detail-more-menu,
+  .detail-panel .detail-mute-popover,
+  .detail-mute-popover,
+  .inbox-panel .quick-filters-menu,
+  .quick-filters-menu,
+  .conversation-context-menu,
+  .composer-more-menu,
+  .member-action-menu,
+  .story-privacy-dropdown,
+  .sp-search-dropdown,
+  .gsearch-dropdown,
+  .fch-emoji-popover
+) {
+  background: #1e293b !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42) !important;
+  padding: 5px !important;
+}
+
+:is(
+  .composer-privacy-menu,
+  .profile-options-dropdown,
+  .cp-page .cp-more-menu,
+  .cp-more-menu,
+  .detail-panel .detail-more-menu,
+  .detail-more-menu,
+  .detail-panel .detail-mute-popover,
+  .detail-mute-popover,
+  .inbox-panel .quick-filters-menu,
+  .quick-filters-menu,
+  .conversation-context-menu,
+  .composer-more-menu,
+  .member-action-menu,
+  .story-privacy-dropdown
+) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+html:not(.dark) :is(
+  .composer-privacy-menu,
+  .profile-options-dropdown,
+  .cp-page .cp-more-menu,
+  .cp-more-menu,
+  .detail-panel .detail-more-menu,
+  .detail-more-menu,
+  .detail-panel .detail-mute-popover,
+  .detail-mute-popover,
+  .inbox-panel .quick-filters-menu,
+  .quick-filters-menu,
+  .conversation-context-menu,
+  .composer-more-menu,
+  .member-action-menu,
+  .story-privacy-dropdown,
+  .sp-search-dropdown,
+  .gsearch-dropdown,
+  .fch-emoji-popover
+) {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14) !important;
+}
+
+/* Unified dropdown items */
+:is(
+  .composer-privacy-option,
+  .profile-dropdown-item,
+  .cp-page .cp-more-item,
+  .cp-more-item,
+  .detail-panel .detail-more-item,
+  .detail-more-item,
+  .detail-mute-popover button,
+  .inbox-panel .quick-filters-menu-item,
+  .quick-filters-menu-item,
+  .conversation-context-menu button,
+  .composer-more-menu button,
+  .detail-member-menu-item,
+  .story-privacy-option,
+  .sp-search-option
+) {
+  border: none !important;
+  border-radius: 8px !important;
+  padding: 8px 10px !important;
+  gap: 9px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+:is(
+  .composer-privacy-option,
+  .profile-dropdown-item,
+  .cp-page .cp-more-item,
+  .cp-more-item,
+  .detail-panel .detail-more-item,
+  .detail-more-item,
+  .detail-mute-popover button,
+  .inbox-panel .quick-filters-menu-item,
+  .quick-filters-menu-item,
+  .conversation-context-menu button,
+  .composer-more-menu button,
+  .detail-member-menu-item,
+  .story-privacy-option,
+  .sp-search-option
+):hover:not(:disabled),
+:is(
+  .composer-privacy-option,
+  .profile-dropdown-item,
+  .cp-page .cp-more-item,
+  .cp-more-item,
+  .detail-panel .detail-more-item,
+  .detail-more-item,
+  .detail-mute-popover button,
+  .inbox-panel .quick-filters-menu-item,
+  .quick-filters-menu-item,
+  .conversation-context-menu button,
+  .composer-more-menu button,
+  .detail-member-menu-item,
+  .story-privacy-option,
+  .sp-search-option
+):focus-visible:not(:disabled) {
+  outline: none;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #f8fafc !important;
+}
+
+:is(
+  .composer-privacy-option.is-selected,
+  .detail-panel .detail-more-item.is-active,
+  .detail-more-item.is-active,
+  .inbox-panel .quick-filters-menu-item.is-active,
+  .quick-filters-menu-item.is-active,
+  .story-privacy-option.is-active,
+  .sp-search-option.is-active
+) {
+  background: rgba(20, 184, 166, 0.16) !important;
+  color: #2dd4bf !important;
+  font-weight: 600;
+}
+
+/* Light mode items */
+html:not(.dark) :is(
+  .composer-privacy-option,
+  .profile-dropdown-item,
+  .cp-page .cp-more-item,
+  .cp-more-item,
+  .detail-panel .detail-more-item,
+  .detail-more-item,
+  .detail-mute-popover button,
+  .inbox-panel .quick-filters-menu-item,
+  .quick-filters-menu-item,
+  .conversation-context-menu button,
+  .composer-more-menu button,
+  .detail-member-menu-item,
+  .story-privacy-option,
+  .sp-search-option
+) {
+  color: #334155;
+}
+
+html:not(.dark) :is(
+  .composer-privacy-option,
+  .profile-dropdown-item,
+  .cp-page .cp-more-item,
+  .cp-more-item,
+  .detail-panel .detail-more-item,
+  .detail-more-item,
+  .detail-mute-popover button,
+  .inbox-panel .quick-filters-menu-item,
+  .quick-filters-menu-item,
+  .conversation-context-menu button,
+  .composer-more-menu button,
+  .detail-member-menu-item,
+  .story-privacy-option,
+  .sp-search-option
+):hover:not(:disabled),
+html:not(.dark) :is(
+  .composer-privacy-option,
+  .profile-dropdown-item,
+  .cp-page .cp-more-item,
+  .cp-more-item,
+  .detail-panel .detail-more-item,
+  .detail-more-item,
+  .detail-mute-popover button,
+  .inbox-panel .quick-filters-menu-item,
+  .quick-filters-menu-item,
+  .conversation-context-menu button,
+  .composer-more-menu button,
+  .detail-member-menu-item,
+  .story-privacy-option,
+  .sp-search-option
+):focus-visible:not(:disabled) {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+html:not(.dark) :is(
+  .composer-privacy-option.is-selected,
+  .detail-panel .detail-more-item.is-active,
+  .detail-more-item.is-active,
+  .inbox-panel .quick-filters-menu-item.is-active,
+  .quick-filters-menu-item.is-active,
+  .story-privacy-option.is-active,
+  .sp-search-option.is-active
+) {
+  background: rgba(15, 159, 142, 0.12) !important;
+  color: #0f766e !important;
+}
+
+/* Preserve crisp danger colors for destructive dropdown items */
+:is(
+  .profile-dropdown-item--danger,
+  .cp-more-item--danger,
+  .detail-panel .detail-more-item.is-danger,
+  .detail-more-item.is-danger,
+  .detail-member-menu-item.is-danger,
+  .conversation-context-menu button.is-danger
+) {
+  color: #f87171 !important;
+}
+
+:is(
+  .profile-dropdown-item--danger,
+  .cp-more-item--danger,
+  .detail-panel .detail-more-item.is-danger,
+  .detail-more-item.is-danger,
+  .detail-member-menu-item.is-danger,
+  .conversation-context-menu button.is-danger
+):hover:not(:disabled),
+:is(
+  .profile-dropdown-item--danger,
+  .cp-more-item--danger,
+  .detail-panel .detail-more-item.is-danger,
+  .detail-more-item.is-danger,
+  .detail-member-menu-item.is-danger,
+  .conversation-context-menu button.is-danger
+):focus-visible:not(:disabled) {
+  background: rgba(239, 68, 68, 0.14) !important;
+  color: #fca5a5 !important;
+}
+
+html:not(.dark) :is(
+  .profile-dropdown-item--danger,
+  .cp-more-item--danger,
+  .detail-panel .detail-more-item.is-danger,
+  .detail-more-item.is-danger,
+  .detail-member-menu-item.is-danger,
+  .conversation-context-menu button.is-danger
+) {
+  color: #dc2626 !important;
+}
+
+html:not(.dark) :is(
+  .profile-dropdown-item--danger,
+  .cp-more-item--danger,
+  .detail-panel .detail-more-item.is-danger,
+  .detail-more-item.is-danger,
+  .detail-member-menu-item.is-danger,
+  .conversation-context-menu button.is-danger
+):hover:not(:disabled),
+html:not(.dark) :is(
+  .profile-dropdown-item--danger,
+  .cp-more-item--danger,
+  .detail-panel .detail-more-item.is-danger,
+  .detail-more-item.is-danger,
+  .detail-member-menu-item.is-danger,
+  .conversation-context-menu button.is-danger
+):focus-visible:not(:disabled) {
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+}
