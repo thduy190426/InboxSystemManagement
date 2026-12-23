@@ -1784,12 +1784,24 @@ html.dark .profile-field select {
 }
 
 .thread-empty-state {
-  display: grid;
-  flex: 1 1 auto;
-  min-height: 220px;
-  place-items: center;
-  padding: 24px;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
   text-align: center;
+  pointer-events: none;
+}
+
+.thread-empty-state-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: min(520px, 86vw);
 }
 
 .thread-empty-state span {
@@ -3601,6 +3613,67 @@ html:not(.dark) .recording-status {
   50% {
     opacity: 1;
     transform: scale(1.08);
+  }
+}
+
+/* Smooth enter/exit motion for chat AttachmentPreviewOverlay interactive crop tool */
+.preview-image-stage {
+  animation: modal-backdrop-in var(--modal-motion-duration, 180ms) var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+}
+
+.preview-crop-stage {
+  transform-origin: center;
+  animation: modal-panel-in 220ms var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+  will-change: transform, opacity;
+}
+
+.preview-crop-stage.is-exiting {
+  animation: modal-panel-out 160ms ease-in both;
+  pointer-events: none;
+}
+
+.preview-crop-controls {
+  transform-origin: bottom center;
+  animation: preview-crop-controls-in 220ms var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+  will-change: transform, opacity;
+}
+
+.preview-crop-controls.is-exiting {
+  animation: preview-crop-controls-out 160ms ease-in both;
+  pointer-events: none;
+}
+
+@keyframes preview-crop-controls-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes preview-crop-controls-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-image-stage,
+  .preview-crop-stage,
+  .preview-crop-stage.is-exiting,
+  .preview-crop-controls,
+  .preview-crop-controls.is-exiting {
+    animation: none;
   }
 }
 

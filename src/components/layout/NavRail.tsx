@@ -416,20 +416,22 @@ export function NavRail({
               type="button"
               aria-expanded={item.value === 'more' ? isMoreSheetOpen : undefined}
             >
-              <Icon
-                size={20}
-                strokeWidth={isActive ? 2.25 : 1.95}
-                className={isItemRinging ? 'animate-ring' : undefined}
-              />
+              <i className="nav-icon-wrap">
+                <Icon
+                  size={20}
+                  strokeWidth={isActive ? 2.25 : 1.95}
+                  className={isItemRinging ? 'animate-ring' : undefined}
+                />
+                {badgeCount > 0 ? (
+                  <strong
+                    className={isItemRinging ? 'nav-count-badge is-ringing' : 'nav-count-badge'}
+                    aria-label={badgeAriaLabel}
+                  >
+                    {formatNavBadgeCount(badgeCount)}
+                  </strong>
+                ) : null}
+              </i>
               <span>{t(item.value)}</span>
-              {badgeCount > 0 ? (
-                <strong
-                  className={isItemRinging ? 'nav-count-badge is-ringing' : 'nav-count-badge'}
-                  aria-label={badgeAriaLabel}
-                >
-                  {formatNavBadgeCount(badgeCount)}
-                </strong>
-              ) : null}
             </button>
           )
         })}

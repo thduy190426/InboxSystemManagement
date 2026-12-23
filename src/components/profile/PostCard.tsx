@@ -251,7 +251,7 @@ export function PostCard({
             >
               {isTimelineVideo(mediaUrl) ? (
                 <div className="post-media-video-thumb">
-                  <TimelineProtectedMedia mediaUrl={mediaUrl} />
+                  <TimelineProtectedMedia mediaUrl={mediaUrl} autoPlayInView />
                   <span className="post-media-video-badge" aria-hidden="true">
                     <Film size={14} />
                   </span>

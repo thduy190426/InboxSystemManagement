@@ -219,6 +219,24 @@ export function formatNotificationDisplay(
             years,
             defaultValue: `Sắp tới kỷ niệm ${years} năm kết bạn với ${friendLabel}!`,
           })
+  } else if (isLoginAlert) {
+    if (/Cảnh báo khẩn|sau nhiều lần thử sai|after multiple failed/i.test(rawTitle)) {
+      title = t('loginAlertTitles.critical', { defaultValue: 'Cảnh báo khẩn: Đăng nhập sau nhiều lần thử sai' })
+    } else if (/2FA thất bại|2FA verification failed/i.test(rawTitle)) {
+      title = t('loginAlertTitles.twoFactorFailed', { defaultValue: 'Cảnh báo bảo mật: Xác thực 2FA thất bại' })
+    } else if (/nhiều lần đăng nhập sai|Multiple failed login/i.test(rawTitle)) {
+      title = t('loginAlertTitles.failedThreshold', { defaultValue: 'Phát hiện nhiều lần đăng nhập sai' })
+    } else if (/dày đặc|High login frequency/i.test(rawTitle)) {
+      title = t('loginAlertTitles.highFrequency', { defaultValue: 'Hoạt động đăng nhập dày đặc' })
+    } else if (/thiết bị và vị trí mới|new device and location/i.test(rawTitle)) {
+      title = t('loginAlertTitles.newDeviceAndLocation', { defaultValue: 'Đăng nhập từ thiết bị và vị trí mới' })
+    } else if (/vị trí mới|new location/i.test(rawTitle)) {
+      title = t('loginAlertTitles.newLocation', { defaultValue: 'Đăng nhập từ vị trí mới' })
+    } else if (/thiết bị mới|new device/i.test(rawTitle)) {
+      title = t('loginAlertTitles.newDevice', { defaultValue: 'Đăng nhập từ thiết bị mới' })
+    } else {
+      title = t('loginAlertTitles.default', { defaultValue: 'Cảnh báo đăng nhập bất thường' })
+    }
   }
 
   let body = rawBody
@@ -297,6 +315,61 @@ export function formatNotificationDisplay(
             date: shortDate,
             defaultValue: `Còn ${lead} ngày nữa (${shortDate}) là tròn ${years} năm hai bạn kết nối cùng nhau.`,
           })
+  } else if (isLoginAlert) {
+    const reasonDefs: Array<{ code: string; pattern: RegExp; fallback: string }> = [
+      { code: 'new_device', pattern: /thiết bị hoặc trình duyệt mới|new device or browser/i, fallback: 'thiết bị hoặc trình duyệt mới' },
+      { code: 'new_location', pattern: /vị trí mới|new location/i, fallback: 'vị trí mới' },
+      { code: 'failed_threshold', pattern: /nhiều lần đăng nhập sai liên tiếp|multiple consecutive failed/i, fallback: 'nhiều lần đăng nhập sai liên tiếp' },
+      { code: 'two_factor_failed', pattern: /2FA thất bại|failed 2FA verification/i, fallback: 'đúng mật khẩu nhưng xác thực 2FA thất bại' },
+      { code: 'success_after_failures', pattern: /thành công ngay sau nhiều lần thử sai|right after multiple failed/i, fallback: 'đăng nhập thành công ngay sau nhiều lần thử sai' },
+      { code: 'high_success_frequency', pattern: /nhiều lần đăng nhập thành công trong thời gian ngắn|multiple successful logins/i, fallback: 'nhiều lần đăng nhập thành công trong thời gian ngắn' },
+    ]
+    const matchedReasons = reasonDefs
+      .filter((def) => def.pattern.test(rawBody))
+      .map((def) => t(`loginAlertReasons.${def.code}`, { defaultValue: def.fallback }))
+    const reasonText =
+      matchedReasons.length > 0
+        ? matchedReasons.join(', ')
+        : t('loginAlertReasons.default', { defaultValue: 'hoạt động đăng nhập bất thường' })
+    const deviceMatch = rawBody.match(/(?:Thiết bị|Device):\s*([^.]+)\./i)
+    const locationMatch = rawBody.match(/(?:Vị trí ước tính|Estimated location):\s*([^.]+)\./i)
+    const attemptsMatch = rawBody.match(/(?:Số lần thử|Attempts):\s*(\d+)\./i)
+    const parts = [
+      t('loginAlertBodyDetected', {
+        reason: reasonText,
+        defaultValue: `Phát hiện ${reasonText}.`,
+      }),
+    ]
+    if (deviceMatch?.[1]) {
+      parts.push(
+        t('loginAlertBodyDevice', {
+          device: deviceMatch[1].trim(),
+          defaultValue: `Thiết bị: ${deviceMatch[1].trim()}.`,
+        }),
+      )
+    }
+    if (locationMatch?.[1]) {
+      parts.push(
+        t('loginAlertBodyLocation', {
+          location: locationMatch[1].trim(),
+          defaultValue: `Vị trí ước tính: ${locationMatch[1].trim()}.`,
+        }),
+      )
+    }
+    if (attemptsMatch?.[1]) {
+      parts.push(
+        t('loginAlertBodyAttempts', {
+          count: Number(attemptsMatch[1]),
+          defaultValue: `Số lần thử: ${attemptsMatch[1]}.`,
+        }),
+      )
+    }
+    parts.push(
+      t('loginAlertBodyAction', {
+        defaultValue: 'Mở Cài đặt → Bảo mật → Hoạt động đăng nhập để kiểm tra và xử lý.',
+      }),
+    )
+    body = parts.join(' ')
   }
 
   let category = ''

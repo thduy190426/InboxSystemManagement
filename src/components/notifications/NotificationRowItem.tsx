@@ -58,10 +58,26 @@ export function NotificationRowItem({
           type="button"
         >
           <div className="np-row-avatar">
-            <AvatarFallback
-              name={display.actorName}
-              src={notification.actor?.avatarUrl || notification.conversationAvatar}
-            />
+            {notification.type === 'login_alert' ? (
+              <div
+                aria-hidden="true"
+                className="avatar-fallback"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  color: '#ef4444',
+                }}
+              >
+                <ShieldAlert size={20} />
+              </div>
+            ) : (
+              <AvatarFallback
+                name={display.actorName}
+                src={notification.actor?.avatarUrl || notification.conversationAvatar}
+              />
+            )}
             {!notification.readAt && <span className="np-unread-dot" />}
           </div>
           <div className="np-row-content">
@@ -129,11 +145,6 @@ export function NotificationRowItem({
               <CalendarHeart size={16} />
             </span>
           )}
-          {notification.type === 'login_alert' && (
-            <span className="np-call-badge is-security-alert" title={t('loginAlertBadgeTitle', { defaultValue: 'Cảnh báo bảo mật' })}>
-              <ShieldAlert size={16} />
-            </span>
-          )}
 
           {!notification.readAt && onMarkSingleAsRead && (
             <button
@@ -145,12 +156,6 @@ export function NotificationRowItem({
             >
               <Check size={17} />
             </button>
-          )}
-
-          {!notification.readAt && (
-            <span className="np-badge" title={t('tabUnread')}>
-              1
-            </span>
           )}
 
           <button

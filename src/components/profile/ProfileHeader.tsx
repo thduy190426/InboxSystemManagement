@@ -106,6 +106,7 @@ export function ProfileHeader({
     ('displayName' in user && user.displayName) || user.fullName || t('defaultUser')
   const handle = user.handle ? `@${user.handle}` : null
   const role = 'role' in user ? user.role : null
+  const isProtectedAdmin = role === 'owner' || role === 'admin'
   const isVerifiedBadge = 'isVerifiedBadge' in user ? Boolean(user.isVerifiedBadge) : false
   const presence = user.presence || 'offline'
   const statusMessage = user.statusMessage || null
@@ -348,18 +349,20 @@ export function ProfileHeader({
                       </button>
                     )}
 
-                    <button
-                      className="profile-dropdown-item"
-                      onClick={() => {
-                        setIsMenuOpen(false)
-                        onReportUser?.()
-                      }}
-                      role="menuitem"
-                      type="button"
-                    >
-                      <Flag size={14} />
-                      <span>{t('reportAccount', { defaultValue: 'Báo cáo tài khoản' })}</span>
-                    </button>
+                    {!isProtectedAdmin && (
+                      <button
+                        className="profile-dropdown-item profile-dropdown-item--danger"
+                        onClick={() => {
+                          setIsMenuOpen(false)
+                          onReportUser?.()
+                        }}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <Flag size={14} />
+                        <span>{t('reportAccount', { defaultValue: 'Báo cáo tài khoản' })}</span>
+                      </button>
+                    )}
 
                     <button
                       className="profile-dropdown-item profile-dropdown-item--danger"

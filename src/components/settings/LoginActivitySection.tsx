@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Eye,
+  EyeOff,
   Globe,
   KeyRound,
   Laptop,
   ListFilter,
   Loader2,
+  Lock,
   Mail,
   MapPin,
   RefreshCw,
@@ -53,6 +58,9 @@ type PendingModalAction = {
   event: LoginActivityEvent
 }
 
+const INITIAL_VISIBLE_EVENTS = 3
+const MODAL_EXIT_MS = 190
+
 const DEFAULT_SUMMARY: LoginActivitySummary = {
   pendingCount: 0,
   trustedDevicesCount: 0,
@@ -74,6 +82,7 @@ export function LoginActivitySection({
   const [filter, setFilter] = useState<LoginActivityFilter>('anomalies')
   const [events, setEvents] = useState<LoginActivityEvent[]>([])
   const [hasMore, setHasMore] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
   const [summary, setSummary] = useState<LoginActivitySummary>(DEFAULT_SUMMARY)
   const [trustedDevices, setTrustedDevices] = useState<TrustedDevice[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -88,6 +97,9 @@ export function LoginActivitySection({
   } | null>(null)
 
   const [modalAction, setModalAction] = useState<PendingModalAction | null>(null)
+  const [isModalClosing, setIsModalClosing] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const closeModalTimerRef = useRef<number | null>(null)
   const [selectedMethod, setSelectedMethod] = useState<SecurityReauthMethod>('password')
   const [verifyValue, setVerifyValue] = useState('')
   const [rememberDevice, setRememberDevice] = useState(true)
@@ -110,6 +122,9 @@ export function LoginActivitySection({
         const seen = new Set(prev.map((item) => item.id))
         return [...prev, ...activityRes.events.filter((item) => !seen.has(item.id))]
       })
+      if (append) {
+        setIsExpanded(true)
+      }
       setHasMore(Boolean(activityRes.hasMore))
       setSummary(activityRes.summary)
       if (devicesRes) {
@@ -124,6 +139,7 @@ export function LoginActivitySection({
   }, [pushToast, t])
 
   useEffect(() => {
+    setIsExpanded(false)
     void loadData(filter, 0, false)
   }, [filter, loadData])
 
@@ -147,24 +163,49 @@ export function LoginActivitySection({
     return () => window.clearInterval(timer)
   }, [otpCooldown])
 
+  const closeActionModal = useCallback(() => {
+    if (closeModalTimerRef.current !== null || isSubmittingModal) return
+    setIsModalClosing(true)
+    closeModalTimerRef.current = window.setTimeout(() => {
+      closeModalTimerRef.current = null
+      setModalAction(null)
+      setIsModalClosing(false)
+    }, MODAL_EXIT_MS)
+  }, [isSubmittingModal])
+
   useEffect(() => {
-    if (!modalAction) return
+    return () => {
+      if (closeModalTimerRef.current !== null) {
+        window.clearTimeout(closeModalTimerRef.current)
+        closeModalTimerRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!modalAction || isModalClosing) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSubmittingModal) {
-        setModalAction(null)
+        closeActionModal()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [modalAction, isSubmittingModal])
+  }, [modalAction, isModalClosing, isSubmittingModal, closeActionModal])
 
   function openActionModal(mode: 'confirm' | 'reject', event: LoginActivityEvent) {
+    if (closeModalTimerRef.current !== null) {
+      window.clearTimeout(closeModalTimerRef.current)
+      closeModalTimerRef.current = null
+    }
     const methods = summary.verificationMethods.length ? summary.verificationMethods : (['password'] as SecurityReauthMethod[])
     setSelectedMethod(methods[0])
     setVerifyValue('')
     setVerifyError(null)
+    setShowPassword(false)
     setRememberDevice(true)
     setDevOtpHint(null)
+    setIsModalClosing(false)
     setModalAction({ mode, event })
   }
 
@@ -202,14 +243,24 @@ export function LoginActivitySection({
           verification: { method: selectedMethod, value: trimmed },
         })
         pushToast(res.message, 'info')
-        setModalAction(null)
+        setIsModalClosing(true)
+        closeModalTimerRef.current = window.setTimeout(() => {
+          closeModalTimerRef.current = null
+          setModalAction(null)
+          setIsModalClosing(false)
+        }, MODAL_EXIT_MS)
         await loadData(filter, 0, false)
       } else {
         const res = await rejectLoginActivity(modalAction.event.id, {
           verification: { method: selectedMethod, value: trimmed },
         })
         pushToast(res.message, 'info')
-        setModalAction(null)
+        setIsModalClosing(true)
+        closeModalTimerRef.current = window.setTimeout(() => {
+          closeModalTimerRef.current = null
+          setModalAction(null)
+          setIsModalClosing(false)
+        }, MODAL_EXIT_MS)
         setGuidanceBanner({
           tone: 'warning',
           message: res.message,
@@ -312,6 +363,151 @@ export function LoginActivitySection({
   }
 
   const methods = summary.verificationMethods.length ? summary.verificationMethods : (['password'] as SecurityReauthMethod[])
+  const visibleEvents = events.slice(0, INITIAL_VISIBLE_EVENTS)
+  const extraEvents = events.slice(INITIAL_VISIBLE_EVENTS)
+  const hiddenCount = extraEvents.length
+  const hasCollapsibleEvents = hiddenCount > 0
+
+  function renderEventItem(event: LoginActivityEvent) {
+    const isMobile = /Android|iOS|iPhone|iPad/i.test(event.osName || event.deviceName || '')
+    const DeviceIcon = isMobile ? Smartphone : Laptop
+    const isFailedOnly = event.outcome === 'failed_password' || event.outcome === 'failed_2fa'
+    const primaryReason = event.reasons[0] || null
+    const extraReasons = event.reasons.slice(1)
+    const headline = primaryReason
+      ? renderReasonLabel(primaryReason)
+      : renderOutcomeLabel(event.outcome)
+    const devicePrimary = event.deviceName || [event.browserName, event.osName].filter(Boolean).join(' · ') || t('sessionUnknown', { defaultValue: 'Không xác định' })
+    const deviceSecondary = [event.browserName, event.osName].filter(Boolean).join(' · ')
+    const showDeviceSecondary = Boolean(
+      deviceSecondary && deviceSecondary.toLowerCase() !== devicePrimary.toLowerCase(),
+    )
+    const locationDisplay = event.locationLabel
+      ? `${event.locationLabel}${event.ipAddress ? ` · ${event.ipAddress}` : ''}`
+      : event.ipAddress || t('loginActivity.locationUnknown', { defaultValue: 'Không xác định vị trí' })
+    const showUrgentBadge = event.isAnomaly && (event.severity === 'critical' || event.severity === 'high')
+
+    return (
+      <article
+        key={event.id}
+        className={`sp-la-item is-${event.severity}${event.resolutionStatus === 'pending' ? ' is-pending' : ''}`}
+      >
+        <div className={`sp-la-icon is-${event.severity}`}>
+          {event.outcome === 'success' ? (
+            event.isAnomaly ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />
+          ) : (
+            <ShieldAlert size={16} />
+          )}
+        </div>
+
+        <div className="sp-la-content">
+          <div className="sp-la-head-row">
+            <strong className="sp-la-title">{headline}</strong>
+            {showUrgentBadge && (
+              <span className={`sp-la-severity is-${event.severity}`}>
+                {renderSeverityLabel(event.severity)}
+              </span>
+            )}
+            {event.isCurrentSession ? (
+              <span className="sp-badge sp-badge--current">{t('sessionCurrent', { defaultValue: 'Phiên này' })}</span>
+            ) : event.sessionRevoked ? (
+              <span className="sp-badge sp-badge--revoked">{t('sessionRevoked', { defaultValue: 'Đã thu hồi' })}</span>
+            ) : event.resolutionStatus !== 'none' ? (
+              <span className={`sp-la-status is-${event.resolutionStatus}`}>
+                {renderStatusLabel(event.resolutionStatus)}
+              </span>
+            ) : null}
+          </div>
+
+          {extraReasons.length > 0 && (
+            <div className="sp-la-reasons">
+              {extraReasons.map((reason) => (
+                <span key={reason} className="sp-la-reason-pill">
+                  {renderReasonLabel(reason)}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="sp-la-meta">
+            <span>
+              <DeviceIcon size={13} aria-hidden="true" />
+              {devicePrimary}
+            </span>
+            {showDeviceSecondary && (
+              <span>
+                <Globe size={13} aria-hidden="true" />
+                {deviceSecondary}
+              </span>
+            )}
+            <span>
+              <MapPin size={13} aria-hidden="true" />
+              {locationDisplay}
+            </span>
+            <span>
+              <Clock size={13} aria-hidden="true" />
+              {formatDateTime(event.createdAt, t, lng)}
+            </span>
+            {event.attemptCount > 1 && (
+              <span className="sp-la-attempts">
+                <ShieldAlert size={12} aria-hidden="true" />
+                {t('loginActivity.attemptsCount', { count: event.attemptCount, defaultValue: `${event.attemptCount} lần thử` })}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {event.isAnomaly && event.resolutionStatus === 'pending' && (
+          <div className="sp-la-actions">
+            {event.outcome === 'success' ? (
+              <>
+                <button
+                  type="button"
+                  className="sp-btn sp-btn--primary sp-btn--sm"
+                  onClick={() => openActionModal('confirm', event)}
+                >
+                  <CheckCircle2 size={13} />
+                  <span>{t('loginActivity.actions.itsMe', { defaultValue: 'Đây là tôi' })}</span>
+                </button>
+                <button
+                  type="button"
+                  className="sp-btn sp-btn--danger sp-btn--sm"
+                  onClick={() => openActionModal('reject', event)}
+                >
+                  <ShieldX size={13} />
+                  <span>{t('loginActivity.actions.notMe', { defaultValue: 'Không phải tôi' })}</span>
+                </button>
+              </>
+            ) : isFailedOnly ? (
+              <>
+                <button
+                  type="button"
+                  className="sp-btn sp-btn--ghost sp-btn--sm"
+                  disabled={busyAckId === event.id}
+                  onClick={() => void handleAcknowledge(event)}
+                >
+                  <CheckCircle2 size={13} />
+                  <span>{t('loginActivity.actions.acknowledge', { defaultValue: 'Đã xem' })}</span>
+                </button>
+                <button
+                  type="button"
+                  className="sp-btn sp-btn--ghost sp-btn--sm"
+                  onClick={() => onJumpToSection?.('password')}
+                >
+                  <KeyRound size={13} />
+                  <span>{t('loginActivity.actions.changePassword', { defaultValue: 'Đổi mật khẩu' })}</span>
+                </button>
+                <button type="button" className="sp-btn sp-btn--ghost sp-btn--sm" onClick={handleOpenRecovery}>
+                  <Mail size={13} />
+                  <span>{t('loginActivity.actions.recoverAccount', { defaultValue: 'Khôi phục' })}</span>
+                </button>
+              </>
+            ) : null}
+          </div>
+        )}
+      </article>
+    )
+  }
 
   return (
     <Card
@@ -410,159 +606,55 @@ export function LoginActivitySection({
             <span>{t('loginActivity.empty', { defaultValue: 'Chưa ghi nhận cảnh báo hay hoạt động phù hợp.' })}</span>
           </div>
         ) : (
-          events.map((event) => {
-            const isMobile = /Android|iOS|iPhone|iPad/i.test(event.osName || event.deviceName || '')
-            const DeviceIcon = isMobile ? Smartphone : Laptop
-            const isFailedOnly = event.outcome === 'failed_password' || event.outcome === 'failed_2fa'
-            const primaryReason = event.reasons[0] || null
-            const extraReasons = event.reasons.slice(1)
-            const headline = primaryReason
-              ? renderReasonLabel(primaryReason)
-              : renderOutcomeLabel(event.outcome)
-            const devicePrimary = event.deviceName || [event.browserName, event.osName].filter(Boolean).join(' · ') || t('sessionUnknown', { defaultValue: 'Không xác định' })
-            const deviceSecondary = [event.browserName, event.osName].filter(Boolean).join(' · ')
-            const showDeviceSecondary = Boolean(
-              deviceSecondary && deviceSecondary.toLowerCase() !== devicePrimary.toLowerCase(),
-            )
-            const locationDisplay = event.locationLabel
-              ? `${event.locationLabel}${event.ipAddress ? ` · ${event.ipAddress}` : ''}`
-              : event.ipAddress || t('loginActivity.locationUnknown', { defaultValue: 'Không xác định vị trí' })
-            const showUrgentBadge = event.isAnomaly && (event.severity === 'critical' || event.severity === 'high')
+          <>
+            {visibleEvents.map(renderEventItem)}
 
-            return (
-              <article
-                key={event.id}
-                className={`sp-la-item is-${event.severity}${event.resolutionStatus === 'pending' ? ' is-pending' : ''}`}
+            {hasCollapsibleEvents && (
+              <div
+                className={`sp-la-extra-wrap${isExpanded ? ' is-open' : ''}`}
+                aria-hidden={!isExpanded}
               >
-                <div className={`sp-la-icon is-${event.severity}`}>
-                  {event.outcome === 'success' ? (
-                    event.isAnomaly ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />
-                  ) : (
-                    <ShieldAlert size={16} />
-                  )}
-                </div>
-
-                <div className="sp-la-content">
-                  <div className="sp-la-head-row">
-                    <strong className="sp-la-title">{headline}</strong>
-                    {showUrgentBadge && (
-                      <span className={`sp-la-severity is-${event.severity}`}>
-                        {renderSeverityLabel(event.severity)}
-                      </span>
-                    )}
-                    {event.isCurrentSession ? (
-                      <span className="sp-badge sp-badge--current">{t('sessionCurrent', { defaultValue: 'Phiên này' })}</span>
-                    ) : event.sessionRevoked ? (
-                      <span className="sp-badge sp-badge--revoked">{t('sessionRevoked', { defaultValue: 'Đã thu hồi' })}</span>
-                    ) : event.resolutionStatus !== 'none' ? (
-                      <span className={`sp-la-status is-${event.resolutionStatus}`}>
-                        {renderStatusLabel(event.resolutionStatus)}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {extraReasons.length > 0 && (
-                    <div className="sp-la-reasons">
-                      {extraReasons.map((reason) => (
-                        <span key={reason} className="sp-la-reason-pill">
-                          {renderReasonLabel(reason)}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="sp-la-meta">
-                    <span>
-                      <DeviceIcon size={13} aria-hidden="true" />
-                      {devicePrimary}
-                    </span>
-                    {showDeviceSecondary && (
-                      <span>
-                        <Globe size={13} aria-hidden="true" />
-                        {deviceSecondary}
-                      </span>
-                    )}
-                    <span>
-                      <MapPin size={13} aria-hidden="true" />
-                      {locationDisplay}
-                    </span>
-                    <span>
-                      <Clock size={13} aria-hidden="true" />
-                      {formatDateTime(event.createdAt, t, lng)}
-                    </span>
-                    {event.attemptCount > 1 && (
-                      <span className="sp-la-attempts">
-                        <ShieldAlert size={12} aria-hidden="true" />
-                        {t('loginActivity.attemptsCount', { count: event.attemptCount, defaultValue: `${event.attemptCount} lần thử` })}
-                      </span>
-                    )}
+                <div className="sp-la-extra-inner">
+                  <div className="sp-la-extra-list">
+                    {extraEvents.map(renderEventItem)}
                   </div>
                 </div>
-
-                {event.isAnomaly && event.resolutionStatus === 'pending' && (
-                  <div className="sp-la-actions">
-                    {event.outcome === 'success' ? (
-                      <>
-                        <button
-                          type="button"
-                          className="sp-btn sp-btn--primary sp-btn--sm"
-                          onClick={() => openActionModal('confirm', event)}
-                        >
-                          <CheckCircle2 size={13} />
-                          <span>{t('loginActivity.actions.itsMe', { defaultValue: 'Đây là tôi' })}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="sp-btn sp-btn--danger sp-btn--sm"
-                          onClick={() => openActionModal('reject', event)}
-                        >
-                          <ShieldX size={13} />
-                          <span>{t('loginActivity.actions.notMe', { defaultValue: 'Không phải tôi' })}</span>
-                        </button>
-                      </>
-                    ) : isFailedOnly ? (
-                      <>
-                        <button
-                          type="button"
-                          className="sp-btn sp-btn--ghost sp-btn--sm"
-                          disabled={busyAckId === event.id}
-                          onClick={() => void handleAcknowledge(event)}
-                        >
-                          <CheckCircle2 size={13} />
-                          <span>{t('loginActivity.actions.acknowledge', { defaultValue: 'Đã xem' })}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="sp-btn sp-btn--ghost sp-btn--sm"
-                          onClick={() => onJumpToSection?.('password')}
-                        >
-                          <KeyRound size={13} />
-                          <span>{t('loginActivity.actions.changePassword', { defaultValue: 'Đổi mật khẩu' })}</span>
-                        </button>
-                        <button type="button" className="sp-btn sp-btn--ghost sp-btn--sm" onClick={handleOpenRecovery}>
-                          <Mail size={13} />
-                          <span>{t('loginActivity.actions.recoverAccount', { defaultValue: 'Khôi phục' })}</span>
-                        </button>
-                      </>
-                    ) : null}
-                  </div>
-                )}
-              </article>
-            )
-          })
+              </div>
+            )}
+          </>
         )}
 
-        {hasMore && (
+        {(hasCollapsibleEvents || hasMore) && (
           <div className="sp-la-more-wrap">
-            <button
-              type="button"
-              className="sp-btn sp-btn--ghost sp-btn--sm"
-              disabled={isLoadingMore}
-              onClick={() => void loadData(filter, events.length, true)}
-            >
-              {isLoadingMore ? <Loader2 size={13} className="spin" /> : null}
-              <span>{t('loginActivity.loadMore', { defaultValue: 'Xem thêm hoạt động' })}</span>
-            </button>
+            {hasCollapsibleEvents && (
+              <button
+                type="button"
+                className="sp-btn sp-btn--ghost sp-btn--sm sp-la-toggle-btn"
+                aria-expanded={isExpanded}
+                onClick={() => setIsExpanded((prev) => !prev)}
+              >
+                {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                <span>
+                  {isExpanded
+                    ? t('loginActivity.collapse', { defaultValue: 'Thu gọn' })
+                    : t('loginActivity.expandCount', {
+                        count: hiddenCount,
+                        defaultValue: `Xem thêm ${hiddenCount} hoạt động${hasMore ? '+' : ''}`,
+                      })}
+                </span>
+              </button>
+            )}
+            {hasMore && (!hasCollapsibleEvents || isExpanded) && (
+              <button
+                type="button"
+                className="sp-btn sp-btn--ghost sp-btn--sm"
+                disabled={isLoadingMore}
+                onClick={() => void loadData(filter, events.length, true)}
+              >
+                {isLoadingMore ? <Loader2 size={13} className="spin" /> : null}
+                <span>{t('loginActivity.loadMore', { defaultValue: 'Tải thêm hoạt động' })}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -615,158 +707,261 @@ export function LoginActivitySection({
 
       {modalAction && typeof document !== 'undefined'
         ? createPortal(
-            <div
-              className="sp-la-modal-backdrop"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="sp-la-modal-title"
-              onClick={(e) => {
-                if (e.target === e.currentTarget && !isSubmittingModal) {
-                  setModalAction(null)
-                }
-              }}
-            >
-              <form className="sp-la-modal" onSubmit={handleSubmitModal}>
-                <div className="sp-la-modal-head">
-                  <h3 id="sp-la-modal-title">
-                    {modalAction.mode === 'confirm'
-                      ? t('loginActivity.modal.confirmTitle', { defaultValue: 'Xác minh để xác nhận "Đây là tôi"' })
-                      : t('loginActivity.modal.rejectTitle', { defaultValue: 'Xác minh để thu hồi phiên lạ' })}
-                  </h3>
-                  <button
-                    type="button"
-                    className="sp-la-guidance-close"
-                    disabled={isSubmittingModal}
-                    aria-label={t('close', { defaultValue: 'Đóng' })}
-                    onClick={() => setModalAction(null)}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
+            (() => {
+              const isConfirmMode = modalAction.mode === 'confirm'
+              const evt = modalAction.event
+              const isMobileEvt = /Android|iOS|iPhone|iPad/i.test(evt.osName || evt.deviceName || '')
+              const EvtDeviceIcon = isMobileEvt ? Smartphone : Laptop
+              const evtDeviceText =
+                evt.deviceName ||
+                [evt.browserName, evt.osName].filter(Boolean).join(' · ') ||
+                t('sessionUnknown', { defaultValue: 'Không xác định' })
+              const evtLocationText = evt.locationLabel
+                ? `${evt.locationLabel}${evt.ipAddress ? ` · ${evt.ipAddress}` : ''}`
+                : evt.ipAddress || t('loginActivity.locationUnknown', { defaultValue: 'Không xác định vị trí' })
+              const VerifyIcon =
+                selectedMethod === 'password'
+                  ? Lock
+                  : selectedMethod === 'totp'
+                    ? ShieldCheck
+                    : Mail
 
-                <p className="sp-la-modal-desc">
-                  {modalAction.mode === 'confirm'
-                    ? t('loginActivity.modal.confirmDesc', {
-                        defaultValue: 'Hệ thống sẽ xác nhận hoạt động, ghi nhận vùng đăng nhập và giữ nguyên cài đặt xác thực 2 bước (2FA).',
-                      })
-                    : t('loginActivity.modal.rejectDesc', {
-                        defaultValue: 'Hệ thống sẽ thu hồi đúng phiên lạ này, ngắt kết nối thời gian thực và bỏ ghi nhớ thiết bị.',
-                      })}
-                </p>
-
-                {methods.length > 1 && (
-                  <div className="sp-la-methods">
-                    {methods.map((method) => (
-                      <button
-                        key={method}
-                        type="button"
-                        className={`sp-la-chip${selectedMethod === method ? ' is-active' : ''}`}
-                        onClick={() => {
-                          setSelectedMethod(method)
-                          setVerifyValue('')
-                          setVerifyError(null)
-                        }}
-                      >
-                        {method === 'password'
-                          ? t('loginActivity.modal.methodPassword', { defaultValue: 'Mật khẩu' })
-                          : method === 'totp'
-                            ? t('loginActivity.modal.methodTotp', { defaultValue: 'Mã 2FA' })
-                            : t('loginActivity.modal.methodEmailOtp', { defaultValue: 'Mã Email OTP' })}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {selectedMethod === 'email_otp' && (
-                  <div className="sp-la-otp-row">
-                    <button
-                      type="button"
-                      className="sp-btn sp-btn--ghost sp-btn--sm"
-                      disabled={isSendingOtp || otpCooldown > 0}
-                      onClick={() => void handleSendOtp()}
-                    >
-                      <Mail size={13} />
-                      <span>
-                        {otpCooldown > 0
-                          ? t('loginActivity.modal.otpCooldown', { seconds: otpCooldown, defaultValue: `Gửi lại sau ${otpCooldown}s` })
-                          : t('loginActivity.modal.sendOtp', { defaultValue: 'Gửi mã xác minh về Email' })}
-                      </span>
-                    </button>
-                    {devOtpHint && (
-                      <span className="sp-la-dev-hint">DEV OTP: {devOtpHint}</span>
-                    )}
-                  </div>
-                )}
-
-                <div className="sp-field">
-                  <label htmlFor="sp-la-verify-input">
-                    {selectedMethod === 'password'
-                      ? t('currentPwd', { defaultValue: 'Mật khẩu hiện tại' })
-                      : selectedMethod === 'totp'
-                        ? t('loginActivity.modal.totpLabel', { defaultValue: 'Mã xác thực 2FA hoặc mã dự phòng' })
-                        : t('loginActivity.modal.emailOtpLabel', { defaultValue: 'Mã OTP 6 số từ Email' })}
-                  </label>
-                  <input
-                    id="sp-la-verify-input"
-                    type={selectedMethod === 'password' ? 'password' : 'text'}
-                    autoComplete={selectedMethod === 'password' ? 'current-password' : 'one-time-code'}
-                    placeholder={
-                      selectedMethod === 'password'
-                        ? '••••••••'
-                        : selectedMethod === 'totp'
-                          ? '123456'
-                          : '000000'
+              return (
+                <div
+                  className={`sp-la-modal-backdrop${isModalClosing ? ' is-exiting' : ''}`}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="sp-la-modal-title"
+                  onMouseDown={(e) => {
+                    if (e.target === e.currentTarget && !isSubmittingModal) {
+                      closeActionModal()
                     }
-                    value={verifyValue}
-                    onChange={(e) => {
-                      setVerifyValue(e.target.value)
-                      if (verifyError) setVerifyError(null)
-                    }}
-                    disabled={isSubmittingModal}
-                  />
-                  {verifyError && <span className="sp-field-error">{verifyError}</span>}
-                </div>
-
-                {modalAction.mode === 'confirm' && (
-                  <label className="sp-la-remember-row">
-                    <input
-                      type="checkbox"
-                      checked={rememberDevice}
-                      onChange={(e) => setRememberDevice(e.target.checked)}
-                    />
-                    <span>
-                      {t('loginActivity.modal.rememberDevice', {
-                        defaultValue: 'Ghi nhớ thiết bị và trình duyệt này là đáng tin cậy (không tắt 2FA)',
-                      })}
-                    </span>
-                  </label>
-                )}
-
-                <div className="sp-la-modal-actions">
-                  <button
-                    type="button"
-                    className="sp-btn sp-btn--danger sp-btn--sm"
-                    disabled={isSubmittingModal}
-                    onClick={() => setModalAction(null)}
+                  }}
+                >
+                  <form
+                    className={`sp-la-modal${isConfirmMode ? ' is-confirm' : ' is-reject'}`}
+                    onSubmit={handleSubmitModal}
                   >
-                    <X size={13} />
-                    <span>{t('cancel', { defaultValue: 'Hủy' })}</span>
-                  </button>
-                  <button
-                    type="submit"
-                    className={`sp-btn ${modalAction.mode === 'confirm' ? 'sp-btn--primary' : 'sp-btn--danger'} sp-btn--sm`}
-                    disabled={isSubmittingModal}
-                  >
-                    {isSubmittingModal ? <Loader2 size={13} className="spin" /> : null}
-                    <span>
-                      {modalAction.mode === 'confirm'
-                        ? t('loginActivity.actions.itsMe', { defaultValue: 'Xác nhận đây là tôi' })
-                        : t('loginActivity.actions.confirmRevoke', { defaultValue: 'Thu hồi phiên lạ' })}
-                    </span>
-                  </button>
+                    <div className="sp-la-modal-head">
+                      <div className="sp-la-modal-title-group">
+                        <span
+                          className={`sp-la-modal-icon${isConfirmMode ? ' is-confirm' : ' is-reject'}`}
+                          aria-hidden="true"
+                        >
+                          {isConfirmMode ? <ShieldCheck size={20} /> : <ShieldX size={20} />}
+                        </span>
+                        <div>
+                          <h3 id="sp-la-modal-title">
+                            {isConfirmMode
+                              ? t('loginActivity.modal.confirmTitle', { defaultValue: 'Xác minh để xác nhận "Đây là tôi"' })
+                              : t('loginActivity.modal.rejectTitle', { defaultValue: 'Xác minh để thu hồi phiên lạ' })}
+                          </h3>
+                          <p className="sp-la-modal-desc">
+                            {isConfirmMode
+                              ? t('loginActivity.modal.confirmDesc', {
+                                  defaultValue: 'Hệ thống sẽ xác nhận hoạt động, ghi nhận vùng đăng nhập và giữ nguyên cài đặt xác thực 2 bước (2FA).',
+                                })
+                              : t('loginActivity.modal.rejectDesc', {
+                                  defaultValue: 'Hệ thống sẽ thu hồi đúng phiên lạ này, ngắt kết nối thời gian thực và bỏ ghi nhớ thiết bị.',
+                                })}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="sp-la-modal-close"
+                        disabled={isSubmittingModal}
+                        aria-label={t('close', { defaultValue: 'Đóng' })}
+                        onClick={closeActionModal}
+                      >
+                        <X size={17} />
+                      </button>
+                    </div>
+
+                    <div className="sp-la-modal-summary">
+                      <div className="sp-la-modal-summary-row">
+                        <EvtDeviceIcon size={14} aria-hidden="true" />
+                        <strong>{evtDeviceText}</strong>
+                      </div>
+                      <div className="sp-la-modal-summary-meta">
+                        <span>
+                          <MapPin size={13} aria-hidden="true" />
+                          {evtLocationText}
+                        </span>
+                        <span>
+                          <Clock size={13} aria-hidden="true" />
+                          {formatDateTime(evt.createdAt, t, lng)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {methods.length > 1 && (
+                      <div className="sp-la-methods" role="tablist">
+                        {methods.map((method) => {
+                          const MethodIcon =
+                            method === 'password'
+                              ? KeyRound
+                              : method === 'totp'
+                                ? ShieldCheck
+                                : Mail
+                          return (
+                            <button
+                              key={method}
+                              type="button"
+                              role="tab"
+                              aria-selected={selectedMethod === method}
+                              className={`sp-la-chip${selectedMethod === method ? ' is-active' : ''}`}
+                              onClick={() => {
+                                setSelectedMethod(method)
+                                setVerifyValue('')
+                                setVerifyError(null)
+                                setShowPassword(false)
+                              }}
+                            >
+                              <MethodIcon size={13} aria-hidden="true" />
+                              <span>
+                                {method === 'password'
+                                  ? t('loginActivity.modal.methodPassword', { defaultValue: 'Mật khẩu' })
+                                  : method === 'totp'
+                                    ? t('loginActivity.modal.methodTotp', { defaultValue: 'Mã 2FA' })
+                                    : t('loginActivity.modal.methodEmailOtp', { defaultValue: 'Mã Email OTP' })}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    {selectedMethod === 'email_otp' && (
+                      <div className="sp-la-otp-row">
+                        <button
+                          type="button"
+                          className="sp-btn sp-btn--ghost sp-btn--sm"
+                          disabled={isSendingOtp || otpCooldown > 0}
+                          onClick={() => void handleSendOtp()}
+                        >
+                          {isSendingOtp ? <Loader2 size={13} className="spin" /> : <Mail size={13} />}
+                          <span>
+                            {otpCooldown > 0
+                              ? t('loginActivity.modal.otpCooldown', { seconds: otpCooldown, defaultValue: `Gửi lại sau ${otpCooldown}s` })
+                              : t('loginActivity.modal.sendOtp', { defaultValue: 'Gửi mã xác minh về Email' })}
+                          </span>
+                        </button>
+                        {devOtpHint && (
+                          <span className="sp-la-dev-hint">DEV OTP: {devOtpHint}</span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="sp-la-modal-field">
+                      <label htmlFor="sp-la-verify-input">
+                        {selectedMethod === 'password'
+                          ? t('currentPwd', { defaultValue: 'Mật khẩu hiện tại' })
+                          : selectedMethod === 'totp'
+                            ? t('loginActivity.modal.totpLabel', { defaultValue: 'Mã xác thực 2FA hoặc mã dự phòng' })
+                            : t('loginActivity.modal.emailOtpLabel', { defaultValue: 'Mã OTP 6 số từ Email' })}
+                      </label>
+                      <div className={`sp-la-input-wrap${verifyError ? ' is-invalid' : ''}`}>
+                        <span className="sp-la-input-icon" aria-hidden="true">
+                          <VerifyIcon size={15} />
+                        </span>
+                        <input
+                          id="sp-la-verify-input"
+                          type={selectedMethod === 'password' && !showPassword ? 'password' : 'text'}
+                          autoComplete={selectedMethod === 'password' ? 'current-password' : 'one-time-code'}
+                          placeholder={
+                            selectedMethod === 'password'
+                              ? '••••••••'
+                              : selectedMethod === 'totp'
+                                ? '123456'
+                                : '000000'
+                          }
+                          value={verifyValue}
+                          aria-invalid={Boolean(verifyError)}
+                          onChange={(e) => {
+                            setVerifyValue(e.target.value)
+                            if (verifyError) setVerifyError(null)
+                          }}
+                          disabled={isSubmittingModal}
+                        />
+                        {selectedMethod === 'password' && (
+                          <button
+                            type="button"
+                            className="sp-la-input-eye"
+                            tabIndex={-1}
+                            aria-label={showPassword ? t('hidePassword', { defaultValue: 'Ẩn mật khẩu' }) : t('showPassword', { defaultValue: 'Hiện mật khẩu' })}
+                            onClick={() => setShowPassword((prev) => !prev)}
+                          >
+                            {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        )}
+                      </div>
+                      {verifyError && (
+                        <span className="sp-la-field-error" role="alert">
+                          <AlertTriangle size={12} aria-hidden="true" />
+                          <span>{verifyError}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {isConfirmMode && (
+                      <label className="sp-la-remember-card">
+                        <span className="sp-la-remember-copy">
+                          <EvtDeviceIcon size={15} aria-hidden="true" />
+                          <span>
+                            {t('loginActivity.modal.rememberDevice', {
+                              defaultValue: 'Ghi nhớ thiết bị và trình duyệt này là đáng tin cậy (không tắt 2FA)',
+                            })}
+                          </span>
+                        </span>
+                        <div className="sp-toggle-switch">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            checked={rememberDevice}
+                            disabled={isSubmittingModal}
+                            onChange={(e) => setRememberDevice(e.target.checked)}
+                          />
+                          <div className="sp-toggle-track">
+                            <div className="sp-toggle-thumb" />
+                          </div>
+                        </div>
+                      </label>
+                    )}
+
+                    <div className="sp-la-modal-actions">
+                      <button
+                        type="button"
+                        className="sp-btn sp-btn--danger sp-btn--sm sp-la-modal-cancel-btn"
+                        disabled={isSubmittingModal}
+                        onClick={closeActionModal}
+                      >
+                        <X size={14} aria-hidden="true" />
+                        <span>{t('cancel', { defaultValue: 'Hủy' })}</span>
+                      </button>
+                      <button
+                        type="submit"
+                        className={`sp-btn ${isConfirmMode ? 'sp-btn--primary' : 'sp-btn--danger'} sp-btn--sm sp-la-modal-submit-btn`}
+                        disabled={isSubmittingModal || !verifyValue.trim()}
+                      >
+                        {isSubmittingModal ? (
+                          <Loader2 size={14} className="spin" aria-hidden="true" />
+                        ) : isConfirmMode ? (
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                        ) : (
+                          <ShieldX size={14} aria-hidden="true" />
+                        )}
+                        <span>
+                          {isConfirmMode
+                            ? t('loginActivity.actions.itsMe', { defaultValue: 'Xác nhận đây là tôi' })
+                            : t('loginActivity.actions.confirmRevoke', { defaultValue: 'Thu hồi phiên lạ' })}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
                 </div>
-              </form>
-            </div>,
+              )
+            })(),
             document.body,
           )
         : null}

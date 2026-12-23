@@ -10,6 +10,13 @@ import {
 } from '../../services/api/timelineMediaClient'
 import { resolveTimelineMediaErrorText } from './TimelineProtectedMedia'
 import { useTimelineMediaBlob } from './useTimelineMediaBlob'
+import {
+  acquireExternalVideoPause,
+  getVideoPlaybackState,
+  markVideoPlaybackCompleted,
+  resetVideoPlaybackState,
+  saveVideoPlaybackProgress,
+} from './timelineVideoPlaybackStore'
 
 export type PostMediaLightboxProps = {
   images: string[]
@@ -29,7 +36,14 @@ export function PostMediaLightbox({
   const [zoomed, setZoomed] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
   const media = useTimelineMediaBlob(images[currentIndex] || '')
+  const currentMediaUrl = images[currentIndex] || ''
+  const videoRef = useRef<HTMLVideoElement | null>(null)
   const downloadAbort = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return acquireExternalVideoPause()
+  }, [])
+
   useEffect(() => {
     setDownloadError(null)
     return () => { downloadAbort.current?.abort() }
@@ -196,12 +210,34 @@ export function PostMediaLightbox({
             </div>
           ) : isVideo ? (
             <video
+              ref={videoRef}
               className="post-lightbox-img"
               controls
               autoPlay
               playsInline
               key={currentMedia}
               src={media.src}
+              onLoadedMetadata={(event) => {
+                const el = event.currentTarget
+                const saved = getVideoPlaybackState(currentMediaUrl)
+                if (!saved.ended && saved.currentTime > 0 && Number.isFinite(el.duration) && el.duration > 0) {
+                  el.currentTime = Math.min(saved.currentTime, Math.max(0, el.duration - 0.1))
+                }
+              }}
+              onTimeUpdate={(event) => {
+                const el = event.currentTarget
+                if (el.ended || el.currentTime <= 0) return
+                saveVideoPlaybackProgress(currentMediaUrl, el.currentTime, el.duration)
+              }}
+              onPlay={(event) => {
+                const el = event.currentTarget
+                if (el.currentTime < 0.5 && getVideoPlaybackState(currentMediaUrl).ended) {
+                  resetVideoPlaybackState(currentMediaUrl)
+                }
+              }}
+              onEnded={() => {
+                markVideoPlaybackCompleted(currentMediaUrl)
+              }}
             />
           ) : (
             <img

@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Loader2, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { isTimelineVideo, type TimelineMediaErrorCode } from '../../services/api/timelineMediaClient'
 import { getCachedTimelineMediaSrc, useTimelineMediaBlob } from './useTimelineMediaBlob'
+import {
+  getVideoPlaybackState,
+  markVideoPlaybackCompleted,
+  notifyAutoPlayVideoCompleted,
+  registerAutoPlayVideo,
+  saveVideoPlaybackProgress,
+  unregisterAutoPlayVideo,
+  updateAutoPlayVideoRatio,
+} from './timelineVideoPlaybackStore'
 
 export function resolveTimelineMediaErrorText(
   t: TFunction<'profile'>,
@@ -41,11 +50,50 @@ export function resolveTimelineMediaErrorText(
   }
 }
 
-export function TimelineProtectedMedia({ mediaUrl, style }: { mediaUrl: string; style?: CSSProperties }) {
+export function TimelineProtectedMedia({
+  mediaUrl,
+  style,
+  autoPlayInView = false,
+}: {
+  mediaUrl: string
+  style?: CSSProperties
+  autoPlayInView?: boolean
+}) {
   const { t } = useTranslation('profile')
   const ref = useRef<HTMLSpanElement>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const pendingSeekRef = useRef<number | null>(null)
+  const instanceId = useId()
+  const isVideo = isTimelineVideo(mediaUrl)
+  const shouldAutoPlay = autoPlayInView && isVideo
+
   const [visible, setVisible] = useState(() => Boolean(getCachedTimelineMediaSrc(mediaUrl)))
+  const [progressRatio, setProgressRatio] = useState(() => {
+    const saved = getVideoPlaybackState(mediaUrl)
+    return saved.ended ? 1 : 0
+  })
+  const [isCompleted, setIsCompleted] = useState(() => getVideoPlaybackState(mediaUrl).ended)
   const result = useTimelineMediaBlob(mediaUrl, visible)
+
+  const saveCurrentVideoProgress = useCallback(() => {
+    const el = videoRef.current
+    if (!el || !shouldAutoPlay) return
+    if (el.ended) {
+      markVideoPlaybackCompleted(mediaUrl)
+      setIsCompleted(true)
+      setProgressRatio(1)
+      return
+    }
+    if (el.currentTime > 0) {
+      const saved = saveVideoPlaybackProgress(mediaUrl, el.currentTime, el.duration)
+      if (saved.ended) {
+        setIsCompleted(true)
+        setProgressRatio(1)
+      } else if (Number.isFinite(el.duration) && el.duration > 0) {
+        setProgressRatio(Math.max(0, Math.min(1, saved.currentTime / el.duration)))
+      }
+    }
+  }, [mediaUrl, shouldAutoPlay])
 
   useEffect(() => {
     if (!ref.current || !('IntersectionObserver' in window)) {
@@ -65,11 +113,156 @@ export function TimelineProtectedMedia({ mediaUrl, style }: { mediaUrl: string; 
     return () => observer.disconnect()
   }, [])
 
+  useEffect(() => {
+    if (!shouldAutoPlay || !result?.src) return
+    const targetEl = ref.current
+    if (!targetEl) return
+
+    const restoreSavedTime = (el: HTMLVideoElement) => {
+      const saved = getVideoPlaybackState(mediaUrl)
+      if (saved.ended) {
+        setIsCompleted(true)
+        setProgressRatio(1)
+        return false
+      }
+      if (saved.currentTime > 0) {
+        if (el.readyState >= 1) {
+          const maxTime = Number.isFinite(el.duration) && el.duration > 0 ? Math.max(0, el.duration - 0.1) : saved.currentTime
+          if (Math.abs(el.currentTime - Math.min(saved.currentTime, maxTime)) > 0.25) {
+            el.currentTime = Math.min(saved.currentTime, maxTime)
+          }
+          pendingSeekRef.current = null
+        } else {
+          pendingSeekRef.current = saved.currentTime
+        }
+      }
+      return true
+    }
+
+    registerAutoPlayVideo(instanceId, {
+      canAutoPlay: () => {
+        const el = videoRef.current
+        if (!el) return false
+        const saved = getVideoPlaybackState(mediaUrl)
+        return !saved.ended && !el.ended
+      },
+      play: () => {
+        const el = videoRef.current
+        if (!el) return
+        if (!restoreSavedTime(el)) return
+        const playPromise = el.play()
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => undefined)
+        }
+      },
+      pause: () => {
+        const el = videoRef.current
+        if (!el) return
+        saveCurrentVideoProgress()
+        if (!el.paused) {
+          el.pause()
+        }
+      },
+    })
+
+    let observer: IntersectionObserver | null = null
+    if ('IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const latest = entries[entries.length - 1]
+          if (!latest) return
+          const ratio = latest.isIntersecting ? latest.intersectionRatio : 0
+          updateAutoPlayVideoRatio(instanceId, ratio)
+        },
+        {
+          threshold: [0, 0.25, 0.35, 0.55, 0.75, 1],
+          rootMargin: '0px',
+        },
+      )
+      observer.observe(targetEl)
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        saveCurrentVideoProgress()
+        videoRef.current?.pause()
+        updateAutoPlayVideoRatio(instanceId, 0)
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      observer?.disconnect()
+      saveCurrentVideoProgress()
+      videoRef.current?.pause()
+      unregisterAutoPlayVideo(instanceId)
+    }
+  }, [instanceId, mediaUrl, result?.src, saveCurrentVideoProgress, shouldAutoPlay])
+
+  const handleLoadedMetadata = () => {
+    const el = videoRef.current
+    if (!el || !shouldAutoPlay) return
+    const pending = pendingSeekRef.current
+    if (pending !== null && pending > 0) {
+      const maxTime = Number.isFinite(el.duration) && el.duration > 0 ? Math.max(0, el.duration - 0.1) : pending
+      el.currentTime = Math.min(pending, maxTime)
+      pendingSeekRef.current = null
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        setProgressRatio(Math.max(0, Math.min(1, el.currentTime / el.duration)))
+      }
+    } else {
+      const saved = getVideoPlaybackState(mediaUrl)
+      if (!saved.ended && saved.currentTime > 0 && Number.isFinite(el.duration) && el.duration > 0) {
+        setProgressRatio(Math.max(0, Math.min(1, saved.currentTime / el.duration)))
+      }
+    }
+  }
+
+  const handleTimeUpdate = () => {
+    const el = videoRef.current
+    if (!el || !shouldAutoPlay || el.ended) return
+    if (el.currentTime > 0) {
+      saveVideoPlaybackProgress(mediaUrl, el.currentTime, el.duration)
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        setProgressRatio(Math.max(0, Math.min(1, el.currentTime / el.duration)))
+      }
+    }
+  }
+
+  const handleEnded = () => {
+    if (!shouldAutoPlay) return
+    markVideoPlaybackCompleted(mediaUrl)
+    setIsCompleted(true)
+    setProgressRatio(1)
+    notifyAutoPlayVideoCompleted(instanceId)
+  }
+
   if (result?.src) {
     return (
-      <span ref={ref} style={{ display: 'block', width: '100%', height: '100%' }}>
-        {isTimelineVideo(mediaUrl) ? (
-          <video muted playsInline preload="metadata" src={result.src} style={style} />
+      <span ref={ref} style={{ position: 'relative', display: 'block', width: '100%', height: '100%' }}>
+        {isVideo ? (
+          <>
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              preload="metadata"
+              src={result.src}
+              style={style}
+              onLoadedMetadata={handleLoadedMetadata}
+              onTimeUpdate={handleTimeUpdate}
+              onEnded={handleEnded}
+            />
+            {shouldAutoPlay && (progressRatio > 0 || isCompleted) && !isCompleted ? (
+              <span className="timeline-video-progress-track" aria-hidden="true">
+                <span
+                  className="timeline-video-progress-fill"
+                  style={{ width: `${Math.round(progressRatio * 100)}%` }}
+                />
+              </span>
+            ) : null}
+          </>
         ) : (
           <img alt="" decoding="async" loading="lazy" src={result.src} style={style} />
         )}

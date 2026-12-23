@@ -1827,13 +1827,29 @@ html.dark .qr-found-badge.is-self {
 }
 
 .edit-group-cancel-btn {
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  background: #fef2f2;
+  color: #dc2626;
 }
 
 .edit-group-cancel-btn:hover {
-  background: var(--surface-hover);
+  background: #fee2e2;
+  border-color: rgba(220, 38, 38, 0.6);
+  color: #b91c1c;
+}
+
+html.dark .edit-group-cancel-btn,
+[data-theme='dark'] .edit-group-cancel-btn {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+}
+
+html.dark .edit-group-cancel-btn:hover,
+[data-theme='dark'] .edit-group-cancel-btn:hover {
+  border-color: rgba(239, 68, 68, 0.7);
+  background: rgba(239, 68, 68, 0.24);
+  color: #fecaca;
 }
 
 .edit-group-submit-btn {
@@ -1898,6 +1914,49 @@ html.dark .qr-found-badge.is-self {
   overflow-y: auto;
   overflow-x: hidden;
   gap: 10px;
+}
+
+.members-modal-list.is-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 26px 40px;
+}
+
+.members-modal-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  max-width: 300px;
+  padding: 16px;
+}
+
+.members-modal-empty-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.members-modal-empty strong {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.members-modal-empty span {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 .members-modal-row {

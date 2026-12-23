@@ -6,6 +6,7 @@ import {
   TimelineMediaError,
   type TimelineMediaErrorCode,
 } from '../../services/api/timelineMediaClient'
+import { clearAllVideoPlaybackStates } from './timelineVideoPlaybackStore'
 
 export interface TimelineMediaBlobState {
   key: string
@@ -89,6 +90,7 @@ export function getCachedTimelineMediaSrc(mediaUrl: string): string | null {
 
 export function clearTimelineMediaCache() {
   syncSessionCache(null)
+  clearAllVideoPlaybackStates()
 }
 
 function fetchTimelineMediaSrc(mediaUrl: string, token: string): Promise<string> {

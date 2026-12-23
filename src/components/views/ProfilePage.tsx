@@ -423,7 +423,10 @@ export function ProfilePage({
           </Suspense>
         )}
 
-        {!isOwnProfile && displayUser && (isReportModalOpen || hasOpenedReportModal) && (
+        {!isOwnProfile &&
+          displayUser &&
+          !('role' in displayUser && (displayUser.role === 'owner' || displayUser.role === 'admin')) &&
+          (isReportModalOpen || hasOpenedReportModal) && (
           <Suspense fallback={null}>
             <ReportUserModal
               isOpen={isReportModalOpen}

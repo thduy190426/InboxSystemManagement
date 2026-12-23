@@ -30,6 +30,7 @@ import { resetClientSessionResources, useAuthSessionActions } from './hooks/auth
 import type { AuthScreen } from './types'
 import { vault } from './lib/e2ee/vault'
 import { bindVaultSession, initializeVaultSessionBoundary } from './lib/e2ee/vaultSession'
+import { installGlobalModalScrollLock } from './utils/modalScrollLock'
 
 function getInitialAuthScreen(): AuthScreen {
   return readAuthScreenFromLocation()
@@ -61,6 +62,7 @@ export function App() {
   const [maintenanceMessage, setMaintenanceMessage] = useState<string>('')
 
   useEffect(() => initializeVaultSessionBoundary(), [])
+  useEffect(() => installGlobalModalScrollLock(), [])
   useEffect(() => {
     applyDocumentSeo({
       isAuthenticated,
@@ -95,6 +97,9 @@ export function App() {
       .then((res) => {
         if (!cancelled && res?.settings) {
           setSystemStatus(res.settings)
+          if (typeof res.settings.maintenanceMessage === 'string') {
+            setMaintenanceMessage(res.settings.maintenanceMessage)
+          }
         }
       })
       .catch(() => undefined)
@@ -120,9 +125,20 @@ export function App() {
         setSystemStatus((prev) => ({
           maintenanceMode:
             detail.settings?.maintenanceMode !== undefined ? Boolean(detail.settings.maintenanceMode) : prev.maintenanceMode,
+          maintenanceMessage:
+            typeof detail.settings?.maintenanceMessage === 'string'
+              ? detail.settings.maintenanceMessage
+              : prev.maintenanceMessage,
           allowRegistration:
             detail.settings?.allowRegistration !== undefined ? Boolean(detail.settings.allowRegistration) : prev.allowRegistration,
+          linkPreviewEnabled:
+            detail.settings?.linkPreviewEnabled !== undefined
+              ? Boolean(detail.settings.linkPreviewEnabled)
+              : prev.linkPreviewEnabled,
         }))
+        if (typeof detail.settings?.maintenanceMessage === 'string') {
+          setMaintenanceMessage(detail.settings.maintenanceMessage)
+        }
       }
     }
 

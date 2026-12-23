@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 
 export type SettingsSearchItem = {
   id: string
+  sectionId?: string
+  parentLabel?: string
   label: string
   description?: string
   keywords: string[]
@@ -37,12 +39,25 @@ export function SettingsSearchBar({ items, onSelect }: SettingsSearchBarProps) {
 
   const filteredItems = useMemo(() => {
     if (!normalizedQuery) return items
-    return items.filter((item) => {
+    const scored: Array<{ item: SettingsSearchItem; score: number }> = []
+    for (const item of items) {
+      const normalizedLabel = normalizeText(item.label)
+      const normalizedParent = normalizeText(item.parentLabel || '')
+      const normalizedDesc = normalizeText(item.description || '')
       const haystack = normalizeText(
-        [item.label, item.description || '', ...item.keywords].join(' '),
+        [item.label, item.parentLabel || '', item.description || '', ...item.keywords].join(' '),
       )
-      return haystack.includes(normalizedQuery)
-    })
+      if (!haystack.includes(normalizedQuery)) continue
+      let score = item.parentLabel ? 20 : 10
+      if (normalizedLabel === normalizedQuery) score -= 9
+      else if (normalizedLabel.startsWith(normalizedQuery)) score -= 6
+      else if (normalizedLabel.includes(normalizedQuery)) score -= 4
+      else if (normalizedParent.includes(normalizedQuery)) score -= 2
+      else if (normalizedDesc.includes(normalizedQuery)) score -= 1
+      scored.push({ item, score })
+    }
+    scored.sort((a, b) => a.score - b.score)
+    return scored.map((entry) => entry.item)
   }, [items, normalizedQuery])
 
   useEffect(() => {
@@ -60,7 +75,7 @@ export function SettingsSearchBar({ items, onSelect }: SettingsSearchBarProps) {
   }, [])
 
   function handleChoose(item: SettingsSearchItem) {
-    onSelect(item.id)
+    onSelect(item.sectionId || item.id)
     setQuery(item.label)
     setIsOpen(false)
     inputRef.current?.blur()
@@ -164,7 +179,12 @@ export function SettingsSearchBar({ items, onSelect }: SettingsSearchBarProps) {
                 {item.icon}
               </span>
               <span className="sp-search-option-copy">
-                <span className="sp-search-option-title">{item.label}</span>
+                <span className="sp-search-option-title-row">
+                  <span className="sp-search-option-title">{item.label}</span>
+                  {item.parentLabel ? (
+                    <span className="sp-search-option-parent">{item.parentLabel}</span>
+                  ) : null}
+                </span>
                 {item.description ? (
                   <span className="sp-search-option-desc">{item.description}</span>
                 ) : null}
