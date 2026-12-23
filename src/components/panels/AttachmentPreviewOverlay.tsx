@@ -1,6 +1,9 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { X, Crop, RotateCw, Send, EyeOff, Play, Trash2, Check, FileText, Music } from 'lucide-react'
+import Cropper from 'react-easy-crop'
+import type { Area } from 'react-easy-crop'
+import { X, Crop, RotateCw, Send, EyeOff, Play, Trash2, Check, FileText, Music, ZoomIn } from 'lucide-react'
+import { getCroppedImg } from '../../utils/cropImage'
 
 export type PendingAttachment = {
   id: string
@@ -25,7 +28,9 @@ type Props = {
   }) => Promise<void> | void
 }
 
-type CropPreset = '1:1' | '4:3' | '16:9'
+type CropPreset = 'original' | '1:1' | '4:3' | '16:9' | '9:16'
+const MAX_CHAT_CROP_DIMENSION = 2048
+const CROP_EXIT_MS = 160
 
 export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpdate, onSend }: Props) {
   const { t } = useTranslation('panels')
@@ -37,7 +42,19 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   const [isUploading, setIsUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [isCropMode, setIsCropMode] = useState(false)
-  const [cropPreset, setCropPreset] = useState<CropPreset>('1:1')
+  const [isCropRendered, setIsCropRendered] = useState(false)
+  const [isCropExiting, setIsCropExiting] = useState(false)
+  const [cropPreset, setCropPreset] = useState<CropPreset>('original')
+  const [crop, setCrop] = useState({ x: 0, y: 0 })
+  const [zoom, setZoom] = useState(1)
+  const [cropRotation, setCropRotation] = useState(0)
+  const [naturalAspect, setNaturalAspect] = useState(1)
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null)
+  const [isApplyingCrop, setIsApplyingCrop] = useState(false)
+
+  const onCropComplete = useCallback((_croppedArea: Area, areaPixels: Area) => {
+    setCroppedAreaPixels(areaPixels)
+  }, [])
 
   useEffect(() => {
     if (attachments.length === 0) {
@@ -50,7 +67,30 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   useEffect(() => {
     setIsPlaying(false)
     setIsCropMode(false)
+    setCrop({ x: 0, y: 0 })
+    setZoom(1)
+    setCropRotation(0)
+    setCroppedAreaPixels(null)
   }, [activeIndex])
+
+  useEffect(() => {
+    if (isCropMode) {
+      setIsCropRendered(true)
+      setIsCropExiting(false)
+      setCrop({ x: 0, y: 0 })
+      setZoom(1)
+      setCropRotation(activeAttachment?.rotation || 0)
+      setCropPreset('original')
+      return
+    }
+    if (!isCropRendered) return
+    setIsCropExiting(true)
+    const timer = window.setTimeout(() => {
+      setIsCropRendered(false)
+      setIsCropExiting(false)
+    }, CROP_EXIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [isCropMode, isCropRendered, activeAttachment?.id, activeAttachment?.rotation])
 
   useEffect(() => {
     return () => {
@@ -93,35 +133,29 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
     }
   }
 
+  function getCropAspect(): number {
+    if (cropPreset === '1:1') return 1
+    if (cropPreset === '4:3') return 4 / 3
+    if (cropPreset === '16:9') return 16 / 9
+    if (cropPreset === '9:16') return 9 / 16
+    return naturalAspect > 0 ? naturalAspect : 1
+  }
+
   async function handleApplyCrop() {
-    if (activeAttachment.type !== 'image') return
+    if (activeAttachment.type !== 'image' || !croppedAreaPixels || isApplyingCrop) return
+    setIsApplyingCrop(true)
     try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image()
-        el.onload = () => resolve(el)
-        el.onerror = reject
-        el.src = activeAttachment.url
-      })
-      const ratioMap: Record<CropPreset, number> = { '1:1': 1, '4:3': 4 / 3, '16:9': 16 / 9 }
-      const targetRatio = ratioMap[cropPreset]
-      const srcRatio = img.width / img.height
-      let cropWidth = img.width
-      let cropHeight = img.height
-      if (srcRatio > targetRatio) {
-        cropWidth = Math.round(img.height * targetRatio)
-      } else {
-        cropHeight = Math.round(img.width / targetRatio)
-      }
-      const sx = Math.round((img.width - cropWidth) / 2)
-      const sy = Math.round((img.height - cropHeight) / 2)
-      const canvas = document.createElement('canvas')
-      canvas.width = cropWidth
-      canvas.height = cropHeight
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
-      ctx.drawImage(img, sx, sy, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight)
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, activeAttachment.file.type || 'image/jpeg', 0.92),
+      const mimeType =
+        activeAttachment.file.type === 'image/png' ||
+        activeAttachment.file.type === 'image/webp'
+          ? activeAttachment.file.type
+          : 'image/jpeg'
+      const blob = await getCroppedImg(
+        activeAttachment.url,
+        croppedAreaPixels,
+        cropRotation,
+        mimeType,
+        MAX_CHAT_CROP_DIMENSION,
       )
       if (!blob) return
       const croppedFile = new File([blob], activeAttachment.file.name, { type: blob.type })
@@ -135,6 +169,8 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
       setIsCropMode(false)
     } catch {
       setIsCropMode(false)
+    } finally {
+      setIsApplyingCrop(false)
     }
   }
 
@@ -221,46 +257,154 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
         flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         position: 'relative', padding: '20px', overflow: 'hidden', gap: '12px'
       }}>
-        {activeAttachment.type === 'image' && (
+        {activeAttachment.type === 'image' && !isCropRendered && (
           <img
+            className="preview-image-stage"
             src={activeAttachment.url}
             alt={activeAttachment.file.name}
+            onLoad={(e) => {
+              const img = e.currentTarget
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                setNaturalAspect(img.naturalWidth / img.naturalHeight)
+              }
+            }}
             style={{
-              maxWidth: '100%', maxHeight: isCropMode ? '75%' : '100%', objectFit: 'contain',
+              maxWidth: '100%', maxHeight: '100%', objectFit: 'contain',
               transform: `rotate(${activeAttachment.rotation || 0}deg)`,
               transition: 'transform 0.3s ease',
               borderRadius: '8px'
             }}
           />
         )}
-        {isCropMode && activeAttachment.type === 'image' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.12)', padding: '8px 14px', borderRadius: '999px' }}>
-            {(['1:1', '4:3', '16:9'] as CropPreset[]).map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setCropPreset(preset)}
-                style={{
-                  padding: '6px 12px', borderRadius: '999px', border: 'none', cursor: 'pointer',
-                  background: cropPreset === preset ? 'var(--primary)' : 'rgba(255,255,255,0.16)',
-                  color: '#fff', fontWeight: 600, fontSize: '13px'
-                }}
-              >
-                {preset}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => void handleApplyCrop()}
+        {isCropRendered && activeAttachment.type === 'image' && (
+          <>
+            <div
+              className={`preview-crop-stage${isCropExiting ? ' is-exiting' : ''}`}
               style={{
-                display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 14px',
-                borderRadius: '999px', border: 'none', cursor: 'pointer',
-                background: '#22c55e', color: '#fff', fontWeight: 600, fontSize: '13px'
+                position: 'relative',
+                width: 'min(92vw, 680px)',
+                flex: 1,
+                minHeight: '260px',
+                maxHeight: '100%',
+                backgroundColor: '#111',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                boxShadow: '0 20px 44px rgba(0,0,0,0.45)',
               }}
             >
-              <Check size={14} /> {t('applyCropBtn', { defaultValue: 'Áp dụng' })}
-            </button>
-          </div>
+              <Cropper
+                image={activeAttachment.url}
+                crop={crop}
+                zoom={zoom}
+                rotation={cropRotation}
+                aspect={getCropAspect()}
+                cropShape="rect"
+                showGrid
+                onCropChange={setCrop}
+                onCropComplete={onCropComplete}
+                onZoomChange={setZoom}
+                onMediaLoaded={({ naturalWidth, naturalHeight }) => {
+                  if (naturalWidth > 0 && naturalHeight > 0) {
+                    setNaturalAspect(naturalWidth / naturalHeight)
+                  }
+                }}
+              />
+            </div>
+
+            <div
+              className={`preview-crop-controls${isCropExiting ? ' is-exiting' : ''}`}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '10px',
+                background: 'rgba(15, 23, 42, 0.86)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                padding: '10px 14px',
+                borderRadius: '16px',
+                width: 'min(92vw, 460px)',
+                backdropFilter: 'var(--app-blur)',
+                WebkitBackdropFilter: 'var(--app-blur)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
+                <ZoomIn size={16} color="rgba(255,255,255,0.75)" />
+                <input
+                  type="range"
+                  min={1}
+                  max={3}
+                  step={0.05}
+                  value={zoom}
+                  onChange={(e) => setZoom(Number(e.target.value))}
+                  aria-label={t('zoomImage', { defaultValue: 'Thu phóng ảnh' })}
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  disabled={isApplyingCrop}
+                  onClick={() => setCropRotation((prev) => (prev + 90) % 360)}
+                  title={t('rotateImage', { defaultValue: 'Xoay ảnh' })}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    width: '30px', height: '30px', borderRadius: '50%',
+                    border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)',
+                    color: '#fff', cursor: 'pointer', flexShrink: 0,
+                  }}
+                >
+                  <RotateCw size={14} />
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '6px', width: '100%' }}>
+                {([
+                  { id: 'original', label: t('cropOriginal', { defaultValue: 'Gốc' }) },
+                  { id: '1:1', label: '1:1' },
+                  { id: '4:3', label: '4:3' },
+                  { id: '16:9', label: '16:9' },
+                  { id: '9:16', label: '9:16' },
+                ] as { id: CropPreset; label: string }[]).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={isApplyingCrop}
+                    onClick={() => setCropPreset(preset.id)}
+                    style={{
+                      padding: '5px 10px', borderRadius: '999px', border: 'none', cursor: 'pointer',
+                      background: cropPreset === preset.id ? 'var(--primary)' : 'rgba(255,255,255,0.14)',
+                      color: '#fff', fontWeight: 600, fontSize: '12px',
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={isApplyingCrop}
+                  onClick={() => setIsCropMode(false)}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 12px',
+                    borderRadius: '999px', border: '1px solid rgba(239,68,68,0.5)', cursor: 'pointer',
+                    background: 'rgba(239,68,68,0.18)', color: '#fca5a5', fontWeight: 600, fontSize: '12px',
+                  }}
+                >
+                  <X size={13} /> {t('cancelBtn', { defaultValue: 'Hủy' })}
+                </button>
+                <button
+                  type="button"
+                  disabled={isApplyingCrop || !croppedAreaPixels}
+                  onClick={() => void handleApplyCrop()}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 12px',
+                    borderRadius: '999px', border: 'none', cursor: isApplyingCrop ? 'wait' : 'pointer',
+                    background: '#22c55e', color: '#fff', fontWeight: 600, fontSize: '12px',
+                    opacity: isApplyingCrop || !croppedAreaPixels ? 0.65 : 1,
+                  }}
+                >
+                  <Check size={13} /> {isApplyingCrop ? t('processing', { defaultValue: 'Đang xử lý...' }) : t('applyCropBtn', { defaultValue: 'Áp dụng' })}
+                </button>
+              </div>
+            </div>
+          </>
         )}
         {activeAttachment.type === 'video' && (
           <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>

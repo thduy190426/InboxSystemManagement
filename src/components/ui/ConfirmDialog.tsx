@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, CheckCircle2, Loader2, Trash2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type ConfirmDialogTone = 'default' | 'danger'
@@ -20,7 +20,7 @@ type ConfirmDialogProps = {
   onConfirm: () => void
 }
 
-const EXIT_DURATION_MS = 140
+const EXIT_DURATION_MS = 200
 
 export function ConfirmDialog({
   dialog,
@@ -31,6 +31,8 @@ export function ConfirmDialog({
   const { t } = useTranslation()
   const [visibleDialog, setVisibleDialog] = useState(dialog)
   const [isExiting, setIsExiting] = useState(false)
+  const visibleDialogRef = useRef<ConfirmDialogState | null>(dialog)
+  visibleDialogRef.current = visibleDialog
 
   useEffect(() => {
     if (dialog) {
@@ -39,7 +41,7 @@ export function ConfirmDialog({
       return
     }
 
-    if (!visibleDialog) {
+    if (!visibleDialogRef.current) {
       return
     }
 
@@ -50,7 +52,7 @@ export function ConfirmDialog({
     }, EXIT_DURATION_MS)
 
     return () => window.clearTimeout(timer)
-  }, [dialog, visibleDialog])
+  }, [dialog])
 
   useEffect(() => {
     if (!visibleDialog || isWorking || isExiting) return

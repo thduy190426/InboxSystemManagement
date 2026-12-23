@@ -359,7 +359,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         </span>
                       ) : null}
                       <div 
-                        className={`message-bubble ${((!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll))) ? 'media-only' : ''} ${message.type === 'poll' && Boolean(message.poll) ? 'poll-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
+                        className={`message-bubble ${((!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll))) ? 'media-only' : ''} ${isCallMsg(message) ? 'call-only' : ''} ${message.type === 'poll' && Boolean(message.poll) ? 'poll-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
                         style={isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)) ? { padding: 0, background: 'transparent', border: 'none', boxShadow: 'none' } : undefined}
                       >
                         {shouldShowSenderName ? (
@@ -472,61 +472,78 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         )}
                         <div className="message-footer-row">
                           {renderReactions(message)}
-                          <span className="message-time">
-                            {!(effectiveAuthor === 'me' && message.state === 'seen' && canShowRead)
-                              ? formatMessageTime(message)
-                              : null}
-                          {message.isEdited ? <span>{t('editedLabel')}</span> : null}
-                          {effectiveAuthor === 'me' ? (
-                            <span className="message-status-badge" title={getMessageStateLabel(message)}>
-                              {message.state === 'sending' ? (
-                                <>
-                                  <Clock className="message-status-icon message-status-sending" size={12} aria-label={t('sending')} />
-                                  <span>{t('sending')}</span>
-                                </>
-                              ) : message.state === 'failed' ? (
-                                <>
-                                  <span className="message-status-failed">{t('sendError', { defaultValue: 'Gửi lỗi!' })}</span>
-                                  <button
-                                    className="message-retry-button"
-                                    onClick={() => onRetryMessage(message)}
-                                    title={t('retryTitle')}
-                                    type="button"
-                                  >
-                                    {t('retryBtn')}
-                                  </button>
-                                  {onDiscardFailedMessage ? (
+                          {!isCallMessage ? (
+                            <span className="message-time">
+                              {!(effectiveAuthor === 'me' && message.state === 'seen' && canShowRead)
+                                ? formatMessageTime(message)
+                                : null}
+                            {message.isEdited ? <span>{t('editedLabel')}</span> : null}
+                            {effectiveAuthor === 'me' ? (
+                              <span className="message-status-badge" title={getMessageStateLabel(message)}>
+                                {message.state === 'sending' ? (
+                                  <>
+                                    <Clock className="message-status-icon message-status-sending" size={12} aria-label={t('sending')} />
+                                    <span>{t('sending')}</span>
+                                  </>
+                                ) : message.state === 'failed' ? (
+                                  <>
+                                    <span className="message-status-failed">{t('sendError', { defaultValue: 'Gửi lỗi!' })}</span>
                                     <button
-                                      className="message-discard-button"
-                                      onClick={() => onDiscardFailedMessage(message.id)}
-                                      title={t('discardFailedTitle', { defaultValue: 'Xóa tin nhắn lỗi' })}
+                                      className="message-retry-button"
+                                      onClick={() => onRetryMessage(message)}
+                                      title={t('retryTitle')}
                                       type="button"
                                     >
-                                      <X size={12} />
+                                      {t('retryBtn')}
                                     </button>
-                                  ) : null}
-                                </>
-                              ) : message.state === 'seen' && canShowRead ? (
-                                <>
-                                  <CheckCheck className="message-status-icon message-status-seen" size={14} aria-label={getMessageStateLabel(message)} />
-                                  <span className="message-status-seen-label">{getMessageStateLabel(message)}</span>
-                                </>
-                              ) : message.state === 'seen' || message.state === 'delivered' ? (
-                                <>
-                                  <CheckCheck className="message-status-icon message-status-delivered" size={14} aria-label={t('statusReceived')} />
-                                  <span>{t('statusReceived')}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Check className="message-status-icon message-status-sent" size={14} aria-label={t('statusSent')} />
-                                  <span>{t('statusSent')}</span>
-                                </>
-                              )}
+                                    {onDiscardFailedMessage ? (
+                                      <button
+                                        className="message-discard-button"
+                                        onClick={() => onDiscardFailedMessage(message.id)}
+                                        title={t('discardFailedTitle', { defaultValue: 'Xóa tin nhắn lỗi' })}
+                                        type="button"
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    ) : null}
+                                  </>
+                                ) : message.state === 'seen' && canShowRead ? (
+                                  <>
+                                    <CheckCheck className="message-status-icon message-status-seen" size={14} aria-label={getMessageStateLabel(message)} />
+                                    <span className="message-status-seen-label">{getMessageStateLabel(message)}</span>
+                                  </>
+                                ) : message.state === 'seen' || message.state === 'delivered' ? (
+                                  <>
+                                    <CheckCheck className="message-status-icon message-status-delivered" size={14} aria-label={t('statusReceived')} />
+                                    <span>{t('statusReceived')}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="message-status-icon message-status-sent" size={14} aria-label={t('statusSent')} />
+                                    <span>{t('statusSent')}</span>
+                                  </>
+                                )}
+                              </span>
+                            ) : null}
                             </span>
                           ) : null}
-                          </span>
                         </div>
                       </div>
+
+                      {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && isCallMessage && effectiveAuthor === 'me' && !isMultiSelectMode ? (
+                        <span className="message-actions message-call-actions">
+                          <button
+                            className="message-more-button message-call-delete-btn"
+                            disabled={Boolean(busyMessageId)}
+                            onClick={() => handleDeleteForMe(message)}
+                            title={t('deleteForMeBtn')}
+                            aria-label={t('deleteForMeBtn')}
+                            type="button"
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ) : null}
 
                       {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && !isCallMessage ? (
                         <span className="message-actions">

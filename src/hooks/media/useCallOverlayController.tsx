@@ -202,7 +202,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
     if (mediaHooks.localVideoRef.current && mediaHooks.localStreamRef.current) {
       mediaHooks.localVideoRef.current.srcObject = mediaHooks.localStreamRef.current
     }
-  }, [callStatus, mediaHooks.isCameraOn])
+  }, [callStatus, mediaHooks.isCameraOn, windowHooks.isPiPMode, windowHooks.pipContainer])
 
   useEffect(() => {
     if (!mediaHooks.isScreenSharing) mediaHooks.replaceDeviceTrack()

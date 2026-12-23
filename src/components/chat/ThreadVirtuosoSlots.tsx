@@ -1,5 +1,3 @@
-import { MessageSquare } from 'lucide-react'
-
 export type ThreadVirtuosoContext = {
   hasOlderMessages: boolean
   isLoadingOlderMessages: boolean
@@ -26,32 +24,6 @@ export function ThreadVirtuosoHeader({ context }: { context?: ThreadVirtuosoCont
         >
           {context.isLoadingOlderMessages ? context.loadingOlderText : context.loadOlderText}
         </button>
-      ) : null}
-
-      {context.showEmptyState ? (
-        <div
-          className="thread-empty-state"
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            height: '100%',
-            padding: '40px 16px',
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-            <MessageSquare
-              size={48}
-              strokeWidth={1.5}
-              style={{ opacity: 0.45, color: context.hasBackgroundImage ? '#ffffff' : 'var(--muted)' }}
-            />
-            <span style={{ color: context.hasBackgroundImage ? 'rgba(255, 255, 255, 0.9)' : 'var(--muted)' }}>
-              {context.emptySuggestText}
-            </span>
-          </div>
-        </div>
       ) : null}
     </div>
   )

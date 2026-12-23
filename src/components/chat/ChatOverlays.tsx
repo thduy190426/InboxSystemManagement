@@ -125,16 +125,12 @@ export function ChatOverlays({
           />
         </Suspense>
       )}
-      {confirmDialog && (
-        <Suspense fallback={null}>
-          <ConfirmDialog
-            dialog={confirmDialog}
-            isWorking={isConfirming}
-            onCancel={() => setConfirmDialog(null)}
-            onConfirm={handleConfirmDialog}
-          />
-        </Suspense>
-      )}
+      <ConfirmDialog
+        dialog={confirmDialog}
+        isWorking={isConfirming}
+        onCancel={() => setConfirmDialog(null)}
+        onConfirm={handleConfirmDialog}
+      />
       {isPollModalOpen && (
         <Suspense fallback={null}>
           <CreatePollModal

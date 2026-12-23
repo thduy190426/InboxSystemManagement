@@ -12,6 +12,7 @@ import {
   isVideoAttachment,
 } from '../../components/chat/AttachmentRenderer'
 import { CallMessageCard } from '../../components/chat/CallMessageCard'
+import { isCallSystemText } from '../../utils/callFormatters'
 import { ReactionBar } from '../../components/chat/ReactionBar'
 import { ReplyPreview } from '../../components/chat/ReplyPreview'
 import { splitTextWithUrls } from '../../utils/urlExtract'
@@ -802,7 +803,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     })
   }
 
-  function handleDeleteForMe(message: Message) {
+  function performDeleteForMe(message: Message) {
     if (editingMessageId === message.id) {
       cancelEditing()
     }
@@ -810,13 +811,31 @@ export function useChatPanelController(props: ChatPanelProps) {
     setOpenActionMenuId('')
     setOptimisticHiddenMessageIds((prev) => new Set(prev).add(message.id))
 
-    Promise.resolve(onDeleteMessage(message.id)).catch(() => {
+    return Promise.resolve(onDeleteMessage(message.id)).catch(() => {
       setOptimisticHiddenMessageIds((prev) => {
         const next = new Set(prev)
         next.delete(message.id)
         return next
       })
     })
+  }
+
+  function handleDeleteForMe(message: Message) {
+    if (isCallSystemText(message.text || '')) {
+      setConfirmDialog({
+        title: t('deleteCallConfirmTitle'),
+        description: t('deleteCallConfirmDesc'),
+        confirmLabel: t('deleteCallConfirmBtn'),
+        cancelLabel: t('cancelBtn'),
+        tone: 'danger',
+        onConfirm: async () => {
+          await performDeleteForMe(message)
+        },
+      })
+      return
+    }
+
+    void performDeleteForMe(message)
   }
 
   function handleRecall(message: Message) {

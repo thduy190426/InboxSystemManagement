@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { getErrorMessage } from '../../utils/errorMessage'
+import { isCallSystemText } from '../../utils/callFormatters'
 import {
   fetchConversations,
   fetchConversationMembers,
@@ -850,6 +851,10 @@ export function useChatMessageActions({
 
     try {
       setBusyMessageId(messageId)
+      const targetMessage = (messagesByConversation[activeConversation.id] ?? []).find(
+        (message: Message) => message.id === messageId,
+      )
+      const isDeletedCallMessage = Boolean(targetMessage && isCallSystemText(targetMessage.text || ''))
 
       await deleteMessage(activeConversation.id, messageId)
 
@@ -864,6 +869,9 @@ export function useChatMessageActions({
           [activeConversation.id]: nextList,
         }
       })
+      if (isDeletedCallMessage) {
+        pushToast(t('deleteCallSuccess'), 'info')
+      }
       setReplyingTo((current: any) => (current?.id === messageId ? null : current))
 
       const nextLastMessage = getAttachmentPreview(nextLastMessageItem, t)

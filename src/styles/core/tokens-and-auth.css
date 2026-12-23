@@ -164,7 +164,7 @@ textarea::placeholder {
 .contact-profile-backdrop.is-exiting,
 .call-overlay.is-exiting,
 .confirm-dialog-backdrop.is-exiting {
-  animation: modal-backdrop-out 140ms ease-in both;
+  animation: modal-backdrop-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
 }
 
@@ -181,9 +181,24 @@ textarea::placeholder {
 .is-exiting .group-modal,
 .is-exiting .forward-dialog,
 .is-exiting .contact-profile-dialog,
-.is-exiting .call-window,
-.is-exiting .confirm-dialog {
+.is-exiting .call-window {
   animation: modal-panel-out 140ms ease-in both;
+}
+
+.is-exiting .confirm-dialog {
+  animation: modal-panel-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+html.modal-scroll-locked,
+body.modal-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+body.modal-scroll-locked [aria-modal="true"],
+body.modal-scroll-locked [role="menu"],
+body.modal-scroll-locked [role="listbox"] {
+  overscroll-behavior: contain;
 }
 
 * {

@@ -1,0 +1,512 @@
+/* Modernized ForwardMessageModal (solid surface, clear badges, smooth enter/exit, mobile sheet) */
+
+.forward-dialog-backdrop {
+  background: rgba(6, 11, 20, 0.56) !important;
+  backdrop-filter: var(--app-blur) !important;
+  -webkit-backdrop-filter: var(--app-blur) !important;
+  z-index: 120 !important;
+}
+
+.forward-dialog.forward-msg-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 100%);
+  max-height: min(620px, calc(100dvh - 36px));
+  padding: 0;
+  border-radius: 20px;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  overflow: hidden;
+  animation: modal-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html.dark .forward-dialog.forward-msg-dialog {
+  background: #141c28 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.6) !important;
+}
+
+.forward-dialog-backdrop.is-exiting .forward-dialog.forward-msg-dialog {
+  animation: modal-panel-out 140ms ease-in both;
+}
+
+.forward-dialog.forward-msg-dialog .forward-msg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+html.dark .forward-dialog.forward-msg-dialog .forward-msg-header {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.forward-dialog.forward-msg-dialog .forward-msg-title-group {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 11px !important;
+  min-width: 0;
+}
+
+.forward-msg-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: rgba(15, 159, 142, 0.12);
+  color: #0f766e;
+  border: 1px solid rgba(15, 159, 142, 0.24);
+}
+
+html.dark .forward-msg-icon-badge {
+  background: rgba(45, 212, 191, 0.14);
+  color: #2dd4bf;
+  border-color: rgba(45, 212, 191, 0.26);
+}
+
+.forward-dialog.forward-msg-dialog .forward-msg-heading-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.forward-dialog.forward-msg-dialog .forward-msg-heading-copy strong {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+html.dark .forward-dialog.forward-msg-dialog .forward-msg-heading-copy strong {
+  color: #f8fafc;
+}
+
+.forward-dialog.forward-msg-dialog .forward-msg-subtitle {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+html.dark .forward-dialog.forward-msg-dialog .forward-msg-subtitle {
+  color: #94a3b8;
+}
+
+.forward-dialog.forward-msg-dialog .forward-msg-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #64748b;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.forward-dialog.forward-msg-dialog .forward-msg-close:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #e2e8f0;
+}
+
+html.dark .forward-dialog.forward-msg-dialog .forward-msg-close {
+  color: #94a3b8;
+}
+
+html.dark .forward-dialog.forward-msg-dialog .forward-msg-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.forward-msg-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 16px 2px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+html.dark .forward-msg-preview {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.forward-msg-preview-bar {
+  width: 3px;
+  align-self: stretch;
+  min-height: 16px;
+  border-radius: 999px;
+  background: var(--chat-theme-color, #0f9f8e);
+  flex-shrink: 0;
+}
+
+.forward-msg-preview-text {
+  font-size: 12.5px;
+  color: #475569;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+html.dark .forward-msg-preview-text {
+  color: #cbd5e1;
+}
+
+.forward-msg-search-wrap {
+  padding: 12px 16px 10px;
+  flex-shrink: 0;
+}
+
+.forward-search.forward-msg-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 0 10px 0 12px;
+  min-height: 40px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+html.dark .forward-search.forward-msg-search {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+}
+
+.forward-search.forward-msg-search:focus-within {
+  background: #ffffff;
+  border-color: var(--chat-theme-color, #0f9f8e);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 16%, transparent);
+}
+
+html.dark .forward-search.forward-msg-search:focus-within {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--chat-theme-color, #2dd4bf);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 20%, transparent);
+}
+
+.forward-search.forward-msg-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+html.dark .forward-search.forward-msg-search input {
+  color: #f8fafc;
+}
+
+.forward-msg-search-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(100, 116, 139, 0.16);
+  color: #475569;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.forward-msg-search-clear:hover {
+  background: rgba(100, 116, 139, 0.28);
+  color: #0f172a;
+}
+
+html.dark .forward-msg-search-clear {
+  background: rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+}
+
+html.dark .forward-msg-search-clear:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.forward-targets.forward-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  flex: 1 1 auto;
+  min-height: 160px;
+}
+
+.forward-targets.forward-msg-list .forward-msg-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.forward-targets.forward-msg-list .forward-msg-row:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+html.dark .forward-targets.forward-msg-list .forward-msg-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.forward-msg-avatar {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.forward-msg-avatar img,
+.forward-targets.forward-msg-list .forward-msg-avatar .avatar-fallback {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.forward-targets.forward-msg-list .forward-msg-row > .forward-msg-info {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center;
+  gap: 4px !important;
+  min-width: 0;
+}
+
+.forward-targets.forward-msg-list .forward-msg-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #0f172a;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.dark .forward-targets.forward-msg-list .forward-msg-name {
+  color: #f8fafc;
+}
+
+.forward-targets.forward-msg-list .forward-msg-type-badge {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  width: fit-content !important;
+  max-width: 100%;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+
+.forward-targets.forward-msg-list .forward-msg-type-badge.is-group {
+  background: rgba(15, 159, 142, 0.1);
+  color: #0f766e;
+  border-color: rgba(15, 159, 142, 0.24);
+}
+
+html.dark .forward-targets.forward-msg-list .forward-msg-type-badge {
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+html.dark .forward-targets.forward-msg-list .forward-msg-type-badge.is-group {
+  background: rgba(45, 212, 191, 0.14);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.26);
+}
+
+.forward-targets.forward-msg-list .forward-msg-row > .forward-msg-send-pill {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: auto !important;
+  flex-shrink: 0;
+  gap: 6px !important;
+  min-width: 76px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  background: rgba(15, 159, 142, 0.12);
+  color: #0f766e;
+  border: 1px solid rgba(15, 159, 142, 0.28);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.forward-msg-row:hover:not(:disabled) .forward-msg-send-pill:not(.is-sent) {
+  background: #0f9f8e;
+  color: #ffffff;
+  border-color: #0f9f8e;
+}
+
+html.dark .forward-msg-send-pill {
+  background: rgba(45, 212, 191, 0.14);
+  color: #2dd4bf;
+  border-color: rgba(45, 212, 191, 0.3);
+}
+
+html.dark .forward-msg-row:hover:not(:disabled) .forward-msg-send-pill:not(.is-sent) {
+  background: #14b8a6;
+  color: #042f2e;
+  border-color: #14b8a6;
+}
+
+.forward-msg-send-pill.is-sent {
+  background: rgba(34, 197, 94, 0.16);
+  color: #15803d;
+  border-color: rgba(34, 197, 94, 0.32);
+}
+
+html.dark .forward-msg-send-pill.is-sent {
+  color: #86efac;
+}
+
+.forward-msg-spin {
+  animation: forward-msg-spin 0.8s linear infinite;
+}
+
+@keyframes forward-msg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.forward-msg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 16px;
+  text-align: center;
+  color: #64748b;
+  font-size: 13px;
+}
+
+html.dark .forward-msg-empty {
+  color: #94a3b8;
+}
+
+.forward-msg-empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+}
+
+html.dark .forward-msg-empty-icon {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+}
+
+/* Mobile bottom-sheet presentation */
+@media (max-width: 640px) {
+  .forward-dialog-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .forward-dialog.forward-msg-dialog {
+    width: 100%;
+    max-height: 82dvh;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    animation: forward-sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .forward-dialog-backdrop.is-exiting .forward-dialog.forward-msg-dialog {
+    animation: forward-sheet-out 140ms ease-in both;
+  }
+}
+
+@keyframes forward-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes forward-sheet-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forward-dialog.forward-msg-dialog,
+  .forward-dialog-backdrop.is-exiting .forward-dialog.forward-msg-dialog,
+  .forward-msg-spin {
+    animation: none !important;
+  }
+}

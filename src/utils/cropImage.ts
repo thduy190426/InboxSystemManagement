@@ -14,6 +14,7 @@ export async function getCroppedImg(
   pixelCrop: Area,
   rotation = 0,
   outputMime: 'image/png' | 'image/jpeg' | 'image/webp' = 'image/png',
+  maxDimension = 512,
 ): Promise<Blob | null> {
   const image = await createImage(imageSrc)
   const canvas = document.createElement('canvas')
@@ -50,16 +51,19 @@ export async function getCroppedImg(
     Math.round(0 - safeArea / 2 + image.height * 0.5 - pixelCrop.y),
   )
 
-  // Downscale large avatars to max 512x512 for fast upload
-  const MAX_DIM = 512
+  // Downscale large crops proportionally to preserve aspect ratio for fast upload
   let exportCanvas = canvas
-  if (pixelCrop.width > MAX_DIM || pixelCrop.height > MAX_DIM) {
+  const longestSide = Math.max(pixelCrop.width, pixelCrop.height)
+  if (maxDimension > 0 && longestSide > maxDimension) {
+    const scale = maxDimension / longestSide
+    const targetWidth = Math.max(1, Math.round(pixelCrop.width * scale))
+    const targetHeight = Math.max(1, Math.round(pixelCrop.height * scale))
     const scaled = document.createElement('canvas')
-    scaled.width = MAX_DIM
-    scaled.height = MAX_DIM
+    scaled.width = targetWidth
+    scaled.height = targetHeight
     const sCtx = scaled.getContext('2d')
     if (sCtx) {
-      sCtx.drawImage(canvas, 0, 0, MAX_DIM, MAX_DIM)
+      sCtx.drawImage(canvas, 0, 0, targetWidth, targetHeight)
       exportCanvas = scaled
     }
   }

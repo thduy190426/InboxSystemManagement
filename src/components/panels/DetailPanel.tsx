@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../providers/ThemeProvider'
 import {
   Archive,
@@ -7,6 +7,7 @@ import {
   BellOff,
   Clock,
   EyeOff,
+  Flag,
   LogOut,
   MoreHorizontal,
   Phone,
@@ -25,7 +26,12 @@ import type { CallHistoryItem, CallType, ContactUser, Conversation, Conversation
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
 import { SafetyNumberModal } from '../ui/SafetyNumberModal'
+import { reportUser } from '../../services/api/userApi'
 import i18n from '../../i18n'
+
+const ReportUserModal = lazy(() =>
+  import('../profile/ReportUserModal').then((m) => ({ default: m.ReportUserModal })),
+)
 
 export type DetailPanelProps = {
   activeConversation: Conversation
@@ -158,6 +164,8 @@ export function DetailPanel(props: DetailPanelProps) {
   const { theme: appTheme } = useTheme()
   const [isSafetyNumberModalOpen, setIsSafetyNumberModalOpen] = useState(false)
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false)
+  const [hasOpenedReportModal, setHasOpenedReportModal] = useState(false)
   const actionsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -188,6 +196,44 @@ export function DetailPanel(props: DetailPanelProps) {
   const remoteMember = members.find((member) => String(member.id) !== String(currentUserId))
   const localNumericUserId = currentUserNumericId ?? localMember?.userId
   const remoteNumericUserId = activeConversation.userId || remoteMember?.userId
+  const isDirectOrSecret = activeConversation.type === 'direct' || activeConversation.type === 'secret'
+  const peerRole = String(activeConversation.role || '').trim().toLocaleLowerCase('vi-VN')
+  const isProtectedPeer = [
+    'owner',
+    'chủ sở hữu',
+    'người sáng lập',
+    'admin',
+    'administrator',
+    'quản trị',
+    'quản trị viên',
+  ].includes(peerRole)
+  const canReportPeer = Boolean(isDirectOrSecret && activeConversation.contactId && !isProtectedPeer)
+
+  useEffect(() => {
+    setIsReportModalOpen(false)
+  }, [activeConversation.id])
+
+  const handleReportPeerSubmit = async (reason: string, notes: string) => {
+    if (!activeConversation.contactId || isProtectedPeer) return
+    try {
+      const response = await reportUser(String(activeConversation.contactId), { reason, notes })
+      pushToast?.(
+        response?.message ||
+          t('reportSuccess', {
+            defaultValue: 'Cảm ơn bạn, báo cáo đã được gửi tới đội ngũ quản trị viên.',
+          }),
+        'info',
+      )
+    } catch (err) {
+      pushToast?.(
+        err instanceof Error
+          ? err.message
+          : t('reportFailed', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
+        'error',
+      )
+      throw err
+    }
+  }
   const canCallInDetail =
     !activeConversation.blocked &&
     !activeConversation.restricted &&
@@ -461,6 +507,23 @@ export function DetailPanel(props: DetailPanelProps) {
 
                   <div className="detail-more-divider" role="separator" />
 
+                  {canReportPeer ? (
+                    <button
+                      className="detail-more-item is-danger"
+                      disabled={Boolean(busyAction)}
+                      onClick={() => {
+                        setIsMoreMenuOpen(false)
+                        setHasOpenedReportModal(true)
+                        setIsReportModalOpen(true)
+                      }}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <Flag size={15} />
+                      <span>{t('reportAccountBtn', { defaultValue: 'Báo cáo tài khoản' })}</span>
+                    </button>
+                  ) : null}
+
                   <button
                     className={`detail-more-item${activeConversation.blocked ? ' is-active' : ' is-danger'}`}
                     disabled={Boolean(busyAction)}
@@ -706,6 +769,20 @@ export function DetailPanel(props: DetailPanelProps) {
           }
           pushToast={pushToast}
         />
+      ) : null}
+      {canReportPeer && (isReportModalOpen || hasOpenedReportModal) ? (
+        <Suspense fallback={null}>
+          <ReportUserModal
+            isOpen={isReportModalOpen}
+            onClose={() => setIsReportModalOpen(false)}
+            onSubmit={handleReportPeerSubmit}
+            targetUser={{
+              id: String(activeConversation.contactId),
+              fullName: activeConversation.name,
+              role: activeConversation.role,
+            }}
+          />
+        </Suspense>
       ) : null}
     </aside>
   )

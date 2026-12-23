@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { MoreHorizontal, Save, Search, Shield, ShieldCheck, Tag, Trash2, UserCog, Users, X } from 'lucide-react'
+import { MoreHorizontal, Save, Search, SearchX, Shield, ShieldCheck, Tag, Trash2, UserCog, Users, X } from 'lucide-react'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { VerifiedBadge } from '../../ui/VerifiedBadge'
 import type { ConversationMember } from '../../../types'
@@ -124,13 +124,34 @@ export function MembersModal({
         ) : null}
 
         <div
-          className="group-member-stack members-modal-list"
+          className={`group-member-stack members-modal-list${members.length === 0 ? ' is-empty' : ''}`}
           onScroll={() => {
             if (actionMenuMemberId) {
               setActionMenuMemberId(null)
             }
           }}
         >
+          {members.length === 0 ? (
+            <div className="members-modal-empty" role="status">
+              <div className="members-modal-empty-icon" aria-hidden="true">
+                <SearchX size={28} strokeWidth={1.7} />
+              </div>
+              <strong>
+                {memberSearchQuery?.trim()
+                  ? t('noMatchingMembersTitle', { defaultValue: 'Không tìm thấy thành viên phù hợp' })
+                  : t('noGroupMembersTitle', { defaultValue: 'Chưa có thành viên nào' })}
+              </strong>
+              <span>
+                {memberSearchQuery?.trim()
+                  ? t('noMatchingMembersDesc', {
+                      defaultValue: 'Hãy thử tìm bằng tên hoặc biệt danh khác.',
+                    })
+                  : t('noGroupMembersDesc', {
+                      defaultValue: 'Nhóm hiện chưa có thành viên để hiển thị.',
+                    })}
+              </span>
+            </div>
+          ) : null}
           {members.map((member) => {
             const isSelf = member.id === currentUserId
             const canEditNickname = isSelf || Boolean(canManageGroup)

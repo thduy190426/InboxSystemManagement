@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ChevronRight,
   List,
+  MessageSquare,
   Pin,
   SendHorizontal,
   Trash2,
@@ -648,7 +649,21 @@ export function ChatPanel(props: ChatPanelProps) {
         )
       })()}
 
-      <div className="thread" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      <div className="thread" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', position: 'relative' }}>
+        {virtuosoContext.showEmptyState ? (
+          <div className="thread-empty-state">
+            <div className="thread-empty-state-inner">
+              <MessageSquare
+                size={48}
+                strokeWidth={1.5}
+                style={{ opacity: 0.45, color: virtuosoContext.hasBackgroundImage ? '#ffffff' : 'var(--muted)' }}
+              />
+              <span style={{ color: virtuosoContext.hasBackgroundImage ? 'rgba(255, 255, 255, 0.9)' : 'var(--muted)' }}>
+                {virtuosoContext.emptySuggestText}
+              </span>
+            </div>
+          </div>
+        ) : null}
         <Virtuoso
           ref={virtuosoRef}
           className="thread-virtuoso"

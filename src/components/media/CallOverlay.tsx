@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import '../../styles/core/call-redesign.css'
 import {
   Mic,
@@ -156,6 +157,7 @@ export function CallOverlay(props: CallOverlayProps) {
     isMinimized,
     isOverlayClosing,
     isPiPMode,
+    pipContainer,
     isResizing,
     isScreenSharing,
     isSpeakerOn,
@@ -231,13 +233,7 @@ export function CallOverlay(props: CallOverlayProps) {
       ? 'call-status-dot is-ongoing'
       : 'call-status-dot is-ringing'
 
-  return (
-    <div
-      className={`call-overlay ${isOverlayClosing ? 'is-exiting' : ''} ${isMinimized ? 'is-minimized' : ''}`}
-      role="dialog"
-      aria-modal={!isMinimized}
-      aria-label={remoteName}
-    >
+  const callWindowShell = (
       <div
         className={[
           'call-window-shell',
@@ -245,8 +241,8 @@ export function CallOverlay(props: CallOverlayProps) {
           isGroupCall && !isEnded ? (canShowVideo ? 'is-group-video' : 'is-group-audio') : '',
           isEnded ? 'is-ended' : '',
           isMinimized ? 'is-minimized' : '',
-          dragPosition && !isEnded && !isMinimized ? 'is-positioned' : '',
-          overlaySize && !isEnded && !isMinimized ? 'is-sized' : '',
+          dragPosition && !isEnded && !isMinimized && !isPiPMode ? 'is-positioned' : '',
+          overlaySize && !isEnded && !isMinimized && !isPiPMode ? 'is-sized' : '',
           isDragging ? 'is-dragging' : '',
           isResizing ? 'is-resizing' : '',
         ]
@@ -254,8 +250,12 @@ export function CallOverlay(props: CallOverlayProps) {
           .join(' ')}
         ref={callShellRef}
         style={{
-          ...(dragPosition && !isEnded && !isMinimized ? { left: `${dragPosition.x}px`, top: `${dragPosition.y}px` } : {}),
-          ...(overlaySize && !isEnded && !isMinimized ? { width: `${overlaySize.width}px`, height: `${overlaySize.height}px` } : {}),
+          ...(dragPosition && !isEnded && !isMinimized && !isPiPMode
+            ? { left: `${dragPosition.x}px`, top: `${dragPosition.y}px` }
+            : {}),
+          ...(overlaySize && !isEnded && !isMinimized && !isPiPMode
+            ? { width: `${overlaySize.width}px`, height: `${overlaySize.height}px` }
+            : {}),
         }}
       >
         <section className={canShowVideo && !isEnded ? 'call-window is-video' : 'call-window'}>
@@ -672,6 +672,20 @@ export function CallOverlay(props: CallOverlayProps) {
           )}
         </section>
       </div>
+  )
+
+  if (isPiPMode && pipContainer) {
+    return createPortal(callWindowShell, pipContainer)
+  }
+
+  return (
+    <div
+      className={`call-overlay ${isOverlayClosing ? 'is-exiting' : ''} ${isMinimized ? 'is-minimized' : ''}`}
+      role="dialog"
+      aria-modal={!isMinimized}
+      aria-label={remoteName}
+    >
+      {callWindowShell}
     </div>
   )
 }

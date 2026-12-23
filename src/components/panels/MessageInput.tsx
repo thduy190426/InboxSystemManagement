@@ -1,6 +1,7 @@
 import { Suspense, lazy, useRef, useState, useEffect } from 'react'
 import { AlertCircle, Film, Image, Loader2, Lock, MapPin, Mic, MoreHorizontal, PieChart, Reply, Search, Send, Smile, Square, Video, X } from 'lucide-react'
 import { useMediaRecording } from '../../hooks/chat/useMediaRecording'
+import { useSmoothCaret } from '../../hooks/chat/useSmoothCaret'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '../providers/ThemeProvider'
@@ -41,6 +42,13 @@ export function MessageInput({}: MessageInputProps) {
   const emojiWrapRef = useRef<HTMLSpanElement>(null)
   const moreWrapRef = useRef<HTMLSpanElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const {
+    caretCoords,
+    isTyping,
+    useCustomCaret,
+    hasPlacedOnce,
+    scheduleMeasure,
+  } = useSmoothCaret(textareaRef, draft, isComposerDisabled)
 
   useEffect(() => {
     if (!draft && textareaRef.current) {
@@ -362,7 +370,7 @@ export function MessageInput({}: MessageInputProps) {
         ) : null}
 
         <div className="composer-body">
-          <div className="composer-dock">
+          <div className={`composer-dock${isTyping ? ' is-typing' : ''}`}>
             <label
               className={isSecretConversation ? 'icon-button attachment-picker is-disabled' : 'icon-button attachment-picker'}
               title={secretRestrictionHint || t('sendImageTitle')}
@@ -377,7 +385,7 @@ export function MessageInput({}: MessageInputProps) {
                 type="file"
               />
             </label>
-            <label className="composer-input">
+            <label className={`composer-input${useCustomCaret ? ' has-smooth-caret' : ''}`}>
               <textarea
                 ref={textareaRef}
                 aria-label={t('messageInputAria')}
@@ -392,6 +400,7 @@ export function MessageInput({}: MessageInputProps) {
                     resizeRafRef.current = null
                     el.style.height = 'auto'
                     el.style.height = `${Math.min(el.scrollHeight, 128)}px`
+                    scheduleMeasure()
                   })
                 }}
                 onPaste={(event) => {
@@ -438,6 +447,16 @@ export function MessageInput({}: MessageInputProps) {
                 rows={1}
                 value={draft}
               />
+              {useCustomCaret ? (
+                <span
+                  aria-hidden="true"
+                  className={`composer-smooth-caret${isTyping ? ' is-typing' : ''}${hasPlacedOnce ? ' is-animated' : ''}`}
+                  style={{
+                    height: `${caretCoords.height}px`,
+                    transform: `translate3d(${caretCoords.x}px, ${caretCoords.y}px, 0)`,
+                  }}
+                />
+              ) : null}
             </label>
             <div className="composer-dock-tools">
               <span

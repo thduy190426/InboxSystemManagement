@@ -7,6 +7,7 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
   const [isDragging, setIsDragging] = useState(false)
   const [isResizing, setIsResizing] = useState(false)
   const [isPiPMode, setIsPiPMode] = useState(false)
+  const [pipContainer, setPipContainer] = useState<HTMLDivElement | null>(null)
   const pipWindowRef = useRef<any>(null)
 
   const dragStateRef = useRef<{
@@ -33,14 +34,33 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
 
   function getOverlaySizeLimits(isVideoCall: boolean) {
     const padding = 12
-    const minWidth = isVideoCall ? 520 : 360
-    const minHeight = isVideoCall ? 480 : 380
+    const minWidth = isVideoCall ? 640 : 440
+    let minHeight = isVideoCall ? 560 : 460
+
+    const windowEl = callShellRef.current?.querySelector('.call-window')
+    if (windowEl) {
+      const headerEl = windowEl.querySelector('.call-header') as HTMLElement | null
+      const deviceDrawerEl = windowEl.querySelector('.call-device-drawer.is-open') as HTMLElement | null
+      const controlsEl = windowEl.querySelector('.call-controls') as HTMLElement | null
+      const groupStripEl = windowEl.querySelector('.call-group-status-strip') as HTMLElement | null
+      const stageMinHeight = isVideoCall ? 240 : 180
+      const chromeHeight =
+        (headerEl?.offsetHeight ?? 64) +
+        (groupStripEl?.offsetHeight ?? 0) +
+        (deviceDrawerEl?.offsetHeight ?? 0) +
+        (controlsEl?.offsetHeight ?? 84) +
+        16
+      minHeight = Math.max(minHeight, chromeHeight + stageMinHeight)
+    }
+
+    const maxWidth = Math.max(280, window.innerWidth - padding * 2)
+    const maxHeight = Math.max(320, window.innerHeight - padding * 2)
 
     return {
-      minWidth: Math.min(minWidth, window.innerWidth - padding * 2),
-      minHeight: Math.min(minHeight, window.innerHeight - padding * 2),
-      maxWidth: Math.max(280, window.innerWidth - padding * 2),
-      maxHeight: Math.max(320, window.innerHeight - padding * 2),
+      minWidth: Math.min(minWidth, maxWidth),
+      minHeight: Math.min(minHeight, maxHeight),
+      maxWidth,
+      maxHeight,
     }
   }
 
@@ -187,6 +207,7 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
     if (pipWindowRef.current) {
       pipWindowRef.current.close()
       pipWindowRef.current = null
+      setPipContainer(null)
       setIsPiPMode(false)
     }
   }
@@ -213,24 +234,41 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
 
     try {
       const pipWindow = await (window as any).documentPictureInPicture.requestWindow({
-        width: 380,
-        height: 500,
+        width: canShowVideo ? 420 : 380,
+        height: canShowVideo ? 540 : 420,
       })
       pipWindowRef.current = pipWindow
-      setIsPiPMode(true)
 
-      if (callShellRef.current) {
-        pipWindow.document.body.append(callShellRef.current)
+      // Sync theme classes, data-theme, and CSS custom properties from the opener document
+      const srcRoot = document.documentElement
+      const dstRoot = pipWindow.document.documentElement
+      dstRoot.className = srcRoot.className
+      const srcTheme = srcRoot.getAttribute('data-theme')
+      if (srcTheme) dstRoot.setAttribute('data-theme', srcTheme)
+      if (srcRoot.style.cssText) {
+        dstRoot.style.cssText = srcRoot.style.cssText
+      }
+      pipWindow.document.body.className = document.body.className
+      if (document.body.style.cssText) {
+        pipWindow.document.body.style.cssText = document.body.style.cssText
       }
 
+      // Copy stylesheets (dev <style> & prod <link> tags)
       Array.from(document.styleSheets).forEach((styleSheet) => {
         try {
-          const style = document.createElement('style')
-          style.textContent = Array.from(styleSheet.cssRules).map(r => r.cssText).join('')
-          pipWindow.document.head.append(style)
-        } catch (e) {
+          if (styleSheet.cssRules && styleSheet.cssRules.length > 0) {
+            const style = pipWindow.document.createElement('style')
+            style.textContent = Array.from(styleSheet.cssRules).map((r) => r.cssText).join('\n')
+            pipWindow.document.head.append(style)
+          } else if (styleSheet.href) {
+            const link = pipWindow.document.createElement('link')
+            link.rel = 'stylesheet'
+            link.href = styleSheet.href
+            pipWindow.document.head.append(link)
+          }
+        } catch {
           if (styleSheet.href) {
-            const link = document.createElement('link')
+            const link = pipWindow.document.createElement('link')
             link.rel = 'stylesheet'
             link.href = styleSheet.href
             pipWindow.document.head.append(link)
@@ -238,12 +276,69 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
         }
       })
 
+      // Ensure the moved call shell fills the entire PiP window cleanly (never pushed off-screen)
+      const pipResetStyle = pipWindow.document.createElement('style')
+      pipResetStyle.textContent = `
+        html, body {
+          margin: 0 !important;
+          padding: 0 !important;
+          width: 100% !important;
+          height: 100% !important;
+          overflow: hidden !important;
+          background: var(--call-window-bg, #0f172a) !important;
+        }
+        .call-overlay.is-pip-host {
+          position: fixed !important;
+          inset: 0 !important;
+          width: 100% !important;
+          height: 100% !important;
+          padding: 0 !important;
+          background: var(--call-window-bg, #0f172a) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+          display: flex !important;
+          align-items: stretch !important;
+          justify-content: stretch !important;
+        }
+        .call-window-shell {
+          position: relative !important;
+          inset: auto !important;
+          left: auto !important;
+          top: auto !important;
+          right: auto !important;
+          bottom: auto !important;
+          width: 100% !important;
+          height: 100% !important;
+          max-width: 100% !important;
+          max-height: 100% !important;
+          transform: none !important;
+          margin: 0 !important;
+        }
+        .call-window {
+          width: 100% !important;
+          height: 100% !important;
+          min-height: 100% !important;
+          border-radius: 0 !important;
+          border: none !important;
+          box-shadow: none !important;
+        }
+        .call-resize-handle {
+          display: none !important;
+        }
+      `
+      pipWindow.document.head.append(pipResetStyle)
+
+      // Mount via React portal into a dedicated host so React event delegation & --call-* CSS vars stay active
+      const host = pipWindow.document.createElement('div')
+      host.className = 'call-overlay is-pip-host'
+      pipWindow.document.body.append(host)
+      setPipContainer(host)
+      setIsPiPMode(true)
+
       pipWindow.addEventListener('pagehide', () => {
+        setPipContainer(null)
         setIsPiPMode(false)
         pipWindowRef.current = null
-        if (callShellRef.current) {
-          document.querySelector('.call-overlay')?.append(callShellRef.current)
-        }
       })
     } catch (error) {
       onError(t('pipFailed', { defaultValue: 'Không thể mở Picture-in-Picture!' }))
@@ -261,6 +356,7 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
     setIsResizing,
     isPiPMode,
     setIsPiPMode,
+    pipContainer,
     pipWindowRef,
     dragStateRef,
     resizeStateRef,

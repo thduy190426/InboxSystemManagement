@@ -53,18 +53,18 @@ export function CallMessageCard({
     <div
       className={`message-call-card ${isMissed ? 'is-missed' : ''} ${isCanceled ? 'is-canceled' : ''} ${isDeclined ? 'is-declined' : ''} ${isFailed ? 'is-failed' : ''}`}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div className="call-card-header">
         <div className={`call-icon ${isFailed ? 'is-danger' : ''}`}>
           {isMissed ? (
-            <PhoneMissed size={20} />
+            <PhoneMissed size={18} />
           ) : isDeclined ? (
-            <PhoneOff size={20} />
+            <PhoneOff size={18} />
           ) : isCanceled ? (
-            <Phone size={20} />
+            <PhoneOff size={18} />
           ) : isVideo ? (
-            <Video size={20} />
+            <Video size={18} />
           ) : (
-            <Phone size={20} />
+            <Phone size={18} />
           )}
         </div>
         <div className="call-info">
@@ -78,7 +78,7 @@ export function CallMessageCard({
         onClick={() => onStartCall(isVideo ? 'video' : 'audio')}
         type="button"
       >
-        <RotateCcw size={15} aria-hidden="true" />
+        <RotateCcw size={14} aria-hidden="true" />
         <span>{t('callAgain')}</span>
       </button>
     </div>

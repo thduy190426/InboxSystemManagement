@@ -871,6 +871,34 @@ html.dark .detail-footer {
   gap: 7px;
 }
 
+.detail-footer .group-leave-button,
+.detail-footer .group-disband-button {
+  background: #fef2f2 !important;
+  border: 1px solid rgba(220, 38, 38, 0.35) !important;
+  color: #dc2626 !important;
+}
+
+.detail-footer .group-leave-button:hover:not(:disabled),
+.detail-footer .group-disband-button:hover:not(:disabled) {
+  background: #fee2e2 !important;
+  border-color: rgba(220, 38, 38, 0.6) !important;
+  color: #b91c1c !important;
+}
+
+html.dark .detail-footer .group-leave-button,
+html.dark .detail-footer .group-disband-button {
+  background: rgba(239, 68, 68, 0.14) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  color: #f87171 !important;
+}
+
+html.dark .detail-footer .group-leave-button:hover:not(:disabled),
+html.dark .detail-footer .group-disband-button:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24) !important;
+  border-color: rgba(239, 68, 68, 0.7) !important;
+  color: #fecaca !important;
+}
+
 .detail-footer-bar {
   display: flex;
   align-items: center;
