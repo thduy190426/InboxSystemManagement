@@ -959,10 +959,10 @@ async function updateConversationSettings(request, response, next) {
           return response.status(403).json(
             buildUpgradeRequiredPayload({
               feature: 'custom_chat_theme',
-              requiredTier: 'plus',
+              requiredTier: 'pro',
               currentTier,
               limit: null,
-              message: 'Tùy chỉnh màu chủ đề cuộc trò chuyện yêu cầu gói Plus hoặc Pro!',
+              message: 'Tùy chỉnh màu chủ đề cuộc trò chuyện yêu cầu gói Pro!',
             }),
           )
         }

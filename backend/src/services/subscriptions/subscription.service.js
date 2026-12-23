@@ -8,13 +8,21 @@ const {
   CURRENCY,
   PAID_PLAN_TIERS,
   PLAN_RANK,
+  applyPlanOverrides,
+  applyPromotionsOverrides,
   calculateNextPeriodEnd,
   getEntitlements,
   getPlanPrice,
   getPublicPlansCatalog,
   normalizePlanTier,
   resolveEffectiveTier,
+  validatePlanConfigUpdate,
 } = require('./subscriptionPlans')
+const {
+  resolveBestPromotionForPlanCycle,
+  toPromotionDto,
+  validatePromotionInput,
+} = require('./subscriptionPromotions')
 const { resolveVerifiedBadge } = require('../../utils/userDto')
 
 function toSubscriptionDto(row) {
@@ -36,6 +44,12 @@ function toSubscriptionDto(row) {
 
 function toTransactionDto(row) {
   if (!row) return null
+  const amount = Number(row.amount || 0)
+  const discountAmount = Number(row.discount_amount || 0)
+  const originalAmount =
+    row.original_amount !== null && row.original_amount !== undefined
+      ? Number(row.original_amount)
+      : amount + discountAmount
   return {
     id: row.public_id,
     userId: row.user_public_id || undefined,
@@ -43,7 +57,10 @@ function toTransactionDto(row) {
     userEmail: row.user_email || undefined,
     planTier: normalizePlanTier(row.plan_tier),
     billingCycle: row.billing_cycle || 'monthly',
-    amount: Number(row.amount || 0),
+    amount,
+    originalAmount: discountAmount > 0 ? originalAmount : null,
+    discountAmount,
+    promotionName: row.promotion_name || null,
     currency: row.currency || CURRENCY,
     provider: row.provider || 'sandbox',
     status: row.status || 'succeeded',
@@ -132,7 +149,8 @@ async function getMySubscriptionSummary(userId, options = {}) {
     getActiveSubscriptionRow(db, userId),
     getUserSubscriptionUsage(db, userId),
     db.execute(
-      `SELECT public_id, plan_tier, billing_cycle, amount, currency, provider, status, note, created_at
+      `SELECT public_id, plan_tier, billing_cycle, amount, original_amount, discount_amount,
+              promotion_name, currency, provider, status, note, created_at
        FROM subscription_transactions
        WHERE user_id = ?
        ORDER BY id DESC
@@ -306,17 +324,44 @@ async function checkoutSubscription({
       [nextTier, userId],
     )
 
-    const amount = getPlanPrice(nextTier, nextCycle)
+    const baseAmount = getPlanPrice(nextTier, nextCycle)
+    const [activePromoRows] = await connection.execute(
+      `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
+              target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+              created_at, updated_at
+       FROM subscription_promotions
+       WHERE is_active = 1
+         AND starts_at <= ?
+         AND ends_at >= ?`,
+      [nowDate, nowDate],
+    )
+    const matchedPromo = resolveBestPromotionForPlanCycle(
+      activePromoRows,
+      nextTier,
+      nextCycle,
+      baseAmount,
+      nowDate,
+    )
+    const amount = matchedPromo ? matchedPromo.applied.finalAmount : baseAmount
+    const originalAmount = matchedPromo ? matchedPromo.applied.originalAmount : baseAmount
+    const discountAmount = matchedPromo ? matchedPromo.applied.discountAmount : 0
+    const promotionInternalId = matchedPromo ? matchedPromo.promotion.internalId : null
+    const promotionName = matchedPromo ? matchedPromo.applied.nameVi : null
+
     const txPublicId = randomUUID()
-    const note = currentSub && currentSub.plan_tier === nextTier
-      ? `Gia hạn gói ${nextTier.toUpperCase()} (${nextCycle}) qua Sandbox`
-      : `Đăng ký gói ${nextTier.toUpperCase()} (${nextCycle}) qua Sandbox`
+    const baseNote = currentSub && currentSub.plan_tier === nextTier
+      ? `Gia hạn gói ${nextTier.toUpperCase()} (${nextCycle})`
+      : `Đăng ký gói ${nextTier.toUpperCase()} (${nextCycle})`
+    const note = matchedPromo
+      ? `${baseNote} - KM: ${matchedPromo.applied.nameVi} (-${matchedPromo.applied.discountPercent}%) qua Sandbox`
+      : `${baseNote} qua Sandbox`
 
     await connection.execute(
       `INSERT INTO subscription_transactions (
         public_id, user_id, subscription_id, plan_tier, billing_cycle,
-        amount, currency, provider, idempotency_key, status, note, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'sandbox', ?, 'succeeded', ?, ?)`,
+        amount, original_amount, discount_amount, currency, provider,
+        idempotency_key, status, note, promotion_id, promotion_name, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sandbox', ?, 'succeeded', ?, ?, ?, ?)`,
       [
         txPublicId,
         userId,
@@ -324,9 +369,13 @@ async function checkoutSubscription({
         nextTier,
         nextCycle,
         amount,
+        originalAmount,
+        discountAmount,
         CURRENCY,
         safeIdempotencyKey,
         note,
+        promotionInternalId,
+        promotionName,
         userId,
       ],
     )
@@ -701,7 +750,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
   }
   const whereClause = whereParts.join(' AND ')
 
-  const [[totalRow], [rows], [txRows]] = await Promise.all([
+  const [[totalRow], [rows], [txRows], promotions] = await Promise.all([
     db.execute(
       `SELECT COUNT(*) AS total FROM users u WHERE ${whereClause}`,
       params,
@@ -748,6 +797,9 @@ async function getAdminSubscriptionsOverview(options = {}) {
          t.plan_tier,
          t.billing_cycle,
          t.amount,
+         t.original_amount,
+         t.discount_amount,
+         t.promotion_name,
          t.currency,
          t.provider,
          t.status,
@@ -758,6 +810,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
        ORDER BY t.id DESC
        LIMIT 30`,
     ),
+    listAdminPromotions({ pool: db, skipReadiness: true }),
   ])
 
   const total = Number(totalRow?.total || 0)
@@ -800,18 +853,343 @@ async function getAdminSubscriptionsOverview(options = {}) {
       totalPages: Math.max(1, Math.ceil(total / limit)),
     },
     recentTransactions: txRows.map(toTransactionDto),
+    plans: getPublicPlansCatalog(),
+    promotions,
+  }
+}
+
+async function loadPlanOverridesFromDb(pool = defaultPool) {
+  try {
+    const [rows] = await pool.execute(
+      `SELECT plan_tier, display_name_vi, display_name_en, description_vi, description_en,
+              price_monthly, price_yearly, yearly_discount_percent, highlighted,
+              entitlements_json, updated_at
+       FROM subscription_plan_configs`,
+    )
+    return applyPlanOverrides(rows)
+  } catch {
+    return getPublicPlansCatalog()
+  }
+}
+
+async function updatePlanConfig({
+  planTier,
+  payload,
+  actorUserId = null,
+  pool = defaultPool,
+  skipReadiness = false,
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+
+  let validated
+  try {
+    validated = validatePlanConfigUpdate(planTier, payload)
+  } catch (err) {
+    throw createHttpError(422, err.message || 'Thông tin gói đăng ký không hợp lệ!', 'INVALID_PLAN_CONFIG')
+  }
+
+  await pool.execute(
+    `INSERT INTO subscription_plan_configs (
+       plan_tier, display_name_vi, display_name_en, description_vi, description_en,
+       price_monthly, price_yearly, yearly_discount_percent, highlighted,
+       entitlements_json, updated_by
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       display_name_vi = VALUES(display_name_vi),
+       display_name_en = VALUES(display_name_en),
+       description_vi = VALUES(description_vi),
+       description_en = VALUES(description_en),
+       price_monthly = VALUES(price_monthly),
+       price_yearly = VALUES(price_yearly),
+       yearly_discount_percent = VALUES(yearly_discount_percent),
+       highlighted = VALUES(highlighted),
+       entitlements_json = VALUES(entitlements_json),
+       updated_by = VALUES(updated_by)`,
+    [
+      validated.planTier,
+      validated.displayNameVi,
+      validated.displayNameEn,
+      validated.descriptionVi,
+      validated.descriptionEn,
+      validated.priceMonthly,
+      validated.priceYearly,
+      validated.yearlyDiscountPercent,
+      validated.highlighted ? 1 : 0,
+      JSON.stringify(validated.entitlements),
+      actorUserId ? Number(actorUserId) : null,
+    ],
+  )
+
+  const plans = await loadPlanOverridesFromDb(pool)
+  const updatedPlan = plans.find((p) => p.id === validated.planTier) || null
+  return { plan: updatedPlan, plans }
+}
+
+async function resetPlanConfig({
+  planTier,
+  pool = defaultPool,
+  skipReadiness = false,
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const tier = String(planTier || '').trim().toLowerCase()
+  if (!ALLOWED_PLAN_TIERS.has(tier)) {
+    throw createHttpError(422, 'Hạng gói đăng ký không hợp lệ!', 'INVALID_PLAN_TIER')
+  }
+  await pool.execute(`DELETE FROM subscription_plan_configs WHERE plan_tier = ?`, [tier])
+  const plans = await loadPlanOverridesFromDb(pool)
+  const resetPlan = plans.find((p) => p.id === tier) || null
+  return { plan: resetPlan, plans }
+}
+
+async function loadPromotionsFromDb(pool = defaultPool) {
+  try {
+    const [rows] = await pool.execute(
+      `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
+              target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+              created_at, updated_at
+       FROM subscription_promotions
+       ORDER BY is_active DESC, starts_at DESC, id DESC`,
+    )
+    return applyPromotionsOverrides(rows)
+  } catch {
+    return getPublicPlansCatalog()
+  }
+}
+
+async function listAdminPromotions({ pool = defaultPool, skipReadiness = false, now = new Date() } = {}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const [rows] = await pool.execute(
+    `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
+            target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+            created_at, updated_at
+     FROM subscription_promotions
+     ORDER BY is_active DESC, ends_at DESC, id DESC`,
+  )
+  return rows.map((row) => toPromotionDto(row, now)).filter(Boolean)
+}
+
+async function createPromotion({
+  payload,
+  actorUserId = null,
+  pool = defaultPool,
+  skipReadiness = false,
+  now = new Date(),
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  let validated
+  try {
+    validated = validatePromotionInput(payload)
+  } catch (err) {
+    throw createHttpError(422, err.message || 'Thông tin khuyến mãi không hợp lệ!', 'INVALID_PROMOTION')
+  }
+
+  const publicId = randomUUID()
+  await pool.execute(
+    `INSERT INTO subscription_promotions (
+       public_id, name_vi, name_en, occasion, discount_type, discount_value,
+       target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+       created_by, updated_by
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      publicId,
+      validated.nameVi,
+      validated.nameEn,
+      validated.occasion,
+      validated.discountType,
+      validated.discountValue,
+      JSON.stringify(validated.targetPlans),
+      JSON.stringify(validated.targetCycles),
+      validated.startsAt,
+      validated.endsAt,
+      validated.isActive ? 1 : 0,
+      actorUserId ? Number(actorUserId) : null,
+      actorUserId ? Number(actorUserId) : null,
+    ],
+  )
+
+  const [createdRows] = await pool.execute(
+    `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
+            target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+            created_at, updated_at
+     FROM subscription_promotions
+     WHERE public_id = ?
+     LIMIT 1`,
+    [publicId],
+  )
+  const plans = await loadPromotionsFromDb(pool)
+  const promotions = await listAdminPromotions({ pool, skipReadiness: true, now })
+  return {
+    promotion: createdRows[0] ? toPromotionDto(createdRows[0], now) : null,
+    promotions,
+    plans,
+  }
+}
+
+async function updatePromotion({
+  promotionId,
+  payload,
+  actorUserId = null,
+  pool = defaultPool,
+  skipReadiness = false,
+  now = new Date(),
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const id = String(promotionId || '').trim()
+  if (!id) {
+    throw createHttpError(400, 'Mã khuyến mãi không hợp lệ!', 'INVALID_PROMOTION_ID')
+  }
+
+  let validated
+  try {
+    validated = validatePromotionInput(payload)
+  } catch (err) {
+    throw createHttpError(422, err.message || 'Thông tin khuyến mãi không hợp lệ!', 'INVALID_PROMOTION')
+  }
+
+  const [result] = await pool.execute(
+    `UPDATE subscription_promotions
+     SET name_vi = ?,
+         name_en = ?,
+         occasion = ?,
+         discount_type = ?,
+         discount_value = ?,
+         target_plans_json = ?,
+         target_cycles_json = ?,
+         starts_at = ?,
+         ends_at = ?,
+         is_active = ?,
+         updated_by = ?
+     WHERE public_id = ?`,
+    [
+      validated.nameVi,
+      validated.nameEn,
+      validated.occasion,
+      validated.discountType,
+      validated.discountValue,
+      JSON.stringify(validated.targetPlans),
+      JSON.stringify(validated.targetCycles),
+      validated.startsAt,
+      validated.endsAt,
+      validated.isActive ? 1 : 0,
+      actorUserId ? Number(actorUserId) : null,
+      id,
+    ],
+  )
+  if (!result || Number(result.affectedRows || 0) === 0) {
+    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi!', 'PROMOTION_NOT_FOUND')
+  }
+
+  const [updatedRows] = await pool.execute(
+    `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
+            target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+            created_at, updated_at
+     FROM subscription_promotions
+     WHERE public_id = ?
+     LIMIT 1`,
+    [id],
+  )
+  const plans = await loadPromotionsFromDb(pool)
+  const promotions = await listAdminPromotions({ pool, skipReadiness: true, now })
+  return {
+    promotion: updatedRows[0] ? toPromotionDto(updatedRows[0], now) : null,
+    promotions,
+    plans,
+  }
+}
+
+async function togglePromotion({
+  promotionId,
+  isActive,
+  actorUserId = null,
+  pool = defaultPool,
+  skipReadiness = false,
+  now = new Date(),
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const id = String(promotionId || '').trim()
+  const [existingRows] = await pool.execute(
+    `SELECT id, public_id, name_vi, is_active
+     FROM subscription_promotions
+     WHERE public_id = ?
+     LIMIT 1`,
+    [id],
+  )
+  const existing = existingRows[0]
+  if (!existing) {
+    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi!', 'PROMOTION_NOT_FOUND')
+  }
+  const nextActive = typeof isActive === 'boolean' ? isActive : !Boolean(existing.is_active)
+  await pool.execute(
+    `UPDATE subscription_promotions
+     SET is_active = ?, updated_by = ?
+     WHERE id = ?`,
+    [nextActive ? 1 : 0, actorUserId ? Number(actorUserId) : null, existing.id],
+  )
+  const [updatedRows] = await pool.execute(
+    `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
+            target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+            created_at, updated_at
+     FROM subscription_promotions
+     WHERE id = ?
+     LIMIT 1`,
+    [existing.id],
+  )
+  const plans = await loadPromotionsFromDb(pool)
+  const promotions = await listAdminPromotions({ pool, skipReadiness: true, now })
+  return {
+    promotion: updatedRows[0] ? toPromotionDto(updatedRows[0], now) : null,
+    promotions,
+    plans,
+  }
+}
+
+async function deletePromotion({
+  promotionId,
+  pool = defaultPool,
+  skipReadiness = false,
+  now = new Date(),
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const id = String(promotionId || '').trim()
+  const [existingRows] = await pool.execute(
+    `SELECT id, public_id, name_vi
+     FROM subscription_promotions
+     WHERE public_id = ?
+     LIMIT 1`,
+    [id],
+  )
+  const existing = existingRows[0]
+  if (!existing) {
+    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi!', 'PROMOTION_NOT_FOUND')
+  }
+  await pool.execute(`DELETE FROM subscription_promotions WHERE id = ?`, [existing.id])
+  const plans = await loadPromotionsFromDb(pool)
+  const promotions = await listAdminPromotions({ pool, skipReadiness: true, now })
+  return {
+    deleted: { id: existing.public_id, nameVi: existing.name_vi },
+    promotions,
+    plans,
   }
 }
 
 module.exports = {
   adminAssignSubscription,
   checkoutSubscription,
+  createPromotion,
+  deletePromotion,
   expireOverdueSubscriptions,
   getActiveSubscriptionRow,
   getAdminSubscriptionsOverview,
   getMySubscriptionSummary,
   getUserSubscriptionUsage,
+  listAdminPromotions,
+  loadPlanOverridesFromDb,
+  loadPromotionsFromDb,
+  resetPlanConfig,
   setSubscriptionCancelAtPeriodEnd,
   toSubscriptionDto,
   toTransactionDto,
+  togglePromotion,
+  updatePlanConfig,
+  updatePromotion,
 }

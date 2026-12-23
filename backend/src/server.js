@@ -18,6 +18,11 @@ const {
   stopSubscriptionScheduler,
 } = require('./services/subscriptions/subscriptionScheduler.service')
 const {
+  loadPlanOverridesFromDb,
+  loadPromotionsFromDb,
+} = require('./services/subscriptions/subscription.service')
+const { getSystemSettings } = require('./services/platformSettings.service')
+const {
   startAccountLifecycleScheduler,
   stopAccountLifecycleScheduler,
 } = require('./services/user/accountLifecycleScheduler.service')
@@ -85,6 +90,11 @@ async function startServer() {
     await testConnection()
     logger.info('Kết nối cơ sở dữ liệu thành công.')
     await assertSchemaReady()
+    await loadPlanOverridesFromDb(pool)
+    await loadPromotionsFromDb(pool)
+    await getSystemSettings({ bypassCache: true }).catch((err) => {
+      logger.warn('Không thể nạp trước cấu hình hệ thống:', err?.message || err)
+    })
     initRealtime(server, getAllowedOrigins())
     startMilestoneScheduler()
     startSubscriptionScheduler()

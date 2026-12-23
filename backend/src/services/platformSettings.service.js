@@ -1,6 +1,8 @@
 const path = require('path')
 const { pool } = require('../config/db')
 const { assertSchemaReady } = require('./schemaReadiness.service')
+const { setLoginAnomalyRuntimeOverrides } = require('./security/loginAnomalyConfig')
+const { setLinkPreviewRuntimeConfig } = require('./linkPreview.service')
 
 const DEFAULT_MODERATION_SETTINGS = {
   bannedWords: ['spam', 'scam', 'lừa đảo'],
@@ -11,8 +13,48 @@ const DEFAULT_MODERATION_SETTINGS = {
 
 const DEFAULT_SYSTEM_SETTINGS = {
   maintenanceMode: false,
+  maintenanceMessage: '',
   allowRegistration: true,
   autoModeration: true,
+  linkPreviewEnabled: true,
+  linkPreviewTimeoutMs: 5000,
+  linkPreviewCacheTtlHours: 24,
+  accountDeletionGraceDays: 30,
+  loginAlertFailedThreshold: 5,
+  loginAlertFailedWindowMinutes: 10,
+  loginAlertFailedCoalesceMinutes: 15,
+  loginAlertTwoFactorCoalesceMinutes: 15,
+  loginAlertSuccessAfterFailureWindowMinutes: 10,
+  loginAlertSuccessThreshold: 5,
+  loginAlertSuccessWindowMinutes: 10,
+  loginAlertDeliveryMaxAttempts: 3,
+}
+
+function clampInt(value, fallback, min, max) {
+  if (value === undefined || value === null || value === '') return fallback
+  const num = Number(value)
+  if (!Number.isFinite(num)) return fallback
+  const rounded = Math.round(num)
+  if (rounded < min || rounded > max) return fallback
+  return rounded
+}
+
+function applySystemRuntimeOverrides(settings) {
+  if (!settings || typeof settings !== 'object') return
+  setLoginAnomalyRuntimeOverrides({
+    failedThreshold: settings.loginAlertFailedThreshold,
+    failedWindowMinutes: settings.loginAlertFailedWindowMinutes,
+    failedCoalesceMinutes: settings.loginAlertFailedCoalesceMinutes,
+    twoFactorCoalesceMinutes: settings.loginAlertTwoFactorCoalesceMinutes,
+    successAfterFailureWindowMinutes: settings.loginAlertSuccessAfterFailureWindowMinutes,
+    successThreshold: settings.loginAlertSuccessThreshold,
+    successWindowMinutes: settings.loginAlertSuccessWindowMinutes,
+    deliveryMaxAttempts: settings.loginAlertDeliveryMaxAttempts,
+  })
+  setLinkPreviewRuntimeConfig({
+    timeoutMs: settings.linkPreviewTimeoutMs,
+    cacheTtlHours: settings.linkPreviewCacheTtlHours,
+  })
 }
 
 const CACHE_TTL_MS = 5000
@@ -56,14 +98,64 @@ function normalizeModerationSettings(raw = {}, fallback = DEFAULT_MODERATION_SET
 
 function normalizeSystemSettings(raw = {}, fallback = DEFAULT_SYSTEM_SETTINGS) {
   const source = raw && typeof raw === 'object' ? raw : {}
+  const messageRaw =
+    source.maintenanceMessage === undefined
+      ? fallback.maintenanceMessage
+      : String(source.maintenanceMessage ?? '')
+          .trim()
+          .slice(0, 240)
 
   return {
     maintenanceMode:
       source.maintenanceMode === undefined ? fallback.maintenanceMode : Boolean(source.maintenanceMode),
+    maintenanceMessage: messageRaw,
     allowRegistration:
       source.allowRegistration === undefined ? fallback.allowRegistration : Boolean(source.allowRegistration),
     autoModeration:
       source.autoModeration === undefined ? fallback.autoModeration : Boolean(source.autoModeration),
+    linkPreviewEnabled:
+      source.linkPreviewEnabled === undefined ? fallback.linkPreviewEnabled : Boolean(source.linkPreviewEnabled),
+    linkPreviewTimeoutMs: clampInt(source.linkPreviewTimeoutMs, fallback.linkPreviewTimeoutMs, 1000, 15000),
+    linkPreviewCacheTtlHours: clampInt(source.linkPreviewCacheTtlHours, fallback.linkPreviewCacheTtlHours, 1, 168),
+    accountDeletionGraceDays: clampInt(source.accountDeletionGraceDays, fallback.accountDeletionGraceDays, 1, 90),
+    loginAlertFailedThreshold: clampInt(source.loginAlertFailedThreshold, fallback.loginAlertFailedThreshold, 1, 100),
+    loginAlertFailedWindowMinutes: clampInt(
+      source.loginAlertFailedWindowMinutes,
+      fallback.loginAlertFailedWindowMinutes,
+      1,
+      1440,
+    ),
+    loginAlertFailedCoalesceMinutes: clampInt(
+      source.loginAlertFailedCoalesceMinutes,
+      fallback.loginAlertFailedCoalesceMinutes,
+      1,
+      1440,
+    ),
+    loginAlertTwoFactorCoalesceMinutes: clampInt(
+      source.loginAlertTwoFactorCoalesceMinutes,
+      fallback.loginAlertTwoFactorCoalesceMinutes,
+      1,
+      1440,
+    ),
+    loginAlertSuccessAfterFailureWindowMinutes: clampInt(
+      source.loginAlertSuccessAfterFailureWindowMinutes,
+      fallback.loginAlertSuccessAfterFailureWindowMinutes,
+      1,
+      1440,
+    ),
+    loginAlertSuccessThreshold: clampInt(source.loginAlertSuccessThreshold, fallback.loginAlertSuccessThreshold, 1, 100),
+    loginAlertSuccessWindowMinutes: clampInt(
+      source.loginAlertSuccessWindowMinutes,
+      fallback.loginAlertSuccessWindowMinutes,
+      1,
+      1440,
+    ),
+    loginAlertDeliveryMaxAttempts: clampInt(
+      source.loginAlertDeliveryMaxAttempts,
+      fallback.loginAlertDeliveryMaxAttempts,
+      1,
+      10,
+    ),
   }
 }
 
@@ -120,6 +212,7 @@ async function getSystemSettings(options = {}) {
 
   const parsed = await readSettingRow('system')
   const normalized = normalizeSystemSettings(parsed || {}, DEFAULT_SYSTEM_SETTINGS)
+  applySystemRuntimeOverrides(normalized)
   systemCache = {
     value: normalized,
     expiresAt: now + CACHE_TTL_MS,
@@ -139,6 +232,7 @@ async function saveSystemSettings(body = {}, updatedBy = null) {
     ['system', JSON.stringify(nextSettings), updatedBy],
   )
 
+  applySystemRuntimeOverrides(nextSettings)
   systemCache = {
     value: nextSettings,
     expiresAt: Date.now() + CACHE_TTL_MS,
@@ -249,11 +343,14 @@ async function validateUploadFileAgainstModeration(file, options = {}) {
 module.exports = {
   DEFAULT_MODERATION_SETTINGS,
   DEFAULT_SYSTEM_SETTINGS,
+  applySystemRuntimeOverrides,
   ensurePlatformSettingsTable,
   getModerationSettings,
   saveModerationSettings,
   getSystemSettings,
   saveSystemSettings,
+  normalizeModerationSettings,
+  normalizeSystemSettings,
   applyTextModeration,
   validateUploadFileAgainstModeration,
 }

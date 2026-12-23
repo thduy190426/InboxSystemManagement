@@ -470,8 +470,21 @@ export function fetchAdminAuditLogs(
 
 export type AdminPlatformSystemSettings = {
   maintenanceMode: boolean
+  maintenanceMessage: string
   allowRegistration: boolean
   autoModeration: boolean
+  linkPreviewEnabled: boolean
+  linkPreviewTimeoutMs: number
+  linkPreviewCacheTtlHours: number
+  accountDeletionGraceDays: number
+  loginAlertFailedThreshold: number
+  loginAlertFailedWindowMinutes: number
+  loginAlertFailedCoalesceMinutes: number
+  loginAlertTwoFactorCoalesceMinutes: number
+  loginAlertSuccessAfterFailureWindowMinutes: number
+  loginAlertSuccessThreshold: number
+  loginAlertSuccessWindowMinutes: number
+  loginAlertDeliveryMaxAttempts: number
 }
 
 export type AdminPlatformModerationSettings = {
@@ -484,7 +497,9 @@ export type AdminPlatformModerationSettings = {
 
 export type PublicSystemStatus = {
   maintenanceMode: boolean
+  maintenanceMessage?: string
   allowRegistration: boolean
+  linkPreviewEnabled?: boolean
 }
 
 export function fetchPublicSystemStatus() {

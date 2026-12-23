@@ -50,6 +50,16 @@
       "version": 10,
       "file": "010_login_security_hardening.sql",
       "checksum": "1600b322f8ee472c922ebab871841a7a4a46f7b1552b72954e819f693153176b"
+    },
+    {
+      "version": 11,
+      "file": "011_subscription_plan_catalog.sql",
+      "checksum": "3cc265d51cbbbb37faa13f022e1ae9f67ba139452d7c1e0ba12c8b9cb851fee3"
+    },
+    {
+      "version": 12,
+      "file": "012_subscription_promotions.sql",
+      "checksum": "5774946e751cd7fefb10f75eb23861f437c3185dfab5ebe1d8530fefebc23362"
     }
   ]
 }

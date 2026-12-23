@@ -2,19 +2,23 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AuthUser } from '../../services/api/authApi'
 import { fetchMySubscription, type SubscriptionSummary } from '../../services/api/subscriptionApi'
 import {
+  SUBSCRIPTION_PLANS,
   getClientEntitlements,
   resolveClientEffectiveTier,
   type PlanEntitlements,
   type PlanTier,
+  type SubscriptionPlanDefinition,
   type SubscriptionUpgradeDetail,
 } from '../../utils/subscriptionPlans'
 import { SubscriptionUpgradeModal } from '../modals/SubscriptionUpgradeModal'
 
 export const SUBSCRIPTION_UPGRADE_EVENT = 'subscription:upgrade-required'
 export const SUBSCRIPTION_UPDATED_EVENT = 'user:subscription_updated'
+export const SUBSCRIPTION_PLANS_UPDATED_EVENT = 'subscription:plans_updated'
 
 type SubscriptionContextValue = {
   summary: SubscriptionSummary | null
+  plans: readonly SubscriptionPlanDefinition[]
   isLoading: boolean
   planTier: PlanTier
   effectiveTier: PlanTier
@@ -23,6 +27,7 @@ type SubscriptionContextValue = {
   refreshSubscription: (options?: { silent?: boolean }) => Promise<SubscriptionSummary | null>
   openUpgradeModal: (detail?: SubscriptionUpgradeDetail | null) => void
   applySubscriptionSummary: (nextSummary: SubscriptionSummary) => void
+  applyPlansCatalog: (nextPlans: SubscriptionPlanDefinition[]) => void
 }
 
 const SubscriptionContext = createContext<SubscriptionContextValue | null>(null)
@@ -41,6 +46,7 @@ export function SubscriptionProvider({
   children,
 }: SubscriptionProviderProps) {
   const [summary, setSummary] = useState<SubscriptionSummary | null>(null)
+  const [plans, setPlans] = useState<readonly SubscriptionPlanDefinition[]>(SUBSCRIPTION_PLANS)
   const [isLoading, setIsLoading] = useState(false)
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
   const [upgradeDetail, setUpgradeDetail] = useState<SubscriptionUpgradeDetail | null>(null)
@@ -62,9 +68,18 @@ export function SubscriptionProvider({
     [currentUser, onUserChange],
   )
 
+  const applyPlansCatalog = useCallback((nextPlans: SubscriptionPlanDefinition[]) => {
+    if (Array.isArray(nextPlans) && nextPlans.length > 0) {
+      setPlans(nextPlans)
+    }
+  }, [])
+
   const applySubscriptionSummary = useCallback(
     (nextSummary: SubscriptionSummary) => {
       setSummary(nextSummary)
+      if (Array.isArray(nextSummary.plans) && nextSummary.plans.length > 0) {
+        setPlans(nextSummary.plans)
+      }
       syncUserTier(nextSummary.planTier, nextSummary.effectiveTier)
     },
     [syncUserTier],
@@ -87,6 +102,9 @@ export function SubscriptionProvider({
         const next = await fetchMySubscription()
         lastFetchedAtRef.current = Date.now()
         setSummary(next)
+        if (Array.isArray(next.plans) && next.plans.length > 0) {
+          setPlans(next.plans)
+        }
         syncUserTier(next.planTier, next.effectiveTier)
         return next
       } catch {
@@ -121,6 +139,14 @@ export function SubscriptionProvider({
       void refreshSubscription({ silent: true })
     }
 
+    const handlePlansCatalogUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ plans?: SubscriptionPlanDefinition[] }>).detail
+      if (Array.isArray(detail?.plans) && detail.plans.length > 0) {
+        setPlans(detail.plans)
+      }
+      void refreshSubscription({ silent: true })
+    }
+
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'hidden') return
       if (Date.now() - lastFetchedAtRef.current < 5000) return
@@ -129,6 +155,7 @@ export function SubscriptionProvider({
 
     window.addEventListener(SUBSCRIPTION_UPGRADE_EVENT, handleUpgradeRequired)
     window.addEventListener(SUBSCRIPTION_UPDATED_EVENT, handleRealtimeSubscriptionUpdated)
+    window.addEventListener(SUBSCRIPTION_PLANS_UPDATED_EVENT, handlePlansCatalogUpdated)
     window.addEventListener('auth:role-updated', handleRealtimeSubscriptionUpdated)
     window.addEventListener('realtime:reconnected', handleRealtimeSubscriptionUpdated)
     window.addEventListener('focus', handleVisibilityOrFocus)
@@ -136,6 +163,7 @@ export function SubscriptionProvider({
     return () => {
       window.removeEventListener(SUBSCRIPTION_UPGRADE_EVENT, handleUpgradeRequired)
       window.removeEventListener(SUBSCRIPTION_UPDATED_EVENT, handleRealtimeSubscriptionUpdated)
+      window.removeEventListener(SUBSCRIPTION_PLANS_UPDATED_EVENT, handlePlansCatalogUpdated)
       window.removeEventListener('auth:role-updated', handleRealtimeSubscriptionUpdated)
       window.removeEventListener('realtime:reconnected', handleRealtimeSubscriptionUpdated)
       window.removeEventListener('focus', handleVisibilityOrFocus)
@@ -154,14 +182,16 @@ export function SubscriptionProvider({
   const isRoleBypass = Boolean(
     summary?.isAdminBypass || currentUser?.role === 'admin' || currentUser?.role === 'owner',
   )
-  const entitlements = useMemo(
-    () => summary?.entitlements ?? getClientEntitlements(planTier, currentUser?.role),
-    [summary?.entitlements, planTier, currentUser?.role],
-  )
+  const entitlements = useMemo(() => {
+    if (summary?.entitlements) return summary.entitlements
+    const matched = plans.find((p) => p.id === effectiveTier)
+    return matched?.entitlements ?? getClientEntitlements(planTier, currentUser?.role)
+  }, [summary?.entitlements, plans, effectiveTier, planTier, currentUser?.role])
 
   const value = useMemo<SubscriptionContextValue>(
     () => ({
       summary,
+      plans,
       isLoading,
       planTier,
       effectiveTier,
@@ -170,9 +200,11 @@ export function SubscriptionProvider({
       refreshSubscription,
       openUpgradeModal,
       applySubscriptionSummary,
+      applyPlansCatalog,
     }),
     [
       summary,
+      plans,
       isLoading,
       planTier,
       effectiveTier,
@@ -181,6 +213,7 @@ export function SubscriptionProvider({
       refreshSubscription,
       openUpgradeModal,
       applySubscriptionSummary,
+      applyPlansCatalog,
     ],
   )
 
@@ -192,6 +225,7 @@ export function SubscriptionProvider({
         onClose={() => setUpgradeModalOpen(false)}
         currentTier={planTier}
         isRoleBypass={isRoleBypass}
+        plans={plans}
         initialDetail={upgradeDetail}
         onUpgraded={applySubscriptionSummary}
         pushToast={pushToast}
@@ -206,6 +240,7 @@ export function useSubscription() {
   const fallbackEntitlements = getClientEntitlements('free', 'user')
   return {
     summary: null,
+    plans: SUBSCRIPTION_PLANS,
     isLoading: false,
     planTier: 'free' as PlanTier,
     effectiveTier: 'free' as PlanTier,
@@ -216,5 +251,6 @@ export function useSubscription() {
       window.dispatchEvent(new CustomEvent(SUBSCRIPTION_UPGRADE_EVENT, { detail: detail || {} }))
     },
     applySubscriptionSummary: () => undefined,
+    applyPlansCatalog: () => undefined,
   }
 }

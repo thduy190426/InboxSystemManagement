@@ -1,15 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
+  CalendarClock,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Crown,
   Filter,
+  Gift,
   History,
   Loader2,
+  Pencil,
+  Plus,
+  Power,
   RefreshCw,
   Save,
   Search,
+  Shield,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Tag,
+  Trash2,
   TrendingUp,
   Users,
   Wallet,
@@ -17,23 +29,37 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
+  adminDeletePromotion,
+  adminTogglePromotion,
   adminUpdateUserSubscription,
   fetchAdminSubscriptions,
   type AdminSubscriptionSubscriber,
   type AdminSubscriptionsOverview,
 } from '../../../services/api/subscriptionApi'
 import {
+  SUBSCRIPTION_PLANS,
   formatPlanPriceVnd,
+  formatPromotionDiscountLabel,
+  getActivePlanPromotion,
+  getLocalizedPlanDescription,
+  getLocalizedPlanName,
+  getLocalizedPromotionName,
   type AdminBillingCycle,
   type PlanTier,
+  type SubscriptionPlanDefinition,
+  type SubscriptionPromotion,
 } from '../../../utils/subscriptionPlans'
+import { useSubscription } from '../../providers/SubscriptionProvider'
+import { AdminEditPlanModal } from './AdminEditPlanModal'
+import { AdminPromotionModal } from './AdminPromotionModal'
+import { AdminSelect } from './AdminSelect'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { PlanBadge } from '../../ui/PlanBadge'
 import { VerifiedBadge } from '../../ui/VerifiedBadge'
 import { ApiRequestError } from '../../../services/api/apiClient'
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
-import { formatNumber } from './AdminUtils'
+import { formatAdminDate, formatAdminDateTime, formatNumber } from './AdminUtils'
 
 const SUBSCRIBERS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'user', defaultWidth: 260, minWidth: 180, maxWidth: 460 },
@@ -69,22 +95,26 @@ type AdminSubscriptionsTabProps = {
   onOpenUserById?: (publicId: string) => void
 }
 
-function formatDate(value: string | null | undefined, locale?: string): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(String(locale || '').startsWith('en') ? 'en-US' : 'vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date)
+function formatDate(value: string | null | undefined, _locale?: string): string {
+  return formatAdminDate(value)
+}
+
+function formatDateTime(value: string | null | undefined, _locale?: string): string {
+  return formatAdminDateTime(value)
 }
 
 export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscriptionsTabProps) {
   const { t, i18n } = useTranslation('common')
   const { t: tAdmin } = useTranslation('admin')
+  const { plans: livePlans, applyPlansCatalog } = useSubscription()
 
   const [data, setData] = useState<AdminSubscriptionsOverview | null>(null)
+  const [editingPlan, setEditingPlan] = useState<SubscriptionPlanDefinition | null>(null)
+  const [promoModalOpen, setPromoModalOpen] = useState(false)
+  const [editingPromotion, setEditingPromotion] = useState<SubscriptionPromotion | null>(null)
+  const [togglingPromoId, setTogglingPromoId] = useState<string | null>(null)
+  const [deletingPromoId, setDeletingPromoId] = useState<string | null>(null)
+  const [confirmDeletePromoId, setConfirmDeletePromoId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [tierFilter, setTierFilter] = useState<'all' | PlanTier>('all')
   const [search, setSearch] = useState('')
@@ -162,6 +192,63 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
     }, 180)
     return () => window.clearTimeout(timer)
   }, [loadData])
+
+  useEffect(() => {
+    const handlePlansUpdated = () => {
+      void loadData()
+    }
+    window.addEventListener('subscription:plans_updated', handlePlansUpdated)
+    return () => window.removeEventListener('subscription:plans_updated', handlePlansUpdated)
+  }, [loadData])
+
+  const handleTogglePromotion = async (promo: SubscriptionPromotion) => {
+    if (togglingPromoId) return
+    setTogglingPromoId(promo.id)
+    try {
+      const response = await adminTogglePromotion(promo.id, !promo.isActive)
+      setData((prev) =>
+        prev ? { ...prev, promotions: response.promotions, plans: response.plans } : prev,
+      )
+      applyPlansCatalog(response.plans)
+      pushToast?.(response.message, 'info')
+    } catch (error) {
+      pushToast?.(
+        error instanceof ApiRequestError
+          ? error.message
+          : t('subscription.errors.togglePromotionFailed', {
+              defaultValue: 'Không thể thay đổi trạng thái khuyến mãi!',
+            }),
+        'error',
+      )
+    } finally {
+      setTogglingPromoId(null)
+    }
+  }
+
+  const handleDeletePromotion = async (promoId: string) => {
+    if (deletingPromoId) return
+    setDeletingPromoId(promoId)
+    try {
+      const response = await adminDeletePromotion(promoId)
+      setData((prev) =>
+        prev ? { ...prev, promotions: response.promotions, plans: response.plans } : prev,
+      )
+      applyPlansCatalog(response.plans)
+      setConfirmDeletePromoId(null)
+      pushToast?.(response.message, 'info')
+    } catch (error) {
+      pushToast?.(
+        error instanceof ApiRequestError
+          ? error.message
+          : t('subscription.errors.deletePromotionFailed', {
+              defaultValue: 'Không thể xóa chương trình khuyến mãi!',
+            }),
+        'error',
+      )
+    } finally {
+      setDeletingPromoId(null)
+    }
+  }
 
   useEffect(() => {
     if (!editingUser) return
@@ -254,11 +341,25 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
     return transactions.slice(start, start + txPageSize)
   }, [transactions, safeTxPage, txPageSize])
 
+  const catalogPlans = data?.plans?.length ? data.plans : livePlans.length ? livePlans : SUBSCRIPTION_PLANS
+  const promotions = data?.promotions ?? []
+  const activePromoCount = useMemo(
+    () => promotions.filter((p) => p.status === 'active').length,
+    [promotions],
+  )
+  const planNameMap = useMemo(() => {
+    const entries = catalogPlans.map((plan) => [
+      plan.id,
+      getLocalizedPlanName(plan, t, i18n.language),
+    ])
+    return Object.fromEntries(entries) as Record<PlanTier, string>
+  }, [catalogPlans, t, i18n.language])
+
   const tierPills: ReadonlyArray<{ id: 'all' | PlanTier; label: string; count: number }> = [
     { id: 'all', label: t('subscription.admin.allTiers', { defaultValue: 'Tất cả gói' }), count: totalAllUsers },
-    { id: 'free', label: t('subscription.tiers.free.name', { defaultValue: 'Thường (Free)' }), count: counts.free },
-    { id: 'plus', label: t('subscription.tiers.plus.name', { defaultValue: 'Plus' }), count: counts.plus },
-    { id: 'pro', label: t('subscription.tiers.pro.name', { defaultValue: 'Pro' }), count: counts.pro },
+    { id: 'free', label: planNameMap.free || t('subscription.tiers.free.name', { defaultValue: 'Thường (Free)' }), count: counts.free },
+    { id: 'plus', label: planNameMap.plus || t('subscription.tiers.plus.name', { defaultValue: 'Plus' }), count: counts.plus },
+    { id: 'pro', label: planNameMap.pro || t('subscription.tiers.pro.name', { defaultValue: 'Pro' }), count: counts.pro },
   ]
 
   return (
@@ -339,6 +440,347 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
         </div>
       </div>
 
+      <div className="admin-content-section admin-plan-catalog-section">
+        <div className="section-header">
+          <div>
+            <h2>
+              <SlidersHorizontal size={20} />
+              {t('subscription.admin.catalogTitle', { defaultValue: 'Cấu hình gói đăng ký' })}
+            </h2>
+            <p className="section-subtitle">
+              {t('subscription.admin.catalogSubtitle', {
+                defaultValue: 'Chỉnh sửa tên, giá, mô tả, hạn mức và quyền lợi của từng gói trực tiếp trên hệ thống',
+              })}
+            </p>
+          </div>
+        </div>
+
+        <div className="admin-plan-catalog-grid">
+          {catalogPlans.map((plan) => {
+            const TierIcon = plan.id === 'pro' ? Crown : plan.id === 'plus' ? Sparkles : Shield
+            const displayName = getLocalizedPlanName(plan, t, i18n.language)
+            const displayDesc = getLocalizedPlanDescription(plan, i18n.language)
+            const unlimitedLabel = t('subscription.admin.unlimited', { defaultValue: 'Không giới hạn' })
+            const pinnedText =
+              plan.entitlements.maxPinnedConversations === null
+                ? unlimitedLabel
+                : String(plan.entitlements.maxPinnedConversations)
+
+            return (
+              <article
+                key={plan.id}
+                className={`admin-plan-card admin-plan-card--${plan.id}${plan.highlighted ? ' is-highlighted' : ''}`}
+              >
+                <div className="admin-plan-card__top">
+                  <div className="admin-plan-card__identity">
+                    <span className={`admin-plan-card__icon admin-plan-icon--${plan.id}`}>
+                      <TierIcon size={18} />
+                    </span>
+                    <div className="admin-plan-card__titles">
+                      <h3>{displayName}</h3>
+                      <span className="admin-plan-card__tier-code">{plan.id.toUpperCase()}</span>
+                    </div>
+                  </div>
+                  <div className="admin-plan-card__badges">
+                    {plan.highlighted ? (
+                      <span className="admin-plan-badge admin-plan-badge--popular">
+                        {t('subscription.admin.popularBadge', { defaultValue: 'Nổi bật' })}
+                      </span>
+                    ) : null}
+                    <span
+                      className={`admin-plan-badge${plan.isCustomized ? ' admin-plan-badge--custom' : ''}`}
+                    >
+                      {plan.isCustomized
+                        ? t('subscription.admin.customizedBadge', { defaultValue: 'Đã tùy chỉnh' })
+                        : t('subscription.admin.defaultBadge', { defaultValue: 'Mặc định' })}
+                    </span>
+                  </div>
+                </div>
+
+                {displayDesc ? <p className="admin-plan-card__desc">{displayDesc}</p> : null}
+
+                <div className="admin-plan-card__pricing">
+                  {(() => {
+                    const monthlyPromo = getActivePlanPromotion(plan, 'monthly')
+                    const yearlyPromo = getActivePlanPromotion(plan, 'yearly')
+                    return (
+                      <>
+                        <div className="admin-plan-card__price-main">
+                          <strong>
+                            {formatPlanPriceVnd(
+                              monthlyPromo ? monthlyPromo.finalAmount : plan.prices.monthly,
+                              i18n.language,
+                            )}
+                          </strong>
+                          <span>{t('subscription.admin.perMonthShort', { defaultValue: '/tháng' })}</span>
+                          {monthlyPromo ? (
+                            <>
+                              <span className="admin-promo-price-old">
+                                {formatPlanPriceVnd(monthlyPromo.originalAmount, i18n.language)}
+                              </span>
+                              <span className="admin-promo-pill-inline">
+                                -{monthlyPromo.discountPercent}%
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
+                        {plan.id !== 'free' ? (
+                          <div className="admin-plan-card__price-sub">
+                            <span>
+                              {formatPlanPriceVnd(
+                                yearlyPromo ? yearlyPromo.finalAmount : plan.prices.yearly,
+                                i18n.language,
+                              )}
+                              {t('subscription.admin.perYearShort', { defaultValue: '/năm' })}
+                            </span>
+                            {yearlyPromo ? (
+                              <>
+                                <span className="admin-promo-price-old">
+                                  {formatPlanPriceVnd(yearlyPromo.originalAmount, i18n.language)}
+                                </span>
+                                <span className="admin-promo-pill-inline">
+                                  -{yearlyPromo.discountPercent}%
+                                </span>
+                              </>
+                            ) : plan.yearlyDiscountPercent > 0 ? (
+                              <span className="admin-plan-discount-pill">-{plan.yearlyDiscountPercent}%</span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
+                    )
+                  })()}
+                </div>
+
+                <div className="admin-plan-card__specs">
+                  <span>
+                    {t('subscription.admin.summaryPinned', {
+                      value: pinnedText,
+                      defaultValue: `Ghim: ${pinnedText}`,
+                    })}
+                  </span>
+                  <span>
+                    {t('subscription.admin.summaryUpload', {
+                      value: plan.entitlements.maxAttachmentSizeMB,
+                      defaultValue: `Tệp: ${plan.entitlements.maxAttachmentSizeMB}MB`,
+                    })}
+                  </span>
+                  <span>
+                    {t('subscription.admin.summaryGroup', {
+                      value: plan.entitlements.maxGroupMembers,
+                      defaultValue: `Nhóm: ${plan.entitlements.maxGroupMembers}`,
+                    })}
+                  </span>
+                  <span>
+                    {t('subscription.admin.summaryPost', {
+                      media: plan.entitlements.maxPostMedia,
+                      chars: plan.entitlements.maxPostLength,
+                      defaultValue: `Bài: ${plan.entitlements.maxPostMedia} media · ${plan.entitlements.maxPostLength} ký tự`,
+                    })}
+                  </span>
+                </div>
+
+                <div className="admin-plan-card__footer">
+                  <span className="admin-plan-card__updated">
+                    {plan.updatedAt
+                      ? t('subscription.admin.summaryUpdatedAt', {
+                          date: formatDate(plan.updatedAt, i18n.language),
+                          defaultValue: `Cập nhật: ${formatDate(plan.updatedAt, i18n.language)}`,
+                        })
+                      : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary admin-plan-edit-btn"
+                    onClick={() => setEditingPlan(plan)}
+                  >
+                    <Pencil size={14} />
+                    <span>{t('subscription.admin.editPlanBtn', { defaultValue: 'Chỉnh sửa gói' })}</span>
+                  </button>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="admin-content-section admin-promo-section">
+        <div className="section-header">
+          <div>
+            <h2>
+              <Gift size={20} />
+              <span>{t('subscription.admin.promotionsTitle', { defaultValue: 'Khuyến mãi dịp lễ & sự kiện' })}</span>
+              {activePromoCount > 0 ? (
+                <span className="admin-promo-active-counter">
+                  {t('subscription.admin.promotionsActiveCount', {
+                    count: activePromoCount,
+                    defaultValue: `${activePromoCount} đang chạy`,
+                  })}
+                </span>
+              ) : null}
+            </h2>
+            <p className="section-subtitle">
+              {t('subscription.admin.promotionsSubtitle', {
+                defaultValue: 'Tạo và lên lịch giảm giá gói Plus/Pro cho Tết, Black Friday, ngày lễ hoặc sự kiện đặc biệt',
+              })}
+            </p>
+          </div>
+          <div className="audit-toolbar">
+            <button
+              type="button"
+              className="sub-btn sub-btn--primary admin-promo-create-btn"
+              onClick={() => {
+                setEditingPromotion(null)
+                setPromoModalOpen(true)
+              }}
+            >
+              <Plus size={16} />
+              <span>{t('subscription.admin.promoCreateBtn', { defaultValue: 'Tạo khuyến mãi' })}</span>
+            </button>
+          </div>
+        </div>
+
+        {promotions.length === 0 ? (
+          <div className="admin-empty-row admin-promo-empty">
+            <Tag size={32} />
+            <p>
+              {t('subscription.admin.promoEmpty', {
+                defaultValue: 'Chưa có chương trình khuyến mãi nào. Nhấn "Tạo khuyến mãi" để thêm ưu đãi dịp lễ.',
+              })}
+            </p>
+          </div>
+        ) : (
+          <div className="admin-promo-grid">
+            {promotions.map((promo) => {
+              const displayName = getLocalizedPromotionName(promo, i18n.language)
+              const statusLabel =
+                promo.status === 'active'
+                  ? t('subscription.admin.promoStatusActive', { defaultValue: 'Đang diễn ra' })
+                  : promo.status === 'scheduled'
+                    ? t('subscription.admin.promoStatusScheduled', { defaultValue: 'Sắp diễn ra' })
+                    : promo.status === 'expired'
+                      ? t('subscription.admin.promoStatusExpired', { defaultValue: 'Đã kết thúc' })
+                      : t('subscription.admin.promoStatusDisabled', { defaultValue: 'Đã tạm tắt' })
+              const isConfirmingDelete = confirmDeletePromoId === promo.id
+              const isToggling = togglingPromoId === promo.id
+              const isDeleting = deletingPromoId === promo.id
+
+              return (
+                <article
+                  key={promo.id}
+                  className={`admin-promo-card is-${promo.status}`}
+                >
+                  <div className="admin-promo-card__head">
+                    <div className="admin-promo-card__title-wrap">
+                      <span className="admin-promo-card__discount">
+                        {formatPromotionDiscountLabel(promo, i18n.language)}
+                      </span>
+                      <div className="admin-promo-card__titles">
+                        <h3>{displayName}</h3>
+                        {promo.occasion ? (
+                          <span className="admin-promo-card__occasion">{promo.occasion}</span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <span className={`admin-promo-status-pill is-${promo.status}`}>
+                      {statusLabel}
+                    </span>
+                  </div>
+
+                  <div className="admin-promo-card__meta">
+                    <div className="admin-promo-card__chips">
+                      {promo.targetPlans.map((tier) => (
+                        <span key={tier} className="admin-promo-meta-chip">
+                          {planNameMap[tier] || tier.toUpperCase()}
+                        </span>
+                      ))}
+                      {promo.targetCycles.map((cycle) => (
+                        <span key={cycle} className="admin-promo-meta-chip is-cycle">
+                          {cycle === 'yearly'
+                            ? t('subscription.billing.yearly', { defaultValue: 'Hàng năm' })
+                            : t('subscription.billing.monthly', { defaultValue: 'Hàng tháng' })}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="admin-promo-card__window">
+                      <CalendarClock size={13} />
+                      <span>
+                        {formatDateTime(promo.startsAt, i18n.language)} →{' '}
+                        {formatDateTime(promo.endsAt, i18n.language)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {isConfirmingDelete ? (
+                    <div className="admin-promo-card__confirm-delete">
+                      <span>
+                        {t('subscription.admin.promoDeleteConfirm', {
+                          defaultValue: 'Xóa khuyến mãi này?',
+                        })}
+                      </span>
+                      <div className="admin-promo-card__confirm-actions">
+                        <button
+                          type="button"
+                          className="sub-btn sub-btn--ghost admin-promo-btn-sm"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmDeletePromoId(null)}
+                        >
+                          {t('actions.cancel', { defaultValue: 'Hủy' })}
+                        </button>
+                        <button
+                          type="button"
+                          className="sub-btn sub-btn--cancel admin-promo-btn-sm"
+                          disabled={isDeleting}
+                          onClick={() => void handleDeletePromotion(promo.id)}
+                        >
+                          {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                          <span>{t('subscription.admin.promoDeleteBtn', { defaultValue: 'Xóa' })}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="admin-promo-card__actions">
+                      <button
+                        type="button"
+                        className={`btn-secondary admin-promo-action-btn${promo.isActive ? ' is-on' : ''}`}
+                        disabled={isToggling}
+                        onClick={() => void handleTogglePromotion(promo)}
+                      >
+                        {isToggling ? <Loader2 size={13} className="animate-spin" /> : <Power size={13} />}
+                        <span>
+                          {promo.isActive
+                            ? t('subscription.admin.promoDisableBtn', { defaultValue: 'Tạm tắt' })
+                            : t('subscription.admin.promoEnableBtn', { defaultValue: 'Bật lại' })}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary admin-promo-action-btn"
+                        onClick={() => {
+                          setEditingPromotion(promo)
+                          setPromoModalOpen(true)
+                        }}
+                      >
+                        <Pencil size={13} />
+                        <span>{t('subscription.admin.promoEditBtn', { defaultValue: 'Sửa' })}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary admin-promo-action-btn is-danger"
+                        onClick={() => setConfirmDeletePromoId(promo.id)}
+                        aria-label={t('subscription.admin.promoDeleteBtn', { defaultValue: 'Xóa' })}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
       <div className="admin-content-section">
         <div className="section-header">
           <div>
@@ -369,22 +811,22 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               />
             </div>
 
-            <div className="audit-filter-wrap">
-              <Filter size={15} />
-              <select
-                value={tierFilter}
-                onChange={(event) => {
-                  setTierFilter(event.target.value as 'all' | PlanTier)
-                  setPage(1)
-                }}
-                aria-label={t('subscription.admin.filterTier', { defaultValue: 'Lọc theo gói' })}
-              >
-                <option value="all">{t('subscription.admin.allTiers', { defaultValue: 'Tất cả gói' })}</option>
-                <option value="free">{t('subscription.tiers.free.name', { defaultValue: 'Thường (Free)' })}</option>
-                <option value="plus">{t('subscription.tiers.plus.name', { defaultValue: 'Plus' })}</option>
-                <option value="pro">{t('subscription.tiers.pro.name', { defaultValue: 'Pro' })}</option>
-              </select>
-            </div>
+            <AdminSelect
+              value={tierFilter}
+              icon={<Filter size={15} />}
+              align="right"
+              ariaLabel={t('subscription.admin.filterTier', { defaultValue: 'Lọc theo gói' })}
+              onChange={(nextTier) => {
+                setTierFilter(nextTier as 'all' | PlanTier)
+                setPage(1)
+              }}
+              options={[
+                { value: 'all', label: t('subscription.admin.allTiers', { defaultValue: 'Tất cả gói' }) },
+                { value: 'free', label: planNameMap.free || t('subscription.tiers.free.name', { defaultValue: 'Thường (Free)' }) },
+                { value: 'plus', label: planNameMap.plus || t('subscription.tiers.plus.name', { defaultValue: 'Plus' }) },
+                { value: 'pro', label: planNameMap.pro || t('subscription.tiers.pro.name', { defaultValue: 'Pro' }) },
+              ]}
+            />
 
             <button
               type="button"
@@ -686,7 +1128,19 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
                       {t(`subscription.billing.${tx.billingCycle}`, { defaultValue: tx.billingCycle })}
                     </td>
                     <td data-label={t('subscription.table.amount', { defaultValue: 'Số tiền' })}>
-                      <strong>{formatPlanPriceVnd(tx.amount, i18n.language)}</strong>
+                      <div className="sub-tx-amount-cell">
+                        <strong>{formatPlanPriceVnd(tx.amount, i18n.language)}</strong>
+                        {tx.discountAmount && tx.discountAmount > 0 && tx.originalAmount ? (
+                          <div className="sub-tx-promo-meta">
+                            <span className="admin-promo-price-old">
+                              {formatPlanPriceVnd(tx.originalAmount, i18n.language)}
+                            </span>
+                            {tx.promotionName ? (
+                              <span className="admin-promo-pill-inline">{tx.promotionName}</span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     </td>
                     <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}>
                       <span className={`sub-status-pill is-${tx.status}`}>
@@ -757,7 +1211,7 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
             }
           }}
         >
-          <div className="sub-modal" style={{ maxWidth: 460 }} role="dialog" aria-modal="true">
+          <div className="sub-modal admin-sub-assign-modal" style={{ maxWidth: 460 }} role="dialog" aria-modal="true">
             <div className="sub-modal__header">
               <div>
                 <h2 className="sub-modal__title">
@@ -778,32 +1232,36 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               </button>
             </div>
 
-            <div className="sub-modal__body">
+            <div className="sub-modal__body admin-sub-assign-modal__body">
               <div className="admin-sub-form">
-                <label className="admin-sub-field">
+                <div className="admin-sub-field">
                   <span>{t('subscription.table.plan', { defaultValue: 'Gói' })}</span>
-                  <select
+                  <SubscriptionModalSelect
                     value={formTier}
-                    onChange={(event) => setFormTier(event.target.value as PlanTier)}
-                  >
-                    <option value="free">{t('subscription.tiers.free.name', { defaultValue: 'Thường (Free)' })}</option>
-                    <option value="plus">{t('subscription.tiers.plus.name', { defaultValue: 'Plus' })}</option>
-                    <option value="pro">{t('subscription.tiers.pro.name', { defaultValue: 'Pro' })}</option>
-                  </select>
-                </label>
+                    ariaLabel={t('subscription.table.plan', { defaultValue: 'Gói' })}
+                    onChange={(nextTier) => setFormTier(nextTier as PlanTier)}
+                    options={[
+                      { value: 'free', label: planNameMap.free || t('subscription.tiers.free.name', { defaultValue: 'Thường (Free)' }) },
+                      { value: 'plus', label: planNameMap.plus || t('subscription.tiers.plus.name', { defaultValue: 'Plus' }) },
+                      { value: 'pro', label: planNameMap.pro || t('subscription.tiers.pro.name', { defaultValue: 'Pro' }) },
+                    ]}
+                  />
+                </div>
 
-                <label className="admin-sub-field">
+                <div className="admin-sub-field">
                   <span>{t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}</span>
-                  <select
+                  <SubscriptionModalSelect
                     value={formCycle}
                     disabled={formTier === 'free'}
-                    onChange={(event) => setFormCycle(event.target.value as AdminBillingCycle)}
-                  >
-                    <option value="monthly">{t('subscription.billing.monthly', { defaultValue: 'Hàng tháng' })}</option>
-                    <option value="yearly">{t('subscription.billing.yearly', { defaultValue: 'Hàng năm' })}</option>
-                    <option value="lifetime">{t('subscription.billing.lifetime', { defaultValue: 'Vĩnh viễn' })}</option>
-                  </select>
-                </label>
+                    ariaLabel={t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}
+                    onChange={(nextCycle) => setFormCycle(nextCycle as AdminBillingCycle)}
+                    options={[
+                      { value: 'monthly', label: t('subscription.billing.monthly', { defaultValue: 'Hàng tháng' }) },
+                      { value: 'yearly', label: t('subscription.billing.yearly', { defaultValue: 'Hàng năm' }) },
+                      { value: 'lifetime', label: t('subscription.billing.lifetime', { defaultValue: 'Vĩnh viễn' }) },
+                    ]}
+                  />
+                </div>
 
                 {showDurationField ? (
                   <label className="admin-sub-field">
@@ -866,6 +1324,147 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               </button>
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {editingPlan ? (
+        <AdminEditPlanModal
+          plan={editingPlan}
+          onClose={() => setEditingPlan(null)}
+          onSaved={(nextPlans, _updatedPlan, message) => {
+            setData((prev) => (prev ? { ...prev, plans: nextPlans } : prev))
+            applyPlansCatalog(nextPlans)
+            pushToast?.(message, 'info')
+          }}
+          onError={(message) => pushToast?.(message, 'error')}
+        />
+      ) : null}
+
+      {promoModalOpen ? (
+        <AdminPromotionModal
+          promotion={editingPromotion}
+          plans={catalogPlans}
+          onClose={() => {
+            setPromoModalOpen(false)
+            setEditingPromotion(null)
+          }}
+          onSaved={(nextPromotions, nextPlans, message) => {
+            setData((prev) =>
+              prev ? { ...prev, promotions: nextPromotions, plans: nextPlans } : prev,
+            )
+            applyPlansCatalog(nextPlans)
+            pushToast?.(message, 'info')
+          }}
+          onError={(message) => pushToast?.(message, 'error')}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function SubscriptionModalSelect({
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  disabled = false,
+}: {
+  value: string
+  onChange: (value: string) => void
+  options: Array<{ value: string; label: string }>
+  ariaLabel: string
+  disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  const currentIndex = Math.max(
+    0,
+    options.findIndex((item) => item.value === value),
+  )
+  const selected = options[currentIndex] ?? options[0]
+
+  useEffect(() => {
+    if (!open) return undefined
+    const handlePointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        setOpen(true)
+        return
+      }
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = (currentIndex + delta + options.length) % options.length
+      onChange(options[nextIndex].value)
+    }
+  }
+
+  return (
+    <div className="composer-privacy-picker admin-edit-select-picker" ref={rootRef}>
+      <button
+        type="button"
+        ref={triggerRef}
+        disabled={disabled}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={ariaLabel}
+        className={`composer-privacy-select composer-privacy-trigger admin-sub-select-trigger${open ? ' is-open' : ''}`}
+        onClick={() => {
+          if (!disabled) setOpen((prev) => !prev)
+        }}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        <span className="admin-edit-select-value">{selected?.label}</span>
+        <ChevronDown
+          size={15}
+          aria-hidden="true"
+          className={`composer-privacy-chevron${open ? ' is-rotated' : ''}`}
+        />
+      </button>
+
+      {open ? (
+        <div aria-label={ariaLabel} className="composer-privacy-menu admin-edit-select-menu" role="listbox">
+          {options.map((option) => {
+            const isSelected = option.value === selected?.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`composer-privacy-option${isSelected ? ' is-selected' : ''}`}
+                onClick={() => {
+                  onChange(option.value)
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                }}
+              >
+                <span className="composer-privacy-option-label">{option.label}</span>
+                {isSelected ? <Check size={14} className="composer-privacy-check" aria-hidden="true" /> : null}
+              </button>
+            )
+          })}
         </div>
       ) : null}
     </div>

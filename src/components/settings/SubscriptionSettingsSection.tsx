@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   Check,
   Crown,
+  Gift,
   History,
   Loader2,
   Pin,
@@ -15,9 +16,12 @@ import {
 import { useTranslation } from 'react-i18next'
 import {
   PLAN_RANK,
-  SUBSCRIPTION_PLANS,
   formatPlanPriceVnd,
-  getClientPlanPrice,
+  getActivePlanPromotion,
+  getLocalizedPlanDescription,
+  getLocalizedPlanName,
+  getLocalizedPromotionName,
+  getPlanPriceFromCatalog,
   type BillingCycle,
   type PlanTier,
 } from '../../utils/subscriptionPlans'
@@ -56,6 +60,7 @@ export function SubscriptionSettingsSection({
   const { t, i18n } = useTranslation('common')
   const {
     summary,
+    plans,
     isLoading,
     effectiveTier,
     isRoleBypass,
@@ -298,18 +303,58 @@ export function SubscriptionSettingsSection({
               onClick={() => setBillingCycle('yearly')}
             >
               {t('subscription.billing.yearly', { defaultValue: 'Hàng năm' })}
-              <span className="sub-billing-switch__save">-17%</span>
+              <span className="sub-billing-switch__save">
+                -{plans.find((p) => p.id === 'plus')?.yearlyDiscountPercent ?? 17}%
+              </span>
             </button>
           </div>
         </div>
 
+        {(() => {
+          const activeBannerPromo = plans
+            .map((p) => getActivePlanPromotion(p, billingCycle))
+            .filter((item): item is NonNullable<typeof item> => Boolean(item))
+            .sort((a, b) => b.discountPercent - a.discountPercent)[0]
+          if (!activeBannerPromo) return null
+          return (
+            <div className="sub-promo-banner" role="status">
+              <span className="sub-promo-banner__icon" aria-hidden="true">
+                <Gift size={18} />
+              </span>
+              <div className="sub-promo-banner__content">
+                <div className="sub-promo-banner__title-row">
+                  <strong>{getLocalizedPromotionName(activeBannerPromo, i18n.language)}</strong>
+                  {activeBannerPromo.occasion ? (
+                    <span className="sub-promo-banner__occasion">{activeBannerPromo.occasion}</span>
+                  ) : null}
+                  <span className="admin-promo-pill-inline">
+                    -{activeBannerPromo.discountPercent}%
+                  </span>
+                </div>
+                {activeBannerPromo.endsAt ? (
+                  <span className="sub-promo-banner__meta">
+                    {t('subscription.promo.endsAt', {
+                      date: formatDate(activeBannerPromo.endsAt, i18n.language),
+                      defaultValue: `Áp dụng đến ${formatDate(activeBannerPromo.endsAt, i18n.language)}`,
+                    })}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          )
+        })()}
+
         <div className="sub-tier-grid">
-          {SUBSCRIPTION_PLANS.map((plan) => {
+          {plans.map((plan) => {
             const tierId = plan.id as PlanTier
             const isCurrent = effectiveTier === tierId
             const isLower = PLAN_RANK[tierId] < PLAN_RANK[effectiveTier]
             const isAdminUnlockedCurrent = isRoleBypass && isCurrent && !(activeSub && activeSub.planTier === tierId)
-            const price = getClientPlanPrice(tierId, billingCycle)
+            const basePrice = getPlanPriceFromCatalog(plan, billingCycle)
+            const activePromo = getActivePlanPromotion(plan, billingCycle)
+            const price = activePromo ? activePromo.finalAmount : basePrice
+            const planName = getLocalizedPlanName(plan, t, i18n.language)
+            const planDesc = getLocalizedPlanDescription(plan, i18n.language)
             const Icon = tierId === 'pro' ? Crown : tierId === 'plus' ? Sparkles : ShieldCheck
 
             return (
@@ -322,7 +367,7 @@ export function SubscriptionSettingsSection({
                     <span className={`sub-tier-card__icon sub-tier-card__icon--${tierId}`}>
                       <Icon size={15} />
                     </span>
-                    <strong>{t(`subscription.tiers.${tierId}.name`, { defaultValue: tierId.toUpperCase() })}</strong>
+                    <strong>{planName}</strong>
                   </div>
                   {isCurrent ? (
                     <span className="sub-tier-card__pill is-current">
@@ -335,14 +380,26 @@ export function SubscriptionSettingsSection({
                   ) : null}
                 </div>
 
+                {planDesc ? <p className="sub-tier-card__desc">{planDesc}</p> : null}
+
                 <div className="sub-tier-card__price">
                   <strong>{formatPlanPriceVnd(price, i18n.language)}</strong>
-                  {price > 0 ? (
+                  {basePrice > 0 ? (
                     <span>
                       /
                       {billingCycle === 'yearly'
                         ? t('subscription.billing.perYear', { defaultValue: 'năm' })
                         : t('subscription.billing.perMonth', { defaultValue: 'tháng' })}
+                    </span>
+                  ) : null}
+                  {activePromo ? (
+                    <span className="sub-promo-price-meta">
+                      <span className="admin-promo-price-old">
+                        {formatPlanPriceVnd(activePromo.originalAmount, i18n.language)}
+                      </span>
+                      <span className="admin-promo-pill-inline">
+                        -{activePromo.discountPercent}%
+                      </span>
                     </span>
                   ) : null}
                 </div>
@@ -514,7 +571,21 @@ export function SubscriptionSettingsSection({
                           defaultValue: tx.billingCycle,
                         })}
                       </td>
-                      <td>{formatPlanPriceVnd(tx.amount, i18n.language)}</td>
+                      <td>
+                        <div className="sub-tx-amount-cell">
+                          <span>{formatPlanPriceVnd(tx.amount, i18n.language)}</span>
+                          {tx.discountAmount && tx.discountAmount > 0 && tx.originalAmount ? (
+                            <div className="sub-tx-promo-meta">
+                              <span className="admin-promo-price-old">
+                                {formatPlanPriceVnd(tx.originalAmount, i18n.language)}
+                              </span>
+                              {tx.promotionName ? (
+                                <span className="admin-promo-pill-inline">{tx.promotionName}</span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </td>
                       <td>
                         <span className={`sub-status-pill is-${tx.status}`}>
                           {t(`subscription.txStatus.${tx.status}`, { defaultValue: tx.status })}

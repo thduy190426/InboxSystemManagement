@@ -1,15 +1,22 @@
 const { pool } = require('../../config/db')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
-const { emitToUsers } = require('../../realtime/socket')
+const { emitBroadcast, emitToUsers } = require('../../realtime/socket')
 const { logAdminAction } = require('../../services/admin/adminAudit.service')
 const { ROLE_RANK } = require('../../services/admin/adminFormatters.service')
 const { getPublicPlansCatalog } = require('../../services/subscriptions/subscriptionPlans')
 const {
   adminAssignSubscription,
   checkoutSubscription,
+  createPromotion,
+  deletePromotion,
   getAdminSubscriptionsOverview,
   getMySubscriptionSummary,
+  listAdminPromotions,
+  resetPlanConfig,
   setSubscriptionCancelAtPeriodEnd,
+  togglePromotion,
+  updatePlanConfig,
+  updatePromotion,
 } = require('../../services/subscriptions/subscription.service')
 
 async function listPlans(_request, response, next) {
@@ -204,12 +211,235 @@ async function updateAdminUserSubscription(request, response, next) {
   }
 }
 
+async function updateAdminSubscriptionPlan(request, response, next) {
+  try {
+    const tier = String(request.params.tier || '').trim().toLowerCase()
+    const result = await updatePlanConfig({
+      planTier: tier,
+      payload: request.body || {},
+      actorUserId: request.user?.id || null,
+    })
+
+    emitBroadcast('subscription:plans_updated', {
+      plans: result.plans,
+      updatedTier: tier,
+    })
+
+    await logAdminAction(request, {
+      action: 'subscription_plan_updated',
+      targetType: 'subscription_plan',
+      targetId: tier,
+      details: {
+        prices: result.plan?.prices || null,
+        yearlyDiscountPercent: result.plan?.yearlyDiscountPercent ?? null,
+        highlighted: result.plan?.highlighted ?? null,
+        names: result.plan?.names || null,
+        entitlements: result.plan?.entitlements || null,
+      },
+    }).catch(() => undefined)
+
+    response.json({
+      message: `Đã cập nhật cấu hình gói ${tier.toUpperCase()} thành công!`,
+      plan: result.plan,
+      plans: result.plans,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function resetAdminSubscriptionPlan(request, response, next) {
+  try {
+    const tier = String(request.params.tier || '').trim().toLowerCase()
+    const result = await resetPlanConfig({ planTier: tier })
+
+    emitBroadcast('subscription:plans_updated', {
+      plans: result.plans,
+      updatedTier: tier,
+      reset: true,
+    })
+
+    await logAdminAction(request, {
+      action: 'subscription_plan_reset',
+      targetType: 'subscription_plan',
+      targetId: tier,
+      details: { resetToDefault: true },
+    }).catch(() => undefined)
+
+    response.json({
+      message: `Đã khôi phục gói ${tier.toUpperCase()} về mặc định!`,
+      plan: result.plan,
+      plans: result.plans,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function getAdminPromotions(_request, response, next) {
+  try {
+    const promotions = await listAdminPromotions()
+    response.json({ promotions, plans: getPublicPlansCatalog() })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function createAdminPromotion(request, response, next) {
+  try {
+    const result = await createPromotion({
+      payload: request.body || {},
+      actorUserId: request.user?.id || null,
+    })
+
+    emitBroadcast('subscription:plans_updated', {
+      plans: result.plans,
+      updatedReason: 'promotion_created',
+    })
+
+    await logAdminAction(request, {
+      action: 'subscription_promotion_created',
+      targetType: 'subscription_promotion',
+      targetId: result.promotion?.id || null,
+      details: {
+        promotionName: result.promotion?.nameVi || null,
+        occasion: result.promotion?.occasion || null,
+        discountType: result.promotion?.discountType || null,
+        discountValue: result.promotion?.discountValue ?? null,
+        isActive: result.promotion?.isActive ?? null,
+      },
+    }).catch(() => undefined)
+
+    response.status(201).json({
+      message: `Đã tạo chương trình khuyến mãi "${result.promotion?.nameVi || ''}" thành công!`,
+      promotion: result.promotion,
+      promotions: result.promotions,
+      plans: result.plans,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function updateAdminPromotion(request, response, next) {
+  try {
+    const promotionId = String(request.params.id || '').trim()
+    const result = await updatePromotion({
+      promotionId,
+      payload: request.body || {},
+      actorUserId: request.user?.id || null,
+    })
+
+    emitBroadcast('subscription:plans_updated', {
+      plans: result.plans,
+      updatedReason: 'promotion_updated',
+    })
+
+    await logAdminAction(request, {
+      action: 'subscription_promotion_updated',
+      targetType: 'subscription_promotion',
+      targetId: promotionId,
+      details: {
+        promotionName: result.promotion?.nameVi || null,
+        occasion: result.promotion?.occasion || null,
+        discountType: result.promotion?.discountType || null,
+        discountValue: result.promotion?.discountValue ?? null,
+        isActive: result.promotion?.isActive ?? null,
+      },
+    }).catch(() => undefined)
+
+    response.json({
+      message: `Đã cập nhật khuyến mãi "${result.promotion?.nameVi || ''}" thành công!`,
+      promotion: result.promotion,
+      promotions: result.promotions,
+      plans: result.plans,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function toggleAdminPromotion(request, response, next) {
+  try {
+    const promotionId = String(request.params.id || '').trim()
+    const isActive =
+      typeof request.body?.isActive === 'boolean' ? request.body.isActive : undefined
+    const result = await togglePromotion({
+      promotionId,
+      isActive,
+      actorUserId: request.user?.id || null,
+    })
+
+    emitBroadcast('subscription:plans_updated', {
+      plans: result.plans,
+      updatedReason: 'promotion_toggled',
+    })
+
+    await logAdminAction(request, {
+      action: 'subscription_promotion_toggled',
+      targetType: 'subscription_promotion',
+      targetId: promotionId,
+      details: {
+        promotionName: result.promotion?.nameVi || null,
+        isActive: result.promotion?.isActive ?? null,
+      },
+    }).catch(() => undefined)
+
+    response.json({
+      message: result.promotion?.isActive
+        ? `Đã bật khuyến mãi "${result.promotion?.nameVi || ''}"!`
+        : `Đã tạm tắt khuyến mãi "${result.promotion?.nameVi || ''}"!`,
+      promotion: result.promotion,
+      promotions: result.promotions,
+      plans: result.plans,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function deleteAdminPromotion(request, response, next) {
+  try {
+    const promotionId = String(request.params.id || '').trim()
+    const result = await deletePromotion({ promotionId })
+
+    emitBroadcast('subscription:plans_updated', {
+      plans: result.plans,
+      updatedReason: 'promotion_deleted',
+    })
+
+    await logAdminAction(request, {
+      action: 'subscription_promotion_deleted',
+      targetType: 'subscription_promotion',
+      targetId: promotionId,
+      details: {
+        promotionName: result.deleted?.nameVi || null,
+      },
+    }).catch(() => undefined)
+
+    response.json({
+      message: `Đã xóa khuyến mãi "${result.deleted?.nameVi || ''}"!`,
+      promotions: result.promotions,
+      plans: result.plans,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 module.exports = {
   cancelSubscription,
   checkout,
+  createAdminPromotion,
+  deleteAdminPromotion,
+  getAdminPromotions,
   getAdminSubscriptions,
   getMySubscription,
   listPlans,
+  resetAdminSubscriptionPlan,
   resumeSubscription,
+  toggleAdminPromotion,
+  updateAdminPromotion,
+  updateAdminSubscriptionPlan,
   updateAdminUserSubscription,
 }

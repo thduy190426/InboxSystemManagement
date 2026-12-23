@@ -5,7 +5,9 @@ import type {
   BillingCycle,
   PlanEntitlements,
   PlanTier,
+  PromotionDiscountType,
   SubscriptionPlanDefinition,
+  SubscriptionPromotion,
 } from '../../utils/subscriptionPlans'
 
 export type SubscriptionStatus = 'active' | 'canceled' | 'expired'
@@ -32,6 +34,9 @@ export type SubscriptionTransaction = {
   planTier: PlanTier
   billingCycle: AdminBillingCycle
   amount: number
+  originalAmount?: number | null
+  discountAmount?: number
+  promotionName?: string | null
   currency: string
   status: 'succeeded' | 'failed' | 'refunded'
   provider: string
@@ -96,6 +101,8 @@ export type AdminSubscriptionsOverview = {
   }
   subscribers: AdminSubscriptionSubscriber[]
   recentTransactions: SubscriptionTransaction[]
+  plans?: SubscriptionPlanDefinition[]
+  promotions?: SubscriptionPromotion[]
   pagination: {
     page: number
     limit: number
@@ -170,6 +177,120 @@ export async function fetchAdminSubscriptions(params: {
     `/admin/subscriptions${suffix}`,
     { method: 'GET' },
     i18n.t('subscription.errors.loadAdminFailed', { defaultValue: 'Không thể tải danh sách gói người dùng!' }),
+  )
+}
+
+export type AdminUpdatePlanConfigPayload = {
+  names: { vi: string | null; en: string | null }
+  descriptions: { vi: string | null; en: string | null }
+  prices: { monthly: number; yearly: number }
+  yearlyDiscountPercent: number
+  highlighted: boolean
+  entitlements: PlanEntitlements
+}
+
+export async function adminUpdateSubscriptionPlan(
+  tier: PlanTier,
+  payload: AdminUpdatePlanConfigPayload,
+) {
+  return requestJson<{ message: string; plan: SubscriptionPlanDefinition; plans: SubscriptionPlanDefinition[] }>(
+    `/admin/subscriptions/plans/${encodeURIComponent(tier)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('subscription.errors.adminUpdatePlanFailed', {
+      defaultValue: 'Không thể cập nhật cấu hình gói đăng ký!',
+    }),
+  )
+}
+
+export async function adminResetSubscriptionPlan(tier: PlanTier) {
+  return requestJson<{ message: string; plan: SubscriptionPlanDefinition; plans: SubscriptionPlanDefinition[] }>(
+    `/admin/subscriptions/plans/${encodeURIComponent(tier)}/reset`,
+    { method: 'POST' },
+    i18n.t('subscription.errors.adminResetPlanFailed', {
+      defaultValue: 'Không thể khôi phục cấu hình gói mặc định!',
+    }),
+  )
+}
+
+export type AdminPromotionPayload = {
+  nameVi: string
+  nameEn?: string | null
+  occasion?: string | null
+  discountType: PromotionDiscountType
+  discountValue: number
+  targetPlans: Array<Exclude<PlanTier, 'free'>>
+  targetCycles: BillingCycle[]
+  startsAt: string
+  endsAt: string
+  isActive: boolean
+}
+
+export type AdminPromotionMutationResponse = {
+  message: string
+  promotion?: SubscriptionPromotion | null
+  promotions: SubscriptionPromotion[]
+  plans: SubscriptionPlanDefinition[]
+}
+
+export async function fetchAdminPromotions() {
+  return requestJson<{ promotions: SubscriptionPromotion[]; plans: SubscriptionPlanDefinition[] }>(
+    '/admin/subscriptions/promotions',
+    { method: 'GET' },
+    i18n.t('subscription.errors.loadPromotionsFailed', {
+      defaultValue: 'Không thể tải danh sách khuyến mãi!',
+    }),
+  )
+}
+
+export async function adminCreatePromotion(payload: AdminPromotionPayload) {
+  return requestJson<AdminPromotionMutationResponse>(
+    '/admin/subscriptions/promotions',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('subscription.errors.createPromotionFailed', {
+      defaultValue: 'Không thể tạo chương trình khuyến mãi!',
+    }),
+  )
+}
+
+export async function adminUpdatePromotion(promotionId: string, payload: AdminPromotionPayload) {
+  return requestJson<AdminPromotionMutationResponse>(
+    `/admin/subscriptions/promotions/${encodeURIComponent(promotionId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('subscription.errors.updatePromotionFailed', {
+      defaultValue: 'Không thể cập nhật chương trình khuyến mãi!',
+    }),
+  )
+}
+
+export async function adminTogglePromotion(promotionId: string, isActive?: boolean) {
+  return requestJson<AdminPromotionMutationResponse>(
+    `/admin/subscriptions/promotions/${encodeURIComponent(promotionId)}/toggle`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(typeof isActive === 'boolean' ? { isActive } : {}),
+    },
+    i18n.t('subscription.errors.togglePromotionFailed', {
+      defaultValue: 'Không thể thay đổi trạng thái khuyến mãi!',
+    }),
+  )
+}
+
+export async function adminDeletePromotion(promotionId: string) {
+  return requestJson<AdminPromotionMutationResponse>(
+    `/admin/subscriptions/promotions/${encodeURIComponent(promotionId)}`,
+    { method: 'DELETE' },
+    i18n.t('subscription.errors.deletePromotionFailed', {
+      defaultValue: 'Không thể xóa chương trình khuyến mãi!',
+    }),
   )
 }
 

@@ -2,14 +2,26 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
   PLAN_TIERS,
+  applyPlanOverrides,
+  applyPromotionsOverrides,
   buildUpgradeRequiredPayload,
   calculateNextPeriodEnd,
   getEntitlements,
+  getPlanDefinition,
   getPlanPrice,
   getPublicPlansCatalog,
   normalizePlanTier,
+  resetPlanOverrides,
+  resetPromotionsOverrides,
   resolveEffectiveTier,
+  validatePlanConfigUpdate,
 } = require('../src/services/subscriptions/subscriptionPlans')
+const {
+  computeDiscountForPrice,
+  getPromotionStatus,
+  resolveBestPromotionForPlanCycle,
+  validatePromotionInput,
+} = require('../src/services/subscriptions/subscriptionPromotions')
 const {
   adminAssignSubscription,
   checkoutSubscription,
@@ -32,31 +44,32 @@ test('subscription plans catalog exposes 3 ordered tiers with progressive entitl
   assert.ok(free.entitlements.maxAttachmentSizeMB < plus.entitlements.maxAttachmentSizeMB)
   assert.ok(plus.entitlements.maxAttachmentSizeMB < pro.entitlements.maxAttachmentSizeMB)
   assert.equal(free.entitlements.maxPinnedConversations, 1)
-  assert.equal(plus.entitlements.maxPinnedConversations, 5)
+  assert.equal(plus.entitlements.maxPinnedConversations, 3)
   assert.equal(pro.entitlements.maxPinnedConversations, null)
   assert.equal(free.entitlements.maxAttachmentSizeMB, 5)
-  assert.equal(plus.entitlements.maxAttachmentSizeMB, 20)
+  assert.equal(plus.entitlements.maxAttachmentSizeMB, 15)
   assert.equal(pro.entitlements.maxAttachmentSizeMB, 50)
   assert.equal(free.entitlements.maxPostMedia, 2)
-  assert.equal(plus.entitlements.maxPostMedia, 6)
+  assert.equal(plus.entitlements.maxPostMedia, 4)
   assert.equal(pro.entitlements.maxPostMedia, 10)
   assert.equal(free.entitlements.maxPostLength, 500)
-  assert.equal(plus.entitlements.maxPostLength, 1200)
+  assert.equal(plus.entitlements.maxPostLength, 1000)
   assert.equal(pro.entitlements.maxPostLength, 2000)
   assert.equal(free.entitlements.maxGroupMembers, 10)
-  assert.equal(plus.entitlements.maxGroupMembers, 40)
+  assert.equal(plus.entitlements.maxGroupMembers, 25)
   assert.equal(pro.entitlements.maxGroupMembers, 200)
   assert.equal(free.entitlements.maxFloatingBubblesDesktop, 1)
   assert.equal(free.entitlements.maxFloatingBubblesMobile, 0)
-  assert.equal(plus.entitlements.maxFloatingBubblesDesktop, 3)
-  assert.equal(plus.entitlements.maxFloatingBubblesMobile, 1)
+  assert.equal(plus.entitlements.maxFloatingBubblesDesktop, 2)
+  assert.equal(plus.entitlements.maxFloatingBubblesMobile, 0)
   assert.equal(pro.entitlements.maxFloatingBubblesDesktop, 5)
   assert.equal(pro.entitlements.maxFloatingBubblesMobile, 3)
   assert.equal(free.entitlements.maxStoryHighlights, 0)
-  assert.equal(plus.entitlements.maxStoryHighlights, 5)
+  assert.equal(plus.entitlements.maxStoryHighlights, 3)
   assert.equal(pro.entitlements.maxStoryHighlights, null)
   assert.equal(free.entitlements.customChatTheme, false)
-  assert.equal(plus.entitlements.customChatTheme, true)
+  assert.equal(plus.entitlements.customChatTheme, false)
+  assert.equal(pro.entitlements.customChatTheme, true)
   assert.equal(free.entitlements.tierBadge, false)
   assert.equal(plus.entitlements.tierBadge, true)
   assert.equal(free.entitlements.prioritySupport, false)
@@ -111,15 +124,15 @@ test('calculateNextPeriodEnd handles fresh start, same-tier renewal stacking, an
 test('buildUpgradeRequiredPayload returns structured contract', () => {
   const payload = buildUpgradeRequiredPayload({
     feature: 'custom_chat_theme',
-    requiredTier: 'plus',
-    currentTier: 'free',
+    requiredTier: 'pro',
+    currentTier: 'plus',
     limit: null,
   })
   assert.equal(payload.code, 'PLAN_UPGRADE_REQUIRED')
   assert.equal(payload.feature, 'custom_chat_theme')
-  assert.equal(payload.requiredTier, 'plus')
-  assert.equal(payload.currentTier, 'free')
-  assert.match(payload.message, /Plus/)
+  assert.equal(payload.requiredTier, 'pro')
+  assert.equal(payload.currentTier, 'plus')
+  assert.match(payload.message, /Pro/)
 })
 
 function createMockPool() {
@@ -130,6 +143,7 @@ function createMockPool() {
     ]),
     subs: [],
     txs: [],
+    promotions: [],
     nextSubId: 1,
     lockOrder: [],
   }
@@ -215,6 +229,16 @@ function createMockPool() {
         if (u) u.plan_tier = params[0]
         return [{ affectedRows: u ? 1 : 0 }]
       }
+      if (s.startsWith('SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value')) {
+        const nowTs = new Date(params[0]).getTime()
+        const active = state.promotions.filter(
+          (p) =>
+            Boolean(p.is_active) &&
+            new Date(p.starts_at).getTime() <= nowTs &&
+            new Date(p.ends_at).getTime() >= nowTs,
+        )
+        return [active.map((p) => ({ ...p }))]
+      }
       if (s.startsWith('INSERT INTO subscription_transactions')) {
         state.txs.push({
           public_id: params[0],
@@ -223,12 +247,16 @@ function createMockPool() {
           plan_tier: params[3],
           billing_cycle: params[4],
           amount: params[5],
-          currency: params[6],
+          original_amount: params[6],
+          discount_amount: params[7],
+          currency: params[8],
           provider: 'sandbox',
-          idempotency_key: params[7],
+          idempotency_key: params[9],
           status: 'succeeded',
-          note: params[8],
-          created_by: params[9],
+          note: params[10],
+          promotion_id: params[11],
+          promotion_name: params[12],
+          created_by: params[13],
         })
         return [{ insertId: state.txs.length }]
       }
@@ -392,4 +420,249 @@ test('checkout handles upgrade, idempotent replay, cancel/resume, and blocks imm
   assert.equal(granted.planTier, 'plus')
   assert.equal(granted.effectiveTier, 'pro')
   assert.equal(state.users.get(2).plan_tier, 'plus')
+})
+
+test('validatePlanConfigUpdate, applyPlanOverrides, and resetPlanOverrides manage dynamic plan catalog', () => {
+  try {
+    const updated = validatePlanConfigUpdate('plus', {
+      names: { vi: 'Plus Nâng Cao', en: 'Plus Advanced' },
+      descriptions: { vi: 'Gói mở rộng cho cá nhân', en: 'Extended personal tier' },
+      prices: { monthly: 59000, yearly: 590000 },
+      yearlyDiscountPercent: 17,
+      highlighted: true,
+      entitlements: {
+        maxPinnedConversations: 5,
+        maxAttachmentSizeMB: 20,
+        maxPostMedia: 6,
+        maxPostLength: 1500,
+        maxGroupMembers: 50,
+        maxFloatingBubblesDesktop: 3,
+        maxFloatingBubblesMobile: 1,
+        maxStoryHighlights: 5,
+        customChatTheme: true,
+        tierBadge: true,
+        prioritySupport: false,
+      },
+    })
+    assert.equal(updated.planTier, 'plus')
+    assert.equal(updated.priceMonthly, 59000)
+    assert.equal(updated.entitlements.maxAttachmentSizeMB, 20)
+
+    const freeLocked = validatePlanConfigUpdate('free', {
+      prices: { monthly: 99000, yearly: 990000 },
+      yearlyDiscountPercent: 50,
+    })
+    assert.equal(freeLocked.priceMonthly, 0)
+    assert.equal(freeLocked.priceYearly, 0)
+    assert.equal(freeLocked.yearlyDiscountPercent, 0)
+
+    assert.throws(
+      () => validatePlanConfigUpdate('pro', { entitlements: { maxAttachmentSizeMB: 99 } }),
+      /từ 1 đến 50/,
+    )
+    assert.throws(
+      () => validatePlanConfigUpdate('invalid', {}),
+      /không hợp lệ/,
+    )
+
+    applyPlanOverrides([
+      {
+        plan_tier: 'plus',
+        display_name_vi: updated.displayNameVi,
+        display_name_en: updated.displayNameEn,
+        description_vi: updated.descriptionVi,
+        description_en: updated.descriptionEn,
+        price_monthly: updated.priceMonthly,
+        price_yearly: updated.priceYearly,
+        yearly_discount_percent: updated.yearlyDiscountPercent,
+        highlighted: 1,
+        entitlements_json: JSON.stringify(updated.entitlements),
+        updated_at: '2026-12-23T06:00:00.000Z',
+      },
+    ])
+    const customPlus = getPlanDefinition('plus')
+    assert.equal(customPlus.isCustomized, true)
+    assert.equal(customPlus.names.vi, 'Plus Nâng Cao')
+    assert.equal(customPlus.prices.monthly, 59000)
+    assert.equal(getPlanPrice('plus', 'monthly'), 59000)
+    assert.equal(getEntitlements('plus', 'user').maxGroupMembers, 50)
+
+    resetPlanOverrides()
+    const restoredPlus = getPlanDefinition('plus')
+    assert.equal(restoredPlus.isCustomized, false)
+    assert.equal(restoredPlus.prices.monthly, 49000)
+    assert.equal(getEntitlements('plus', 'user').maxGroupMembers, 25)
+  } finally {
+    resetPlanOverrides()
+  }
+})
+
+test('validatePromotionInput, discount math, overlap selection, and dynamic catalog enrichment', () => {
+  try {
+    const valid = validatePromotionInput({
+      nameVi: 'Ưu đãi Tết 2027',
+      nameEn: 'Lunar New Year 2027',
+      occasion: 'Tết Nguyên Đán',
+      discountType: 'percent',
+      discountValue: 25,
+      targetPlans: ['plus', 'pro', 'free'],
+      targetCycles: ['monthly', 'yearly'],
+      startsAt: '2026-12-20T00:00:00.000Z',
+      endsAt: '2026-12-30T23:59:59.000Z',
+      isActive: true,
+    })
+    assert.deepEqual(valid.targetPlans, ['plus', 'pro'])
+    assert.equal(valid.discountValue, 25)
+
+    assert.throws(() => validatePromotionInput({ nameVi: '' }), /tên chương trình/)
+    assert.throws(
+      () =>
+        validatePromotionInput({
+          nameVi: 'Bad pct',
+          discountType: 'percent',
+          discountValue: 95,
+          targetPlans: ['plus'],
+          targetCycles: ['monthly'],
+          startsAt: '2026-12-20T00:00:00.000Z',
+          endsAt: '2026-12-25T00:00:00.000Z',
+        }),
+      /1% đến 90%/,
+    )
+    assert.throws(
+      () =>
+        validatePromotionInput({
+          nameVi: 'Bad window',
+          discountType: 'fixed',
+          discountValue: 10000,
+          targetPlans: ['pro'],
+          targetCycles: ['yearly'],
+          startsAt: '2026-12-25T00:00:00.000Z',
+          endsAt: '2026-12-20T00:00:00.000Z',
+        }),
+      /kết thúc phải sau/,
+    )
+
+    const fixedFloor = computeDiscountForPrice(49000, { discountType: 'fixed', discountValue: 100000 })
+    assert.equal(fixedFloor.finalAmount, 0)
+    assert.equal(fixedFloor.discountAmount, 49000)
+
+    const now = new Date('2026-12-23T12:00:00.000Z')
+    const promoRows = [
+      {
+        id: 1,
+        public_id: 'promo-small',
+        name_vi: 'Giảm 10%',
+        name_en: '10% off',
+        occasion: 'Winter',
+        discount_type: 'percent',
+        discount_value: 10,
+        target_plans_json: JSON.stringify(['plus', 'pro']),
+        target_cycles_json: JSON.stringify(['monthly', 'yearly']),
+        starts_at: '2026-12-20T00:00:00.000Z',
+        ends_at: '2026-12-30T00:00:00.000Z',
+        is_active: 1,
+      },
+      {
+        id: 2,
+        public_id: 'promo-best',
+        name_vi: 'Giáng sinh 30%',
+        name_en: 'Christmas 30%',
+        occasion: 'Giáng sinh',
+        discount_type: 'percent',
+        discount_value: 30,
+        target_plans_json: JSON.stringify(['pro']),
+        target_cycles_json: JSON.stringify(['monthly']),
+        starts_at: '2026-12-20T00:00:00.000Z',
+        ends_at: '2026-12-26T00:00:00.000Z',
+        is_active: 1,
+      },
+      {
+        id: 3,
+        public_id: 'promo-disabled',
+        name_vi: 'Tắt 50%',
+        discount_type: 'percent',
+        discount_value: 50,
+        target_plans_json: JSON.stringify(['plus', 'pro']),
+        target_cycles_json: JSON.stringify(['monthly', 'yearly']),
+        starts_at: '2026-12-20T00:00:00.000Z',
+        ends_at: '2026-12-30T00:00:00.000Z',
+        is_active: 0,
+      },
+      {
+        id: 4,
+        public_id: 'promo-future',
+        name_vi: 'Năm mới 40%',
+        discount_type: 'percent',
+        discount_value: 40,
+        target_plans_json: JSON.stringify(['plus', 'pro']),
+        target_cycles_json: JSON.stringify(['monthly', 'yearly']),
+        starts_at: '2027-01-01T00:00:00.000Z',
+        ends_at: '2027-01-05T00:00:00.000Z',
+        is_active: 1,
+      },
+    ]
+
+    assert.equal(getPromotionStatus(promoRows[1], now), 'active')
+    assert.equal(getPromotionStatus(promoRows[2], now), 'disabled')
+    assert.equal(getPromotionStatus(promoRows[3], now), 'scheduled')
+
+    const bestProMonthly = resolveBestPromotionForPlanCycle(promoRows, 'pro', 'monthly', 99000, now)
+    assert.equal(bestProMonthly.applied.id, 'promo-best')
+    assert.equal(bestProMonthly.applied.finalAmount, 69300)
+
+    const bestPlusMonthly = resolveBestPromotionForPlanCycle(promoRows, 'plus', 'monthly', 49000, now)
+    assert.equal(bestPlusMonthly.applied.id, 'promo-small')
+    assert.equal(bestPlusMonthly.applied.finalAmount, 44100)
+
+    applyPromotionsOverrides(promoRows)
+    const activeCatalog = getPublicPlansCatalog(now)
+    const proPlan = activeCatalog.find((p) => p.id === 'pro')
+    const freePlan = activeCatalog.find((p) => p.id === 'free')
+    assert.equal(freePlan.promotions.monthly, null)
+    assert.equal(proPlan.promotions.monthly.id, 'promo-best')
+    assert.equal(proPlan.promotions.monthly.finalAmount, 69300)
+    assert.equal(proPlan.promotions.yearly.id, 'promo-small')
+
+    // After promo window ends, catalog automatically drops expired promos without DB reload.
+    const afterExpiry = getPublicPlansCatalog(new Date('2026-12-31T00:00:00.000Z'))
+    assert.equal(afterExpiry.find((p) => p.id === 'pro').promotions.monthly, null)
+  } finally {
+    resetPromotionsOverrides()
+  }
+})
+
+test('checkoutSubscription applies active promotion and snapshots original & discount amounts', async () => {
+  const { pool, state } = createMockPool()
+  const now = new Date('2026-12-25T10:00:00.000Z')
+  state.promotions.push({
+    id: 7,
+    public_id: 'promo-xmas-2026',
+    name_vi: 'Giáng sinh 20%',
+    name_en: 'Christmas 20%',
+    occasion: 'Giáng sinh',
+    discount_type: 'percent',
+    discount_value: 20,
+    target_plans_json: JSON.stringify(['plus']),
+    target_cycles_json: JSON.stringify(['monthly']),
+    starts_at: '2026-12-24T00:00:00.000Z',
+    ends_at: '2026-12-26T23:59:59.000Z',
+    is_active: 1,
+  })
+
+  const result = await checkoutSubscription({
+    userId: 1,
+    planTier: 'plus',
+    billingCycle: 'monthly',
+    idempotencyKey: 'idem-promo-0001',
+    pool,
+    skipReadiness: true,
+    now,
+  })
+
+  assert.equal(result.transaction.amount, 39200)
+  assert.equal(result.transaction.originalAmount, 49000)
+  assert.equal(result.transaction.discountAmount, 9800)
+  assert.equal(result.transaction.promotionName, 'Giáng sinh 20%')
+  assert.equal(state.txs[0].promotion_id, 7)
+  assert.match(state.txs[0].note, /Giáng sinh 20%/)
 })

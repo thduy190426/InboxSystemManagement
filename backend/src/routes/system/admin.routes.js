@@ -33,7 +33,14 @@ const {
   updateAdminSupportTicket,
 } = require('../../controllers/system/adminSupport.controller')
 const {
+  createAdminPromotion,
+  deleteAdminPromotion,
+  getAdminPromotions,
   getAdminSubscriptions,
+  resetAdminSubscriptionPlan,
+  toggleAdminPromotion,
+  updateAdminPromotion,
+  updateAdminSubscriptionPlan,
   updateAdminUserSubscription,
 } = require('../../controllers/system/subscription.controller')
 
@@ -63,6 +70,13 @@ router.delete('/users/:id', deleteAdminUser)
 router.get('/support-tickets', getAdminSupportTickets)
 router.patch('/support-tickets/:ticketCode', updateAdminSupportTicket)
 router.get('/subscriptions', getAdminSubscriptions)
+router.get('/subscriptions/promotions', getAdminPromotions)
+router.post('/subscriptions/promotions', createAdminPromotion)
+router.put('/subscriptions/promotions/:id', updateAdminPromotion)
+router.patch('/subscriptions/promotions/:id/toggle', toggleAdminPromotion)
+router.delete('/subscriptions/promotions/:id', deleteAdminPromotion)
+router.put('/subscriptions/plans/:tier', updateAdminSubscriptionPlan)
+router.post('/subscriptions/plans/:tier/reset', resetAdminSubscriptionPlan)
 router.patch('/users/:id/subscription', updateAdminUserSubscription)
 
 module.exports = router

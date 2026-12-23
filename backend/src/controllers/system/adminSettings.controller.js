@@ -5,6 +5,8 @@ const {
   ensurePlatformSettingsTable,
   getModerationSettings: loadModerationSettings,
   getSystemSettings: loadSystemSettings,
+  normalizeModerationSettings,
+  normalizeSystemSettings,
 } = require('../../services/platformSettings.service')
 const {
   logAdminAction,
@@ -28,31 +30,15 @@ async function getModerationSettings(_request, response, next) {
   }
 }
 
-// The shared save helpers publish their cache before returning. Keep these
-// writes transaction-local, and refresh that cache only after the audit commits.
-// Normalization must stay compatible with platformSettings.service.
 function normalizeAdminSettings(settingKey, raw, fallback) {
-  const source = raw && typeof raw === 'object' ? raw : {}
   if (settingKey === 'system') {
-    return {
-      maintenanceMode: source.maintenanceMode === undefined ? fallback.maintenanceMode : Boolean(source.maintenanceMode),
-      allowRegistration: source.allowRegistration === undefined ? fallback.allowRegistration : Boolean(source.allowRegistration),
-      autoModeration: source.autoModeration === undefined ? fallback.autoModeration : Boolean(source.autoModeration),
-    }
+    return normalizeSystemSettings(raw, fallback)
   }
-  const parsedSize = Number(source.maxAttachmentSizeMB)
-  return {
-    bannedWords: Array.isArray(source.bannedWords)
-      ? [...new Set(source.bannedWords.map((word) => String(word || '').trim().toLowerCase()).filter(Boolean))].slice(0, 200)
-      : [...fallback.bannedWords],
-    bannedWordAction: source.bannedWordAction === 'block' || source.bannedWordAction === 'mask'
-      ? source.bannedWordAction : fallback.bannedWordAction,
-    maxAttachmentSizeMB: Number.isFinite(parsedSize) && parsedSize > 0
-      ? Math.min(100, Math.max(1, Math.round(parsedSize))) : fallback.maxAttachmentSizeMB,
-    blockedExtensions: Array.isArray(source.blockedExtensions)
-      ? [...new Set(source.blockedExtensions.map((extension) => String(extension || '').trim().toLowerCase().replace(/^\./, '')).filter(Boolean))].slice(0, 100)
-      : [...fallback.blockedExtensions],
-  }
+  return normalizeModerationSettings(raw, fallback)
+}
+
+function getChangedSettingKeys(prev, next) {
+  return Object.keys(next).filter((key) => JSON.stringify(prev?.[key]) !== JSON.stringify(next[key]))
 }
 
 async function saveAuditedAdminSettings(request, settingKey) {
@@ -67,6 +53,7 @@ async function saveAuditedAdminSettings(request, settingKey) {
     const defaults = settingKey === 'system' ? DEFAULT_SYSTEM_SETTINGS : DEFAULT_MODERATION_SETTINGS
     const current = normalizeAdminSettings(settingKey, parsed, defaults)
     const settings = normalizeAdminSettings(settingKey, request.body, current)
+    const changedFields = getChangedSettingKeys(current, settings)
     await connection.execute(
       `INSERT INTO admin_platform_settings (setting_key, setting_value, updated_by)
        VALUES (?, ?, ?)
@@ -75,7 +62,7 @@ async function saveAuditedAdminSettings(request, settingKey) {
     )
     await logAdminAction(
       connection, request.user, settingKey === 'system' ? 'update_settings' : 'update_moderation',
-      'system', settingKey, { changedFields: Object.keys(settings) },
+      'system', settingKey, { changedFields: changedFields.length ? changedFields : Object.keys(settings) },
     )
     return settings
   })
