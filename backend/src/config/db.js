@@ -1,7 +1,29 @@
 const mysql = require('mysql2/promise')
 
+if (process.env.NODE_ENV === 'production') {
+  const missing = ['DB_HOST', 'DB_USER', 'DB_PASSWORD'].filter((key) => !String(process.env[key] || '').trim())
+  if (missing.length > 0) {
+    throw new Error(`Missing required production database environment variables: ${missing.join(', ')}`)
+  }
+}
+
+const dbHost = process.env.DB_HOST || '127.0.0.1'
+const isLoopbackHost = (host) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(String(host || '').trim().toLowerCase())
+const dbSslEnabled = String(process.env.DB_SSL || '').trim().toLowerCase() === 'true'
+const dbSslRejectUnauthorized = String(process.env.DB_SSL_REJECT_UNAUTHORIZED || '').trim().toLowerCase() !== 'false'
+const rawAllowPublicKey = String(process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL || '').trim().toLowerCase()
+// mysql2 3.27+ blocks RSA public key retrieval over plaintext connections by default;
+// auto-allow only on local non-production loopback so remote/production links stay TLS-protected.
+const allowPublicKeyRetrieval = dbSslEnabled
+  ? false
+  : rawAllowPublicKey === 'true'
+    ? true
+    : rawAllowPublicKey === 'false'
+      ? false
+      : process.env.NODE_ENV !== 'production' && isLoopbackHost(dbHost)
+
 const pool = mysql.createPool({
-  host: process.env.DB_HOST || '127.0.0.1',
+  host: dbHost,
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
@@ -13,6 +35,8 @@ const pool = mysql.createPool({
   keepAliveInitialDelay: 10000,
   namedPlaceholders: true,
   charset: 'utf8mb4',
+  ...(dbSslEnabled ? { ssl: { rejectUnauthorized: dbSslRejectUnauthorized } } : {}),
+  ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
 })
 
 async function testConnection() {

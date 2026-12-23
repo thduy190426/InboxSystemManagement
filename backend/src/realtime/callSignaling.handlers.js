@@ -551,6 +551,11 @@ function registerCallSignalingHandlers(io, socket) {
       finishCall(String(payload.callId || ''), 'completed', 'left', ack)
     })
 
+    const MAX_CALL_SIGNAL_BYTES = 32 * 1024
+    const CALL_SIGNAL_WINDOW_MS = 10 * 1000
+    const CALL_SIGNAL_LIMIT = 80
+    const callSignalHits = []
+
     socket.on('call:signal', async (payload = {}) => {
       const callId = String(payload.callId || '')
       const conversationId = String(payload.conversationId || '')
@@ -559,6 +564,23 @@ function registerCallSignalingHandlers(io, socket) {
 
       if (!socket.rooms.has(getConversationRoom(conversationId))) {
         return
+      }
+
+      const now = Date.now()
+      while (callSignalHits.length && now - callSignalHits[0] >= CALL_SIGNAL_WINDOW_MS) {
+        callSignalHits.shift()
+      }
+      if (callSignalHits.length >= CALL_SIGNAL_LIMIT) return
+      callSignalHits.push(now)
+
+      if (payload.data !== undefined) {
+        try {
+          if (Buffer.byteLength(JSON.stringify(payload.data), 'utf8') > MAX_CALL_SIGNAL_BYTES) {
+            return
+          }
+        } catch {
+          return
+        }
       }
 
       const targetUserId = Number(payload.toUserId) || undefined

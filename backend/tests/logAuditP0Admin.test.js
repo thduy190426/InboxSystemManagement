@@ -86,6 +86,8 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
     require(name) {
       if (name === 'path') return path
       if (name === './schemaReadiness.service') return { assertSchemaReady: async () => { events.push('readiness') } }
+      if (name === './security/loginAnomalyConfig') return { setLoginAnomalyRuntimeOverrides: () => {} }
+      if (name === './linkPreview.service') return { setLinkPreviewRuntimeConfig: () => {} }
       assert.equal(name, '../config/db')
       return { pool }
     },
@@ -170,6 +172,8 @@ async function normalizeViaSharedSave(settingKey, body, current) {
     require(name) {
       if (name === 'path') return path
       if (name === './schemaReadiness.service') return { assertSchemaReady: async () => {} }
+      if (name === './security/loginAnomalyConfig') return { setLoginAnomalyRuntimeOverrides: () => {} }
+      if (name === './linkPreview.service') return { setLinkPreviewRuntimeConfig: () => {} }
       assert.equal(name, '../config/db')
       return { pool }
     },

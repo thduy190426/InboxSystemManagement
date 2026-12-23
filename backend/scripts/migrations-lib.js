@@ -219,6 +219,10 @@ async function runMigrations(connection, options = {}) {
   } finally { await connection.execute('SELECT RELEASE_LOCK(?)', [lockName]) }
 }
 
+function isLoopbackHost(host) {
+  return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(String(host || '').trim().toLowerCase())
+}
+
 function connectionOptions(env, database) {
   identifier(database)
   for (const key of ['MIGRATION_DB_HOST', 'MIGRATION_DB_PORT', 'MIGRATION_DB_USER', 'MIGRATION_DB_PASSWORD']) {
@@ -226,7 +230,29 @@ function connectionOptions(env, database) {
   }
   const port = Number(env.MIGRATION_DB_PORT)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid explicit database port')
-  return { host: env.MIGRATION_DB_HOST, port, user: env.MIGRATION_DB_USER, password: env.MIGRATION_DB_PASSWORD, database, charset: 'utf8mb4', timezone: 'Z', multipleStatements: false, connectTimeout: 10000 }
+  const sslEnabled = String(env.MIGRATION_DB_SSL || '').trim().toLowerCase() === 'true'
+  const rejectUnauthorized = String(env.MIGRATION_DB_SSL_REJECT_UNAUTHORIZED || '').trim().toLowerCase() !== 'false'
+  const rawAllowPublicKey = String(env.MIGRATION_DB_ALLOW_PUBLIC_KEY_RETRIEVAL || '').trim().toLowerCase()
+  const allowPublicKeyRetrieval = sslEnabled
+    ? false
+    : rawAllowPublicKey === 'true'
+      ? true
+      : rawAllowPublicKey === 'false'
+        ? false
+        : env.NODE_ENV !== 'production' && isLoopbackHost(env.MIGRATION_DB_HOST)
+  return {
+    host: env.MIGRATION_DB_HOST,
+    port,
+    user: env.MIGRATION_DB_USER,
+    password: env.MIGRATION_DB_PASSWORD,
+    database,
+    charset: 'utf8mb4',
+    timezone: 'Z',
+    multipleStatements: false,
+    connectTimeout: 10000,
+    ...(sslEnabled ? { ssl: { rejectUnauthorized } } : {}),
+    ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+  }
 }
 
 module.exports = { LEDGER, STEPS, MIGRATIONS_DIR, hash, identifier, splitSql, loadMigrations, normalizeCreate, schemaSnapshot, schemaHash, readLedger, validateLedger, connectionOptions, runMigrations }

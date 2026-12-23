@@ -20,6 +20,32 @@ const MAX_HTML_BYTES = 512 * 1024;
 const MAX_OEMBED_BYTES = 128 * 1024;
 const MAX_CONTENT_LENGTH_HEADER = 5 * 1024 * 1024;
 
+let runtimeCacheTtlMs = CACHE_TTL_MS;
+let runtimeFetchTimeoutMs = FETCH_TIMEOUT_MS;
+
+function setLinkPreviewRuntimeConfig({ timeoutMs, cacheTtlHours } = {}) {
+  const parsedTimeout = Number(timeoutMs);
+  if (Number.isInteger(parsedTimeout) && parsedTimeout >= 1000 && parsedTimeout <= 15000) {
+    runtimeFetchTimeoutMs = parsedTimeout;
+  }
+  const parsedHours = Number(cacheTtlHours);
+  if (Number.isInteger(parsedHours) && parsedHours >= 1 && parsedHours <= 168) {
+    runtimeCacheTtlMs = parsedHours * 60 * 60 * 1000;
+  }
+}
+
+function resetLinkPreviewRuntimeConfig() {
+  runtimeCacheTtlMs = CACHE_TTL_MS;
+  runtimeFetchTimeoutMs = FETCH_TIMEOUT_MS;
+}
+
+function getLinkPreviewRuntimeConfig() {
+  return {
+    timeoutMs: runtimeFetchTimeoutMs,
+    cacheTtlMs: runtimeCacheTtlMs,
+  };
+}
+
 function isYouTubeUrl(rawUrl) {
   try {
     const parsed = new URL(String(rawUrl || '').trim());
@@ -321,7 +347,7 @@ function requestSingleHop(resolvedTarget, signal) {
 
 async function fetchBoundedExternalHtml(initialResolved) {
   const controller = new AbortController();
-  const timeoutHandle = setTimeout(() => controller.abort(new Error('Link preview fetch timeout')), FETCH_TIMEOUT_MS);
+  const timeoutHandle = setTimeout(() => controller.abort(new Error('Link preview fetch timeout')), runtimeFetchTimeoutMs);
 
   try {
     let current = initialResolved;
@@ -470,7 +496,7 @@ function sanitizePreviewPayload(rawPreview, rawHtml, fallbackUrl) {
 function getCachedPreview(cacheKey) {
   if (!previewCache.has(cacheKey)) return null;
   const entry = previewCache.get(cacheKey);
-  if (Date.now() - entry.timestamp >= CACHE_TTL_MS) {
+  if (Date.now() - entry.timestamp >= runtimeCacheTtlMs) {
     previewCache.delete(cacheKey);
     return null;
   }
@@ -553,7 +579,7 @@ function requestBoundedJson(resolvedTarget, signal, maxBytes = MAX_OEMBED_BYTES)
 
 async function fetchProviderOEmbed({ oembedUrl, targetUrl, siteName, defaultFavicon, mediaType }) {
   const controller = new AbortController();
-  const timeoutHandle = setTimeout(() => controller.abort(new Error('oEmbed timeout')), FETCH_TIMEOUT_MS);
+  const timeoutHandle = setTimeout(() => controller.abort(new Error('oEmbed timeout')), runtimeFetchTimeoutMs);
   try {
     const resolvedOembed = await assertSafeExternalUrl(oembedUrl);
     const bodyText = await requestBoundedJson(resolvedOembed, controller.signal, MAX_OEMBED_BYTES);
@@ -585,7 +611,7 @@ async function fetchProviderOEmbed({ oembedUrl, targetUrl, siteName, defaultFavi
 
 async function resolveSafeRedirectUrl(initialResolved) {
   const controller = new AbortController();
-  const timeoutHandle = setTimeout(() => controller.abort(new Error('Redirect resolve timeout')), FETCH_TIMEOUT_MS);
+  const timeoutHandle = setTimeout(() => controller.abort(new Error('Redirect resolve timeout')), runtimeFetchTimeoutMs);
   try {
     let current = initialResolved;
     for (let hop = 0; hop < MAX_REDIRECTS; hop += 1) {
@@ -745,6 +771,7 @@ module.exports = {
   CACHE_TTL_MS,
   FETCH_TIMEOUT_MS,
   assertSafeExternalUrl,
+  getLinkPreviewRuntimeConfig,
   inferKnownSiteMeta,
   isFacebookUrl,
   isFacebookVideoUrl,
@@ -755,8 +782,10 @@ module.exports = {
   isYouTubeUrl,
   isZaloUrl,
   normalizeCacheKey,
+  resetLinkPreviewRuntimeConfig,
   resolveLinkPreview,
   sanitizeClientLinkPreviewMetadata,
   sanitizeExternalAssetUrl,
   sanitizePreviewPayload,
+  setLinkPreviewRuntimeConfig,
 };

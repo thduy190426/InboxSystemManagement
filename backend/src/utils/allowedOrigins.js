@@ -22,10 +22,12 @@ function getAllowedOrigins() {
     .map(normalizeOrigin)
     .filter(Boolean)
 
-  const defaults = process.env.NODE_ENV === 'production'
-    ? productionDefaultOrigins
-    : [...productionDefaultOrigins, ...devDefaultOrigins]
+  if (process.env.NODE_ENV === 'production') {
+    const prodOrigins = envOrigins.length > 0 ? envOrigins : productionDefaultOrigins.map(normalizeOrigin)
+    return [...new Set(prodOrigins)]
+  }
 
+  const defaults = [...productionDefaultOrigins, ...devDefaultOrigins]
   return [...new Set([...envOrigins, ...defaults.map(normalizeOrigin)])]
 }
 

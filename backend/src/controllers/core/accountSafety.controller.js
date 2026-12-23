@@ -10,12 +10,13 @@ const {
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { deletePushSubscriptionsByUser } = require('../../services/push.service')
-const { assertTargetUserAccess } = require('../../utils/adminAccessPolicy')
+const { assertTargetUserAccess, isPrivilegedAccountRole } = require('../../utils/adminAccessPolicy')
 const { listPresencePeerUserIds } = require('../../services/presence.service')
 const {
   ACCOUNT_DELETION_GRACE_DAYS,
   toIsoTimestamp,
 } = require('../../services/user/accountLifecycle.service')
+const { getSystemSettings } = require('../../services/platformSettings.service')
 const {
   validateDeleteAccountPayload,
   validateDeactivateAccountPayload,
@@ -92,7 +93,10 @@ async function deleteAccount(request, response, next) {
 
     const alreadyScheduled = Boolean(lockedUser.deletion_scheduled_at)
 
-    // Compute the 30-day deadline once; repeated requests must never extend deletion_scheduled_at.
+    const sysSettings = await getSystemSettings().catch(() => null)
+    const graceDays = Number(sysSettings?.accountDeletionGraceDays) || ACCOUNT_DELETION_GRACE_DAYS
+
+    // Compute the grace deadline once; repeated requests must never extend deletion_scheduled_at.
     await connection.execute(
       `UPDATE users
        SET
@@ -104,7 +108,7 @@ async function deleteAccount(request, response, next) {
          online_since = NULL,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-      [ACCOUNT_DELETION_GRACE_DAYS, validation.data.reason || null, request.user.id],
+      [graceDays, validation.data.reason || null, request.user.id],
     )
 
     await connection.execute(
@@ -155,10 +159,10 @@ async function deleteAccount(request, response, next) {
     response.json({
       message: alreadyScheduled
         ? 'Tài khoản đang trong lịch chờ xóa. Mốc thời gian xóa không bị gia hạn.'
-        : `Tài khoản đã được ẩn và lên lịch xóa vĩnh viễn sau ${ACCOUNT_DELETION_GRACE_DAYS} ngày.`,
+        : `Tài khoản đã được ẩn và lên lịch xóa vĩnh viễn sau ${graceDays} ngày.`,
       deletionScheduledAt,
       deletionRequestedAt,
-      graceDays: ACCOUNT_DELETION_GRACE_DAYS,
+      graceDays,
       alreadyScheduled,
     })
   } catch (error) {
@@ -478,6 +482,11 @@ async function reportUser(request, response, next) {
         message: 'Lý do báo cáo không được vượt quá 120 ký tự!',
       })
     }
+    if (rawReason === 'other' && rawNotes.length < 10) {
+      return response.status(422).json({
+        message: 'Vui lòng mô tả chi tiết ít nhất 10 ký tự khi chọn lý do khác!',
+      })
+    }
     if (rawNotes.length > 500) {
       return response.status(422).json({
         message: 'Ghi chú báo cáo không được vượt quá 500 ký tự!',
@@ -498,6 +507,11 @@ async function reportUser(request, response, next) {
     if (!target || Number(target.id) === Number(request.user.id)) {
       return response.status(404).json({
         message: 'Không tìm thấy người dùng hợp lệ để báo cáo!',
+      })
+    }
+    if (isPrivilegedAccountRole(target.role)) {
+      return response.status(403).json({
+        message: 'Không thể báo cáo tài khoản quản trị viên cao nhất của hệ thống!',
       })
     }
     const access = await assertTargetUserAccess(pool, request.user, target)

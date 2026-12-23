@@ -1,5 +1,26 @@
 const { pool } = require('../../config/db')
 
+const PAIR_PREKEY_WINDOW_MS = 10 * 60 * 1000
+const PAIR_PREKEY_LIMIT = 5
+const pairPrekeyBuckets = new Map()
+
+function allowPairPrekeyFetch(requesterId, targetId) {
+  const now = Date.now()
+  if (pairPrekeyBuckets.size > 10000) {
+    for (const [k, hits] of pairPrekeyBuckets.entries()) {
+      const fresh = hits.filter((ts) => now - ts < PAIR_PREKEY_WINDOW_MS)
+      if (!fresh.length) pairPrekeyBuckets.delete(k)
+      else pairPrekeyBuckets.set(k, fresh)
+    }
+  }
+  const key = `${requesterId}:${targetId}`
+  const fresh = (pairPrekeyBuckets.get(key) || []).filter((ts) => now - ts < PAIR_PREKEY_WINDOW_MS)
+  if (fresh.length >= PAIR_PREKEY_LIMIT) return false
+  fresh.push(now)
+  pairPrekeyBuckets.set(key, fresh)
+  return true
+}
+
 function isPositiveInt(value, max = 2147483647) {
   return Number.isInteger(value) && value >= 0 && value <= max
 }
@@ -232,6 +253,46 @@ async function fetchKeys(req, res, next) {
         message: 'Không thể lấy khóa của người dùng đã chặn!',
         error: 'Cannot fetch keys for blocked user',
       })
+    }
+
+    if (Number(req.user.id) !== Number(targetUserId)) {
+      const [relationRows] = await connection.execute(
+        `SELECT 1 FROM contacts
+         WHERE ((owner_user_id = ? AND contact_user_id = ?) OR (owner_user_id = ? AND contact_user_id = ?))
+           AND status = 'accepted'
+         LIMIT 1`,
+        [req.user.id, targetUserId, targetUserId, req.user.id],
+      )
+      if (!relationRows[0]) {
+        const [sharedConvRows] = await connection.execute(
+          `SELECT 1
+           FROM conversation_participants cp_a
+           INNER JOIN conversation_participants cp_b
+             ON cp_b.conversation_id = cp_a.conversation_id
+           INNER JOIN conversations c
+             ON c.id = cp_a.conversation_id
+           WHERE cp_a.user_id = ?
+             AND cp_b.user_id = ?
+             AND cp_a.left_at IS NULL
+             AND cp_b.left_at IS NULL
+             AND c.deleted_at IS NULL
+           LIMIT 1`,
+          [req.user.id, targetUserId],
+        )
+        if (!sharedConvRows[0]) {
+          return res.status(403).json({
+            message: 'Bạn cần kết bạn hoặc có hội thoại chung để lấy khóa E2EE của người dùng này!',
+            error: 'No authorized relationship for E2EE key bundle',
+          })
+        }
+      }
+
+      if (!allowPairPrekeyFetch(req.user.id, targetUserId)) {
+        return res.status(429).json({
+          message: 'Bạn yêu cầu khóa E2EE của người dùng này quá thường xuyên. Vui lòng thử lại sau!',
+          error: 'Per-pair E2EE key fetch limit exceeded',
+        })
+      }
     }
 
     await connection.beginTransaction()

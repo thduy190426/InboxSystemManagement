@@ -289,7 +289,7 @@ async function login(request, response, next) {
     if (sysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
       return response.status(503).json({
         code: 'MAINTENANCE_MODE',
-        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+        message: sysSettings.maintenanceMessage || 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
       })
     }
 

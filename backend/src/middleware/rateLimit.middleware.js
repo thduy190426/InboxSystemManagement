@@ -259,6 +259,14 @@ const reportMessageRateLimit = createRateLimiter({
   message: 'Bạn gửi báo cáo quá nhiều lần. Vui lòng thử lại sau!',
 })
 
+const supportTicketRateLimit = createRateLimiter({
+  keyPrefix: 'support:tickets',
+  keyGenerator: authRateLimitKey,
+  limit: 5,
+  windowMs: 60 * 60 * 1000,
+  message: 'Bạn đã gửi quá nhiều yêu cầu hỗ trợ. Vui lòng thử lại sau!',
+})
+
 const groupInviteRateLimit = createRateLimiter({
   keyPrefix: 'conversations:invite',
   keyGenerator: userRateLimitKey,
@@ -392,6 +400,7 @@ module.exports = {
   reactionRateLimit,
   commentRateLimit,
   reportMessageRateLimit,
+  supportTicketRateLimit,
   groupInviteRateLimit,
   friendRequestRateLimit,
   contactMutationRateLimit,

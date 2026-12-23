@@ -1,4 +1,5 @@
 const logger = require('../../utils/logger');
+const { getSystemSettings } = require('../../services/platformSettings.service');
 const {
   assertSafeExternalUrl,
   isPrivateOrReservedIp,
@@ -10,6 +11,11 @@ const {
 
 async function getLinkPreview(req, res) {
   try {
+    const sysSettings = await getSystemSettings();
+    if (!sysSettings.linkPreviewEnabled) {
+      return res.json({ success: true, data: null });
+    }
+
     const { url } = req.query;
 
     if (!url || typeof url !== 'string') {

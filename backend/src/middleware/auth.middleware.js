@@ -50,7 +50,7 @@ async function authenticate(request, response, next) {
         if (sysSettings.maintenanceMode && !canBypassMaintenance) {
           return response.status(503).json({
             code: 'MAINTENANCE_MODE',
-            message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+            message: sysSettings.maintenanceMessage || 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
           })
         }
         request.user = cached.user
@@ -115,7 +115,7 @@ async function authenticate(request, response, next) {
     if (sysSettings.maintenanceMode && !canBypassMaintenance) {
       return response.status(503).json({
         code: 'MAINTENANCE_MODE',
-        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+        message: sysSettings.maintenanceMessage || 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
       })
     }
 

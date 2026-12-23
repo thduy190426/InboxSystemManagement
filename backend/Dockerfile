@@ -1,9 +1,11 @@
 FROM node:22-alpine
-WORKDIR /app
+WORKDIR /app/backend
 ENV NODE_ENV=production
-COPY package*.json ./
+COPY backend/package*.json ./
 RUN npm ci --omit=dev
-COPY src ./src
+COPY backend/src ./src
+COPY backend/scripts ./scripts
+COPY database/migrations /app/database/migrations
 RUN mkdir -p uploads && chown -R node:node /app
 USER node
 EXPOSE 4000

@@ -18,7 +18,8 @@ services:
 
   backend:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     depends_on:
       mysql:
@@ -38,7 +39,7 @@ services:
       CLIENT_ORIGINS: ${CLIENT_ORIGINS:-http://localhost:8080}
       ALLOW_LOCAL_UPLOADS: ${ALLOW_LOCAL_UPLOADS:-true}
     volumes:
-      - backend_uploads:/app/uploads
+      - backend_uploads:/app/backend/uploads
     ports:
       - "4000:4000"
 

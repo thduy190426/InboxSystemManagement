@@ -21,7 +21,7 @@ const { authenticate, optionalAuthenticate, requireAdmin } = require('./middlewa
 const { previewGroupInvite } = require('./controllers/core/groupInvite.controller')
 const { createSupportTicket } = require('./controllers/system/support.controller')
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware')
-const { globalRateLimit, groupInviteRateLimit } = require('./middleware/rateLimit.middleware')
+const { globalRateLimit, groupInviteRateLimit, supportTicketRateLimit } = require('./middleware/rateLimit.middleware')
 const { logRequest } = require('./middleware/requestLogger.middleware')
 const { getAllowedOrigins, normalizeOrigin } = require('./utils/allowedOrigins')
 const { LOCAL_UPLOADS_DIR } = require('./config/upload')
@@ -113,7 +113,9 @@ app.get('/api/system/status', async (_request, response, next) => {
     response.json({
       settings: {
         maintenanceMode: settings.maintenanceMode,
+        maintenanceMessage: settings.maintenanceMessage || '',
         allowRegistration: settings.allowRegistration,
+        linkPreviewEnabled: settings.linkPreviewEnabled,
       },
     })
   } catch (error) {
@@ -122,7 +124,7 @@ app.get('/api/system/status', async (_request, response, next) => {
 })
 
 app.use('/api/auth', authRoutes)
-app.post('/api/support/tickets', globalRateLimit, optionalAuthenticate, createSupportTicket)
+app.post('/api/support/tickets', supportTicketRateLimit, optionalAuthenticate, createSupportTicket)
 app.use('/api/admin', authenticate, requireAdmin, adminRoutes)
 app.get('/api/moderation/settings', authenticate, getModerationSettings)
 app.use('/api/contacts', authenticate, contactRoutes)

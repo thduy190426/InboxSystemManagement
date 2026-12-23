@@ -61,7 +61,35 @@ function magicBytesImageMiddleware(request, response, next) {
   next()
 }
 
+function magicBytesMessageMiddleware(request, response, next) {
+  if (!request.file) {
+    next()
+    return
+  }
+  const mime = String(request.file.mimetype || '').toLowerCase()
+  const buffer = request.file.buffer
+  if (mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/')) {
+    if (!validateMediaMagicBytes(buffer, mime)) {
+      return response.status(422).json({
+        message: 'Nội dung tệp media không hợp lệ hoặc không khớp định dạng!',
+      })
+    }
+    next()
+    return
+  }
+  if (mime === 'application/pdf') {
+    const isPdf = Buffer.isBuffer(buffer) && buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-'
+    if (!isPdf) {
+      return response.status(422).json({
+        message: 'Nội dung tệp PDF không hợp lệ!',
+      })
+    }
+  }
+  next()
+}
+
 module.exports = {
   magicBytesImageMiddleware,
+  magicBytesMessageMiddleware,
   validateMediaMagicBytes,
 }

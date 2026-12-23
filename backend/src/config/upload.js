@@ -7,13 +7,13 @@ const logger = require('../utils/logger')
 const { validateUploadFileAgainstModeration } = require('../services/platformSettings.service')
 const { PRIVATE_CLOUD_PREFIX, MEDIA_FORMATS } = require('../utils/timelineMediaAccess')
 const { createTimelineMediaDelivery } = require('../services/timelineMediaDelivery.service')
-const { magicBytesImageMiddleware, validateMediaMagicBytes } = require('../utils/uploadMagicBytes')
+const { magicBytesImageMiddleware, magicBytesMessageMiddleware, validateMediaMagicBytes } = require('../utils/uploadMagicBytes')
 
 const LOCAL_UPLOADS_DIR = path.resolve(__dirname, '..', '..', 'uploads')
 const avatarStorage = multer.memoryStorage()
 const messageStorage = multer.memoryStorage()
 const AVATAR_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024
-const MESSAGE_UPLOAD_CEILING_BYTES = 100 * 1024 * 1024
+const MESSAGE_UPLOAD_CEILING_BYTES = 50 * 1024 * 1024
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -170,7 +170,10 @@ function messageFileFilter(_request, file, callback) {
 async function uploadBufferToLocalDisk(file, options = {}) {
   const safeFolder = sanitizeFolderSegment(options.folder)
   const targetDir = path.resolve(LOCAL_UPLOADS_DIR, safeFolder)
-  if (!targetDir.startsWith(LOCAL_UPLOADS_DIR)) {
+  const safeBasePrefix = LOCAL_UPLOADS_DIR.endsWith(path.sep)
+    ? LOCAL_UPLOADS_DIR
+    : `${LOCAL_UPLOADS_DIR}${path.sep}`
+  if (!targetDir.startsWith(safeBasePrefix)) {
     const error = new Error('Đường dẫn lưu trữ tệp cục bộ không hợp lệ!')
     error.statusCode = 400
     throw error
@@ -394,6 +397,7 @@ const messageUpload = {
   single(fieldName) {
     return [
       messageMulter.single(fieldName),
+      magicBytesMessageMiddleware,
       moderationUploadMiddleware({ enforceSizeLimit: true, applyTierLimit: true }),
       cloudinaryUploadMiddleware({
         folder: 'messages',
