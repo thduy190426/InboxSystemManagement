@@ -1,6 +1,17 @@
 export type AuthScreen = 'login' | 'register' | 'verify-account' | 'forgot-password' | 'reset-password'
 
-export type AppView = 'chat' | 'contacts' | 'notifications' | 'profile' | 'search' | 'settings' | 'admin'
+export type AppView =
+  | 'chat'
+  | 'feed'
+  | 'calls'
+  | 'post'
+  | 'contacts'
+  | 'notifications'
+  | 'profile'
+  | 'search'
+  | 'settings'
+  | 'billing'
+  | 'admin'
 
 export type Message = {
   id: string
@@ -15,6 +26,7 @@ export type Message = {
   seenAt?: string
   isEdited?: boolean
   isPinned?: boolean
+  reportedByMe?: boolean
   pinnedBy?: string
   pinnedAt?: string
   senderAvatar?: string | null

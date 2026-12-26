@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Conversation, Message, MessageAttachment, MessagePoll } from '../../types'
+import type { MessageReportPayload } from '../../utils/messageReportValidation'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import type { ConfirmDialogState } from '../ui/ConfirmDialog'
 
@@ -9,6 +10,7 @@ const CreatePollModal = lazy(() => import('../panels/CreatePollModal').then((m) 
 const GalleryViewer = lazy(() => import('../panels/GalleryViewer').then((m) => ({ default: m.GalleryViewer })))
 const ForwardMessageModal = lazy(() => import('../panels/ForwardMessageModal').then((m) => ({ default: m.ForwardMessageModal })))
 const PinnedMessagesDrawer = lazy(() => import('../panels/PinnedMessagesDrawer').then((m) => ({ default: m.PinnedMessagesDrawer })))
+const ReportMessageModal = lazy(() => import('../panels/ReportMessageModal').then((m) => ({ default: m.ReportMessageModal })))
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })))
 
 export type ChatOverlaysProps = {
@@ -31,6 +33,7 @@ export type ChatOverlaysProps = {
   pinnedSearchQuery: string
   setPinnedSearchQuery: (query: string) => void
   handleTogglePin: (messageId: string) => Promise<void>
+  canUnpin?: boolean
   onJumpToMessage: (messageId: string) => Promise<void> | void
   confirmDialog: ConfirmDialogState | null
   isConfirming: boolean
@@ -41,6 +44,9 @@ export type ChatOverlaysProps = {
   onSendPoll?: (poll: Omit<MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) => Promise<void> | void
   reactionDetailsMessage: Message | null
   setReactionDetailsMessage: (message: Message | null) => void
+  reportingMessage: Message | null
+  setReportingMessage: (message: Message | null) => void
+  handleSubmitReport: (messageId: string, payload: MessageReportPayload) => Promise<void>
 }
 
 export function ChatOverlays({
@@ -63,6 +69,7 @@ export function ChatOverlays({
   pinnedSearchQuery,
   setPinnedSearchQuery,
   handleTogglePin,
+  canUnpin = true,
   onJumpToMessage,
   confirmDialog,
   isConfirming,
@@ -73,6 +80,9 @@ export function ChatOverlays({
   onSendPoll,
   reactionDetailsMessage,
   setReactionDetailsMessage,
+  reportingMessage,
+  setReportingMessage,
+  handleSubmitReport,
 }: ChatOverlaysProps) {
   const { t } = useTranslation('panels')
 
@@ -121,10 +131,20 @@ export function ChatOverlays({
             getReplyText={getReplyText}
             getReplyAuthorLabel={getReplyAuthorLabel}
             handleTogglePin={handleTogglePin}
+            canUnpin={canUnpin}
             onJumpToMessage={onJumpToMessage}
           />
         </Suspense>
       )}
+      <Suspense fallback={null}>
+        <ReportMessageModal
+          message={reportingMessage}
+          messagePreview={reportingMessage ? getReplyText(reportingMessage) : ''}
+          senderLabel={reportingMessage ? getReplyAuthorLabel(reportingMessage) : ''}
+          onClose={() => setReportingMessage(null)}
+          onSubmit={handleSubmitReport}
+        />
+      </Suspense>
       <ConfirmDialog
         dialog={confirmDialog}
         isWorking={isConfirming}

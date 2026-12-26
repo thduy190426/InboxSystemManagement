@@ -37,7 +37,9 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   const [activeIndex, setActiveIndex] = useState(0)
   const activeAttachment = attachments[activeIndex]
   const videoRef = useRef<HTMLVideoElement>(null)
+  const captionInputRef = useRef<HTMLInputElement>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const handleConfirmSendRef = useRef<() => Promise<void>>(async () => {})
   const [isPlaying, setIsPlaying] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
@@ -93,28 +95,60 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   }, [isCropMode, isCropRendered, activeAttachment?.id, activeAttachment?.rotation])
 
   useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      captionInputRef.current?.focus({ preventScroll: true })
+    })
     return () => {
+      window.cancelAnimationFrame(rafId)
       abortControllerRef.current?.abort()
     }
   }, [])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.key === 'Escape') {
+        if (event.defaultPrevented) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (isCropMode) {
+          setIsCropMode(false)
+          return
+        }
+        if (isUploading) {
+          abortControllerRef.current?.abort()
+          return
+        }
+        onClose()
+        return
+      }
+
+      if (event.key !== 'Enter') return
+      if (event.isComposing || event.keyCode === 229 || event.repeat) return
+      if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return
+      if (isCropMode || isApplyingCrop || isUploading) return
+
+      const target = event.target as HTMLElement | null
+      const isInsideOverlay = Boolean(target?.closest('.attachment-preview-overlay'))
+      if (
+        isInsideOverlay &&
+        target &&
+        (target.tagName === 'BUTTON' ||
+          target.tagName === 'A' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'SUMMARY' ||
+          target.tagName === 'TEXTAREA' ||
+          target.getAttribute('role') === 'button')
+      ) {
+        return
+      }
+
       event.preventDefault()
-      if (isCropMode) {
-        setIsCropMode(false)
-        return
-      }
-      if (isUploading) {
-        abortControllerRef.current?.abort()
-        return
-      }
-      onClose()
+      event.stopPropagation()
+      void handleConfirmSendRef.current()
     }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isCropMode, isUploading, onClose])
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => document.removeEventListener('keydown', handleKeyDown, true)
+  }, [isApplyingCrop, isCropMode, isUploading, onClose])
 
   if (!activeAttachment) return null
 
@@ -190,7 +224,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   }
 
   async function handleConfirmSend() {
-    if (isUploading) return
+    if (isUploading || isApplyingCrop || !activeAttachment) return
     const controller = new AbortController()
     abortControllerRef.current = controller
     setIsUploading(true)
@@ -211,6 +245,8 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
       abortControllerRef.current = null
     }
   }
+
+  handleConfirmSendRef.current = handleConfirmSend
 
   function handleCancelOrClose() {
     if (isUploading) {
@@ -418,6 +454,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
             />
             <button
               type="button"
+              aria-label={isPlaying ? t('pauseVideo', { defaultValue: 'Tạm dừng video' }) : t('playVideo', { defaultValue: 'Phát video' })}
               onClick={togglePlay}
               style={{
                 position: 'absolute', background: 'rgba(0,0,0,0.5)', border: 'none', color: 'white',
@@ -471,6 +508,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
 
       <div className="preview-caption-row" style={{ padding: '0 20px 8px', display: 'flex', justifyContent: 'center' }}>
         <input
+          ref={captionInputRef}
           type="text"
           disabled={isUploading}
           value={activeAttachment.caption || ''}

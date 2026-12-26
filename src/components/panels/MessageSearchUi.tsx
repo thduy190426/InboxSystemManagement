@@ -3,6 +3,7 @@ import type { ConversationMember } from '../../types'
 import type { MessageSearchType } from '../../services/api/chatApi'
 import { Search, Filter, ChevronUp, ChevronDown, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { AdminSelect } from '../views/admin/AdminSelect'
 
 export type MessageSearchUiProps = {
   messageSearch: string
@@ -149,37 +150,38 @@ export function MessageSearchUi({
                       value={searchDateTo}
                     />
                   </label>
-                  <label className="message-search-filter-field">
+                  <div className="message-search-filter-field">
                     <span>{t('senderAria')}</span>
-                    <select
-                      aria-label={t('senderAria')}
-                      className="message-search-select"
-                      onChange={(event) => setSearchSenderId(event.target.value)}
+                    <AdminSelect
+                      ariaLabel={t('senderAria')}
+                      className="message-search-select-picker"
                       value={searchSenderId}
-                    >
-                      <option value="">{t('everyoneOption')}</option>
-                      {members.map((member) => (
-                        <option key={member.id} value={String(member.userId)}>
-                          {member.nickname || member.fullName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="message-search-filter-field">
+                      onChange={(val) => setSearchSenderId(val)}
+                      options={[
+                        { value: '', label: t('everyoneOption') },
+                        ...members.map((member) => ({
+                          value: String(member.userId),
+                          label: member.nickname || member.fullName,
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <div className="message-search-filter-field">
                     <span>{t('messageTypeAria')}</span>
-                    <select
-                      aria-label={t('messageTypeAria')}
-                      className="message-search-select"
-                      onChange={(event) => setSearchType(event.target.value as MessageSearchType)}
+                    <AdminSelect
+                      ariaLabel={t('messageTypeAria')}
+                      className="message-search-select-picker"
                       value={searchType}
-                    >
-                      <option value="all">{t('typeAll')}</option>
-                      <option value="text">{t('typeText')}</option>
-                      <option value="image">{t('typeImage')}</option>
-                      <option value="audio">{t('typeAudio')}</option>
-                      <option value="attachment">{t('typeAttachment')}</option>
-                    </select>
-                  </label>
+                      onChange={(val) => setSearchType(val as MessageSearchType)}
+                      options={[
+                        { value: 'all', label: t('typeAll') },
+                        { value: 'text', label: t('typeText') },
+                        { value: 'image', label: t('typeImage') },
+                        { value: 'audio', label: t('typeAudio') },
+                        { value: 'attachment', label: t('typeAttachment') },
+                      ]}
+                    />
+                  </div>
                 </div>
               </span>
             ) : null}

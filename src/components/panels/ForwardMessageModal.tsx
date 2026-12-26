@@ -1,3 +1,4 @@
+import '../../styles/core/forward-modal-redesign.css'
 import { useEffect, useState } from 'react'
 import type { Conversation, Message } from '../../types'
 import { Check, Loader2, MessageCircle, Search, SearchX, Send, SendHorizontal, Users, X } from 'lucide-react'

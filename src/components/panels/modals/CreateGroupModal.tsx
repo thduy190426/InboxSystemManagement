@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../../ui/AvatarFallback'
+import { foldVietnamese } from '../../../utils/searchUtils'
 import type { ContactUser } from '../../../types'
 
 export type CreateGroupModalProps = {
@@ -109,13 +110,15 @@ export function CreateGroupModal({
   }
 
   const filteredFriends = useMemo(() => {
-    if (!searchTerm.trim()) return friends
-    const query = searchTerm.toLowerCase().trim()
+    const query = foldVietnamese(searchTerm)
+    if (!query) return friends
     return friends.filter(
       (f) =>
-        f.fullName.toLowerCase().includes(query) ||
-        (f.email && f.email.toLowerCase().includes(query)) ||
-        (f.handle && f.handle.toLowerCase().includes(query))
+        foldVietnamese(f.fullName).includes(query) ||
+        (f.displayName && foldVietnamese(f.displayName).includes(query)) ||
+        (f.nickname && foldVietnamese(f.nickname).includes(query)) ||
+        (f.email && foldVietnamese(f.email).includes(query)) ||
+        (f.handle && foldVietnamese(f.handle).includes(query)),
     )
   }, [friends, searchTerm])
 
@@ -207,6 +210,7 @@ export function CreateGroupModal({
             </div>
           </div>
           <button
+            aria-label={t('closeBtn')}
             className="icon-button"
             onClick={onClose}
             type="button"

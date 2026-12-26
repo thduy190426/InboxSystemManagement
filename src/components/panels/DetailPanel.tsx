@@ -39,6 +39,7 @@ export type DetailPanelProps = {
   callHistory?: CallHistoryItem[]
   hasActiveCall?: boolean
   onStartCall?: (type: CallType) => void
+  onOpenAllCalls?: () => void
   currentUserId?: string
   currentUserNumericId?: number
   friends: ContactUser[]
@@ -190,7 +191,7 @@ export function DetailPanel(props: DetailPanelProps) {
     }
   }, [isMuteMenuOpen, isMoreMenuOpen, setIsMuteMenuOpen])
   const {
-    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
+    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, onOpenAllCalls, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
   } = props
   const localMember = members.find((member) => String(member.id) === String(currentUserId))
   const remoteMember = members.find((member) => String(member.id) !== String(currentUserId))
@@ -268,6 +269,7 @@ export function DetailPanel(props: DetailPanelProps) {
         .filter(Boolean)
         .join(' ')}
       aria-hidden={!isOpen}
+      inert={!isOpen}
       aria-label={t('detailHeader')}
       style={swipeStyle}
       onPointerDown={handlePointerDown}
@@ -562,6 +564,7 @@ export function DetailPanel(props: DetailPanelProps) {
               value={directNickname}
             />
             <button
+              aria-label={t('saveAliasTitle')}
               disabled={
                 Boolean(busyAction) ||
                 (!directNickname.trim() && !activeConversation.nickname) ||
@@ -573,6 +576,7 @@ export function DetailPanel(props: DetailPanelProps) {
               <Save size={16} />
             </button>
             <button
+              aria-label={t('removeAliasBtn')}
               disabled={Boolean(busyAction) || (!directNickname.trim() && !activeConversation.nickname)}
               onClick={() => {
                 setDirectNickname('')
@@ -639,6 +643,7 @@ export function DetailPanel(props: DetailPanelProps) {
         isEnglishLocale={isEnglishLocale}
         canCallInDetail={canCallInDetail}
         onStartCall={onStartCall}
+        onOpenAllCalls={onOpenAllCalls}
         t={t}
       />
 

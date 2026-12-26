@@ -1,5 +1,6 @@
 import { FileText, FolderOpen, Image, Link2, Pin, PinOff } from 'lucide-react'
 import type { Conversation, Message } from '../../../types'
+import { toSafeUrl } from '../../../utils/urlExtract'
 
 type ConversationAttachment = NonNullable<Conversation['attachments']>[number]
 
@@ -109,14 +110,16 @@ export function DetailMediaSection({
         </div>
 
         <div key={attachmentTab} className="attachment-list ui-tab-pane-enter" role="tabpanel">
-          {currentTabAttachments.map((attachment) => (
+          {currentTabAttachments.map((attachment) => {
+            const safeUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true })
+            return (
             <a
               className="attachment-row"
               download={attachment.type !== 'link' ? attachment.name : undefined}
-              href={attachment.url && (/^https?:\/\//i.test(attachment.url) || attachment.url.startsWith('/uploads/')) ? attachment.url : '#'}
+              href={safeUrl || '#'}
               key={`${attachment.name}-${attachment.url || ''}`}
               rel="noopener noreferrer"
-              target={attachment.url && (/^https?:\/\//i.test(attachment.url) || attachment.url.startsWith('/uploads/')) ? '_blank' : undefined}
+              target={safeUrl ? '_blank' : undefined}
             >
               <span className={attachment.type === 'image' || attachment.type === 'video' ? 'attachment-icon attachment-thumb' : 'attachment-icon'}>
                 {attachment.type === 'image' || attachment.type === 'video' ? (
@@ -145,7 +148,8 @@ export function DetailMediaSection({
                 <small>{attachment.meta}</small>
               </span>
             </a>
-          ))}
+            )
+          })}
           {currentTabAttachments.length === 0 && (
             <div className="detail-empty-state detail-empty-state--compact">
               {attachmentTab === 'link' && isLoadingLinks ? t('loadingTxtShort') : t('noAttachmentsInTab')}

@@ -94,6 +94,7 @@ export function DetailGroupSection({
               }
             />
             <button
+              aria-label={t('copyGroupLinkTitle')}
               disabled={Boolean(busyAction)}
               onClick={onCopyGroupInviteLink}
               title={t('copyGroupLinkTitle')}
@@ -102,6 +103,7 @@ export function DetailGroupSection({
               <Copy size={15} />
             </button>
             <button
+              aria-label={t('createNewLinkTitle')}
               disabled={Boolean(busyAction)}
               onClick={onResetGroupInviteLink}
               title={t('createNewLinkTitle')}

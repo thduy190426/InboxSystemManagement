@@ -31,7 +31,10 @@ const EmojiPicker = lazy(() => import('emoji-picker-react'))
 export type MessageItemProps = {
   index: number
   message: Message
-  displayMessages: Message[]
+  previousMessage?: Message
+  nextMessage?: Message
+  isNearBottom: boolean
+  systemGroupCount?: number
 }
 
 export function clearE2eePlaintextCache() {
@@ -85,13 +88,19 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   const locale = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN'
   const isEnglish = locale.startsWith('en')
   const { theme: appTheme } = useTheme()
-  const { index, message: originalMessage, displayMessages } = props;
+  const {
+    message: originalMessage,
+    previousMessage,
+    nextMessage,
+    isNearBottom,
+    systemGroupCount: systemGroupCountProp = 1,
+  } = props;
   const { 
     currentUserId, editingMessageId, busyMessageId, editingText, 
     openActionMenuId, openReactionPickerId, searchMatches, 
     activeSearchMessageId, focusedMessageId, activeConversation, members,
     showReadReceipts = true, unreadAnchorMessageId = '', isMultiSelectMode = false,
-    selectedMessageIds, canManageGroup = false, systemGroupCountById,
+    selectedMessageIds, canManageGroup = false,
     activeCommentMessageId = '',
   } = useChatState()
 
@@ -104,7 +113,9 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   const vaultState = useVaultState()
   const secretMessage = Boolean(originalMessage.isE2ee || activeConversation?.type === 'secret')
   const vaultOpen = vaultState.status === 'unlocked' && vaultState.accountId === String(currentUserId)
-  const lockedText = isEnglish ? '[Unlock the local vault to read secret messages]' : '[Mở kho cục bộ để đọc tin nhắn bí mật]'
+  const lockedText = t('e2eeLockedPlaceholder', {
+    defaultValue: '[Mở kho cục bộ để đọc tin nhắn bí mật]',
+  })
   const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false)
   const [isDecryptFailed, setIsDecryptFailed] = useState(false)
   const [decryptRetryKey, setDecryptRetryKey] = useState(0)
@@ -222,8 +233,6 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     getMessageStateLabel, formatMessageTime, renderAttachments, renderReactions, 
     setOpenActionMenuId, setOpenReactionPickerId 
   } = useChatUI()
-            const previousMessage = displayMessages[index - 1]
-            const nextMessage = displayMessages[index + 1]
             const dateDividerLabel = getDateDividerLabel(message, previousMessage)
             const myNumericUserId = members?.find((m) => m.id === currentUserId)?.userId
             const isCallMsg = (msg: Message | undefined) => msg?.author === 'system' && isCallSystemText(msg.text)
@@ -257,10 +266,9 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
               effectiveAuthor === nextEffectiveAuthor
             const shouldShowAvatar = effectiveAuthor === 'them' && !isGroupedWithNext
             const shouldShowSenderName = effectiveAuthor === 'them' && !isGroupedWithPrevious
-            const isNearBottom = index >= displayMessages.length - 4;
 
             const isSystem = effectiveAuthor === 'system'
-            const systemGroupCount = isSystem ? (systemGroupCountById?.[message.id] ?? 1) : 1
+            const systemGroupCount = isSystem ? systemGroupCountProp : 1
 
             const systemVisual = isSystem ? classifySystemMessageVisual(message.text) : null
             const isCompactSpacing = isGroupedWithPrevious || (isSystem && prevEffectiveAuthor === 'system')
@@ -281,8 +289,19 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                   </div>
                 ) : null}
                 <div
+                  role={isMultiSelectMode && !isSystem && !isCallMessage ? 'checkbox' : undefined}
+                  aria-checked={isMultiSelectMode && !isSystem && !isCallMessage ? isSelectedForMulti : undefined}
+                  tabIndex={isMultiSelectMode && !isSystem && !isCallMessage ? 0 : undefined}
                   onClick={() => {
                     if (isMultiSelectMode && !isSystem && !isCallMessage) {
+                      onToggleSelectMessage?.(message.id)
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isMultiSelectMode || isSystem || isCallMessage) return
+                    if (e.target !== e.currentTarget) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
                       onToggleSelectMessage?.(message.id)
                     }
                   }}
@@ -385,6 +404,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               value={editingText}
                             />
                             <button
+                              aria-label={t('saveMessageAria')}
                               className="message-action-button"
                               disabled={!editingText.trim() || busyMessageId === message.id}
                               title={t('saveMessageAria')}
@@ -393,6 +413,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               <Check size={15} />
                             </button>
                             <button
+                              aria-label={t('cancelTitle')}
                               className="message-action-button"
                               disabled={busyMessageId === message.id}
                               onClick={cancelEditing}
@@ -757,12 +778,25 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               ) : (
                                 <>
                                   <button
-                                    disabled={Boolean(busyMessageId)}
+                                    className={message.reportedByMe ? 'is-reported' : undefined}
+                                    disabled={Boolean(busyMessageId) || Boolean(message.reportedByMe)}
+                                    aria-disabled={Boolean(message.reportedByMe) || undefined}
+                                    title={
+                                      message.reportedByMe
+                                        ? t('reportMsgAlreadyReported', {
+                                            defaultValue: 'Bạn đã báo cáo tin nhắn này trước đó!',
+                                          })
+                                        : t('reportBtn')
+                                    }
                                     onClick={() => handleReport(message)}
                                     type="button"
                                   >
-                                    <Flag size={14} />
-                                    <span>{t('reportBtn')}</span>
+                                    {message.reportedByMe ? <Check size={14} /> : <Flag size={14} />}
+                                    <span>
+                                      {message.reportedByMe
+                                        ? t('reportedBtn', { defaultValue: 'Đã báo cáo' })
+                                        : t('reportBtn')}
+                                    </span>
                                   </button>
                                 <button
                                   className="is-danger"
@@ -788,10 +822,18 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                       const formattedReadTime = m.lastReadAt
                         ? new Date(m.lastReadAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
                         : ''
-                      const readerName = m.fullName || m.handle || (isEnglish ? 'User' : 'Người dùng')
+                      const readerName =
+                        m.fullName || m.handle || t('defaultReaderName', { defaultValue: 'Người dùng' })
                       const seenTitle = formattedReadTime
-                        ? (isEnglish ? `Seen by ${readerName} at ${formattedReadTime}` : `Đã xem bởi ${readerName} lúc ${formattedReadTime}`)
-                        : (isEnglish ? `Seen by ${readerName}` : `Đã xem bởi ${readerName}`)
+                        ? t('seenByAt', {
+                            name: readerName,
+                            time: formattedReadTime,
+                            defaultValue: `Đã xem bởi ${readerName} lúc ${formattedReadTime}`,
+                          })
+                        : t('seenBy', {
+                            name: readerName,
+                            defaultValue: `Đã xem bởi ${readerName}`,
+                          })
 
                       return (
                         <div key={m.userId} className="message-read-avatar-wrap" title={seenTitle}>

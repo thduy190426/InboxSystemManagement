@@ -16,6 +16,7 @@ import { isCallSystemText } from '../../utils/callFormatters'
 import { ReactionBar } from '../../components/chat/ReactionBar'
 import { ReplyPreview } from '../../components/chat/ReplyPreview'
 import { splitTextWithUrls } from '../../utils/urlExtract'
+import { foldVietnamese } from '../../utils/searchUtils'
 import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
 import { collapseConsecutiveSystemMessages } from '../../utils/messageGrouping'
 import type { Message, MessageAttachment } from '../../types'
@@ -41,6 +42,7 @@ import {
 
 
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
+import type { MessageReportPayload } from '../../utils/messageReportValidation'
 
 
 const INITIAL_FIRST_ITEM_INDEX = 100000
@@ -56,6 +58,15 @@ export { isSameLocalDay, parseMessageDate }
 
 
 
+import {
+  computeAutoScrollSettleWindowMs,
+  computeSmoothScrollStep,
+  detectOutboundMessageAppend,
+  isNearScrollBottom,
+  resolveScrollBehavior,
+  type ChatAutoScrollBehavior,
+  type MessagesScrollSnapshot,
+} from '../../utils/chatAutoScroll'
 import type { ChatPanelProps } from '../../components/panels/ChatPanel'
 
 export function useChatPanelController(props: ChatPanelProps) {
@@ -63,6 +74,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     activeConversation,
     busyMessageId = '',
     draft,
+    autoScrollRequest = null,
     shouldAutoScrollToLatest = false,
     focusedMessageId = '',
     messages,
@@ -181,23 +193,45 @@ export function useChatPanelController(props: ChatPanelProps) {
   activeConvTypeRef.current = activeConversation.type
   const [galleryImage, setGalleryImage] = useState<MessageAttachment | null>(null)
   const [isPollModalOpen, setIsPollModalOpen] = useState(false)
-  const [isAtLatestMessage, setIsAtLatestMessage] = useState(true)
+  const onAtBottomChangeRef = useRef(props.onAtBottomChange)
+  onAtBottomChangeRef.current = props.onAtBottomChange
+  const handleAtBottomStateChange = useCallback((atBottom: boolean) => {
+    onAtBottomChangeRef.current?.(atBottom)
+  }, [])
   const [firstItemIndex, setFirstItemIndex] = useState(INITIAL_FIRST_ITEM_INDEX)
   const [isDraggingFiles, setIsDraggingFiles] = useState(false)
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false)
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set())
   const [reactionDetailsMessage, setReactionDetailsMessage] = useState<Message | null>(null)
+  const [reportingMessage, setReportingMessage] = useState<Message | null>(null)
+
+  useEffect(() => {
+    setReportingMessage(null)
+  }, [activeConversation.id])
   const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; x: number; rotation: number }[]>([])
   const prevFirstMessageIdRef = useRef<string | null>(null)
   const prevMessageCountRef = useRef<number>(0)
+  const prevMessagesSnapshotRef = useRef<MessagesScrollSnapshot | null>(null)
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const virtuosoRef = useRef<VirtuosoHandle>(null)
+  const virtuosoScrollerRef = useRef<HTMLElement | null>(null)
+  const autoScrollCleanupRef = useRef<(() => void) | null>(null)
+  const lastHandledAutoScrollSeqRef = useRef<number>(0)
   const dragDepthRef = useRef(0)
+
+  const handleVirtuosoScrollerRef = useCallback((element: HTMLElement | Window | null) => {
+    virtuosoScrollerRef.current = element instanceof HTMLElement ? element : null
+  }, [])
+
+  const cancelPendingAutoScroll = useCallback(() => {
+    autoScrollCleanupRef.current?.()
+    autoScrollCleanupRef.current = null
+  }, [])
 
   const mentionQuery = useMemo(() => {
     const match = draft.match(/(?:^|\s)@([\p{L}\p{N}\s._-]{0,40})$/u)
 
-    return match ? match[1].trim().toLocaleLowerCase('vi-VN') : null
+    return match ? foldVietnamese(match[1]) : null
   }, [draft])
   const mentionSuggestions = useMemo(() => {
     if (mentionQuery === null || activeConversation.type !== 'group') {
@@ -206,9 +240,11 @@ export function useChatPanelController(props: ChatPanelProps) {
 
     const memberMatches = members
       .filter((member) => {
-        const searchable = [member.handle, member.nickname, member.fullName].filter(Boolean).join(' ')
-
-        return !mentionQuery || searchable.toLocaleLowerCase('vi-VN').includes(mentionQuery)
+        if (!mentionQuery) return true
+        const searchable = foldVietnamese(
+          [member.handle, member.nickname, member.fullName].filter(Boolean).join(' '),
+        )
+        return searchable.includes(mentionQuery)
       })
       .slice(0, 5)
 
@@ -216,7 +252,7 @@ export function useChatPanelController(props: ChatPanelProps) {
       !mentionQuery ||
       'all'.includes(mentionQuery) ||
       'everyone'.includes(mentionQuery) ||
-      'mọi người'.includes(mentionQuery)
+      'moi nguoi'.includes(mentionQuery)
 
     if (matchesAll) {
       return [
@@ -246,13 +282,230 @@ export function useChatPanelController(props: ChatPanelProps) {
       )
   }, [activeConversation.id, conversations, forwardQuery])
 
-  const scrollToLatestMessage = useCallback((behavior: 'auto' | 'smooth' = 'smooth') => {
-    virtuosoRef.current?.scrollToIndex({
-      index: 'LAST',
-      align: 'end',
-      behavior,
-    })
-  }, [])
+  const scrollToLatestMessage = useCallback(
+    (requestedBehavior: ChatAutoScrollBehavior = 'smooth') => {
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const effectiveBehavior = resolveScrollBehavior(requestedBehavior, prefersReducedMotion)
+
+      cancelPendingAutoScroll()
+
+      let cancelled = false
+      let startRafId: number | null = null
+      let glideRafId: number | null = null
+      let mediaWakeRafId: number | null = null
+      let maxWindowTimerId: number | null = null
+      let resizeObserver: ResizeObserver | null = null
+      let observedScroller: HTMLElement | null = null
+      let observedLastItem: Element | null = null
+      let isGliding = false
+      let glideStartTs = 0
+      let lastFrameTs = 0
+      let settledScrollHeight = 0
+
+      const cleanup = () => {
+        if (cancelled) return
+        cancelled = true
+        isGliding = false
+        if (startRafId !== null) window.cancelAnimationFrame(startRafId)
+        if (glideRafId !== null) window.cancelAnimationFrame(glideRafId)
+        if (mediaWakeRafId !== null) window.cancelAnimationFrame(mediaWakeRafId)
+        if (maxWindowTimerId !== null) window.clearTimeout(maxWindowTimerId)
+        resizeObserver?.disconnect()
+        if (observedScroller) {
+          observedScroller.removeEventListener('wheel', onUserScrollIntent)
+          observedScroller.removeEventListener('touchstart', onUserScrollIntent)
+          observedScroller.removeEventListener('pointerdown', onUserScrollIntent)
+          observedScroller.removeEventListener('load', onMediaLoaded, true)
+          observedScroller.removeEventListener('loadedmetadata', onMediaLoaded, true)
+        }
+        if (autoScrollCleanupRef.current === cleanup) {
+          autoScrollCleanupRef.current = null
+        }
+      }
+
+      const onUserScrollIntent = () => {
+        cleanup()
+      }
+
+      const getVirtuosoItemList = (scroller: HTMLElement): HTMLElement | null => {
+        return (
+          scroller.querySelector<HTMLElement>('[data-testid="virtuoso-item-list"]') ||
+          (scroller.firstElementChild?.firstElementChild as HTMLElement | null)
+        )
+      }
+
+      const syncLastItemResizeWatch = (scroller: HTMLElement) => {
+        if (cancelled || !resizeObserver) return
+        const itemList = getVirtuosoItemList(scroller)
+        const nextLast = itemList?.lastElementChild ?? null
+        if (nextLast && nextLast !== observedLastItem) {
+          if (observedLastItem) resizeObserver.unobserve(observedLastItem)
+          observedLastItem = nextLast
+          resizeObserver.observe(nextLast)
+        }
+      }
+
+      const hasPendingImagesInScroller = (scroller: HTMLElement): boolean => {
+        const imgs = scroller.querySelectorAll('img')
+        for (let i = 0; i < imgs.length; i += 1) {
+          if (!imgs[i].complete || imgs[i].naturalHeight === 0) {
+            return true
+          }
+        }
+        return false
+      }
+
+      const startGlide = () => {
+        if (cancelled || isGliding) return
+        const scroller = virtuosoScrollerRef.current
+        if (!scroller) return
+
+        const initialTarget = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+        if (isNearScrollBottom(scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight, 1.5)) {
+          scroller.scrollTop = initialTarget
+          settledScrollHeight = scroller.scrollHeight
+          syncLastItemResizeWatch(scroller)
+          return
+        }
+
+        if (effectiveBehavior === 'auto') {
+          scroller.scrollTop = initialTarget
+          settledScrollHeight = scroller.scrollHeight
+          syncLastItemResizeWatch(scroller)
+          return
+        }
+
+        isGliding = true
+        glideStartTs = performance.now()
+        lastFrameTs = glideStartTs
+
+        const stepFrame = (now: number) => {
+          if (cancelled || !isGliding) return
+          const s = virtuosoScrollerRef.current
+          if (!s) {
+            cleanup()
+            return
+          }
+
+          const targetScrollTop = Math.max(0, s.scrollHeight - s.clientHeight)
+          const { nextScrollTop, done } = computeSmoothScrollStep({
+            currentScrollTop: s.scrollTop,
+            targetScrollTop,
+            deltaMs: now - lastFrameTs,
+            elapsedMs: now - glideStartTs,
+          })
+          lastFrameTs = now
+          s.scrollTop = nextScrollTop
+
+          if (done || now - glideStartTs > 1400) {
+            s.scrollTop = Math.max(0, s.scrollHeight - s.clientHeight)
+            isGliding = false
+            glideRafId = null
+            settledScrollHeight = s.scrollHeight
+            syncLastItemResizeWatch(s)
+            return
+          }
+
+          glideRafId = window.requestAnimationFrame(stepFrame)
+        }
+
+        glideRafId = window.requestAnimationFrame(stepFrame)
+      }
+
+      const wakeOnHeightGrowth = () => {
+        if (cancelled || isGliding) return
+        if (mediaWakeRafId !== null) window.cancelAnimationFrame(mediaWakeRafId)
+        mediaWakeRafId = window.requestAnimationFrame(() => {
+          mediaWakeRafId = null
+          if (cancelled || isGliding) return
+          const s = virtuosoScrollerRef.current
+          if (!s) return
+          syncLastItemResizeWatch(s)
+          if (
+            s.scrollHeight > settledScrollHeight + 3 &&
+            !isNearScrollBottom(s.scrollTop, s.clientHeight, s.scrollHeight, 4)
+          ) {
+            startGlide()
+          }
+        })
+      }
+
+      const onMediaLoaded = (event: Event) => {
+        if (cancelled) return
+        const target = event.target
+        if (!(target instanceof HTMLImageElement || target instanceof HTMLVideoElement || target instanceof HTMLAudioElement)) {
+          return
+        }
+        wakeOnHeightGrowth()
+      }
+
+      autoScrollCleanupRef.current = cleanup
+
+      // Wait one animation frame so React + Virtuoso commit the newly appended
+      // message into DOM before starting the single smooth glide curve.
+      startRafId = window.requestAnimationFrame(() => {
+        startRafId = null
+        if (cancelled) return
+        const scroller = virtuosoScrollerRef.current
+        if (!scroller) {
+          virtuosoRef.current?.scrollToIndex({
+            index: 'LAST',
+            align: 'end',
+            behavior: effectiveBehavior,
+          })
+          cleanup()
+          return
+        }
+
+        observedScroller = scroller
+        scroller.addEventListener('wheel', onUserScrollIntent, { passive: true })
+        scroller.addEventListener('touchstart', onUserScrollIntent, { passive: true })
+        scroller.addEventListener('pointerdown', onUserScrollIntent, { passive: true })
+        scroller.addEventListener('load', onMediaLoaded, true)
+        scroller.addEventListener('loadedmetadata', onMediaLoaded, true)
+
+        // Observe ONLY the last rendered message item once settled so late-decoding
+        // media (images/videos/audio) seamlessly reveals its full height with zero
+        // MutationObserver/virtualization churn during the scroll itself.
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(() => {
+            wakeOnHeightGrowth()
+          })
+          syncLastItemResizeWatch(scroller)
+        }
+
+        if (effectiveBehavior === 'auto') {
+          virtuosoRef.current?.scrollToIndex({
+            index: 'LAST',
+            align: 'end',
+            behavior: 'auto',
+          })
+          scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+          settledScrollHeight = scroller.scrollHeight
+        } else {
+          startGlide()
+        }
+
+        const windowMs =
+          effectiveBehavior === 'auto'
+            ? 1200
+            : computeAutoScrollSettleWindowMs(hasPendingImagesInScroller(scroller))
+        maxWindowTimerId = window.setTimeout(() => {
+          cleanup()
+        }, windowMs)
+      })
+    },
+    [cancelPendingAutoScroll],
+  )
+
+  useEffect(() => {
+    return () => {
+      cancelPendingAutoScroll()
+    }
+  }, [cancelPendingAutoScroll])
 
   function isSameMessageGroup(message: Message, sibling?: Message) {
     if (!sibling || message.author === 'system' || sibling.author === 'system') {
@@ -315,7 +568,9 @@ export function useChatPanelController(props: ChatPanelProps) {
     setFirstItemIndex(INITIAL_FIRST_ITEM_INDEX)
     prevFirstMessageIdRef.current = null
     prevMessageCountRef.current = 0
-  }, [activeConversation.id])
+    prevMessagesSnapshotRef.current = null
+    cancelPendingAutoScroll()
+  }, [activeConversation.id, cancelPendingAutoScroll])
 
   const {
     messages: displayMessages,
@@ -329,8 +584,15 @@ export function useChatPanelController(props: ChatPanelProps) {
     return collapseConsecutiveSystemMessages(filtered)
   }, [messages, optimisticHiddenMessageIds])
 
+  const displayMessagesRef = useRef(displayMessages)
+  const collapsedToLeaderIdRef = useRef(collapsedToLeaderId)
+  displayMessagesRef.current = displayMessages
+  collapsedToLeaderIdRef.current = collapsedToLeaderId
+
   useEffect(() => {
     const currentFirstId = displayMessages[0]?.id ?? null
+    const currentLast = displayMessages[displayMessages.length - 1]
+    const currentLastId = currentLast?.id ?? null
     const currentCount = displayMessages.length
     const prevFirstId = prevFirstMessageIdRef.current
     const prevCount = prevMessageCountRef.current
@@ -342,33 +604,46 @@ export function useChatPanelController(props: ChatPanelProps) {
       }
     }
 
+    const nextSnapshot: MessagesScrollSnapshot = {
+      conversationId: activeConversation.id,
+      firstId: currentFirstId,
+      lastId: currentLastId,
+      count: currentCount,
+      lastAuthor: currentLast?.author ?? null,
+    }
+    const outboundScrollBehavior = detectOutboundMessageAppend(
+      prevMessagesSnapshotRef.current,
+      nextSnapshot,
+    )
+    if (outboundScrollBehavior) {
+      scrollToLatestMessage(outboundScrollBehavior)
+    }
+
     prevFirstMessageIdRef.current = currentFirstId
     prevMessageCountRef.current = currentCount
-  }, [displayMessages])
+    prevMessagesSnapshotRef.current = nextSnapshot
+  }, [activeConversation.id, displayMessages, scrollToLatestMessage])
 
-  const scrollToMessageById = useCallback(
-    (targetId: string) => {
-      const resolvedId = collapsedToLeaderId[targetId] ?? targetId
-      const index = displayMessages.findIndex((m) => m.id === resolvedId)
-      if (index >= 0 && virtuosoRef.current) {
-        virtuosoRef.current.scrollToIndex({
-          index,
-          align: 'center',
-          behavior: 'smooth',
-        })
-        return true
-      }
-      if (messageRefs.current[resolvedId]) {
-        messageRefs.current[resolvedId]?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-        })
-        return true
-      }
-      return false
-    },
-    [collapsedToLeaderId, displayMessages],
-  )
+  const scrollToMessageById = useCallback((targetId: string) => {
+    const resolvedId = collapsedToLeaderIdRef.current[targetId] ?? targetId
+    const index = displayMessagesRef.current.findIndex((m) => m.id === resolvedId)
+    if (index >= 0 && virtuosoRef.current) {
+      virtuosoRef.current.scrollToIndex({
+        index,
+        align: 'center',
+        behavior: 'smooth',
+      })
+      return true
+    }
+    if (messageRefs.current[resolvedId]) {
+      messageRefs.current[resolvedId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      })
+      return true
+    }
+    return false
+  }, [])
 
   useEffect(() => {
     if (!activeSearchMessageId) {
@@ -387,17 +662,22 @@ export function useChatPanelController(props: ChatPanelProps) {
   }, [focusedMessageId, scrollToMessageById])
 
   useEffect(() => {
+    if (autoScrollRequest) {
+      if (autoScrollRequest.seq !== lastHandledAutoScrollSeqRef.current) {
+        lastHandledAutoScrollSeqRef.current = autoScrollRequest.seq
+        scrollToLatestMessage(autoScrollRequest.behavior)
+      }
+      onAutoScrollComplete()
+      return
+    }
+
     if (!shouldAutoScrollToLatest) {
       return
     }
 
     scrollToLatestMessage('auto')
     onAutoScrollComplete()
-  }, [onAutoScrollComplete, scrollToLatestMessage, shouldAutoScrollToLatest])
-
-  useEffect(() => {
-    props.onAtBottomChange?.(isAtLatestMessage)
-  }, [isAtLatestMessage, props.onAtBottomChange])
+  }, [autoScrollRequest, onAutoScrollComplete, scrollToLatestMessage, shouldAutoScrollToLatest])
 
   useEffect(() => {
     if (!isGifPickerOpen) {
@@ -869,16 +1149,15 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function handleReport(message: Message) {
-    setConfirmDialog({
-      title: t('reportMsgConfirmTitle'),
-      description: t('reportMsgConfirmDesc'),
-      confirmLabel: t('reportMsgConfirmBtn'),
-      tone: 'danger',
-      onConfirm: () => {
-        setOpenActionMenuId('')
-        Promise.resolve(onReportMessage(message.id)).catch(console.error)
-      },
-    })
+    setOpenActionMenuId('')
+    if (message.reportedByMe) {
+      return
+    }
+    setReportingMessage(message)
+  }
+
+  async function handleSubmitReport(messageId: string, payload: MessageReportPayload) {
+    await onReportMessage(messageId, payload)
   }
 
   async function handleForward(targetConversationId: string) {
@@ -1289,6 +1568,9 @@ export function useChatPanelController(props: ChatPanelProps) {
     setSelectedMessageIds,
     reactionDetailsMessage,
     setReactionDetailsMessage,
+    reportingMessage,
+    setReportingMessage,
+    handleSubmitReport,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
@@ -1395,7 +1677,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     setGifError,
     setGifQuery,
     setGifResults,
-    setIsAtLatestMessage,
+    handleAtBottomStateChange,
     setIsComposerEmojiOpen,
     setIsConfirming,
     setIsForwardDialogClosing,
@@ -1425,6 +1707,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     startReplying,
     i18n,
     t,
-    virtuosoRef
+    virtuosoRef,
+    handleVirtuosoScrollerRef
   }
 }

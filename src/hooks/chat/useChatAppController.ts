@@ -1,5 +1,6 @@
 import { useModerationSettings } from '../../hooks/useModerationSettings'
 import { getErrorMessage } from '../../utils/errorMessage'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { formatNotificationDisplay } from '../../utils/notificationFormatters'
 import { vault } from '../../lib/e2ee/vault'
 import { useVaultState } from './useVaultState'
@@ -45,6 +46,11 @@ import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { useTutorialStore } from '../../features/tutorial'
 import { fetchAdminStats } from '../../services/api/adminApi'
+import {
+  createAutoScrollRequest,
+  type ChatAutoScrollBehavior,
+  type ChatAutoScrollRequest,
+} from '../../utils/chatAutoScroll'
 import {
   countPendingFriendRequests,
   countUnreadChatMessages,
@@ -102,6 +108,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const { applyModerationToText, isFileBlocked } = useModerationSettings()
   const [activeView, setActiveView] = useState<AppView>(initialRoute.view)
   const [routeProfileId, setRouteProfileId] = useState<string | null>(initialRoute.profileUserId ?? null)
+  const [routePostId, setRoutePostId] = useState<string | null>(
+    initialRoute.view === 'post' ? (initialRoute.postId ?? null) : null,
+  )
   const [routeSearchQuery, setRouteSearchQuery] = useState<string>(
     initialRoute.view === 'search' ? (initialRoute.searchQuery ?? '') : '',
   )
@@ -128,6 +137,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     [],
   )
   const [focusedMessageId, setFocusedMessageId] = useState('')
+  const { t } = useTranslation(['chatapp', 'notifications'])
 
   useEffect(() => {
     if (vaultState.status !== 'unlocked') return
@@ -139,13 +149,17 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       })
       .catch(() => {
         if (!cancelled) {
-          toast.error('Secret keys are unavailable. Open the vault panel to check migration.')
+          toast.error(
+            t('secretKeysUnavailable', {
+              defaultValue: 'Không thể truy cập khóa bí mật. Hãy mở thanh kho mã hóa để kiểm tra.',
+            }),
+          )
         }
       })
     return () => {
       cancelled = true
     }
-  }, [currentUser?.id, vaultState.status])
+  }, [currentUser?.id, t, vaultState.status])
   const {
     handleResizerMouseDown,
     inboxWidth,
@@ -162,7 +176,6 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       !initialRoute.conversationId,
   )
   const [isDetailOpen, setIsDetailOpen] = useState(false)
-  const { t } = useTranslation(['chatapp', 'notifications'])
 
   const {
     conversations,
@@ -185,7 +198,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   } = useChatData()
   const replyingTo = activeId && (vaultState.status === 'unlocked' ||
     conversations.find(c => c.id === activeId)?.type !== 'secret') ? replyingByConversation[activeId] ?? null : null
-  const { draft, setDraft, error: draftError } = useVaultDrafts(currentUser?.id, [...conversations, ...archivedConversations], activeId)
+  const allConversationsForDrafts = useMemo(
+    () => [...conversations, ...archivedConversations],
+    [conversations, archivedConversations],
+  )
+  const { draft, setDraft, error: draftError } = useVaultDrafts(currentUser?.id, allConversationsForDrafts, activeId)
   useEffect(() => { if (draftError) toast.error(draftError) }, [draftError])
 
   const isLoading = isConversationsLoading
@@ -310,14 +327,24 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     membersByConversationRef.current = membersByConversation
   }, [membersByConversation])
 
+  const [autoScrollRequest, setAutoScrollRequest] = useState<ChatAutoScrollRequest | null>(null)
+
+  const requestAutoScrollToLatest = useCallback((behavior: ChatAutoScrollBehavior = 'smooth') => {
+    setAutoScrollRequest((current) => createAutoScrollRequest(current, behavior))
+  }, [])
+
+  const clearAutoScrollRequest = useCallback(() => {
+    setAutoScrollRequest(null)
+  }, [])
+
   useEffect(() => {
     if (!activeId || lastAutoScrolledConversationIdRef.current === activeId) {
       return
     }
 
     lastAutoScrolledConversationIdRef.current = activeId
-    setShouldAutoScrollToLatest(true)
-  }, [activeId])
+    requestAutoScrollToLatest('auto')
+  }, [activeId, requestAutoScrollToLatest])
 
   const loadConversations = useCallback(async () => {
     setPageErrorMessage('')
@@ -347,10 +374,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   const pushToast = useCallback(
     (text: string, tone: 'info' | 'error' = 'error', id?: string) => {
+      const localized = localizeServerMessage(text)
+      if (!localized) return
       if (tone === 'error') {
-        toast.error(text, id ? { id } : undefined)
+        toast.error(localized, id ? { id } : undefined)
       } else {
-        toast.success(text, id ? { id } : undefined)
+        toast.success(localized, id ? { id } : undefined)
       }
     },
     [],
@@ -399,7 +428,6 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [activeConversationCall, setActiveConversationCall] = useState<CallSession | null>(null)
   const activeCallRef = useRef<CallSession | null>(null)
   const isStartingCallRef = useRef(false)
-  const [shouldAutoScrollToLatest, setShouldAutoScrollToLatest] = useState(false)
 
   useEffect(() => {
     activeCallRef.current = activeCall
@@ -675,9 +703,19 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       return
     }
     try {
-      const adminStats = await fetchAdminStats('7days')
+      const adminStats = await fetchAdminStats('7days', { refresh: true })
       const nextTotal = (Number(adminStats.alertCount) || 0) + (Number(adminStats.openSupportTickets) || 0)
       setAdminAlertBadgeCount(nextTotal)
+      window.dispatchEvent(
+        new CustomEvent('admin:alerts-synced', {
+          detail: {
+            alertCount: Number(adminStats.alertCount) || 0,
+            pendingMessageReports: Number(adminStats.pendingMessageReports) || 0,
+            pendingUserReports: Number(adminStats.pendingUserReports) || 0,
+            openSupportTickets: Number(adminStats.openSupportTickets) || 0,
+          },
+        }),
+      )
     } catch {
       // Non-fatal: nav badge keeps previous count on transient failure
     }
@@ -758,7 +796,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     setMembersByConversation,
     setActiveId,
     setIsDetailOpen,
-    setShouldAutoScrollToLatest,
+    requestAutoScrollToLatest,
     pushToast,
     setFriends,
     setFriendRequests,
@@ -826,6 +864,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
       setActiveView(route.view)
       setRouteProfileId(route.view === 'profile' ? (route.profileUserId ?? null) : null)
+      setRoutePostId(route.view === 'post' ? (route.postId ?? null) : null)
       setRouteSearchQuery(route.view === 'search' ? (route.searchQuery ?? '') : '')
       setRouteSearchTab(route.view === 'search' ? (route.searchTab ?? 'all') : 'all')
       setActiveId(route.conversationId ?? '')
@@ -924,16 +963,33 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
   }, [activeId, activeView, conversationFilter, query])
 
+  const invalidDeepLinkNotifiedRef = useRef<string | null>(null)
+
   useEffect(() => {
-    if (activeView !== 'chat' || conversations.length === 0) {
+    if (activeView !== 'chat' || isConversationsLoading || conversations.length === 0) {
       return
     }
 
-    const hasActiveConversation = conversations.some(
-      (conversation) => conversation.id === activeId,
-    )
-    const nextConversationId = hasActiveConversation ? activeId : conversations[0].id
+    const hasActiveConversation =
+      conversations.some((conversation) => conversation.id === activeId) ||
+      archivedConversations.some((conversation) => conversation.id === activeId)
 
+    if (hasActiveConversation) {
+      invalidDeepLinkNotifiedRef.current = null
+      return
+    }
+
+    if (activeId && invalidDeepLinkNotifiedRef.current !== activeId) {
+      invalidDeepLinkNotifiedRef.current = activeId
+      pushToast(
+        t('conversationNotFoundFallback', {
+          defaultValue: 'Không tìm thấy cuộc trò chuyện hoặc bạn không có quyền truy cập!',
+        }),
+        'error',
+      )
+    }
+
+    const nextConversationId = conversations[0].id
     if (nextConversationId !== activeId) {
       setActiveId(nextConversationId)
     }
@@ -946,7 +1002,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     if (`${window.location.pathname}${window.location.search}` !== nextPath) {
       window.history.replaceState(null, '', nextPath)
     }
-  }, [activeId, activeView, conversationFilter, conversations, query])
+  }, [activeId, activeView, archivedConversations, conversationFilter, conversations, isConversationsLoading, pushToast, query, t])
 
   const ensureConversationMessagesLoaded = useCallback(
     async (conversationId: string, options: { force?: boolean; reportError?: boolean } = {}) => {
@@ -1440,6 +1496,10 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
   }
 
+  useEffect(() => {
+    window.dispatchEvent(new Event('app:route-changed'))
+  }, [activeView, activeId, routeProfileId, routePostId, routeSearchQuery, routeSearchTab])
+
   function handleOpenProfile(profileUserId?: string | null) {
     setProfileContactToOpen(null)
     const normalized = profileUserId?.trim() ? profileUserId.trim().replace(/^@/, '') : null
@@ -1462,6 +1522,16 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     setRouteProfileId(normalizedSlug)
   }
 
+  function handleOpenPostDetail(postId: string) {
+    const cleaned = postId.trim()
+    if (!cleaned) return
+    setProfileContactToOpen(null)
+    setRouteProfileId(null)
+    setRoutePostId(cleaned)
+    setActiveView('post')
+    window.history.pushState(null, '', toAppPath({ view: 'post', postId: cleaned }))
+  }
+
   function handleOpenSearch(
     nextQuery: string,
     tab: SearchTab = 'all',
@@ -1469,7 +1539,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   ) {
     setProfileContactToOpen(null)
     const cleaned = nextQuery.trim().replace(/\s+/g, ' ').slice(0, 100)
-    const safeTab: SearchTab = tab === 'people' || tab === 'posts' ? tab : 'all'
+    const safeTab: SearchTab = tab === 'people' || tab === 'posts' || tab === 'chats' ? tab : 'all'
     setRouteProfileId(null)
     setRouteSearchQuery(cleaned)
     setRouteSearchTab(safeTab)
@@ -1851,7 +1921,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         setMessagesByConversation,
         setMessagePaginationByConversation,
         setReplyingTo,
-        setShouldAutoScrollToLatest,
+        requestAutoScrollToLatest,
       });
 
   async function handleResetE2eeSession(peerNumericId?: string | number) {
@@ -1912,18 +1982,18 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   return {
     filteredConversations,
-    activeView, setActiveView, routeProfileId, setRouteProfileId, routeSearchQuery, routeSearchTab, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
+    activeView, setActiveView, routeProfileId, setRouteProfileId, routePostId, setRoutePostId, routeSearchQuery, routeSearchTab, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
     draft, setDraft, replyingTo, setReplyingTo, focusedMessageId, setFocusedMessageId,
     isSidebarOpen, setIsSidebarOpen, inboxWidth, setInboxWidth, isResizing, setIsResizing, isInboxOpen, setIsInboxOpen, isDetailOpen, setIsDetailOpen,
     conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, notificationsHasMore, isNotificationsLoading, isNotificationsError, refetchNotifications, isLoadingMoreNotifications, setNotifications,
     profileContactToOpen, setProfileContactToOpen, isProfileClosing, setIsProfileClosing, browserNotificationPermission, setBrowserNotificationPermission,
     membersByConversation, groupInviteTokensByConversation, groupJoinRequestsByConversation, messagesByConversation,
     messagePaginationByConversation, isSending, isCreatingGroup, setIsCreatingGroup, isUploadingAttachment, busyMessageId, busyConversationAction, confirmDialog, setConfirmDialog, isConfirming,
-    readSyncKey, pageErrorMessage, typingByConversation, typingUsersByConversation, socketStatus, isChatAtBottomRef, restrictedContacts, unreadAnchorMessageId, activeCall, activeConversationCall, setActiveCall, shouldAutoScrollToLatest, setShouldAutoScrollToLatest, handleJoinActiveCall,
+    readSyncKey, pageErrorMessage, typingByConversation, typingUsersByConversation, socketStatus, isChatAtBottomRef, restrictedContacts, unreadAnchorMessageId, activeCall, activeConversationCall, setActiveCall, autoScrollRequest, requestAutoScrollToLatest, clearAutoScrollRequest, handleJoinActiveCall,
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
     activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
     isLoading, notificationBadgeCount, navBadgeCounts,
-    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenProfile, handleOpenPostFromSearch, handleOpenSearch, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
+    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenProfile, handleOpenPostFromSearch, handleOpenPostDetail, handleOpenSearch, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage, handleSendBubbleMessage,

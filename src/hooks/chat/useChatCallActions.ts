@@ -41,9 +41,19 @@ export function useChatCallActions({
   setErrorMessage,
   t,
 }: UseChatCallActionsParams) {
-  async function handleStartCall(type: CallType) {
-    if (!activeConversation) return
-    if (activeConversation.blocked || activeConversation.restricted || activeConversation.messageRequestStatus === 'pending') {
+  async function handleStartCall(type: CallType, targetConversationId?: string) {
+    const targetConversation = targetConversationId
+      ? conversationsRef.current.find((item) => item.id === targetConversationId) ??
+        (activeConversation?.id === targetConversationId ? activeConversation : null)
+      : activeConversation
+    const resolvedConversationId = targetConversationId || targetConversation?.id
+    if (!resolvedConversationId) return
+    if (
+      targetConversation &&
+      (targetConversation.blocked ||
+        targetConversation.restricted ||
+        targetConversation.messageRequestStatus === 'pending')
+    ) {
       pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận!' }))
       return
     }
@@ -59,7 +69,7 @@ export function useChatCallActions({
     isStartingCallRef.current = true
     try {
       setErrorMessage('')
-      const call = await startRealtimeCall(activeConversation.id, type)
+      const call = await startRealtimeCall(resolvedConversationId, type)
 
       setActiveCall({
         ...call,
@@ -68,7 +78,7 @@ export function useChatCallActions({
     } catch (error) {
       const msg = error instanceof Error ? error.message : t('startCallErr')
       setErrorMessage(msg)
-      fetchActiveConversationCall(activeConversation.id)
+      fetchActiveConversationCall(resolvedConversationId)
         .then((existing) => setActiveConversationCall(existing))
         .catch(() => undefined)
     } finally {

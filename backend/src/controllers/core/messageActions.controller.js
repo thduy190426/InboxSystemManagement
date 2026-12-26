@@ -1,6 +1,7 @@
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const { emitToAdmins, emitToUsers } = require('../../realtime/socket')
+const { invalidateAdminStatsCache } = require('../system/admin.controller')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 const {
@@ -575,10 +576,12 @@ async function forwardMessage(request, response, next) {
           `SELECT option_text, position FROM message_poll_options WHERE poll_id = ? ORDER BY position ASC, id ASC`,
           [sourcePolls[0].id],
         )
-        for (const opt of sourceOpts) {
+        if (sourceOpts.length > 0) {
+          const optPlaceholders = sourceOpts.map(() => '(?, ?, ?)').join(', ')
+          const optParams = sourceOpts.flatMap((opt) => [newPollRes.insertId, opt.option_text, opt.position])
           await connection.execute(
-            `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES (?, ?, ?)`,
-            [newPollRes.insertId, opt.option_text, opt.position],
+            `INSERT INTO message_poll_options (poll_id, option_text, position) VALUES ${optPlaceholders}`,
+            optParams,
           )
         }
       }
@@ -880,6 +883,86 @@ async function removeMessageReaction(request, response, next) {
   }
 }
 
+const MESSAGE_REPORT_PRESET_LABELS = {
+  spam: 'Spam hoặc quảng cáo rác',
+  harassment: 'Quấy rối, bắt nạt hoặc đe dọa',
+  scam: 'Lừa đảo hoặc liên kết độc hại',
+  hate_speech: 'Ngôn từ thù ghét hoặc xúc phạm',
+  inappropriate: 'Nội dung nhạy cảm hoặc không phù hợp',
+  misinformation: 'Thông tin sai lệch hoặc giả mạo',
+}
+const MESSAGE_REPORT_MIN_CUSTOM_LEN = 10
+const MESSAGE_REPORT_MAX_CUSTOM_LEN = 200
+const MESSAGE_REPORT_MAX_PRESET_DETAILS_LEN = 180
+const MESSAGE_REPORT_HAS_ALNUM_RE = /[\p{L}\p{N}]/u
+const MESSAGE_REPORT_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/
+
+function normalizeReportText(value) {
+  return String(value ?? '')
+    .replace(/\r?\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function parseMessageReportPayload(body = {}) {
+  const source = body && typeof body === 'object' ? body : {}
+  const hasReasonCode = source.reasonCode !== undefined && source.reasonCode !== null && String(source.reasonCode).trim() !== ''
+  const reasonCode = hasReasonCode ? String(source.reasonCode).trim().toLowerCase() : ''
+  const rawCustom = source.customReason !== undefined ? source.customReason : source.details
+  const normalizedCustom = normalizeReportText(rawCustom)
+
+  if (hasReasonCode) {
+    if (reasonCode === 'other') {
+      if (!normalizedCustom) {
+        return { error: 'Vui lòng nhập lý do báo cáo cụ thể!' }
+      }
+      if (MESSAGE_REPORT_CONTROL_RE.test(String(rawCustom ?? '')) || !MESSAGE_REPORT_HAS_ALNUM_RE.test(normalizedCustom)) {
+        return { error: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ!' }
+      }
+      if (normalizedCustom.length < MESSAGE_REPORT_MIN_CUSTOM_LEN) {
+        return { error: 'Vui lòng mô tả lý do báo cáo tối thiểu 10 ký tự!' }
+      }
+      if (normalizedCustom.length > MESSAGE_REPORT_MAX_CUSTOM_LEN) {
+        return { error: 'Lý do báo cáo tối đa 200 ký tự!' }
+      }
+      return { reason: `Khác: ${normalizedCustom}`.slice(0, 255) }
+    }
+
+    const presetLabel = MESSAGE_REPORT_PRESET_LABELS[reasonCode]
+    if (!presetLabel) {
+      return { error: 'Lý do báo cáo tin nhắn không hợp lệ!' }
+    }
+
+    if (normalizedCustom) {
+      if (MESSAGE_REPORT_CONTROL_RE.test(String(rawCustom ?? ''))) {
+        return { error: 'Chi tiết bổ sung chứa ký tự không hợp lệ!' }
+      }
+      if (normalizedCustom.length > MESSAGE_REPORT_MAX_PRESET_DETAILS_LEN) {
+        return { error: 'Chi tiết bổ sung tối đa 180 ký tự!' }
+      }
+      return { reason: `${presetLabel} — ${normalizedCustom}`.slice(0, 255) }
+    }
+
+    return { reason: presetLabel }
+  }
+
+  // Backward-compatible direct `reason` string support with validation
+  const directReason = normalizeReportText(source.reason)
+  if (!directReason) {
+    return { error: 'Vui lòng chọn hoặc nhập lý do báo cáo tin nhắn!' }
+  }
+  if (MESSAGE_REPORT_CONTROL_RE.test(String(source.reason ?? '')) || !MESSAGE_REPORT_HAS_ALNUM_RE.test(directReason)) {
+    return { error: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ!' }
+  }
+  if (directReason.length < 3) {
+    return { error: 'Lý do báo cáo tin nhắn quá ngắn!' }
+  }
+  if (directReason.length > 255) {
+    return { error: 'Lý do báo cáo không được vượt quá 255 ký tự!' }
+  }
+  return { reason: directReason }
+}
+
 async function reportMessage(request, response, next) {
   const connection = await pool.getConnection()
 
@@ -889,16 +972,20 @@ async function reportMessage(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     const messageId = Number(request.params.messageId)
-    const reason =
-      typeof request.body.reason === 'string' && request.body.reason.trim()
-        ? request.body.reason.trim().slice(0, 255)
-        : null
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
       return response.status(400).json({
         message: 'Đường dẫn báo cáo tin nhắn không hợp lệ!',
       })
     }
+
+    const parsedReport = parseMessageReportPayload(request.body)
+    if (parsedReport.error) {
+      return response.status(422).json({
+        message: parsedReport.error,
+      })
+    }
+    const reason = parsedReport.reason
 
     await connection.beginTransaction()
 
@@ -942,29 +1029,58 @@ async function reportMessage(request, response, next) {
       })
     }
 
-    await connection.execute(
-      `INSERT INTO message_reports (
-        public_id,
-        message_id,
-        conversation_id,
-        reporter_id,
-        reported_user_id,
-        reason
-      )
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        reason = IF(status = 'pending', VALUES(reason), reason),
-        updated_at = CURRENT_TIMESTAMP`,
-      [randomUUID(), messageId, conversationId, currentUserId, message.sender_id, reason],
+    const [existingReportRows] = await connection.execute(
+      `SELECT id
+      FROM message_reports
+      WHERE message_id = ?
+        AND reporter_id = ?
+      LIMIT 1`,
+      [messageId, currentUserId],
     )
+    if (existingReportRows[0]) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'MESSAGE_ALREADY_REPORTED',
+        message: 'Bạn đã báo cáo tin nhắn này trước đó!',
+      })
+    }
+
+    try {
+      await connection.execute(
+        `INSERT INTO message_reports (
+          public_id,
+          message_id,
+          conversation_id,
+          reporter_id,
+          reported_user_id,
+          reason
+        )
+        VALUES (?, ?, ?, ?, ?, ?)`,
+        [randomUUID(), messageId, conversationId, currentUserId, message.sender_id, reason],
+      )
+    } catch (insertError) {
+      if (insertError && insertError.code === 'ER_DUP_ENTRY') {
+        await connection.rollback()
+        return response.status(409).json({
+          code: 'MESSAGE_ALREADY_REPORTED',
+          message: 'Bạn đã báo cáo tin nhắn này trước đó!',
+        })
+      }
+      throw insertError
+    }
 
     await connection.commit()
+    if (typeof invalidateAdminStatsCache === 'function') {
+      invalidateAdminStatsCache()
+    }
     if (typeof emitToAdmins === 'function') {
       emitToAdmins('admin:alerts-changed', { source: 'message_report' })
     }
 
     response.status(201).json({
       message: 'Đã gửi báo cáo đến Admin!',
+      reportedByMe: true,
+      reason,
     })
   } catch (error) {
     await connection.rollback()

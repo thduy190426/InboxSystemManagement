@@ -9,6 +9,7 @@ const {
   getCallIceServers,
   getTypingStatus,
   hideConversation,
+  listAllUserCalls,
   listConversationCalls,
   listConversations,
   markConversationUnread,
@@ -47,6 +48,7 @@ const {
   markConversationDelivered,
   markConversationRead,
   searchConversationMessages,
+  streamConversationAttachmentMedia,
 } = require('../../controllers/core/message.controller')
 const {
   deleteMessage,
@@ -73,6 +75,7 @@ const { avatarUpload, messageUpload, backgroundUpload } = require('../../config/
 const {
   attachmentUploadRateLimit,
   commentRateLimit,
+  contactMutationRateLimit,
   createConversationRateLimit,
   createGroupRateLimit,
   groupInviteRateLimit,
@@ -83,10 +86,50 @@ const {
   typingRateLimit,
 } = require('../../middleware/rateLimit.middleware')
 
+const { pool } = require('../../config/db')
+const { findActiveParticipant } = require('../../services/conversations/conversationMembership.service')
+
+async function requireConversationParticipantBeforeUpload(request, response, next) {
+  try {
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      return response.status(400).json({ message: 'Hội thoại không hợp lệ!' })
+    }
+    const participant = await findActiveParticipant(pool, conversationId, request.user.id)
+    if (!participant) {
+      return response.status(403).json({ message: 'Bạn không thuộc hội thoại này!' })
+    }
+    return next()
+  } catch (error) {
+    return next(error)
+  }
+}
+
+async function requireGroupManagerBeforeUpload(request, response, next) {
+  try {
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      return response.status(400).json({ message: 'Hội thoại không hợp lệ!' })
+    }
+    const participant = await findActiveParticipant(pool, conversationId, request.user.id)
+    if (!participant) {
+      return response.status(403).json({ message: 'Bạn không thuộc nhóm này!' })
+    }
+    const role = String(participant.role || 'member').toLowerCase()
+    if (!['owner', 'admin', 'moderator'].includes(role)) {
+      return response.status(403).json({ message: 'Chỉ Quản trị viên nhóm mới có quyền thay đổi ảnh nhóm!' })
+    }
+    return next()
+  } catch (error) {
+    return next(error)
+  }
+}
+
 const router = express.Router()
 
 router.get('/', listConversations)
 router.get('/calls/ice-servers', getCallIceServers)
+router.get('/calls/history', searchRateLimit, listAllUserCalls)
 router.post('/direct', createConversationRateLimit, createDirectConversation)
 router.post('/secret', createConversationRateLimit, createSecretConversation)
 router.post('/groups', createGroupRateLimit, avatarUpload.single('avatar'), createGroupConversation)
@@ -99,14 +142,16 @@ router.get('/:conversationId/members', getConversationMembers)
 router.get('/:conversationId/messages/search', searchRateLimit, searchConversationMessages)
 router.get('/:conversationId/messages', getMessages)
 router.get('/:conversationId/typing', getTypingStatus)
-router.post('/:conversationId/members', addGroupMember)
+router.post('/:conversationId/members', groupInviteRateLimit, addGroupMember)
 router.post('/join/:token', groupInviteRateLimit, requestGroupJoin)
 router.post('/:conversationId/invite/reset', groupInviteRateLimit, resetGroupInvite)
-router.post('/:conversationId/join-requests/:requestId/review', reviewGroupJoinRequest)
+router.post('/:conversationId/join-requests/:requestId/review', groupInviteRateLimit, reviewGroupJoinRequest)
 router.post('/:conversationId/messages', sendMessageRateLimit, createMessage)
+router.get('/:conversationId/attachments/:attachmentId/media', streamConversationAttachmentMedia)
 router.post(
   '/:conversationId/messages/attachments',
   attachmentUploadRateLimit,
+  requireConversationParticipantBeforeUpload,
   messageUpload.single('attachment'),
   createAttachmentMessage,
 )
@@ -115,7 +160,7 @@ router.post('/:conversationId/messages/poll', sendMessageRateLimit, createPollMe
 router.post('/:conversationId/messages/:messageId/vote', reactionRateLimit, votePollMessage)
 router.post('/:conversationId/polls', sendMessageRateLimit, createPollMessage)
 router.post('/:conversationId/polls/:pollId/vote', reactionRateLimit, votePollMessage)
-router.post('/:conversationId/polls/:messageId/close', closePollMessage)
+router.post('/:conversationId/polls/:messageId/close', contactMutationRateLimit, closePollMessage)
 router.post('/:conversationId/messages/:messageId/view-once', markAttachmentViewedOnce)
 router.post('/:conversationId/message-request/accept', acceptMessageRequest)
 router.post('/:conversationId/message-request/decline', declineMessageRequest)
@@ -123,7 +168,7 @@ router.post('/:conversationId/read', markConversationRead)
 router.post('/:conversationId/unread', markConversationUnread)
 router.post('/:conversationId/delivered', markConversationDelivered)
 router.post('/:conversationId/messages/:messageId/forward', sendMessageRateLimit, forwardMessage)
-router.post('/:conversationId/messages/:messageId/pin', toggleMessagePin)
+router.post('/:conversationId/messages/:messageId/pin', contactMutationRateLimit, toggleMessagePin)
 router.post('/:conversationId/messages/:messageId/report', reportMessageRateLimit, reportMessage)
 router.post('/:conversationId/messages/:messageId/reactions', reactionRateLimit, toggleMessageReaction)
 router.get('/:conversationId/messages/:messageId/comments', listMessageComments)
@@ -134,10 +179,10 @@ router.post('/:conversationId/typing', typingRateLimit, updateTypingStatus)
 router.post('/:conversationId/archive', archiveConversation)
 router.post('/:conversationId/unarchive', unarchiveConversation)
 router.post('/:conversationId/leave', leaveGroupConversation)
-router.patch('/:conversationId/group', avatarUpload.single('avatar'), updateGroupConversation)
+router.patch('/:conversationId/group', requireGroupManagerBeforeUpload, avatarUpload.single('avatar'), updateGroupConversation)
 router.patch('/:conversationId/settings', updateConversationSettings)
 router.patch('/:conversationId/quick-emoji', updateConversationQuickEmoji)
-router.patch('/:conversationId/background', backgroundUpload.single('backgroundImage'), updateConversationBackground)
+router.patch('/:conversationId/background', attachmentUploadRateLimit, requireConversationParticipantBeforeUpload, backgroundUpload.single('backgroundImage'), updateConversationBackground)
 router.patch('/:conversationId/messages/:messageId', updateMessage)
 router.patch('/:conversationId/members/:userId/nickname', updateGroupMemberNickname)
 router.patch('/:conversationId/members/:userId/role', updateGroupMemberRole)

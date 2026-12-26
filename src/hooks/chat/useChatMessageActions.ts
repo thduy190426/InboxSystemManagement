@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { getErrorMessage } from '../../utils/errorMessage'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { isCallSystemText } from '../../utils/callFormatters'
 import {
   fetchConversations,
@@ -23,6 +24,7 @@ import {
 } from '../../services/api/chatApi'
 import { usePollActions } from './usePollActions'
 import type { Conversation, Message } from '../../types'
+import type { MessageReportPayload } from '../../utils/messageReportValidation'
 import { ApiRequestError } from '../../services/api/apiClient'
 import {
   dedupeMessagesById,
@@ -99,7 +101,7 @@ interface UseChatMessageActionsProps {
   setMessagesByConversation: (updater: any) => void
   setMessagePaginationByConversation: (updater: any) => void
   setReplyingTo: (updater: any) => void
-  setShouldAutoScrollToLatest: (should: boolean) => void
+  requestAutoScrollToLatest: (behavior?: import('../../utils/chatAutoScroll').ChatAutoScrollBehavior) => void
 }
 
 export function useChatMessageActions({
@@ -128,7 +130,7 @@ export function useChatMessageActions({
   setMessagesByConversation,
   setMessagePaginationByConversation,
   setReplyingTo,
-  setShouldAutoScrollToLatest,
+  requestAutoScrollToLatest,
 }: UseChatMessageActionsProps) {
   const { i18n } = useTranslation('chatapp')
 
@@ -369,7 +371,8 @@ export function useChatMessageActions({
           : [...(current[targetConversation.id] ?? []), temporaryMessage],
       }))
       if (scrollMainToLatest) {
-        setShouldAutoScrollToLatest(true)
+        setFocusedMessageId('')
+        requestAutoScrollToLatest('smooth')
       }
 
       setConversations((current: Conversation[] = []) =>
@@ -467,7 +470,7 @@ export function useChatMessageActions({
 
       if (isPermanentError) {
         await removeQueuedMessage(temporaryMessage.id, accountId).catch(() => undefined)
-        pushToast(error.message || t('sendRetainedErr'), 'error')
+        pushToast(localizeServerMessage(error.message) || t('sendRetainedErr'), 'error')
       } else {
         await upsertQueuedMessage(
           {
@@ -478,7 +481,7 @@ export function useChatMessageActions({
         ).catch(() => undefined)
         pushToast(
           error instanceof Error
-            ? `${error.message} ${t('sendRetainedSuffix')}`
+            ? `${localizeServerMessage(error.message)} ${t('sendRetainedSuffix')}`
             : t('sendRetainedErr'),
         )
       }
@@ -523,6 +526,8 @@ export function useChatMessageActions({
     setConversations,
     setMessagesByConversation,
     setReplyingTo,
+    setFocusedMessageId,
+    requestAutoScrollToLatest,
   })
 
   async function handleMarkAttachmentViewedOnce(messageId: string): Promise<string | null> {
@@ -647,6 +652,8 @@ export function useChatMessageActions({
         [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
       }))
       setReplyingTo(null)
+      setFocusedMessageId('')
+      requestAutoScrollToLatest('smooth')
 
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
@@ -709,6 +716,8 @@ export function useChatMessageActions({
         ...current,
         [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
       }))
+      setFocusedMessageId('')
+      requestAutoScrollToLatest('smooth')
 
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
@@ -764,6 +773,8 @@ export function useChatMessageActions({
         ...current,
         [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
       }))
+      setFocusedMessageId('')
+      requestAutoScrollToLatest('smooth')
 
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
@@ -1015,6 +1026,10 @@ export function useChatMessageActions({
           [targetConversationId]: dedupeMessagesById([...current[targetConversationId], response.message]),
         }
       })
+      if (targetConversationId === activeConversation.id) {
+        setFocusedMessageId('')
+        requestAutoScrollToLatest('smooth')
+      }
 
       setConversations((current: Conversation[] = []) =>
         current
@@ -1036,20 +1051,32 @@ export function useChatMessageActions({
     }
   }
 
-  async function handleReportMessage(messageId: string) {
+  async function handleReportMessage(messageId: string, payload: MessageReportPayload) {
     if (!activeConversation || busyMessageId) return
+
+    const convId = activeConversation.id
+    const markReportedInState = () => {
+      setMessagesByConversation((current: any) => ({
+        ...current,
+        [convId]: (current[convId] ?? []).map((item: Message) =>
+          item.id === messageId ? { ...item, reportedByMe: true } : item,
+        ),
+      }))
+    }
 
     try {
       setBusyMessageId(messageId)
-      const message = await reportMessage(
-        activeConversation.id,
-        messageId,
-        t('reportMsgTitle'),
-      )
-
+      const message = await reportMessage(convId, messageId, payload)
+      markReportedInState()
       pushToast(message || t('reportMsgSuccess'), 'info')
     } catch (error) {
-      pushToast(getErrorMessage(error, t('reportMsgErr')))
+      if (error instanceof ApiRequestError && error.status === 409) {
+        markReportedInState()
+        pushToast(getErrorMessage(error, t('reportMsgAlreadyReported')), 'error')
+        return
+      }
+      pushToast(getErrorMessage(error, t('reportMsgErr')), 'error')
+      throw error
     } finally {
       setBusyMessageId('')
     }

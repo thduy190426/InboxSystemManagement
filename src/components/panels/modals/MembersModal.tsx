@@ -4,6 +4,7 @@ import { MoreHorizontal, Save, Search, SearchX, Shield, ShieldCheck, Tag, Trash2
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { VerifiedBadge } from '../../ui/VerifiedBadge'
 import type { ConversationMember } from '../../../types'
+import { useFocusTrap } from '../../../hooks/ui/useFocusTrap'
 
 export type MembersModalProps = {
   isMembersModalOpen: boolean
@@ -85,6 +86,15 @@ export function MembersModal({
     }
   }, [isMembersModalOpen, actionMenuMemberId, setActionMenuMemberId])
 
+  const membersModalRef = useRef<HTMLDivElement | null>(null)
+  useFocusTrap(membersModalRef, isMembersModalOpen && !isMembersModalClosing, {
+    onEscape: () => {
+      if (!busyAction) {
+        closeMembersModal()
+      }
+    },
+  })
+
   if (!isMembersModalOpen) return null
 
   const isGroupAdmin = currentUserRole === 'admin'
@@ -92,7 +102,7 @@ export function MembersModal({
 
   return createPortal(
     <div className={isMembersModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }} onClick={closeMembersModal}>
-      <div className="group-modal members-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={membersModalRef} aria-modal="true" className="group-modal members-modal" role="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="group-modal-header members-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '46px', height: '46px', borderRadius: '50%', background: 'var(--primary)', color: '#fff', flexShrink: 0 }}>
@@ -103,7 +113,7 @@ export function MembersModal({
               <p style={{ margin: 0, marginTop: '4px', color: 'var(--muted)', fontSize: '14px' }}>{t('membersCount', { count: totalMembersCount ?? members.length })}</p>
             </div>
           </div>
-          <button className="icon-button" onClick={closeMembersModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '34px', height: '34px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
+          <button aria-label={t('closeModal')} className="icon-button" onClick={closeMembersModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '34px', height: '34px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
             <X size={18} />
           </button>
         </div>
@@ -193,6 +203,7 @@ export function MembersModal({
                         autoFocus
                       />
                       <button
+                        aria-label={t('saveAliasTitle')}
                         disabled={Boolean(busyAction) || !memberNicknames[member.id]?.trim() || memberNicknames[member.id]?.trim() === (member.nickname || '')}
                         title={t('saveAliasTitle')}
                         type="submit"

@@ -1,9 +1,18 @@
+const fs = require('node:fs')
+const path = require('node:path')
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const { emitToUsers } = require('../../realtime/socket')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { sanitizeClientLinkPreviewMetadata } = require('../../services/linkPreview.service')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
+const {
+  buildFastSqlFoldedExpr,
+  buildNgramBooleanQuery,
+  escapeLikePattern,
+  foldVietnamese,
+  normalizeSearchQuery,
+} = require('../../utils/searchNormalization')
 const {
   formatRelativeTime,
   mapAttachment,
@@ -81,7 +90,8 @@ async function searchConversationMessages(request, response, next) {
       })
     }
 
-    const rawQuery = typeof request.query.q === 'string' ? request.query.q.trim() : ''
+    const rawQuery = normalizeSearchQuery(request.query.q)
+    const foldedQuery = foldVietnamese(rawQuery)
     const senderId = Number(request.query.senderId)
     const hasSenderId = Number.isInteger(senderId) && senderId > 0
     const type = typeof request.query.type === 'string' ? request.query.type : 'all'
@@ -101,12 +111,24 @@ async function searchConversationMessages(request, response, next) {
     ]
     const params = [currentUserId, conversationId]
 
-    if (rawQuery) {
-      filters.push(`(
-        messages.body LIKE ?
-        OR message_attachments.original_name LIKE ?
-      )`)
-      params.push(`%${rawQuery}%`, `%${rawQuery}%`)
+    if (foldedQuery) {
+      const escapedPattern = `%${escapeLikePattern(foldedQuery)}%`
+      const ngramQuery = buildNgramBooleanQuery(foldedQuery)
+      if (ngramQuery) {
+        filters.push(`(
+          (MATCH(messages.body_folded) AGAINST (? IN BOOLEAN MODE) AND messages.body_folded LIKE ? ESCAPE '\\\\')
+          OR (MATCH(message_attachments.original_name_folded) AGAINST (? IN BOOLEAN MODE) AND message_attachments.original_name_folded LIKE ? ESCAPE '\\\\')
+        )`)
+        params.push(ngramQuery, escapedPattern, ngramQuery, escapedPattern)
+      } else {
+        const bodyExpr = buildFastSqlFoldedExpr('messages.body', foldedQuery)
+        const nameExpr = buildFastSqlFoldedExpr('message_attachments.original_name', foldedQuery)
+        filters.push(`(
+          ${bodyExpr} LIKE ? ESCAPE '\\\\'
+          OR ${nameExpr} LIKE ? ESCAPE '\\\\'
+        )`)
+        params.push(escapedPattern, escapedPattern)
+      }
     }
 
     if (hasSenderId) {
@@ -204,6 +226,7 @@ async function searchConversationMessages(request, response, next) {
 
     const messageIds = messageRows.map((row) => row.id)
     let attachmentRows = []
+    let reportedByMeRows = []
 
     if (messageIds.length > 0) {
       const placeholders = messageIds.map(() => '?').join(',')
@@ -219,6 +242,13 @@ async function searchConversationMessages(request, response, next) {
         ORDER BY created_at ASC`,
         messageIds,
       )
+      ;[reportedByMeRows] = await connection.execute(
+        `SELECT message_id
+        FROM message_reports
+        WHERE reporter_id = ?
+          AND message_id IN (${placeholders})`,
+        [currentUserId, ...messageIds],
+      )
     }
 
     const attachmentsByMessage = attachmentRows.reduce((result, row) => {
@@ -227,8 +257,12 @@ async function searchConversationMessages(request, response, next) {
       return result
     }, {})
 
+    const reportedMessageIdSet = new Set(reportedByMeRows.map((row) => Number(row.message_id)))
+
     response.json({
-      messages: messageRows.map((row) => mapMessage(row, currentUserId, attachmentsByMessage)),
+      messages: messageRows.map((row) =>
+        mapMessage(row, currentUserId, attachmentsByMessage, {}, {}, {}, reportedMessageIdSet),
+      ),
     })
   } catch (error) {
     next(error)
@@ -1177,6 +1211,17 @@ async function markAttachmentViewedOnce(request, response, next) {
     await connection.commit()
     if (Number(attachment.sender_id) !== currentUserId) {
       await emitConversationChanged(connection, conversationId, currentUserId, 'message:updated')
+      if (typeof revealUrl === 'string' && revealUrl.startsWith('/uploads/messages/')) {
+        const relativePath = revealUrl.replace(/^\/uploads\//, '')
+        const uploadsRoot = path.resolve(__dirname, '../../../uploads')
+        const resolvedFile = path.resolve(uploadsRoot, relativePath)
+        if (resolvedFile.startsWith(uploadsRoot + path.sep)) {
+          const cleanupTimer = setTimeout(() => {
+            fs.promises.unlink(resolvedFile).catch(() => undefined)
+          }, 45000)
+          if (cleanupTimer.unref) cleanupTimer.unref()
+        }
+      }
     }
     response.json({ url: revealUrl, message: updatedMessage })
   } catch (error) {
@@ -1220,7 +1265,7 @@ async function listConversationLinks(request, response, next) {
         AND messages.type = 'text'
         AND COALESCE(messages.is_e2ee, 0) = 0
         AND (viewer_cp.cleared_at IS NULL OR messages.created_at > viewer_cp.cleared_at)
-        AND (messages.body LIKE '%https://%' OR messages.body LIKE '%http://%')
+        AND messages.has_url = 1
       ORDER BY messages.created_at DESC, messages.id DESC
       LIMIT 100`,
       [currentUserId, currentUserId, conversationId],
@@ -1259,6 +1304,63 @@ async function listConversationLinks(request, response, next) {
   }
 }
 
+async function streamConversationAttachmentMedia(request, response, next) {
+  try {
+    await assertSchemaReady()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    const attachmentId = Number(request.params.attachmentId)
+    if (!Number.isInteger(conversationId) || !Number.isInteger(attachmentId)) {
+      return response.status(400).json({ message: 'Tham số tệp đính kèm không hợp lệ!' })
+    }
+    const participant = await findActiveParticipant(pool, conversationId, currentUserId)
+    if (!participant) {
+      return response.status(403).json({ message: 'Bạn không có quyền truy cập tệp đính kèm này!' })
+    }
+    const [rows] = await pool.execute(
+      `SELECT ma.id, ma.storage_url, ma.mime_type, ma.original_name, ma.view_once, ma.viewed_at, m.sender_id
+       FROM message_attachments ma
+       INNER JOIN messages m ON m.id = ma.message_id
+       WHERE ma.id = ?
+         AND m.conversation_id = ?
+         AND m.deleted_at IS NULL
+       LIMIT 1`,
+      [attachmentId, conversationId],
+    )
+    const att = rows[0]
+    if (!att) {
+      return response.status(404).json({ message: 'Không tìm thấy tệp đính kèm!' })
+    }
+    if (att.view_once && att.viewed_at && Number(att.sender_id) !== currentUserId) {
+      return response.status(410).json({ message: 'Nội dung xem một lần đã hết hạn!' })
+    }
+    const storageUrl = String(att.storage_url || '')
+    if (/^https?:\/\//i.test(storageUrl)) {
+      return response.redirect(302, storageUrl)
+    }
+    if (!storageUrl.startsWith('/uploads/')) {
+      return response.status(404).json({ message: 'Không tìm thấy tệp đính kèm!' })
+    }
+    const uploadsRoot = path.resolve(__dirname, '../../../uploads')
+    const resolvedFile = path.resolve(uploadsRoot, storageUrl.replace(/^\/uploads\//, ''))
+    if (!resolvedFile.startsWith(uploadsRoot + path.sep)) {
+      return response.status(403).json({ message: 'Đường dẫn tệp không hợp lệ!' })
+    }
+    response.setHeader('Cache-Control', 'private, max-age=300')
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    if (path.extname(resolvedFile).toLowerCase() === '.pdf') {
+      response.setHeader('Content-Disposition', 'attachment')
+    }
+    return response.sendFile(resolvedFile, (err) => {
+      if (err && !response.headersSent) {
+        response.status(err.statusCode || 404).json({ message: 'Không tìm thấy tệp đính kèm!' })
+      }
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 module.exports = {
   createAttachmentMessage,
   createGifMessage,
@@ -1269,4 +1371,5 @@ module.exports = {
   markConversationDelivered,
   markConversationRead,
   searchConversationMessages,
+  streamConversationAttachmentMedia,
 }

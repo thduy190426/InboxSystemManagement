@@ -260,13 +260,14 @@ export function useInboxController({
     }
 
     let isMounted = true
+    const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setIsSearchingGlobally(true)
       setGlobalSearchError('')
 
-      globalSearch(keyword)
+      globalSearch(keyword, controller.signal)
         .then((results) => {
-          if (!isMounted) {
+          if (!isMounted || controller.signal.aborted) {
             return
           }
 
@@ -274,7 +275,7 @@ export function useInboxController({
           setIsGlobalSearchOpen(true)
         })
         .catch((error) => {
-          if (!isMounted) {
+          if (!isMounted || controller.signal.aborted || error?.name === 'AbortError') {
             return
           }
 
@@ -283,7 +284,7 @@ export function useInboxController({
           setIsGlobalSearchOpen(true)
         })
         .finally(() => {
-          if (isMounted) {
+          if (isMounted && !controller.signal.aborted) {
             setIsSearchingGlobally(false)
           }
         })
@@ -291,6 +292,7 @@ export function useInboxController({
 
     return () => {
       isMounted = false
+      controller.abort()
       window.clearTimeout(timer)
     }
   }, [query])

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ImagePlus, Save, Upload, UserCog, X } from 'lucide-react'
 import { ALLOWED_IMAGE_MIME_TYPES, PROFILE_LIMITS } from '../../../utils/profileValidation'
+import { useFocusTrap } from '../../../hooks/ui/useFocusTrap'
 
 export type EditGroupModalProps = {
   isEditGroupModalOpen: boolean
@@ -88,6 +89,15 @@ export function EditGroupModal({
   const hasChanges = Boolean(groupAvatar) || trimmedTitle !== activeConversationName.trim()
   const canSave = !busyAction && hasChanges && !titleError && !avatarError && (hasValidTitleChange || hasValidAvatarChange)
   const displayAvatarSrc = previewUrl || activeConversationAvatar || null
+  const editModalRef = useRef<HTMLFormElement | null>(null)
+
+  useFocusTrap(editModalRef, isEditGroupModalOpen && !isEditGroupModalClosing, {
+    onEscape: () => {
+      if (!busyAction) {
+        closeEditGroupModal()
+      }
+    },
+  })
 
   return createPortal(
     <div
@@ -97,7 +107,10 @@ export function EditGroupModal({
       style={{ zIndex: 100 }}
     >
       <form
+        ref={editModalRef}
+        aria-modal="true"
         className="group-modal edit-group-modal"
+        role="dialog"
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           setTitleTouched(true)

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getRealtimeSocket } from '../../services/realtime/realtime'
 import { expireSession } from '../../services/api/apiClient'
@@ -7,6 +7,7 @@ import { mergeLatestMessages, removeQueuedMessagesForConversation } from '../../
 import { fetchFriends, fetchIncomingRequests } from '../../services/api/contactApi'
 import { fetchNotifications } from '../../services/api/notificationApi'
 import { toAppPath } from '../../services/core/appRoutes'
+import type { ChatAutoScrollBehavior } from '../../utils/chatAutoScroll'
 import type { Conversation, ConversationMember, ContactUser, AppNotification, CallSession, Message, TypingUser } from '../../types'
 import type { CallSignalPayload } from '../../services/realtime/callRealtime'
 import { declineRealtimeCall } from '../../services/realtime/callRealtime'
@@ -34,7 +35,7 @@ export type UseChatRealtimeProps = {
   setMembersByConversation: React.Dispatch<React.SetStateAction<Record<string, ConversationMember[]>>>
   setActiveId: (id: string) => void
   setIsDetailOpen: (isOpen: boolean) => void
-  setShouldAutoScrollToLatest: (scroll: boolean) => void
+  requestAutoScrollToLatest: (behavior?: ChatAutoScrollBehavior) => void
   pushToast: (message: string) => void
   setFriends: React.Dispatch<React.SetStateAction<ContactUser[]>>
   setFriendRequests: React.Dispatch<React.SetStateAction<ContactUser[]>>
@@ -70,7 +71,7 @@ export function useChatRealtime({
   setMembersByConversation,
   setActiveId,
   setIsDetailOpen,
-  setShouldAutoScrollToLatest,
+  requestAutoScrollToLatest,
   pushToast,
   setFriends,
   setFriendRequests,
@@ -93,6 +94,8 @@ export function useChatRealtime({
   isChatAtBottomRef,
 }: UseChatRealtimeProps) {
   const { t } = useTranslation('chatapp')
+  const onAdminAlertsChangedRef = useRef(onAdminAlertsChanged)
+  onAdminAlertsChangedRef.current = onAdminAlertsChanged
   useEffect(() => {
     const socket = getRealtimeSocket()
 
@@ -234,7 +237,7 @@ export function useChatRealtime({
         (payload.eventType === 'message:created' || payload.eventType === 'message:forwarded') &&
         (isFromCurrentUser || !isChatAtBottomRef || isChatAtBottomRef.current)
       ) {
-        setShouldAutoScrollToLatest(true)
+        requestAutoScrollToLatest('smooth')
       }
 
       if (
@@ -388,7 +391,7 @@ export function useChatRealtime({
     }
 
     function handleAdminAlertsChanged(payload?: { source?: string }) {
-      onAdminAlertsChanged?.(payload)
+      onAdminAlertsChangedRef.current?.(payload)
     }
 
     function toCallSession(payload: Omit<CallSession, 'direction'>, direction: CallSession['direction']) {
@@ -668,7 +671,7 @@ export function useChatRealtime({
 
       const convId = String(payload.conversationId)
       const userId = String(payload.userId)
-      const userName = payload.userName || 'Thành viên'
+      const userName = payload.userName || t('memberFallback', { defaultValue: 'Thành viên' })
       const isTyping = Boolean(payload.isTyping)
       const timerKey = `${convId}:${userId}`
 
@@ -816,7 +819,7 @@ export function useChatRealtime({
     setMembersByConversation,
     setActiveId,
     setIsDetailOpen,
-    setShouldAutoScrollToLatest,
+    requestAutoScrollToLatest,
     pushToast,
     setFriends,
     setFriendRequests,

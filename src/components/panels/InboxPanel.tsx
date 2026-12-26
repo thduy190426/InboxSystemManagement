@@ -26,8 +26,8 @@ import { ConversationRow } from '../inbox/ConversationRow'
 import { FriendStatusStrip } from '../inbox/FriendStatusStrip'
 import { InboxSearchDropdown } from '../inbox/InboxSearchDropdown'
 import { StoryFeed } from '../story/StoryFeed'
-import { CreateGroupModal } from './modals/CreateGroupModal'
 
+const CreateGroupModal = lazy(() => import('./modals/CreateGroupModal').then((m) => ({ default: m.CreateGroupModal })))
 const StoryCreatorModal = lazy(() => import('../story/StoryCreatorModal').then((m) => ({ default: m.StoryCreatorModal })))
 const StoryViewerOverlay = lazy(() => import('../story/StoryViewerOverlay').then((m) => ({ default: m.StoryViewerOverlay })))
 
@@ -169,6 +169,7 @@ export function InboxPanel({
         <div className="panel-header-actions">
           {onOpenQrScanner ? (
             <button
+              aria-label={t('scanQrTitle', { defaultValue: 'Quét mã QR tìm người dùng' })}
               className="icon-button"
               onClick={onOpenQrScanner}
               title={t('scanQrTitle', { defaultValue: 'Quét mã QR tìm người dùng' })}
@@ -178,6 +179,7 @@ export function InboxPanel({
             </button>
           ) : null}
           <button
+            aria-label={t('createGroupTitle')}
             className="icon-button"
             onClick={() => {
               setIsCreateGroupClosing(false)
@@ -189,7 +191,7 @@ export function InboxPanel({
             <Plus size={20} />
           </button>
           {onClosePanel ? (
-            <button className="icon-button inbox-close-btn" onClick={onClosePanel} title={t('closeList')} type="button">
+            <button aria-label={t('closeList')} className="icon-button inbox-close-btn" onClick={onClosePanel} title={t('closeList')} type="button">
               <X size={18} />
             </button>
           ) : null}
@@ -444,17 +446,21 @@ export function InboxPanel({
         />
       ) : null}
 
-      <CreateGroupModal
-        friends={friends}
-        isClosing={isCreateGroupClosing}
-        isCreating={Boolean(isCreatingGroup)}
-        isOpen={isCreateGroupOpen}
-        onClose={closeCreateGroup}
-        onSubmit={async (payload) => {
-          await onCreateGroup(payload)
-          closeCreateGroup()
-        }}
-      />
+      {isCreateGroupOpen ? (
+        <Suspense fallback={null}>
+          <CreateGroupModal
+            friends={friends}
+            isClosing={isCreateGroupClosing}
+            isCreating={Boolean(isCreatingGroup)}
+            isOpen={isCreateGroupOpen}
+            onClose={closeCreateGroup}
+            onSubmit={async (payload) => {
+              await onCreateGroup(payload)
+              closeCreateGroup()
+            }}
+          />
+        </Suspense>
+      ) : null}
 
       {onResizeStart && !isCompact && (
         <div

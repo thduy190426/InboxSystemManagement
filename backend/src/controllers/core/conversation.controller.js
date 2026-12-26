@@ -1,3 +1,4 @@
+const { createHmac } = require('crypto')
 const { pool } = require('../../config/db')
 const {
   emitToConversationExceptUser,
@@ -15,6 +16,12 @@ const {
   isPrivilegedAccountRole,
 } = require('../../utils/adminAccessPolicy')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
+const {
+  buildFastSqlFoldedExpr,
+  escapeLikePattern,
+  foldVietnamese,
+  normalizeSearchQuery,
+} = require('../../utils/searchNormalization')
 const {
   formatCallDateTime,
   formatCallDuration,
@@ -50,10 +57,17 @@ async function listConversations(request, response, next) {
   try {
     const currentUserId = request.user.id
     const includeArchived = request.query.archived === 'true'
+    const rawLimit = Number(request.query.limit)
+    const rawOffset = Number(request.query.offset)
+    const limit =
+      Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 50
+    const offset =
+      Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+    const fetchLimit = limit + 1
 
     await assertSchemaReady()
 
-    const [conversationRows] = await pool.execute(
+    const [rawConversationRows] = await pool.execute(
       `SELECT
         conversations.id,
         conversations.public_id,
@@ -80,30 +94,7 @@ async function listConversations(request, response, next) {
         last_messages.id AS last_message_id,
         last_message_attachments.mime_type AS last_message_attachment_mime,
         last_messages.sender_id AS last_message_sender_id,
-        last_message_sender.full_name AS last_message_sender_name,
-        other_users.id AS direct_user_id,
-        other_users.full_name AS direct_name,
-        other_users.avatar_url AS direct_avatar_url,
-        other_users.role AS direct_user_role,
-        other_users.is_verified_badge AS direct_verified_badge,
-        other_users.bio AS direct_role,
-        other_users.status_message AS direct_status,
-        other_users.show_activity_status AS direct_show_activity_status,
-        other_users.last_seen_at AS direct_last_seen_at,
-        other_users.online_since AS direct_online_since,
-        direct_contacts.id AS direct_contact_id,
-        direct_contacts.status AS direct_friendship_status,
-        direct_contacts.nickname AS direct_nickname,
-        member_counts.member_count,
-        CASE
-          WHEN other_users.show_activity_status = 1
-            AND other_users.presence = 'online'
-            AND other_users.last_seen_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)
-            THEN 'online'
-          WHEN other_users.show_activity_status = 1
-            AND other_users.presence IN ('away', 'busy') THEN other_users.presence
-          ELSE 'offline'
-        END AS direct_presence
+        last_message_sender.full_name AS last_message_sender_name
       FROM conversations
       INNER JOIN conversation_participants AS participant_settings
         ON participant_settings.conversation_id = conversations.id
@@ -134,38 +125,21 @@ async function listConversations(request, response, next) {
           ORDER BY message_attachments.created_at ASC, message_attachments.id ASC
           LIMIT 1
         )
-      LEFT JOIN (
-        SELECT
-          conversation_id,
-          MIN(user_id) AS user_id
-        FROM conversation_participants
-        WHERE user_id <> ?
-          AND left_at IS NULL
-        GROUP BY conversation_id
-      ) AS other_participants
-        ON other_participants.conversation_id = conversations.id
-      LEFT JOIN users AS other_users
-        ON other_users.id = other_participants.user_id
-      LEFT JOIN contacts AS direct_contacts
-        ON direct_contacts.owner_user_id = ?
-        AND direct_contacts.contact_user_id = other_users.id
-      LEFT JOIN (
-        SELECT conversation_id, COUNT(*) AS member_count
-        FROM conversation_participants
-        WHERE left_at IS NULL
-        GROUP BY conversation_id
-      ) AS member_counts
-        ON member_counts.conversation_id = conversations.id
       WHERE conversations.deleted_at IS NULL
         AND ${includeArchived ? 'participant_settings.archived_at IS NOT NULL' : 'participant_settings.archived_at IS NULL'}
-      ORDER BY participant_settings.is_pinned DESC, visible_last_message_at DESC, conversations.updated_at DESC`,
-      [currentUserId, currentUserId, currentUserId, currentUserId],
+      ORDER BY participant_settings.is_pinned DESC, visible_last_message_at DESC, conversations.updated_at DESC
+      LIMIT ${fetchLimit} OFFSET ${offset}`,
+      [currentUserId, currentUserId],
     )
 
+    const hasMore = rawConversationRows.length > limit
+    const conversationRows = hasMore ? rawConversationRows.slice(0, limit) : rawConversationRows
     const conversationIds = conversationRows.map((row) => row.id)
     let attachmentRows = []
     let unreadRows = []
     let unreadSenderRows = []
+    let directPeerRows = []
+    let memberCountRows = []
 
     if (conversationIds.length > 0) {
       const placeholders = conversationIds.map(() => '?').join(',')
@@ -174,6 +148,8 @@ async function listConversations(request, response, next) {
         [batchAttachmentRows],
         [batchUnreadRows],
         [batchUnreadSenderRows],
+        [batchDirectPeerRows],
+        [batchMemberCountRows],
       ] = await Promise.all([
         pool.execute(
           `SELECT
@@ -200,7 +176,7 @@ async function listConversations(request, response, next) {
             AND (viewer_cp.cleared_at IS NULL OR messages.created_at > viewer_cp.cleared_at)
             AND (COALESCE(message_attachments.view_once, 0) = 0 OR message_attachments.viewed_at IS NULL)
           ORDER BY message_attachments.created_at DESC
-          LIMIT 200`,
+          LIMIT 120`,
           [currentUserId, currentUserId, ...conversationIds],
         ),
         pool.execute(
@@ -274,11 +250,77 @@ async function listConversations(request, response, next) {
           ORDER BY latest_unread_at DESC`,
           [currentUserId, ...conversationIds],
         ),
+        pool.execute(
+          `SELECT
+            peer_cp.conversation_id,
+            other_users.id AS direct_user_id,
+            other_users.full_name AS direct_name,
+            other_users.avatar_url AS direct_avatar_url,
+            other_users.role AS direct_user_role,
+            other_users.is_verified_badge AS direct_verified_badge,
+            other_users.bio AS direct_role,
+            other_users.status_message AS direct_status,
+            other_users.status_expires_at AS direct_status_expires_at,
+            other_users.show_activity_status AS direct_show_activity_status,
+            other_users.show_bio AS direct_show_bio,
+            other_users.show_status_message AS direct_show_status_message,
+            other_users.last_seen_at AS direct_last_seen_at,
+            other_users.online_since AS direct_online_since,
+            direct_contacts.id AS direct_contact_id,
+            direct_contacts.status AS direct_friendship_status,
+            direct_contacts.nickname AS direct_nickname,
+            CASE
+              WHEN other_users.show_activity_status = 1
+                AND other_users.presence = 'online'
+                AND other_users.last_seen_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 2 MINUTE)
+                THEN 'online'
+              WHEN other_users.show_activity_status = 1
+                AND other_users.presence IN ('away', 'busy') THEN other_users.presence
+              ELSE 'offline'
+            END AS direct_presence
+          FROM (
+            SELECT conversation_id, MIN(user_id) AS user_id
+            FROM conversation_participants
+            WHERE conversation_id IN (${placeholders})
+              AND user_id <> ?
+              AND left_at IS NULL
+            GROUP BY conversation_id
+          ) AS peer_cp
+          INNER JOIN users AS other_users ON other_users.id = peer_cp.user_id
+          LEFT JOIN contacts AS direct_contacts
+            ON direct_contacts.owner_user_id = ?
+            AND direct_contacts.contact_user_id = other_users.id`,
+          [...conversationIds, currentUserId, currentUserId],
+        ),
+        pool.execute(
+          `SELECT conversation_id, COUNT(*) AS member_count
+          FROM conversation_participants
+          WHERE conversation_id IN (${placeholders})
+            AND left_at IS NULL
+          GROUP BY conversation_id`,
+          conversationIds,
+        ),
       ])
 
       attachmentRows = batchAttachmentRows
       unreadRows = batchUnreadRows
       unreadSenderRows = batchUnreadSenderRows
+      directPeerRows = batchDirectPeerRows
+      memberCountRows = batchMemberCountRows
+    }
+
+    const directPeerByConversation = new Map(
+      directPeerRows.map((peer) => [peer.conversation_id, peer]),
+    )
+    const memberCountByConversation = new Map(
+      memberCountRows.map((entry) => [entry.conversation_id, Number(entry.member_count || 0)]),
+    )
+    for (const row of conversationRows) {
+      const peer = directPeerByConversation.get(row.id)
+      if (peer) {
+        Object.assign(row, peer)
+      }
+      row.member_count = memberCountByConversation.get(row.id) || 0
     }
 
     const attachmentsByConversation = attachmentRows.reduce((result, row) => {
@@ -370,6 +412,12 @@ async function listConversations(request, response, next) {
 
     response.json({
       conversations,
+      hasMore,
+      pagination: {
+        limit,
+        offset,
+        hasMore,
+      },
     })
   } catch (error) {
     next(error)
@@ -467,6 +515,160 @@ async function createSecretConversation(request, response, next) {
   return createOneToOneConversation(request, response, next, 'secret')
 }
 
+async function listAllUserCalls(request, response, next) {
+  try {
+    const currentUserId = Number(request.user.id)
+    const rawFilter = String(request.query.filter || 'all').trim().toLowerCase()
+    const filter = ['all', 'missed', 'incoming', 'outgoing', 'video', 'audio'].includes(rawFilter)
+      ? rawFilter
+      : 'all'
+    const rawQuery = normalizeSearchQuery(request.query.q)
+    const foldedQuery = foldVietnamese(rawQuery)
+    const rawLimit = Number(request.query.limit)
+    const rawOffset = Number(request.query.offset)
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 50) : 25
+    const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+
+    const filters = [
+      'cp.user_id = ?',
+      'cp.left_at IS NULL',
+      'cp.hidden_at IS NULL',
+      'c.deleted_at IS NULL',
+      '(cp.cleared_at IS NULL OR call_logs.started_at > cp.cleared_at)',
+    ]
+    const params = [currentUserId]
+
+    if (filter === 'missed') {
+      filters.push(
+        "(current_participant.status = 'missed' OR (call_logs.status = 'missed' AND call_logs.started_by <> ?))",
+      )
+      params.push(currentUserId)
+    } else if (filter === 'incoming') {
+      filters.push('call_logs.started_by <> ?')
+      params.push(currentUserId)
+    } else if (filter === 'outgoing') {
+      filters.push('call_logs.started_by = ?')
+      params.push(currentUserId)
+    } else if (filter === 'video') {
+      filters.push("call_logs.type = 'video'")
+    } else if (filter === 'audio') {
+      filters.push("call_logs.type = 'audio'")
+    }
+
+    if (foldedQuery) {
+      const escaped = `%${escapeLikePattern(foldedQuery)}%`
+      const callerExpr = buildFastSqlFoldedExpr('callers.full_name', foldedQuery)
+      const titleExpr = buildFastSqlFoldedExpr('c.title', foldedQuery)
+      const peerExpr = buildFastSqlFoldedExpr('peer_user.full_name', foldedQuery)
+      filters.push(
+        `(${callerExpr} LIKE ? ESCAPE '\\\\' OR ${titleExpr} LIKE ? ESCAPE '\\\\' OR ${peerExpr} LIKE ? ESCAPE '\\\\')`,
+      )
+      params.push(escaped, escaped, escaped)
+    }
+
+    const whereSql = filters.join(' AND ')
+    const baseFromSql = `
+      FROM call_logs
+      INNER JOIN conversations AS c ON c.id = call_logs.conversation_id
+      INNER JOIN conversation_participants AS cp
+        ON cp.conversation_id = c.id
+      INNER JOIN users AS callers ON callers.id = call_logs.started_by
+      LEFT JOIN call_participants AS current_participant
+        ON current_participant.call_log_id = call_logs.id
+        AND current_participant.user_id = ?
+      LEFT JOIN conversation_participants AS peer_cp
+        ON peer_cp.conversation_id = c.id
+        AND c.type IN ('direct', 'secret')
+        AND peer_cp.user_id <> ?
+        AND peer_cp.left_at IS NULL
+      LEFT JOIN users AS peer_user ON peer_user.id = peer_cp.user_id
+    `
+    const joinParams = [currentUserId, currentUserId]
+
+    const [[[countRow]], [rows]] = await Promise.all([
+      pool.execute(
+        `SELECT COUNT(DISTINCT call_logs.id) AS total ${baseFromSql} WHERE ${whereSql}`,
+        [...joinParams, ...params],
+      ),
+      pool.execute(
+        `SELECT
+          call_logs.public_id,
+          call_logs.conversation_id,
+          call_logs.started_by,
+          call_logs.type,
+          call_logs.status,
+          call_logs.started_at,
+          call_logs.ended_at,
+          call_logs.duration_seconds,
+          c.type AS conversation_type,
+          c.title AS conversation_title,
+          c.avatar_url AS conversation_avatar_url,
+          MAX(peer_user.full_name) AS peer_name,
+          MAX(peer_user.avatar_url) AS peer_avatar_url,
+          callers.public_id AS caller_public_id,
+          callers.full_name AS caller_name,
+          callers.avatar_url AS caller_avatar_url,
+          MAX(current_participant.status) AS participant_status
+        ${baseFromSql}
+        WHERE ${whereSql}
+        GROUP BY call_logs.id
+        ORDER BY call_logs.started_at DESC, call_logs.id DESC
+        LIMIT ${limit} OFFSET ${offset}`,
+        [...joinParams, ...params],
+      ),
+    ])
+
+    const calls = (rows || []).map((row) => {
+      const durationSeconds = Number(row.duration_seconds || 0)
+      const direction = Number(row.started_by) === currentUserId ? 'outgoing' : 'incoming'
+      const isMissed =
+        row.participant_status === 'missed' ||
+        (row.status === 'missed' && direction === 'incoming')
+      const conversationName =
+        row.conversation_type === 'group'
+          ? row.conversation_title || 'Nhóm chat'
+          : row.peer_name || row.caller_name
+      const conversationAvatar =
+        row.conversation_type === 'group'
+          ? row.conversation_avatar_url || null
+          : row.peer_avatar_url || row.caller_avatar_url || null
+
+      return {
+        id: String(row.public_id),
+        conversationId: String(row.conversation_id),
+        conversationType: row.conversation_type,
+        conversationName,
+        conversationAvatar,
+        type: row.type,
+        status: row.status,
+        direction,
+        startedAt: row.started_at,
+        endedAt: row.ended_at || null,
+        durationSeconds,
+        time: formatCallDateTime(row.started_at),
+        durationLabel: formatCallDuration(durationSeconds),
+        statusLabel: getCallStatusLabel(row.status, row.participant_status),
+        isMissed,
+        caller: {
+          id: String(row.caller_public_id),
+          userId: Number(row.started_by),
+          fullName: row.caller_name,
+          avatarUrl: row.caller_avatar_url || null,
+        },
+      }
+    })
+
+    const total = Number(countRow?.total || 0)
+    response.json({
+      calls,
+      total,
+      hasMore: offset + calls.length < total,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 async function listConversationCalls(request, response, next) {
   const connection = await pool.getConnection()
 
@@ -550,7 +752,7 @@ async function listConversationCalls(request, response, next) {
   }
 }
 
-async function getCallIceServers(_request, response) {
+async function getCallIceServers(request, response) {
   const defaultIceServers = [{ urls: 'stun:stun.l.google.com:19302' }]
   let iceServers = defaultIceServers
 
@@ -571,14 +773,32 @@ async function getCallIceServers(_request, response) {
       .map((u) => u.trim())
       .filter(Boolean)
     if (turnUrls.length > 0) {
-      iceServers = [
-        ...defaultIceServers,
-        {
-          urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
-          ...(process.env.TURN_USERNAME ? { username: process.env.TURN_USERNAME } : {}),
-          ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL } : {}),
-        },
-      ]
+      const turnSecret = String(process.env.TURN_SECRET || '').trim()
+      if (turnSecret) {
+        // Ephemeral HMAC-SHA1 TURN REST API credentials (coturn use-auth-secret)
+        const ttlSec = Math.max(60, Math.min(86400, Number(process.env.TURN_CREDENTIAL_TTL_SECONDS || 3600)))
+        const expiry = Math.floor(Date.now() / 1000) + ttlSec
+        const userTag = request?.user?.public_id || request?.user?.id || 'guest'
+        const username = `${expiry}:${userTag}`
+        const credential = createHmac('sha1', turnSecret).update(username).digest('base64')
+        iceServers = [
+          ...defaultIceServers,
+          {
+            urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
+            username,
+            credential,
+          },
+        ]
+      } else {
+        iceServers = [
+          ...defaultIceServers,
+          {
+            urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
+            ...(process.env.TURN_USERNAME ? { username: process.env.TURN_USERNAME } : {}),
+            ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL } : {}),
+          },
+        ]
+      }
     }
   }
 
@@ -1443,6 +1663,7 @@ module.exports = {
   getCallIceServers,
   getTypingStatus,
   hideConversation,
+  listAllUserCalls,
   listConversationCalls,
   listConversations,
   markConversationUnread,

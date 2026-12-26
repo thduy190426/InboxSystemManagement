@@ -87,7 +87,7 @@ export type ChatInputContextType = {
   }[]
   insertMention: (handle: string) => void
   handleAttachmentChange: (e: ChangeEvent<HTMLInputElement>) => void
-  addFilesToPendingAttachments?: (files: FileList | File[]) => void
+  addFilesToPendingAttachments?: (files: FileList | File[], mode?: 'any' | 'image' | 'file') => void | Promise<void>
   handleDraftChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void
   activeConversation: Conversation
   draft: string

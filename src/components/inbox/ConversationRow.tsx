@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { memo, type CSSProperties } from 'react'
 import { ArchiveRestore, BellOff, Check, Lock, Pin } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Conversation, Message } from '../../types'
@@ -24,7 +24,7 @@ export type ConversationRowProps = {
   onClearLongPress: () => void
 }
 
-export function ConversationRow({
+export const ConversationRow = memo(function ConversationRow({
   conversation,
   isActive,
   activeFilter,
@@ -147,4 +147,4 @@ export function ConversationRow({
       </button>
     </div>
   )
-}
+})

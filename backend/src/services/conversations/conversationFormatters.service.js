@@ -143,6 +143,7 @@ function mapMessage(
   reactionsByMessage = {},
   mentionsByMessage = {},
   commentCountByMessage = {},
+  reportedMessageIdSet = null,
 ) {
   const replyTo = row.parent_message_id
     ? {
@@ -234,6 +235,7 @@ function mapMessage(
     reactions: reactionsByMessage[row.id] || [],
     attachments: attachmentsByMessage[row.id] || [],
     commentCount: Number(commentCountByMessage[row.id] || 0),
+    ...(reportedMessageIdSet && reportedMessageIdSet.has(Number(row.id)) ? { reportedByMe: true } : {}),
   }
 }
 

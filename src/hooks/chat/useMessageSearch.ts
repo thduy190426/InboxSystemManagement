@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MessageSearchFilters, MessageSearchType } from '../../services/api/chatApi'
 import type { Message } from '../../types'
 
@@ -22,6 +22,7 @@ export function useMessageSearch({
   const [isSearchingMessages, setIsSearchingMessages] = useState(false)
   const [isSearchFilterOpen, setIsSearchFilterOpen] = useState(false)
   const [activeSearchIndex, setActiveSearchIndex] = useState(0)
+  const requestSeqRef = useRef(0)
 
   const normalizedSearch = messageSearch.trim().toLocaleLowerCase('vi-VN')
   const hasSearchFilters = Boolean(
@@ -41,6 +42,7 @@ export function useMessageSearch({
   }, [activeSearchIndex, searchMatches.length])
 
   useEffect(() => {
+    requestSeqRef.current += 1
     setMessageSearch('')
     setSearchResults([])
     setSearchDateFrom('')
@@ -49,6 +51,7 @@ export function useMessageSearch({
     setSearchType('all')
     setIsSearchFilterOpen(false)
     setActiveSearchIndex(0)
+    setIsSearchingMessages(false)
   }, [conversationId])
 
   async function jumpToSearchResult(index: number) {
@@ -76,22 +79,29 @@ export function useMessageSearch({
   }
 
   async function runAdvancedSearch() {
-    if (!hasSearchFilters || isSearchingMessages) {
+    if (!hasSearchFilters) {
+      requestSeqRef.current += 1
       setSearchResults([])
+      setIsSearchingMessages(false)
       return
     }
 
+    const seq = ++requestSeqRef.current
     setIsSearchingMessages(true)
 
     try {
       const results = await onSearchMessages({
-        query: messageSearch,
+        query: messageSearch.trim(),
         dateFrom: searchDateFrom,
         dateTo: searchDateTo,
         senderId: searchSenderId,
         type: searchType,
         limit: 50,
       })
+
+      if (requestSeqRef.current !== seq) {
+        return
+      }
 
       setSearchResults(results)
       setActiveSearchIndex(0)
@@ -100,7 +110,9 @@ export function useMessageSearch({
         await onJumpToMessage(results[0].id)
       }
     } finally {
-      setIsSearchingMessages(false)
+      if (requestSeqRef.current === seq) {
+        setIsSearchingMessages(false)
+      }
     }
   }
 

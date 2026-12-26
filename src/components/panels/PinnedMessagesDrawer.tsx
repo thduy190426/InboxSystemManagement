@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Message } from '../../types'
 import { ArrowUpRight, Pin, PinOff, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { foldVietnamese } from '../../utils/searchUtils'
 
 export type PinnedMessagesDrawerProps = {
   isPinnedModalOpen: boolean
@@ -12,6 +13,7 @@ export type PinnedMessagesDrawerProps = {
   getReplyText: (message: Message) => string
   getReplyAuthorLabel: (message: Message) => string
   handleTogglePin: (messageId: string) => Promise<void>
+  canUnpin?: boolean
   onJumpToMessage: (messageId: string) => void
 }
 
@@ -24,6 +26,7 @@ export function PinnedMessagesDrawer({
   getReplyText,
   getReplyAuthorLabel,
   handleTogglePin,
+  canUnpin = true,
   onJumpToMessage,
 }: PinnedMessagesDrawerProps) {
   const { t, i18n } = useTranslation('panels')
@@ -81,12 +84,12 @@ export function PinnedMessagesDrawer({
   }, [isPinnedModalOpen, requestClose])
 
   const filteredMessages = useMemo(() => {
-    const normalized = pinnedSearchQuery.trim().toLowerCase()
+    const normalized = foldVietnamese(pinnedSearchQuery)
     if (!normalized) return pinnedMessages
     return pinnedMessages.filter(
       (msg) =>
-        getReplyText(msg).toLowerCase().includes(normalized) ||
-        getReplyAuthorLabel(msg).toLowerCase().includes(normalized),
+        foldVietnamese(getReplyText(msg)).includes(normalized) ||
+        foldVietnamese(getReplyAuthorLabel(msg)).includes(normalized),
     )
   }, [pinnedMessages, pinnedSearchQuery, getReplyText, getReplyAuthorLabel])
 
@@ -174,14 +177,16 @@ export function PinnedMessagesDrawer({
                 <p className="pinned-modal-content">{getReplyText(message)}</p>
 
                 <div className="pinned-modal-card-actions">
-                  <button
-                    type="button"
-                    className="pinned-modal-btn pinned-modal-btn--unpin"
-                    onClick={() => void handleTogglePin(message.id)}
-                  >
-                    <PinOff size={14} aria-hidden="true" />
-                    <span>{t('unpinBtn')}</span>
-                  </button>
+                  {canUnpin ? (
+                    <button
+                      type="button"
+                      className="pinned-modal-btn pinned-modal-btn--unpin"
+                      onClick={() => void handleTogglePin(message.id)}
+                    >
+                      <PinOff size={14} aria-hidden="true" />
+                      <span>{t('unpinBtn')}</span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="pinned-modal-btn pinned-modal-btn--jump"

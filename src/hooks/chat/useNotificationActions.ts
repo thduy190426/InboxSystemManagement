@@ -133,6 +133,15 @@ export function useNotificationActions({
       return
     }
 
+    if (notification.type === 'system' && !notification.actor?.id) {
+      const combinedText = `${notification.title || ''} ${notification.body || ''}`
+      if (/SUP-[A-Z0-9]+|phiếu hỗ trợ|support ticket/i.test(combinedText)) {
+        window.history.pushState(null, '', '/support/tickets')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+        return
+      }
+    }
+
     if (
       notification.actor?.id &&
       (notification.type === 'contact_accepted' ||

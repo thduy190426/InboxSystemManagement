@@ -89,6 +89,30 @@ export function AudioAttachmentPlayer({
           setCurrent(audio.currentTime)
           setDuration(audio.duration)
         }}
+        onKeyDown={(e) => {
+          const audio = audioRef.current
+          if (!audio || !audio.duration || !Number.isFinite(audio.duration)) return
+          let nextTime: number | null = null
+          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            nextTime = Math.min(audio.duration, audio.currentTime + 5)
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+            nextTime = Math.max(0, audio.currentTime - 5)
+          } else if (e.key === 'PageUp') {
+            nextTime = Math.min(audio.duration, audio.currentTime + 15)
+          } else if (e.key === 'PageDown') {
+            nextTime = Math.max(0, audio.currentTime - 15)
+          } else if (e.key === 'Home') {
+            nextTime = 0
+          } else if (e.key === 'End') {
+            nextTime = audio.duration
+          }
+          if (nextTime !== null) {
+            e.preventDefault()
+            audio.currentTime = nextTime
+            setCurrent(nextTime)
+            setDuration(audio.duration)
+          }
+        }}
       >
         {WAVEFORM_HEIGHTS.map((h, i) => {
           const barProgress = (i + 1) / WAVEFORM_HEIGHTS.length

@@ -1,6 +1,7 @@
 import type { MutableRefObject } from 'react'
 import { closePoll, fetchMessagesPage, sendPoll, votePoll } from '../../services/api/chatApi'
 import { dedupeMessagesById, mergeLatestMessages, MESSAGE_PAGE_LIMIT } from '../../services/core/offlineQueue'
+import type { ChatAutoScrollBehavior } from '../../utils/chatAutoScroll'
 import type { Conversation, Message, MessagePoll } from '../../types'
 import { getErrorMessage } from '../../utils/errorMessage'
 
@@ -14,6 +15,8 @@ interface UsePollActionsProps {
   setConversations: (updater: any) => void
   setMessagesByConversation: (updater: any) => void
   setReplyingTo: (next: any) => void
+  setFocusedMessageId?: (id: string) => void
+  requestAutoScrollToLatest?: (behavior?: ChatAutoScrollBehavior) => void
 }
 
 export function usePollActions({
@@ -26,6 +29,8 @@ export function usePollActions({
   setConversations,
   setMessagesByConversation,
   setReplyingTo,
+  setFocusedMessageId,
+  requestAutoScrollToLatest,
 }: UsePollActionsProps) {
   async function handleSendPoll(pollData: Omit<MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) {
     if (!activeConversation) return
@@ -65,6 +70,8 @@ export function usePollActions({
           createdMessage,
         ]),
       }))
+      setFocusedMessageId?.('')
+      requestAutoScrollToLatest?.('smooth')
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
           conversation.id === activeConversation.id

@@ -17,6 +17,8 @@ import {
   getNotificationPrefs,
   subscribeNotificationPrefs,
 } from '../../services/storage/notificationPrefs'
+import { fetchClientState, patchClientState, type ClientStatePayload } from '../../services/api/clientStateApi'
+import { getRealtimeSocket } from '../../services/realtime/realtime'
 
 type UseFloatingChatHeadsProps = {
   accountId?: string | number | null
@@ -79,6 +81,58 @@ export function useFloatingChatHeads({
     setState(loadFloatingChatHeadsState(accountId))
   }, [accountId])
 
+  const skipNextRemotePushRef = useRef(true)
+  const remoteHydratedRef = useRef(false)
+  const syncTimerRef = useRef<number | null>(null)
+  const tabUpdateIdRef = useRef(`ch-${Math.random().toString(36).slice(2, 10)}`)
+
+  useEffect(() => {
+    if (!accountId) return
+    let active = true
+    remoteHydratedRef.current = false
+    skipNextRemotePushRef.current = true
+
+    const applyRemoteChatHeads = (remote: ClientStatePayload['chatHeads']) => {
+      if (!remote) return
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+      const maxBubbles = resolveTierMaxBubbles(vw, maxBubblesDesktop, maxBubblesMobile)
+      skipNextRemotePushRef.current = true
+      setState((current) => {
+        const nextIds = Array.isArray(remote.bubbleIds) ? remote.bubbleIds.slice(0, maxBubbles) : current.bubbleIds
+        const nextDock = remote.dock ? clampDockPosition(remote.dock, vw, vh, Math.max(1, nextIds.length)) : current.dock
+        const nextActive = current.activeBubbleId && nextIds.includes(current.activeBubbleId) ? current.activeBubbleId : null
+        return { bubbleIds: nextIds, activeBubbleId: nextActive, dock: nextDock }
+      })
+    }
+
+    void fetchClientState()
+      .then((res) => {
+        if (!active) return
+        if (res?.chatHeads) applyRemoteChatHeads(res.chatHeads)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) remoteHydratedRef.current = true
+      })
+
+    const socket = getRealtimeSocket()
+    const handleClientStateUpdated = (payload: ClientStatePayload) => {
+      if (!active || !payload?.chatHeads) return
+      if (payload.clientUpdateId && payload.clientUpdateId === tabUpdateIdRef.current) return
+      applyRemoteChatHeads(payload.chatHeads)
+    }
+    socket?.on('user:client-state-updated', handleClientStateUpdated)
+    return () => {
+      active = false
+      socket?.off('user:client-state-updated', handleClientStateUpdated)
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current)
+        syncTimerRef.current = null
+      }
+    }
+  }, [accountId, maxBubblesDesktop, maxBubblesMobile])
+
   useEffect(() => {
     return subscribeNotificationPrefs((prefs) => {
       setAutoOpenEnabled(prefs.autoOpenChatHeads)
@@ -88,6 +142,21 @@ export function useFloatingChatHeads({
 
   useEffect(() => {
     saveFloatingChatHeadsState(accountId, state)
+    if (!accountId || !remoteHydratedRef.current) return
+    if (skipNextRemotePushRef.current) {
+      skipNextRemotePushRef.current = false
+      return
+    }
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current)
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null
+      void patchClientState({
+        chatHeads: { bubbleIds: state.bubbleIds, dock: state.dock },
+        clientUpdateId: tabUpdateIdRef.current,
+      }).catch(() => {})
+    }, 600)
   }, [accountId, state])
 
   useEffect(() => {

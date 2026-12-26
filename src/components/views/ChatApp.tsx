@@ -9,6 +9,7 @@ import { MutualFriendsModal } from '../ui/MutualFriendsModal'
 import { createLazyLoader, registerAppViewPreloader } from '../../services/core/lazyRouteLoader'
 import {
   AdminSkeleton,
+  CallsSkeleton,
   ContactsSkeleton,
   NotificationsSkeleton,
   ProfileSkeleton,
@@ -39,8 +40,20 @@ const searchPageLoader = createLazyLoader(() => import('./SearchPage').then(m =>
 const SearchPage = searchPageLoader.Component
 const settingsPageLoader = createLazyLoader(() => import('./SettingsPage').then(m => ({ default: m.SettingsPage })))
 const SettingsPage = settingsPageLoader.Component
+const feedPageLoader = createLazyLoader(() => import('./FeedPage').then(m => ({ default: m.FeedPage })))
+const FeedPage = feedPageLoader.Component
+const callsHistoryPageLoader = createLazyLoader(() => import('./CallsHistoryPage').then(m => ({ default: m.CallsHistoryPage })))
+const CallsHistoryPage = callsHistoryPageLoader.Component
+const postDetailPageLoader = createLazyLoader(() => import('./PostDetailPage').then(m => ({ default: m.PostDetailPage })))
+const PostDetailPage = postDetailPageLoader.Component
+const billingHistoryPageLoader = createLazyLoader(() => import('./BillingHistoryPage').then(m => ({ default: m.BillingHistoryPage })))
+const BillingHistoryPage = billingHistoryPageLoader.Component
 const VaultPanel = lazy(() => import('../vault/VaultPanel').then(m => ({ default: m.VaultPanel })))
 
+registerAppViewPreloader('feed', feedPageLoader.preload)
+registerAppViewPreloader('calls', callsHistoryPageLoader.preload)
+registerAppViewPreloader('post', postDetailPageLoader.preload)
+registerAppViewPreloader('billing', billingHistoryPageLoader.preload)
 registerAppViewPreloader('contacts', contactsPanelLoader.preload)
 registerAppViewPreloader('notifications', notificationsPanelLoader.preload)
 registerAppViewPreloader('profile', profilePageLoader.preload)
@@ -274,6 +287,72 @@ export function ChatApp(props: ChatAppProps) {
   } as React.CSSProperties
 
   function renderMainShell() {
+    if (ctrl.activeView === 'feed') {
+      return (
+        <main className={`${shellClassName} profile-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<ProfileSkeleton />}>
+            <FeedPage
+              currentUser={props.currentUser}
+              onOpenPostDetail={(postId) => ctrl.handleOpenPostDetail(postId)}
+              onOpenProfile={(slug) => ctrl.handleOpenProfile(slug)}
+              pushToast={ctrl.pushToast}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
+    if (ctrl.activeView === 'calls') {
+      return (
+        <main className={`${shellClassName} profile-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<CallsSkeleton />}>
+            <CallsHistoryPage
+              onOpenConversation={(conversationId) => ctrl.handleSelectConversation(conversationId)}
+              onStartCall={(conversationId, type) => {
+                ctrl.handleSelectConversation(conversationId)
+                void ctrl.handleStartCall(type, conversationId)
+              }}
+              pushToast={ctrl.pushToast}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
+    if (ctrl.activeView === 'post' && ctrl.routePostId) {
+      return (
+        <main className={`${shellClassName} profile-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<ProfileSkeleton />}>
+            <PostDetailPage
+              currentUser={props.currentUser}
+              onBack={() => ctrl.handleChangeView('feed')}
+              onOpenProfile={(slug) => ctrl.handleOpenProfile(slug)}
+              postId={ctrl.routePostId}
+              pushToast={ctrl.pushToast}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
+    if (ctrl.activeView === 'billing') {
+      return (
+        <main className={`${shellClassName} profile-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<SettingsSkeleton />}>
+            <BillingHistoryPage
+              currentUser={props.currentUser}
+              onBackToSettings={() => ctrl.handleChangeView('settings')}
+              pushToast={ctrl.pushToast}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
     if (ctrl.activeView === 'contacts') {
       return (
         <main className={`${shellClassName} contacts-shell`} style={shellStyle}>
@@ -401,6 +480,10 @@ export function ChatApp(props: ChatAppProps) {
               currentUser={props.currentUser}
               onChangeTab={(nextTab) => ctrl.handleOpenSearch(ctrl.routeSearchQuery, nextTab)}
               onOpenPost={(slug, postId) => ctrl.handleOpenPostFromSearch(slug, postId)}
+              onOpenConversation={(conversationId) => ctrl.handleSelectConversation(conversationId)}
+              onOpenMessage={(conversationId, messageId) => {
+                void ctrl.handleSelectConversationMessage(conversationId, messageId)
+              }}
               onOpenUserProfile={openSearchPersonProfile}
               onSubmitSearch={(nextQuery) => ctrl.handleOpenSearch(nextQuery, 'all')}
               pushToast={ctrl.pushToast}
@@ -565,7 +648,7 @@ export function ChatApp(props: ChatAppProps) {
           isBlocked={ctrl.activeConversation.blocked}
           isDetailOpen={ctrl.isDetailOpen}
           isSending={ctrl.isSending}
-          shouldAutoScrollToLatest={ctrl.shouldAutoScrollToLatest}
+          autoScrollRequest={ctrl.autoScrollRequest}
           hasOlderMessages={ctrl.hasOlderMessages}
           isTyping={Boolean(ctrl.typingByConversation[ctrl.activeConversation.id])}
           typingUsers={ctrl.typingUsersByConversation[ctrl.activeConversation.id] || []}
@@ -603,7 +686,7 @@ export function ChatApp(props: ChatAppProps) {
           onAtBottomChange={(atBottom) => {
             ctrl.isChatAtBottomRef.current = atBottom
           }}
-          onAutoScrollComplete={() => ctrl.setShouldAutoScrollToLatest(false)}
+          onAutoScrollComplete={ctrl.clearAutoScrollRequest}
           onToggleReaction={ctrl.handleToggleMessageReaction}
           onUploadAttachment={ctrl.handleUploadAttachment}
           onSearchMessages={ctrl.handleSearchMessages}
@@ -670,6 +753,7 @@ export function ChatApp(props: ChatAppProps) {
           callHistory={ctrl.activeCallHistory}
           hasActiveCall={Boolean(ctrl.activeCall)}
           onStartCall={ctrl.handleStartCall}
+          onOpenAllCalls={() => ctrl.handleChangeView('calls')}
           currentUserId={props.currentUser?.id}
           friends={ctrl.friends}
           groupInviteToken={ctrl.activeGroupInviteToken}
@@ -762,9 +846,13 @@ export function ChatApp(props: ChatAppProps) {
       pushToast={ctrl.pushToast}
     >
       {renderMainShell()}
-      {props.currentUser?.id && ctrl.activeView === 'chat' && ctrl.activeConversation?.type === 'secret' && (
+      {props.currentUser?.id && ((ctrl.activeView === 'chat' && ctrl.activeConversation?.type === 'secret') || ctrl.activeView === 'settings') && (
         <Suspense fallback={null}>
-          <VaultPanel key={`vault-${props.currentUser.id}`} userId={String(props.currentUser.id)} />
+          <VaultPanel
+            key={`vault-${props.currentUser.id}`}
+            userId={String(props.currentUser.id)}
+            placement={ctrl.activeView === 'chat' ? 'chat' : 'settings'}
+          />
         </Suspense>
       )}
       {renderCallOverlay()}

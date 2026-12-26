@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next'
 import { Download, Eye, EyeOff, FileText } from 'lucide-react'
 import type { Message, MessageAttachment } from '../../types'
 import { AudioAttachmentPlayer } from '../panels/AudioAttachmentPlayer'
+import { toSafeUrl } from '../../utils/urlExtract'
 
 export function isPdfAttachment(attachment: MessageAttachment) {
   return attachment.mimeType === 'application/pdf'
@@ -18,12 +19,16 @@ interface AttachmentDownloadLinkProps {
 }
 
 export function AttachmentDownloadLink({ attachment, label }: AttachmentDownloadLinkProps) {
+  const safeUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true })
+  if (!safeUrl) {
+    return null
+  }
   return (
     <a
       className="attachment-download-button"
       download={attachment.name}
-      href={attachment.url}
-      rel="noreferrer"
+      href={safeUrl}
+      rel="noopener noreferrer"
       target="_blank"
       title={label}
     >
@@ -91,6 +96,8 @@ export function AttachmentPreviewItem({
   }
 
   if (attachment.type === 'image') {
+    const safeImageUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true }) || ''
+    if (!safeImageUrl) return null
     return (
       <div className="message-image-attachment" key={attachment.url}>
         <button
@@ -99,7 +106,7 @@ export function AttachmentPreviewItem({
           title={attachment.name}
           type="button"
         >
-          <img alt={attachment.name} src={attachment.url} loading="lazy" decoding="async" />
+          <img alt={attachment.name} src={safeImageUrl} decoding="async" />
         </button>
       </div>
     )
@@ -122,9 +129,11 @@ export function AttachmentPreviewItem({
   const downloadLabel = t('downloadBtn')
 
   if (isVideoAttachment(attachment)) {
+    const safeVideoUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true }) || ''
+    if (!safeVideoUrl) return null
     return (
       <div className="message-video-attachment" key={attachment.url}>
-        <video controls preload="metadata" src={attachment.url} />
+        <video controls preload="metadata" src={safeVideoUrl} />
         <div className="attachment-toolbar">
           <span>{attachment.name}</span>
           <AttachmentDownloadLink attachment={attachment} label={downloadLabel} />
@@ -134,14 +143,11 @@ export function AttachmentPreviewItem({
   }
 
   if (isPdfAttachment(attachment)) {
-    const safeUrl =
-      /^https?:\/\//i.test(attachment.url || '') || (attachment.url || '').startsWith('/uploads/')
-        ? attachment.url
-        : ''
+    const safeUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true }) || ''
     return (
       <div className="message-pdf-attachment" key={attachment.url}>
         {safeUrl ? (
-          <iframe sandbox="allow-same-origin allow-scripts" src={safeUrl} title={attachment.name} />
+          <iframe sandbox="allow-same-origin" src={safeUrl} title={attachment.name} />
         ) : null}
         <div className="attachment-toolbar">
           <span>{attachment.name}</span>
@@ -208,17 +214,21 @@ export function AttachmentGallery({
 
   return (
     <div className={gridClass}>
-      {images.map((img) => (
-        <button
-          key={img.url}
-          className="gallery-image-link"
-          onClick={() => onSelectGalleryImage(img)}
-          title={img.name}
-          type="button"
-        >
-          <img alt={img.name} src={img.url} loading="lazy" decoding="async" />
-        </button>
-      ))}
+      {images.map((img) => {
+        const safeGalleryUrl = toSafeUrl(img.url, { allowRelativeUploads: true }) || ''
+        if (!safeGalleryUrl) return null
+        return (
+          <button
+            key={img.url}
+            className="gallery-image-link"
+            onClick={() => onSelectGalleryImage(img)}
+            title={img.name}
+            type="button"
+          >
+            <img alt={img.name} src={safeGalleryUrl} decoding="async" />
+          </button>
+        )
+      })}
     </div>
   )
 }

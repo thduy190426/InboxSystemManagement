@@ -6,8 +6,7 @@ import type {
   MessageCommentsPage,
 } from '../../../types'
 import i18n from '../../../i18n'
-import { API_BASE_URL, apiFetch, expireSession } from '../apiClient'
-import { getStoredRefreshToken } from '../../storage/authStorage'
+import { API_BASE_URL, apiFetch, ensureAccessToken, expireSession } from '../apiClient'
 import { assertAuthSnapshot, captureAuthSnapshot } from '../../../lib/e2ee/vaultSession'
 import { vault } from '../../../lib/e2ee/vault'
 import { cacheMessages, getCachedMessages } from '../../core/indexedDB'
@@ -284,7 +283,7 @@ export async function uploadMessageAttachment(
   }
 
   if (options?.onProgress) {
-    const token = getStoredRefreshToken()
+    const token = await ensureAccessToken()
     if (!token) {
       expireSession()
       throw new Error(i18n.t('app.sessionExpired'))
@@ -293,6 +292,7 @@ export async function uploadMessageAttachment(
     return new Promise<Message>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', `${API_BASE_URL}/conversations/${conversationId}/messages/attachments`)
+      xhr.withCredentials = true
       xhr.setRequestHeader('Authorization', `Bearer ${token}`)
 
       const handleAbort = () => {
@@ -426,16 +426,33 @@ export async function forwardMessage(
   )
 }
 
+export type ReportMessageRequestPayload =
+  | string
+  | {
+      reasonCode: string
+      customReason?: string
+    }
+
 export async function reportMessage(
   conversationId: string,
   messageId: string,
-  reason?: string,
+  payload?: ReportMessageRequestPayload,
 ) {
-  const response = await request<{ message: string }>(
+  const body =
+    typeof payload === 'string'
+      ? { reason: payload }
+      : payload && typeof payload === 'object'
+        ? {
+            reasonCode: payload.reasonCode,
+            ...(payload.customReason ? { customReason: payload.customReason } : {}),
+          }
+        : {}
+
+  const response = await request<{ message: string; reportedByMe?: boolean }>(
     `/conversations/${conversationId}/messages/${messageId}/report`,
     {
       method: 'POST',
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify(body),
     },
   )
 

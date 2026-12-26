@@ -93,7 +93,7 @@ function MiniChatMessageBubble({
   showStatusMeta: boolean
   t: (key: string, opts?: any) => string
 }) {
-  const lockedLabel = t('e2eeLocked', { defaultValue: '[Tin nhắn được mã hóa]' })
+  const lockedLabel = t('translation:e2eeLocked', { defaultValue: '[Tin nhắn được mã hóa]' })
   const [resolvedText, setResolvedText] = useState<string>(() => {
     if (!msg.isE2ee) return msg.text
     if (!isSecretUnlocked) return lockedLabel
@@ -533,7 +533,7 @@ export function MiniChatPopup({
                 !isMe &&
                 (!prevMsg || prevMsg.author !== 'them' || prevMsg.senderId !== msg.senderId)
               const resolvedSenderName = isMe
-                ? currentUserName || t('you', { defaultValue: 'Bạn' })
+                ? currentUserName || t('translation:you', { defaultValue: 'Bạn' })
                 : msg.senderName ||
                   (msg.senderId ? memberNameById.get(String(msg.senderId)) : '') ||
                   (!isGroup ? conversation.name : '')

@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight,
   List,
@@ -20,6 +20,7 @@ import { ChatStateContext, MessageActionContext, ChatUIContext, ChatInputContext
 import { MessageItem } from './MessageItem'
 import { ChatHeader } from '../chat/ChatHeader'
 import { ChatOverlays } from '../chat/ChatOverlays'
+import type { MessageReportPayload } from '../../utils/messageReportValidation'
 import { THREAD_VIRTUOSO_COMPONENTS, type ThreadVirtuosoContext } from '../chat/ThreadVirtuosoSlots'
 import { Virtuoso } from 'react-virtuoso'
 import {
@@ -37,6 +38,7 @@ export type ChatPanelProps = {
   isBlocked?: boolean
   isDetailOpen?: boolean
   isSending?: boolean
+  autoScrollRequest?: import('../../utils/chatAutoScroll').ChatAutoScrollRequest | null
   shouldAutoScrollToLatest?: boolean
   hasOlderMessages?: boolean
   isTyping?: boolean
@@ -66,7 +68,7 @@ export type ChatPanelProps = {
   onDraftChange: (draft: string) => void
   onEditMessage: (messageId: string, text: string) => Promise<void> | void
   onForwardMessage: (messageId: string, targetConversationId: string) => Promise<void> | void
-  onReportMessage: (messageId: string) => Promise<void> | void
+  onReportMessage: (messageId: string, payload: MessageReportPayload) => Promise<void> | void
   onReplyMessage: (message: Message) => void
   onRemoveReaction: (messageId: string, emoji: string) => Promise<void> | void
   onRetryMessage: (message: Message) => Promise<void> | void
@@ -124,6 +126,9 @@ export function ChatPanel(props: ChatPanelProps) {
     setSelectedMessageIds,
     reactionDetailsMessage,
     setReactionDetailsMessage,
+    reportingMessage,
+    setReportingMessage,
+    handleSubmitReport,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
@@ -207,7 +212,7 @@ export function ChatPanel(props: ChatPanelProps) {
     setForwardQuery,
     setGalleryImage,
     setGifQuery,
-    setIsAtLatestMessage,
+    handleAtBottomStateChange,
     setIsComposerEmojiOpen,
     setIsGifPickerOpen,
     setIsPinnedModalOpen,
@@ -228,7 +233,8 @@ export function ChatPanel(props: ChatPanelProps) {
     startReplying,
     i18n,
     t,
-    virtuosoRef
+    virtuosoRef,
+    handleVirtuosoScrollerRef
   } = useChatPanelController(props)
 
   const {
@@ -337,19 +343,36 @@ export function ChatPanel(props: ChatPanelProps) {
   const resolvedUnreadAnchorId =
     unreadAnchorMessageId ? (collapsedToLeaderId[unreadAnchorMessageId] ?? unreadAnchorMessageId) : ''
 
+  // Keep a referentially stable conversation slice for MessageItem so updating
+  // lastMessage/lastTime when sending does not invalidate React.memo on every bubble.
+  const stableMessageConversation = useMemo(
+    () => activeConversation,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      activeConversation.id,
+      activeConversation.type,
+      activeConversation.name,
+      activeConversation.avatar,
+      activeConversation.presence,
+      activeConversation.restricted,
+      activeConversation.userRole,
+      activeConversation.members,
+    ],
+  )
+
   const chatStateValue = useMemo(() => ({
-    activeConversation, currentUserId, members: members as any, searchMatches,
+    activeConversation: stableMessageConversation, currentUserId, members: members as any, searchMatches,
     activeSearchMessageId: activeSearchMessageId as string, focusedMessageId: focusedMessageId as string,
     editingMessageId: editingMessageId as string, busyMessageId: busyMessageId as string,
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
     unreadAnchorMessageId: resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
-    systemGroupCountById, activeCommentMessageId: props.activeCommentMessageId || '',
+    activeCommentMessageId: props.activeCommentMessageId || '',
   }), [
-    activeConversation, currentUserId, members, searchMatches,
+    stableMessageConversation, currentUserId, members, searchMatches,
     activeSearchMessageId, focusedMessageId, editingMessageId, busyMessageId,
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
     resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
-    systemGroupCountById, props.activeCommentMessageId,
+    props.activeCommentMessageId,
   ])
 
   const boundFormatMessageTime = useCallback(
@@ -357,33 +380,118 @@ export function ChatPanel(props: ChatPanelProps) {
     [t, locale],
   )
 
-  const messageActionValue = useMemo(() => ({
-    startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
-    handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
-    setEditingText, handleEditSubmit, onVotePoll, onClosePoll,
-    onToggleSelectMessage: handleToggleSelectMessage,
-    onStartMultiSelect: handleStartMultiSelect,
-    onOpenReactionDetails: setReactionDetailsMessage,
+  const actionHandlersRef = useRef({
+    startReplying,
+    startForwarding,
+    handleDeleteForMe,
+    handleRecall,
+    handleReport,
+    handleTogglePin,
+    onRetryMessage,
+    onDiscardFailedMessage,
+    handleToggleReaction,
+    startEditing,
+    cancelEditing,
+    setEditingText,
+    handleEditSubmit,
+    onVotePoll,
+    onClosePoll,
+    handleToggleSelectMessage,
+    handleStartMultiSelect,
+    setReactionDetailsMessage,
     onOpenComments: props.onOpenComments,
     onResetE2eeSession,
-  }), [
-    startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport,
-    handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing,
-    setEditingText, handleEditSubmit, onVotePoll, onClosePoll, handleToggleSelectMessage, handleStartMultiSelect,
-    setReactionDetailsMessage, props.onOpenComments, onResetE2eeSession,
-  ])
+  })
+  actionHandlersRef.current = {
+    startReplying,
+    startForwarding,
+    handleDeleteForMe,
+    handleRecall,
+    handleReport,
+    handleTogglePin,
+    onRetryMessage,
+    onDiscardFailedMessage,
+    handleToggleReaction,
+    startEditing,
+    cancelEditing,
+    setEditingText,
+    handleEditSubmit,
+    onVotePoll,
+    onClosePoll,
+    handleToggleSelectMessage,
+    handleStartMultiSelect,
+    setReactionDetailsMessage,
+    onOpenComments: props.onOpenComments,
+    onResetE2eeSession,
+  }
+
+  const messageActionValue = useMemo(() => ({
+    startReplying: (...args: Parameters<typeof startReplying>) => actionHandlersRef.current.startReplying(...args),
+    startForwarding: (...args: Parameters<typeof startForwarding>) => actionHandlersRef.current.startForwarding(...args),
+    handleDeleteForMe: (...args: Parameters<typeof handleDeleteForMe>) => actionHandlersRef.current.handleDeleteForMe(...args),
+    handleRecall: (...args: Parameters<typeof handleRecall>) => actionHandlersRef.current.handleRecall(...args),
+    handleReport: (...args: Parameters<typeof handleReport>) => actionHandlersRef.current.handleReport(...args),
+    handleTogglePin: (...args: Parameters<typeof handleTogglePin>) => actionHandlersRef.current.handleTogglePin(...args),
+    onRetryMessage: (...args: Parameters<NonNullable<typeof onRetryMessage>>) => actionHandlersRef.current.onRetryMessage?.(...args),
+    onDiscardFailedMessage: (...args: Parameters<NonNullable<typeof onDiscardFailedMessage>>) => actionHandlersRef.current.onDiscardFailedMessage?.(...args),
+    handleToggleReaction: (...args: Parameters<typeof handleToggleReaction>) => actionHandlersRef.current.handleToggleReaction(...args),
+    startEditing: (...args: Parameters<typeof startEditing>) => actionHandlersRef.current.startEditing(...args),
+    cancelEditing: (...args: Parameters<typeof cancelEditing>) => actionHandlersRef.current.cancelEditing(...args),
+    setEditingText: (...args: Parameters<typeof setEditingText>) => actionHandlersRef.current.setEditingText(...args),
+    handleEditSubmit: (...args: Parameters<typeof handleEditSubmit>) => actionHandlersRef.current.handleEditSubmit(...args),
+    onVotePoll: (...args: Parameters<NonNullable<typeof onVotePoll>>) => actionHandlersRef.current.onVotePoll?.(...args),
+    onClosePoll: (...args: Parameters<NonNullable<typeof onClosePoll>>) => actionHandlersRef.current.onClosePoll?.(...args),
+    onToggleSelectMessage: (...args: Parameters<typeof handleToggleSelectMessage>) => actionHandlersRef.current.handleToggleSelectMessage(...args),
+    onStartMultiSelect: (...args: Parameters<typeof handleStartMultiSelect>) => actionHandlersRef.current.handleStartMultiSelect(...args),
+    onOpenReactionDetails: (...args: Parameters<typeof setReactionDetailsMessage>) => actionHandlersRef.current.setReactionDetailsMessage(...args),
+    onOpenComments: (...args: Parameters<NonNullable<typeof props.onOpenComments>>) => actionHandlersRef.current.onOpenComments?.(...args),
+    onResetE2eeSession: (...args: Parameters<NonNullable<typeof onResetE2eeSession>>) => actionHandlersRef.current.onResetE2eeSession?.(...args),
+  }), [])
+
+  const uiRenderersRef = useRef({
+    getDateDividerLabel,
+    isSameMessageGroup,
+    renderCallMessage,
+    renderHighlightedText,
+    shouldRenderMessageText,
+    renderReplyPreview,
+    getMessageStateLabel,
+    renderAttachments,
+    renderReactions,
+    setOpenActionMenuId,
+    setOpenReactionPickerId,
+  })
+  uiRenderersRef.current = {
+    getDateDividerLabel,
+    isSameMessageGroup,
+    renderCallMessage,
+    renderHighlightedText,
+    shouldRenderMessageText,
+    renderReplyPreview,
+    getMessageStateLabel,
+    renderAttachments,
+    renderReactions,
+    setOpenActionMenuId,
+    setOpenReactionPickerId,
+  }
 
   const chatUIValue = useMemo(() => ({
-    getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
-    renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
-    getMessageStateLabel, formatMessageTime: boundFormatMessageTime, renderAttachments, renderReactions,
-    isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
-  }), [
-    getDateDividerLabel, isSameMessageGroup, messageRefs, renderCallMessage,
-    renderHighlightedText, shouldRenderMessageText, renderReplyPreview,
-    getMessageStateLabel, boundFormatMessageTime, renderAttachments, renderReactions,
-    isSameLocalDay, parseMessageDate, setOpenActionMenuId, setOpenReactionPickerId,
-  ])
+    getDateDividerLabel: (...args: Parameters<typeof getDateDividerLabel>) => uiRenderersRef.current.getDateDividerLabel(...args),
+    isSameMessageGroup: (...args: Parameters<typeof isSameMessageGroup>) => uiRenderersRef.current.isSameMessageGroup(...args),
+    messageRefs,
+    renderCallMessage: (...args: Parameters<typeof renderCallMessage>) => uiRenderersRef.current.renderCallMessage(...args),
+    renderHighlightedText: (...args: Parameters<typeof renderHighlightedText>) => uiRenderersRef.current.renderHighlightedText(...args),
+    shouldRenderMessageText: (...args: Parameters<typeof shouldRenderMessageText>) => uiRenderersRef.current.shouldRenderMessageText(...args),
+    renderReplyPreview: (...args: Parameters<typeof renderReplyPreview>) => uiRenderersRef.current.renderReplyPreview(...args),
+    getMessageStateLabel: (...args: Parameters<typeof getMessageStateLabel>) => uiRenderersRef.current.getMessageStateLabel(...args),
+    formatMessageTime: boundFormatMessageTime,
+    renderAttachments: (...args: Parameters<typeof renderAttachments>) => uiRenderersRef.current.renderAttachments(...args),
+    renderReactions: (...args: Parameters<typeof renderReactions>) => uiRenderersRef.current.renderReactions(...args),
+    isSameLocalDay,
+    parseMessageDate,
+    setOpenActionMenuId: (...args: Parameters<typeof setOpenActionMenuId>) => uiRenderersRef.current.setOpenActionMenuId(...args),
+    setOpenReactionPickerId: (...args: Parameters<typeof setOpenReactionPickerId>) => uiRenderersRef.current.setOpenReactionPickerId(...args),
+  }), [boundFormatMessageTime, messageRefs, busyMessageId, messageSearch, t, locale])
 
   const virtuosoContext = useMemo<ThreadVirtuosoContext>(
     () => ({
@@ -437,19 +545,59 @@ export function ChatPanel(props: ChatPanelProps) {
     onUploadAttachment, handleSpawnReaction, handleSendQuickEmoji, onSendSticker, composerLinkPreview,
   ])
 
-  const chatSectionStyle: React.CSSProperties = {
-    ...(activeConversation.backgroundImage
-      ? {
-          backgroundImage: `linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("${activeConversation.backgroundImage}")`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-        }
-      : {}),
-    ...(activeConversation.themeColor
-      ? ({ '--chat-theme-color': activeConversation.themeColor } as React.CSSProperties)
-      : {}),
-  }
+  const chatSectionStyle = useMemo<React.CSSProperties>(
+    () => ({
+      ...(activeConversation.backgroundImage
+        ? {
+            backgroundImage: `linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("${activeConversation.backgroundImage}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'no-repeat',
+          }
+        : {}),
+      ...(activeConversation.themeColor
+        ? ({ '--chat-theme-color': activeConversation.themeColor } as React.CSSProperties)
+        : {}),
+    }),
+    [activeConversation.backgroundImage, activeConversation.themeColor],
+  )
+
+  const computeVirtuosoItemKey = useCallback((_vIndex: number, message: Message) => message.id, [])
+
+  // Outbound sends ('me') are smoothly driven by scrollToLatestMessage's unified rAF glide
+  // engine; followOutput only gently tracks incoming messages while already at the bottom.
+  const handleVirtuosoFollowOutput = useCallback(
+    (isAtBottom: boolean) => {
+      const lastMessage = displayMessages[displayMessages.length - 1]
+      if (lastMessage?.author === 'me') {
+        return false
+      }
+      if (!isAtBottom) return false
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      return prefersReducedMotion ? 'auto' : 'smooth'
+    },
+    [displayMessages],
+  )
+
+  const renderVirtuosoMessageItem = useCallback(
+    (vIndex: number, message: Message) => {
+      const idx = vIndex - firstItemIndex
+      return (
+        <MessageItem
+          index={idx}
+          message={message}
+          previousMessage={displayMessages[idx - 1]}
+          nextMessage={displayMessages[idx + 1]}
+          isNearBottom={idx >= displayMessages.length - 4}
+          systemGroupCount={systemGroupCountById[message.id] ?? 1}
+        />
+      )
+    },
+    [displayMessages, firstItemIndex, systemGroupCountById],
+  )
 
   return (
     <ChatStateContext.Provider value={chatStateValue}>
@@ -666,29 +814,22 @@ export function ChatPanel(props: ChatPanelProps) {
         ) : null}
         <Virtuoso
           ref={virtuosoRef}
+          scrollerRef={handleVirtuosoScrollerRef}
           className="thread-virtuoso"
           data={displayMessages}
-          computeItemKey={(_vIndex, message) => message.id}
+          computeItemKey={computeVirtuosoItemKey}
           defaultItemHeight={72}
-          increaseViewportBy={{ top: 480, bottom: 320 }}
+          increaseViewportBy={{ top: 600, bottom: 900 }}
           firstItemIndex={firstItemIndex}
           initialTopMostItemIndex={displayMessages.length > 0 ? displayMessages.length - 1 : 0}
-          followOutput={(isAtBottom) => {
-            const lastMessage = displayMessages[displayMessages.length - 1]
-            if (lastMessage?.author === 'me') {
-              return 'smooth'
-            }
-            return isAtBottom ? 'smooth' : false
-          }}
+          followOutput={handleVirtuosoFollowOutput}
           alignToBottom
-          atBottomStateChange={(atBottom) => setIsAtLatestMessage(atBottom)}
+          atBottomStateChange={handleAtBottomStateChange}
           atBottomThreshold={100}
           startReached={onLoadOlderMessages}
           context={virtuosoContext}
           components={THREAD_VIRTUOSO_COMPONENTS}
-          itemContent={(vIndex, message) => (
-            <MessageItem index={vIndex - firstItemIndex} message={message} displayMessages={displayMessages} />
-          )}
+          itemContent={renderVirtuosoMessageItem}
         />
       </div>
 
@@ -743,6 +884,17 @@ export function ChatPanel(props: ChatPanelProps) {
         pinnedSearchQuery={pinnedSearchQuery}
         setPinnedSearchQuery={setPinnedSearchQuery}
         handleTogglePin={handleTogglePin}
+        canUnpin={Boolean(
+          props.activeConversation &&
+          !props.activeConversation.blocked &&
+          (props.activeConversation.type !== 'group' ||
+            props.members?.some(
+              (m) =>
+                (String(m.id) === String(props.currentUserId) ||
+                  String(m.userId) === String(props.currentUserId)) &&
+                (m.role === 'owner' || m.role === 'admin' || m.role === 'moderator'),
+            )),
+        )}
         onJumpToMessage={onJumpToMessage}
         confirmDialog={confirmDialog}
         isConfirming={isConfirming}
@@ -753,6 +905,9 @@ export function ChatPanel(props: ChatPanelProps) {
         onSendPoll={onSendPoll}
         reactionDetailsMessage={reactionDetailsMessage}
         setReactionDetailsMessage={setReactionDetailsMessage}
+        reportingMessage={reportingMessage}
+        setReportingMessage={setReportingMessage}
+        handleSubmitReport={handleSubmitReport}
       />
           </section>
         </ChatUIContext.Provider>

@@ -1,6 +1,8 @@
+import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Search, UserPlus, X } from 'lucide-react'
 import { AvatarFallback } from '../../ui/AvatarFallback'
+import { useFocusTrap } from '../../../hooks/ui/useFocusTrap'
 import type { ContactUser } from '../../../types'
 
 export type AddMemberModalProps = {
@@ -22,24 +24,35 @@ export type AddMemberModalProps = {
 export function AddMemberModal({
   isAddMemberModalOpen, isAddMemberModalClosing, t, closeAddMemberModal, setSelectedFriendId, selectedFriendId, selectedFriendIds = [], toggleSelectFriendId, addMemberQuery = '', setAddMemberQuery, addableFriends, busyAction, handleAddMember
 }: AddMemberModalProps) {
+  const modalRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(modalRef, isAddMemberModalOpen, { onEscape: closeAddMemberModal })
+
   if (!isAddMemberModalOpen) return null
 
   const selectedCount = selectedFriendIds.length || (selectedFriendId ? 1 : 0)
 
   return createPortal(
     <div className={isAddMemberModalClosing ? 'modal-backdrop is-exiting' : 'modal-backdrop'} role="presentation" style={{ zIndex: 100 }} onClick={closeAddMemberModal}>
-      <div className="group-modal" role="dialog" aria-modal="true" style={{ maxWidth: '420px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={modalRef}
+        className="group-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-member-modal-title"
+        style={{ maxWidth: '420px', width: '100%' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="group-modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '24px 24px 16px', borderBottom: '1px solid var(--line)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px', borderRadius: '50%', background: 'var(--primary)', color: '#fff' }}>
               <UserPlus size={22} />
             </div>
             <div>
-              <h2 style={{ margin: 0, fontSize: '18px' }}>{t('addMemberTitle')}</h2>
+              <h2 id="add-member-modal-title" style={{ margin: 0, fontSize: '18px' }}>{t('addMemberTitle')}</h2>
               <p style={{ margin: 0, marginTop: '4px', color: 'var(--muted)', fontSize: '14px' }}>{t('addMemberDesc')}</p>
             </div>
           </div>
-          <button className="icon-button" onClick={closeAddMemberModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
+          <button aria-label={t('closeModal')} className="icon-button" onClick={closeAddMemberModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
             <X size={18} />
           </button>
         </div>

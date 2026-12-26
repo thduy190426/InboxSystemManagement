@@ -45,7 +45,16 @@ export function StoryReplyCard({ message }: StoryReplyCardProps) {
     <>
       <div
         className="story-reply-card"
+        role={canOpenPreview ? 'button' : undefined}
+        tabIndex={canOpenPreview ? 0 : undefined}
         onClick={() => canOpenPreview && setShowPreviewModal(true)}
+        onKeyDown={(e) => {
+          if (!canOpenPreview) return
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setShowPreviewModal(true)
+          }
+        }}
         title={canOpenPreview ? t('viewOriginalStory') : t('storyExpired')}
         style={{ cursor: canOpenPreview ? 'pointer' : 'default' }}
       >

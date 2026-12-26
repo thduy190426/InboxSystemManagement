@@ -1,5 +1,7 @@
-import { Suspense, lazy, useRef, useState, useEffect } from 'react'
-import { AlertCircle, Film, Image, Loader2, Lock, MapPin, Mic, MoreHorizontal, PieChart, Reply, Search, Send, Smile, Square, Video, X } from 'lucide-react'
+import { Suspense, lazy, useCallback, useRef, useState, useEffect, type ChangeEvent } from 'react'
+import { flushSync } from 'react-dom'
+import { AlertCircle, Film, Image, Loader2, Lock, MapPin, Mic, MoreHorizontal, Paperclip, PieChart, Reply, Search, Send, Smile, Square, Video, X } from 'lucide-react'
+import { FILE_ACCEPT_ATTR, IMAGE_ACCEPT_ATTR } from '../../utils/attachmentValidation'
 import { useMediaRecording } from '../../hooks/chat/useMediaRecording'
 import { useSmoothCaret } from '../../hooks/chat/useSmoothCaret'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
@@ -39,22 +41,64 @@ export function MessageInput({}: MessageInputProps) {
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false)
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false)
   const [stickerPacks, setStickerPacks] = useState<import('../../services/api/stickerApi').StickerPack[]>([])
+  const [localDraft, setLocalDraft] = useState(draft)
+  const localDraftRef = useRef(draft)
+  const lastSyncedDraftRef = useRef(draft)
+  const draftSyncTimerRef = useRef<number | null>(null)
   const emojiWrapRef = useRef<HTMLSpanElement>(null)
   const moreWrapRef = useRef<HTMLSpanElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  const syncDraftToParent = useCallback(
+    (nextValue: string) => {
+      if (draftSyncTimerRef.current !== null) {
+        window.clearTimeout(draftSyncTimerRef.current)
+        draftSyncTimerRef.current = null
+      }
+      if (lastSyncedDraftRef.current === nextValue) return
+      lastSyncedDraftRef.current = nextValue
+      handleDraftChange({
+        target: { value: nextValue },
+        currentTarget: { value: nextValue },
+      } as ChangeEvent<HTMLTextAreaElement>)
+    },
+    [handleDraftChange],
+  )
+
+  useEffect(() => {
+    if (draft !== lastSyncedDraftRef.current) {
+      if (draftSyncTimerRef.current !== null) {
+        window.clearTimeout(draftSyncTimerRef.current)
+        draftSyncTimerRef.current = null
+      }
+      lastSyncedDraftRef.current = draft
+      localDraftRef.current = draft
+      setLocalDraft(draft)
+    }
+  }, [draft, activeConversation?.id])
+
+  useEffect(() => {
+    return () => {
+      if (draftSyncTimerRef.current !== null) {
+        window.clearTimeout(draftSyncTimerRef.current)
+        draftSyncTimerRef.current = null
+      }
+    }
+  }, [])
+
   const {
     caretCoords,
     isTyping,
     useCustomCaret,
     hasPlacedOnce,
     scheduleMeasure,
-  } = useSmoothCaret(textareaRef, draft, isComposerDisabled)
+  } = useSmoothCaret(textareaRef, localDraft, isComposerDisabled)
 
   useEffect(() => {
-    if (!draft && textareaRef.current) {
+    if (!localDraft && textareaRef.current) {
       textareaRef.current.style.height = 'auto'
     }
-  }, [draft])
+  }, [localDraft])
 
   useEffect(() => {
     if (!isComposerEmojiOpen) return
@@ -195,12 +239,12 @@ export function MessageInput({}: MessageInputProps) {
     }
   }
 
-  const isMessageTooLong = draft.length > MAX_MESSAGE_LENGTH
+  const isMessageTooLong = localDraft.length > MAX_MESSAGE_LENGTH
   const messageLengthError = isMessageTooLong
     ? t('messageTooLongErr', {
         max: MAX_MESSAGE_LENGTH,
-        current: draft.length,
-        defaultValue: `Tin nhắn vượt quá giới hạn ${MAX_MESSAGE_LENGTH} ký tự (${draft.length}/${MAX_MESSAGE_LENGTH}).`,
+        current: localDraft.length,
+        defaultValue: `Tin nhắn vượt quá giới hạn ${MAX_MESSAGE_LENGTH} ký tự (${localDraft.length}/${MAX_MESSAGE_LENGTH}).`,
       })
     : ''
   const showComposerLinkPreview = Boolean(
@@ -245,6 +289,11 @@ export function MessageInput({}: MessageInputProps) {
             event.preventDefault()
             return
           }
+          if (localDraftRef.current !== lastSyncedDraftRef.current) {
+            flushSync(() => {
+              syncDraftToParent(localDraftRef.current)
+            })
+          }
           onSubmit(event)
         }}
       >
@@ -266,7 +315,7 @@ export function MessageInput({}: MessageInputProps) {
                   <strong>{t('replyingTo', { name: getReplyAuthorLabel(replyingTo) })}</strong>
                   <small>{getReplyText(replyingTo)}</small>
                 </span>
-                <button onClick={onCancelReply} title={t('cancelReplyTitle')} type="button">
+                <button aria-label={t('cancelReplyTitle')} onClick={onCancelReply} title={t('cancelReplyTitle')} type="button">
                   <X size={16} />
                 </button>
               </div>
@@ -285,10 +334,11 @@ export function MessageInput({}: MessageInputProps) {
                 ) : (
                   <audio controls src={recordedMediaUrl} />
                 )}
-                <button onClick={clearRecordedMedia} title={t('cancelRecordingTitle')} type="button">
+                <button aria-label={t('cancelRecordingTitle')} onClick={clearRecordedMedia} title={t('cancelRecordingTitle')} type="button">
                   <X size={16} />
                 </button>
                 <button
+                  aria-label={t('sendVoiceTitle')}
                   disabled={isUploadingAttachment}
                   onClick={sendRecordedMedia}
                   title={t('sendVoiceTitle')}
@@ -375,13 +425,47 @@ export function MessageInput({}: MessageInputProps) {
               className={isSecretConversation ? 'icon-button attachment-picker is-disabled' : 'icon-button attachment-picker'}
               title={secretRestrictionHint || t('sendImageTitle')}
             >
-              <Image size={19} />
+              <Image size={19} aria-hidden="true" />
               <input
-                aria-label={t('attachFileAria')}
-                accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar"
+                aria-label={t('attachImageAria', { defaultValue: 'Đính kèm ảnh' })}
+                accept={IMAGE_ACCEPT_ATTR}
                 disabled={isMediaDisabled}
                 multiple
-                onChange={handleAttachmentChange}
+                onChange={(event) => {
+                  const files = event.target.files
+                  if (files && files.length > 0) {
+                    if (addFilesToPendingAttachments) {
+                      void addFilesToPendingAttachments(files, 'image')
+                    } else {
+                      handleAttachmentChange(event)
+                    }
+                  }
+                  event.target.value = ''
+                }}
+                type="file"
+              />
+            </label>
+            <label
+              className={isSecretConversation ? 'icon-button attachment-picker is-disabled' : 'icon-button attachment-picker'}
+              title={secretRestrictionHint || t('sendFileTitle', { defaultValue: 'Đính kèm tệp (PDF, Office, TXT, ZIP, âm thanh, video)' })}
+            >
+              <Paperclip size={18} aria-hidden="true" />
+              <input
+                aria-label={t('attachFileAria')}
+                accept={FILE_ACCEPT_ATTR}
+                disabled={isMediaDisabled}
+                multiple
+                onChange={(event) => {
+                  const files = event.target.files
+                  if (files && files.length > 0) {
+                    if (addFilesToPendingAttachments) {
+                      void addFilesToPendingAttachments(files, 'file')
+                    } else {
+                      handleAttachmentChange(event)
+                    }
+                  }
+                  event.target.value = ''
+                }}
                 type="file"
               />
             </label>
@@ -391,7 +475,24 @@ export function MessageInput({}: MessageInputProps) {
                 aria-label={t('messageInputAria')}
                 disabled={isComposerDisabled}
                 onChange={(event) => {
-                  handleDraftChange(event)
+                  const nextVal = event.target.value
+                  localDraftRef.current = nextVal
+                  setLocalDraft(nextVal)
+                  const shouldSyncImmediately =
+                    nextVal.length === 0 ||
+                    lastSyncedDraftRef.current.length === 0 ||
+                    nextVal.includes('@') ||
+                    /https?:\/\//i.test(nextVal)
+                  if (shouldSyncImmediately) {
+                    syncDraftToParent(nextVal)
+                  } else {
+                    if (draftSyncTimerRef.current !== null) {
+                      window.clearTimeout(draftSyncTimerRef.current)
+                    }
+                    draftSyncTimerRef.current = window.setTimeout(() => {
+                      syncDraftToParent(localDraftRef.current)
+                    }, 180)
+                  }
                   const el = event.target
                   if (resizeRafRef.current !== null) {
                     window.cancelAnimationFrame(resizeRafRef.current)
@@ -402,6 +503,9 @@ export function MessageInput({}: MessageInputProps) {
                     el.style.height = `${Math.min(el.scrollHeight, 128)}px`
                     scheduleMeasure()
                   })
+                }}
+                onBlur={() => {
+                  syncDraftToParent(localDraftRef.current)
                 }}
                 onPaste={(event) => {
                   if (isComposerDisabled || isUploadingAttachment) return
@@ -426,7 +530,12 @@ export function MessageInput({}: MessageInputProps) {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault()
-                    if (draft.trim() && !isComposerDisabled && !isUploadingAttachment && !isMessageTooLong) {
+                    if (localDraftRef.current.trim() && !isComposerDisabled && !isUploadingAttachment && !isMessageTooLong) {
+                      if (localDraftRef.current !== lastSyncedDraftRef.current) {
+                        flushSync(() => {
+                          syncDraftToParent(localDraftRef.current)
+                        })
+                      }
                       event.currentTarget.form?.requestSubmit()
                       event.currentTarget.style.height = 'auto'
                     }
@@ -445,7 +554,7 @@ export function MessageInput({}: MessageInputProps) {
                       : t('messagePlaceholder', { name: activeConversation.name })
                 }
                 rows={1}
-                value={draft}
+                value={localDraft}
               />
               {useCustomCaret ? (
                 <span
@@ -476,6 +585,7 @@ export function MessageInput({}: MessageInputProps) {
                     setIsMoreActionsOpen(false)
                     setIsComposerEmojiOpen((current) => !current)
                   }}
+                  aria-label={t('emojiTitle')}
                   title={t('emojiTitle')}
                   type="button"
                 >
@@ -513,6 +623,7 @@ export function MessageInput({}: MessageInputProps) {
               </span>
               {recordingKind ? (
                 <button
+                  aria-label={t('stopRecordingTitle')}
                   className="icon-button composer-extra voice-record-button is-recording"
                   onClick={stopMediaRecording}
                   title={t('stopRecordingTitle')}
@@ -522,6 +633,7 @@ export function MessageInput({}: MessageInputProps) {
                 </button>
               ) : (
                 <button
+                  aria-label={secretRestrictionHint || t('recordAudioTitle')}
                   className="icon-button composer-extra voice-record-button composer-primary-audio"
                   disabled={isMediaDisabled}
                   onClick={() => startMediaRecording('audio')}
@@ -534,6 +646,7 @@ export function MessageInput({}: MessageInputProps) {
               {!recordingKind ? (
                 <span className="composer-more-wrap" ref={moreWrapRef}>
                   <button
+                    aria-label={t('moreActionsTitle')}
                     className={isMoreActionsOpen ? 'icon-button composer-extra is-active' : 'icon-button composer-extra'}
                     disabled={isBlocked || isUploadingAttachment}
                     onClick={() => {
@@ -721,7 +834,7 @@ export function MessageInput({}: MessageInputProps) {
             </div>
           </div>
 
-          {!draft.trim() ? (
+          {!localDraft.trim() ? (
             <button
               aria-label={t('quickSendTitle')}
               className={`quick-emoji-button composer-cta-btn ${isHoldingEmoji ? 'is-holding' : ''}`}

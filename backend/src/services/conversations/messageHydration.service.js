@@ -227,11 +227,12 @@ async function loadConversationMessages(
   let reactionRows = []
   let mentionRows = []
   let commentCountRows = []
+  let reportedByMeRows = []
 
   if (messageIds.length > 0) {
     const placeholders = messageIds.map(() => '?').join(',')
 
-    const [[attRes], [reactRes], [mentionRes], [commentCountRes]] = await Promise.all([
+    const [[attRes], [reactRes], [mentionRes], [commentCountRes], [reportRes]] = await Promise.all([
       pool.execute(
         `SELECT
           id,
@@ -285,11 +286,19 @@ async function loadConversationMessages(
         GROUP BY message_id`,
         messageIds,
       ),
+      pool.execute(
+        `SELECT message_id
+        FROM message_reports
+        WHERE reporter_id = ?
+          AND message_id IN (${placeholders})`,
+        [currentUserId, ...messageIds],
+      ),
     ])
     attachmentRows = attRes
     reactionRows = reactRes
     mentionRows = mentionRes
     commentCountRows = commentCountRes
+    reportedByMeRows = reportRes
   }
 
   const attachmentsByMessage = attachmentRows.reduce((result, row) => {
@@ -412,6 +421,8 @@ async function loadConversationMessages(
     return result
   }, {})
 
+  const reportedMessageIdSet = new Set(reportedByMeRows.map((row) => Number(row.message_id)))
+
   const messages = visibleMessageRows.map((row) => {
     const mapped = mapMessage(
       row,
@@ -420,6 +431,7 @@ async function loadConversationMessages(
       reactionsByMessage,
       mentionsByMessage,
       commentCountByMessage,
+      reportedMessageIdSet,
     )
     if (pollsByMessage[row.id]) {
       mapped.poll = pollsByMessage[row.id]

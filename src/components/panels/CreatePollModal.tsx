@@ -1,3 +1,4 @@
+import '../../styles/core/forward-modal-redesign.css'
 import React, { useEffect, useMemo, useState } from 'react'
 import { X, Plus, Trash2, Clock, Users, CheckSquare, EyeOff, ListPlus, Loader2 } from 'lucide-react'
 import type { MessagePoll } from '../../types'

@@ -2,24 +2,50 @@ import type { ChangeEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import type { PendingAttachment } from '../../components/panels/AttachmentPreviewOverlay'
+import {
+  validateAttachmentFileStrict,
+  validateAttachmentMetadata,
+  type AttachmentPickerMode,
+  type AttachmentValidationErrorCode,
+} from '../../utils/attachmentValidation'
 
-const ALLOWED_ATTACHMENT_TYPE_PREFIXES = ['image/', 'audio/', 'video/']
-const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
-  'application/pdf',
-  'text/plain',
-  'text/csv',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.ms-powerpoint',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/zip',
-  'application/x-zip-compressed',
-  'application/x-rar-compressed',
-  'application/octet-stream',
-])
-const ALLOWED_DOCUMENT_EXTENSIONS = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|csv|zip|rar)$/i
+function getAttachmentErrorMessage(code: AttachmentValidationErrorCode, maxMb: number, t: TFunction): string {
+  switch (code) {
+    case 'empty':
+      return t('fileEmptyErr', { defaultValue: 'Không thể gửi tệp rỗng!' })
+    case 'too_large':
+      return t('fileSizeErr', { defaultValue: `Tệp vượt quá giới hạn dung lượng (${maxMb}MB)!` })
+    case 'image_only':
+      return t('fileImageOnlyErr', {
+        defaultValue: 'Nút này chỉ hỗ trợ tệp hình ảnh (JPG, PNG, GIF, WEBP, AVIF)!',
+      })
+    case 'file_mode_no_image':
+      return t('fileNoImageInFileBtnErr', {
+        defaultValue: 'Vui lòng dùng nút ảnh để gửi hình ảnh!',
+      })
+    case 'dangerous_name':
+    case 'dangerous_ext':
+    case 'dangerous_content':
+    case 'blocked_policy':
+      return t('fileDangerousErr', {
+        defaultValue: 'Đã chặn vì lý do bảo mật: phát hiện tệp thực thi, mã độc hoặc định dạng nguy hiểm!',
+      })
+    case 'dangerous_archive_entry':
+      return t('fileDangerousArchiveErr', {
+        defaultValue: 'Đã chặn vì lý do bảo mật: tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm!',
+      })
+    case 'mime_mismatch':
+    case 'invalid_signature':
+      return t('fileSignatureMismatchErr', {
+        defaultValue: 'Nội dung tệp không khớp với định dạng khai báo!',
+      })
+    case 'unsupported_type':
+      return t('fileUnsupportedErr', {
+        defaultValue:
+          'Định dạng tệp không được hỗ trợ! Chỉ chấp nhận: PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, ZIP, RAR, âm thanh, video hoặc ảnh.',
+      })
+  }
+}
 
 interface UseAttachmentDraftsProps {
   conversationId: string
@@ -112,23 +138,18 @@ export function useAttachmentDrafts({
     })
   }, [conversationId])
 
-  function isSupportedAttachment(file: File) {
-    if (file.size === 0 || file.size > maxAttachmentBytes || isFileBlocked(file.name)) {
-      return false
-    }
-
-    if (ALLOWED_ATTACHMENT_TYPE_PREFIXES.some((typePrefix) => file.type.startsWith(typePrefix))) {
-      return true
-    }
-
-    if (file.type && ALLOWED_DOCUMENT_MIME_TYPES.has(file.type)) {
-      return true
-    }
-
-    return ALLOWED_DOCUMENT_EXTENSIONS.test(file.name)
+  function isSupportedAttachment(file: File, mode: AttachmentPickerMode = 'any') {
+    return validateAttachmentMetadata(file, {
+      mode,
+      maxBytes: maxAttachmentBytes,
+      isFileBlocked,
+    }).ok
   }
 
-  function addFilesToPendingAttachments(files: FileList | File[]) {
+  async function addFilesToPendingAttachments(
+    files: FileList | File[],
+    mode: AttachmentPickerMode = 'any',
+  ) {
     if (conversationType === 'secret') {
       setAttachmentError(
         t('secretChatTextOnly', { defaultValue: 'Trò chuyện bí mật hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối.' }),
@@ -141,41 +162,44 @@ export function useAttachmentDrafts({
       return
     }
 
-    const validFiles: File[] = []
-    let hasInvalidFiles = false
+    const maxMb = Math.max(1, Math.round(maxAttachmentBytes / (1024 * 1024)))
+    const validEntries: Array<{ file: File; kind: 'image' | 'video' | 'audio' | 'file' }> = []
+    let firstErrorCode: AttachmentValidationErrorCode | null = null
 
     for (const file of fileArray) {
-      if (isSupportedAttachment(file)) {
-        validFiles.push(file)
-      } else {
-        hasInvalidFiles = true
+      const result = await validateAttachmentFileStrict(file, {
+        mode,
+        maxBytes: maxAttachmentBytes,
+        isFileBlocked,
+      })
+      if (result.ok) {
+        validEntries.push({ file, kind: result.kind })
+      } else if (!firstErrorCode) {
+        firstErrorCode = result.code
       }
     }
 
-    if (validFiles.length === 0) {
-      setAttachmentError(t('fileSizeErr'))
+    if (validEntries.length === 0) {
+      setAttachmentError(
+        firstErrorCode
+          ? getAttachmentErrorMessage(firstErrorCode, maxMb, t)
+          : t('fileTypeErr'),
+      )
       return
     }
 
-    if (hasInvalidFiles) {
-      setAttachmentError(t('fileTypeErr'))
+    if (firstErrorCode) {
+      setAttachmentError(getAttachmentErrorMessage(firstErrorCode, maxMb, t))
     } else {
       setAttachmentError('')
     }
 
-    const newAttachments = validFiles.map((file) => {
-      const type = file.type.startsWith('image/')
-        ? 'image'
-        : file.type.startsWith('video/')
-          ? 'video'
-          : file.type.startsWith('audio/')
-            ? 'audio'
-            : 'file'
+    const newAttachments = validEntries.map(({ file, kind }) => {
       return {
         id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
         file,
         url: URL.createObjectURL(file),
-        type,
+        type: kind,
         size: file.size,
         viewOnce: false,
         rotation: 0,
@@ -189,7 +213,7 @@ export function useAttachmentDrafts({
   async function handleAttachmentChange(event: ChangeEvent<HTMLInputElement>) {
     const files = event.target.files
     if (files && files.length > 0) {
-      addFilesToPendingAttachments(files)
+      void addFilesToPendingAttachments(files, 'any')
     }
     event.target.value = ''
   }

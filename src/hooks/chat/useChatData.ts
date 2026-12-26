@@ -11,7 +11,9 @@ export function useChatData() {
   const { data: conversations = [], isLoading: isConversationsLoading } = useQuery<Conversation[]>({
     queryKey: ['conversations'],
     queryFn: () => fetchConversations(),
-    refetchInterval: 60000,
+    refetchInterval: () => (typeof document !== 'undefined' && document.visibilityState === 'hidden' ? false : 180_000),
+    refetchIntervalInBackground: false,
+    staleTime: 30_000,
   })
 
   const setConversations = useCallback(
@@ -24,6 +26,8 @@ export function useChatData() {
   const { data: archivedConversations = [] } = useQuery<Conversation[]>({
     queryKey: ['archivedConversations'],
     queryFn: () => fetchConversations({ archived: true }),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   })
 
   const setArchivedConversations = useCallback(
@@ -65,7 +69,9 @@ export function useChatData() {
   } = useQuery<NotificationsPageResponse>({
     queryKey: ['notifications'],
     queryFn: () => fetchNotificationsPage(50, 0),
-    refetchInterval: 90000,
+    refetchInterval: () => (typeof document !== 'undefined' && document.visibilityState === 'hidden' ? false : 180_000),
+    refetchIntervalInBackground: false,
+    staleTime: 30_000,
   })
 
   const notifications = notificationsPage?.notifications ?? []

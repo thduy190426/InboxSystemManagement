@@ -193,11 +193,14 @@ export function useOfflineQueue({
           if (!current()) return
           vault.assertSnapshot(snapshot)
           updateMessage(entry.conversationId, entry.clientMessageId, () => created, true)
-        } catch {
+        } catch (error) {
           if (!current()) return
           try { vault.assertSnapshot(snapshot) } catch { return }
+          const permanent = isPermanentQueueError(error)
           updateMessage(entry.conversationId, entry.clientMessageId, (message) => ({ ...message, state: 'failed' }), true)
-          // Even permanent HTTP failures retain the committed envelope until explicit discard.
+          // Retain the committed envelope until explicit discard, but do not head-of-line block
+          // other secret conversations when this entry fails with a permanent 4xx error.
+          if (permanent) continue
           break
         } finally {
           markQueueItemFlushing(entry.clientMessageId, false)

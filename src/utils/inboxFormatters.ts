@@ -111,6 +111,9 @@ export function translateConversationPreviewText(
   }
 
   const knownPreviews: Record<string, string> = {
+    'Chưa có tin nhắn!': t('inboxNoMessages', { defaultValue: 'Chưa có tin nhắn!' }),
+    'Chưa có tin nhắn': t('inboxNoMessages', { defaultValue: 'Chưa có tin nhắn!' }),
+    'No messages yet!': t('inboxNoMessages', { defaultValue: 'No messages yet!' }),
     'Đã gửi một GIF!': t('inboxSentGif'),
     'Đã gửi một ảnh!': t('inboxSentImage'),
     'Đã gửi một tin nhắn thoại!': t('inboxSentVoice'),
@@ -118,6 +121,14 @@ export function translateConversationPreviewText(
     'Đã gửi một tệp!': t('inboxSentFile'),
     'Đã gửi một nhãn dán!': t('inboxSentSticker'),
     'Đã tạo một bình chọn': t('inboxPollCreated'),
+    'Đã gửi một tin nhắn được mã hóa đầu cuối!': t('inboxSentEncrypted', { defaultValue: 'Đã gửi một tin nhắn được mã hóa đầu cuối!' }),
+    'Đã gửi một tin nhắn mới!': t('inboxSentNewMessage', { defaultValue: 'Đã gửi một tin nhắn mới!' }),
+    'Đã chuyển tiếp một tin nhắn được mã hóa!': t('inboxForwardedEncrypted', { defaultValue: 'Đã chuyển tiếp một tin nhắn được mã hóa!' }),
+    'Đã chuyển tiếp một hình ảnh!': t('inboxForwardedImage', { defaultValue: 'Đã chuyển tiếp một hình ảnh!' }),
+    'Đã chuyển tiếp một video!': t('inboxForwardedVideo', { defaultValue: 'Đã chuyển tiếp một video!' }),
+    'Đã chuyển tiếp một tin nhắn thoại!': t('inboxForwardedVoice', { defaultValue: 'Đã chuyển tiếp một tin nhắn thoại!' }),
+    'Đã chuyển tiếp một tệp!': t('inboxForwardedFile', { defaultValue: 'Đã chuyển tiếp một tệp!' }),
+    'Đã chuyển tiếp một tin nhắn!': t('inboxForwardedMessage', { defaultValue: 'Đã chuyển tiếp một tin nhắn!' }),
     '[Tin nhắn được mã hóa đầu cuối]': t('e2eeEncryptedPreview', { defaultValue: 'Tin nhắn được mã hóa đầu cuối' }),
   }
 
