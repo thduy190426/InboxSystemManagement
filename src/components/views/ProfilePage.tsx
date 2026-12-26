@@ -1,9 +1,11 @@
-import { lazy, Suspense } from 'react'
+import '../../styles/core/post-comments-threaded.css'
+import { lazy, Suspense, useRef } from 'react'
 import {
   ArrowLeft,
   FileText,
   Heart,
   IdCard,
+  Images,
   Link2,
   MessageSquare,
   UserX,
@@ -25,6 +27,7 @@ const ReportUserModal = lazy(() => import('../profile/ReportUserModal').then((m)
 const UserQrModal = lazy(() => import('../modals/UserQrModal').then((m) => ({ default: m.UserQrModal })))
 const AvatarCropper = lazy(() => import('../ui/AvatarCropper').then((m) => ({ default: m.AvatarCropper })))
 const AboutTab = lazy(() => import('../profile/AboutTab').then((m) => ({ default: m.AboutTab })))
+const MediaTab = lazy(() => import('../profile/MediaTab').then((m) => ({ default: m.MediaTab })))
 const FriendsTab = lazy(() => import('../profile/FriendsTab').then((m) => ({ default: m.FriendsTab })))
 const FollowersTab = lazy(() => import('../profile/FollowersTab').then((m) => ({ default: m.FollowersTab })))
 const SharePostModal = lazy(() => import('../profile/SharePostModal').then((m) => ({ default: m.SharePostModal })))
@@ -52,6 +55,7 @@ export function ProfilePage({
   onSendMessage,
   onViewUserProfile,
 }: ProfilePageProps) {
+  const pendingFollowIdsRef = useRef<Set<string>>(new Set())
   const {
     t,
     isOwnProfile,
@@ -144,7 +148,11 @@ export function ProfilePage({
             </h2>
             <p className="profile-state-desc">{profileLoadError}</p>
             {routeProfileId && (
-              <span className="profile-state-slug">/profile/{routeProfileId}</span>
+              <span className="profile-state-slug">
+                {typeof window !== 'undefined' && window.location.pathname.startsWith('/u/')
+                  ? `/u/${routeProfileId}`
+                  : `/profile/${routeProfileId}`}
+              </span>
             )}
             <div className="profile-state-actions">
               {onBackToMyProfile && (
@@ -313,6 +321,20 @@ export function ProfilePage({
           </button>
 
           <button
+            aria-selected={activeTab === 'media'}
+            className={`profile-nav-tab${activeTab === 'media' ? ' profile-nav-tab--active' : ''}`}
+            onClick={() => setActiveTab('media')}
+            role="tab"
+            type="button"
+          >
+            <Images size={16} />
+            <span>{t('tabMedia', { defaultValue: 'Ảnh & Video' })}</span>
+            <span className="profile-nav-tab-badge">
+              {posts.reduce((sum, p) => sum + (Array.isArray(p.mediaUrls) ? p.mediaUrls.length : 0), 0)}
+            </span>
+          </button>
+
+          <button
             aria-selected={activeTab === 'friends'}
             className={`profile-nav-tab${activeTab === 'friends' ? ' profile-nav-tab--active' : ''}`}
             onClick={() => setActiveTab('friends')}
@@ -379,6 +401,12 @@ export function ProfilePage({
             </Suspense>
           )}
 
+          {activeTab === 'media' && (
+            <Suspense fallback={<ProfileTabSkeleton />}>
+              <MediaTab posts={posts} isLoading={isPostsLoading} />
+            </Suspense>
+          )}
+
           {activeTab === 'friends' && (
             <Suspense fallback={<ProfileTabSkeleton />}>
               <FriendsTab
@@ -399,12 +427,17 @@ export function ProfilePage({
                 isLoading={isFollowersLoading}
                 onToggleFollow={async (user) => {
                   if (!currentUser) return
+                  const key = String(user.id)
+                  if (pendingFollowIdsRef.current.has(key)) return
+                  pendingFollowIdsRef.current.add(key)
                   try {
                     await timelineApi.toggleFollowUser(user.id, currentUser.id)
                     loadFollowersAndFollowing()
                     refreshPublicProfile()
                   } catch (err) {
                     pushToast(err instanceof Error ? err.message : t('friendActionError'), 'error')
+                  } finally {
+                    pendingFollowIdsRef.current.delete(key)
                   }
                 }}
                 onViewUserProfile={onViewUserProfile}

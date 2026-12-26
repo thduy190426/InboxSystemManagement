@@ -1,3 +1,4 @@
+import '../../styles/core/legal-redesign.css'
 import { useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { AdminSelect } from '../../components/views/admin/AdminSelect'
 import { apiFetch } from '../../services/api/apiClient'
 import type { AuthUser } from '../../services/api/authApi'
 
@@ -48,6 +50,20 @@ export function HelpSupportPage({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [submittedTicketCode, setSubmittedTicketCode] = useState<string | null>(null)
+
+  const [lookupCode, setLookupCode] = useState('')
+  const [lookupEmail, setLookupEmail] = useState(currentUser?.email || '')
+  const [isLookingUp, setIsLookingUp] = useState(false)
+  const [lookupError, setLookupError] = useState('')
+  const [lookupResult, setLookupResult] = useState<{
+    ticketCode: string
+    category: string
+    subject: string
+    status: 'open' | 'in_progress' | 'resolved'
+    adminReply?: string | null
+    repliedAt?: string | null
+    createdAt: string
+  } | null>(null)
 
   const quickGuides = useMemo(
     () => [
@@ -170,6 +186,48 @@ export function HelpSupportPage({
     }
   }
 
+  async function handleLookupTicket(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (isLookingUp) return
+    setIsLookingUp(true)
+    setLookupError('')
+    setLookupResult(null)
+    try {
+      const params = new URLSearchParams({
+        code: lookupCode.trim().toUpperCase(),
+        email: lookupEmail.trim().toLowerCase(),
+      })
+      const response = await apiFetch(`/support/tickets/lookup?${params.toString()}`, {
+        method: 'GET',
+        auth: false,
+      })
+      const payload = await response.json().catch(() => null)
+      if (!response.ok) {
+        throw new Error(payload?.message || t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ!' }))
+      }
+      setLookupResult(payload?.ticket || null)
+    } catch (err) {
+      setLookupError(err instanceof Error ? err.message : t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ!' }))
+    } finally {
+      setIsLookingUp(false)
+    }
+  }
+
+  function formatTicketDate(value?: string) {
+    if (!value) return '—'
+    const d = new Date(value)
+    if (Number.isNaN(d.getTime())) return '—'
+    const day = String(d.getDate()).padStart(2, '0')
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    return `${day}/${month}/${d.getFullYear()}`
+  }
+
+  function getTicketStatusText(status: 'open' | 'in_progress' | 'resolved') {
+    if (status === 'resolved') return t('help:statusResolved', { defaultValue: 'Đã giải quyết' })
+    if (status === 'in_progress') return t('help:statusInProgress', { defaultValue: 'Đang xử lý' })
+    return t('help:statusOpen', { defaultValue: 'Mới tiếp nhận' })
+  }
+
   return (
     <main className="legal-shell">
       <div className="auth-top-controls">
@@ -187,6 +245,14 @@ export function HelpSupportPage({
             {backLabel}
           </a>
           <div className="legal-nav-links">
+            <a
+              className="legal-back-link"
+              href="/support/tickets"
+              onClick={(e) => handleNavClick(e, '/support/tickets')}
+            >
+              <LifeBuoy size={15} />
+              {t('help:trackTicketsLink', { defaultValue: 'Theo dõi phiếu hỗ trợ' })}
+            </a>
             <a
               className="legal-back-link"
               href="/terms"
@@ -368,21 +434,24 @@ export function HelpSupportPage({
               </div>
 
               <div className="help-form-grid">
-                <label className="help-field">
+                <div className="help-field">
                   <span>{t('help:categoryLabel')}</span>
-                  <select
+                  <AdminSelect
                     value={ticketCategory}
-                    onChange={(e) =>
-                      setTicketCategory(e.target.value as Exclude<SupportCategory, 'all'>)
+                    ariaLabel={t('help:categoryLabel')}
+                    className="help-category-picker"
+                    onChange={(nextValue) =>
+                      setTicketCategory(nextValue as Exclude<SupportCategory, 'all'>)
                     }
-                  >
-                    <option value="2fa_recovery">{t('help:cat2fa')}</option>
-                    <option value="e2ee_verify">{t('help:catE2ee')}</option>
-                    <option value="account_appeal">{t('help:catAppeal')}</option>
-                    <option value="bug_report">{t('help:catBug')}</option>
-                    <option value="other">{t('help:catOther')}</option>
-                  </select>
-                </label>
+                    options={[
+                      { value: '2fa_recovery', label: t('help:cat2fa') },
+                      { value: 'e2ee_verify', label: t('help:catE2ee') },
+                      { value: 'account_appeal', label: t('help:catAppeal') },
+                      { value: 'bug_report', label: t('help:catBug') },
+                      { value: 'other', label: t('help:catOther') },
+                    ]}
+                  />
+                </div>
 
                 <label className="help-field">
                   <span>{t('help:subjectLabel')}</span>
@@ -423,6 +492,83 @@ export function HelpSupportPage({
               </div>
             </form>
           )}
+        </section>
+
+        <section className="help-contact-section help-lookup-section" aria-labelledby="ticket-lookup-heading">
+          <div className="help-section-header">
+            <div>
+              <h2 id="ticket-lookup-heading">{t('help:lookupTitle', { defaultValue: 'Tra cứu trạng thái phiếu hỗ trợ' })}</h2>
+              <p>{t('help:lookupSubtitle', { defaultValue: 'Nhập mã phiếu (VD: SUP-A1B2C3) và email bạn đã dùng khi gửi yêu cầu.' })}</p>
+            </div>
+          </div>
+
+          <form className="help-contact-form" onSubmit={handleLookupTicket}>
+            {lookupError ? (
+              <div className="auth-error-notice" role="alert">
+                {lookupError}
+              </div>
+            ) : null}
+
+            <div className="help-form-grid">
+              <label className="help-field">
+                <span>{t('help:lookupCodeLabel', { defaultValue: 'Mã phiếu hỗ trợ' })}</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={20}
+                  value={lookupCode}
+                  onChange={(e) => setLookupCode(e.target.value.toUpperCase())}
+                  placeholder="SUP-A1B2C3"
+                />
+              </label>
+              <label className="help-field">
+                <span>{t('help:emailLabel')}</span>
+                <input
+                  type="email"
+                  required
+                  maxLength={190}
+                  value={lookupEmail}
+                  onChange={(e) => setLookupEmail(e.target.value)}
+                  placeholder={t('help:emailPlaceholder')}
+                />
+              </label>
+            </div>
+
+            <div className="help-form-actions">
+              <button
+                type="submit"
+                className="auth-primary help-submit-btn"
+                disabled={isLookingUp || !lookupCode.trim() || !lookupEmail.trim()}
+              >
+                <Search size={16} />
+                <span>{isLookingUp ? t('help:lookingUp', { defaultValue: 'Đang tra cứu...' }) : t('help:lookupBtn', { defaultValue: 'Tra cứu' })}</span>
+              </button>
+            </div>
+          </form>
+
+          {lookupResult ? (
+            <div className="help-lookup-result" role="status">
+              <div className="help-lookup-result__top">
+                <strong className="support-ticket-code">{lookupResult.ticketCode}</strong>
+                <span className={`support-status-badge status-${lookupResult.status}`}>
+                  {getTicketStatusText(lookupResult.status)}
+                </span>
+              </div>
+              <p className="help-lookup-result__subject">{lookupResult.subject}</p>
+              {lookupResult.adminReply ? (
+                <div className="ticket-admin-reply">
+                  <strong>{t('help:adminReplyLabel', { defaultValue: 'Phản hồi từ đội ngũ hỗ trợ:' })}</strong>
+                  <p>{lookupResult.adminReply}</p>
+                </div>
+              ) : null}
+              <small className="help-lookup-result__meta">
+                {t('help:lookupCreatedAt', {
+                  date: formatTicketDate(lookupResult.createdAt),
+                  defaultValue: `Ngày gửi: ${formatTicketDate(lookupResult.createdAt)}`,
+                })}
+              </small>
+            </div>
+          ) : null}
         </section>
       </article>
     </main>

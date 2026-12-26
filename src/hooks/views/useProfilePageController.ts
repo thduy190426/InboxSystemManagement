@@ -34,7 +34,7 @@ import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
 import { copyTextWithFallback } from '../../utils/postShare'
 import { toAppPath } from '../../services/core/appRoutes'
 
-export type TabType = 'timeline' | 'about' | 'friends' | 'followers'
+export type TabType = 'timeline' | 'about' | 'media' | 'friends' | 'followers'
 
 const POSTS_PAGE_SIZE = 20
 
@@ -98,6 +98,7 @@ export function useProfilePageController({
   const [postsTotal, setPostsTotal] = useState(0)
   const [postsHasMore, setPostsHasMore] = useState(false)
   const [isPostsLoading, setIsPostsLoading] = useState(false)
+  const loadedPostsOffsetRef = useRef(0)
   const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false)
   const [postsLoadMoreError, setPostsLoadMoreError] = useState<string | null>(null)
 
@@ -280,7 +281,32 @@ export function useProfilePageController({
         signal,
       })
       if (signal?.aborted) return
-      setPosts(page.posts)
+      let mergedPosts = page.posts
+      loadedPostsOffsetRef.current = page.posts.length
+
+      const deepLinkPostId =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('post')?.trim() || ''
+          : ''
+      if (deepLinkPostId && !mergedPosts.some((item) => item.id === deepLinkPostId)) {
+        try {
+          const singlePost = await timelineApi.fetchPostById(deepLinkPostId, signal)
+          if (signal?.aborted) return
+          const belongsToTarget =
+            singlePost &&
+            (String(singlePost.userId) === String(targetUserId) ||
+              (singlePost.authorHandle &&
+                routeProfileId &&
+                singlePost.authorHandle.toLowerCase() === String(routeProfileId).toLowerCase()))
+          if (belongsToTarget) {
+            mergedPosts = [singlePost, ...mergedPosts.filter((item) => item.id !== singlePost.id)]
+          }
+        } catch {
+          // Deep-linked post may be deleted, private, or belong to another user; ignore silently.
+        }
+      }
+
+      setPosts(mergedPosts)
       setPostsTotal(page.total)
       setPostsHasMore(page.hasMore)
     } catch (err) {
@@ -288,6 +314,7 @@ export function useProfilePageController({
       setPosts([])
       setPostsTotal(0)
       setPostsHasMore(false)
+      loadedPostsOffsetRef.current = 0
       if (!profileLoadError) {
         pushToast(
           err instanceof Error ? err.message : t('postCreateFailed', { defaultValue: 'Không thể tải bài viết!' }),
@@ -299,7 +326,7 @@ export function useProfilePageController({
         setIsPostsLoading(false)
       }
     }
-  }, [targetUserId, profileLoadError, pushToast, t])
+  }, [targetUserId, routeProfileId, profileLoadError, pushToast, t])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -314,8 +341,9 @@ export function useProfilePageController({
       setPostsLoadMoreError(null)
       const page = await timelineApi.fetchUserPostsPage(targetUserId, {
         limit: POSTS_PAGE_SIZE,
-        offset: posts.length,
+        offset: loadedPostsOffsetRef.current || posts.length,
       })
+      loadedPostsOffsetRef.current = (loadedPostsOffsetRef.current || 0) + page.posts.length
       setPosts((prev) => {
         const existing = new Set(prev.map((p) => p.id))
         const next = page.posts.filter((p) => !existing.has(p.id))
@@ -669,7 +697,7 @@ export function useProfilePageController({
   }
 
   async function handleFriendAction() {
-    if (!displayUser) return
+    if (!displayUser || isFriendLoading) return
 
     if (friendshipStatus === 'accepted') {
       if (!contactId) {

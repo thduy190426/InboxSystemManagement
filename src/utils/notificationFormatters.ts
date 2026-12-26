@@ -5,6 +5,10 @@ const notificationDateTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
 
 const POST_LIKE_TITLE_RE = /^(.*?)\s+(?:đã thích bài viết của bạn!?|liked your post!?)$/i
 const POST_COMMENT_TITLE_RE = /^(.*?)\s+(?:đã bình luận bài viết của bạn!?|commented on your post!?)$/i
+const POST_COMMENT_REPLY_TITLE_RE = /^(.*?)\s+(?:đã phản hồi bình luận của bạn!?|replied to your comment!?)$/i
+const SUPPORT_TICKET_TITLE_RE = /^(?:Cập nhật phiếu hỗ trợ|Support ticket update)\s+([A-Z0-9-]+)$/i
+const SUPPORT_TICKET_BODY_RE =
+  /^Trạng thái yêu cầu "(.+?)" đã chuyển sang:\s*([^.]+)\.(?:\s*Phản hồi từ hỗ trợ:\s*(.+))?$/i
 const GROUP_JOIN_REQUEST_RE = /^(.*?)\s+(?:yêu cầu tham gia nhóm|requested to join(?:\s+group)?)(?:\s+(.*))?$/i
 const GROUP_JOIN_APPROVED_RE = /^(?:Bạn đã được duyệt tham gia|You were approved to join)\s+(.+)$/i
 const MISSED_CALL_TITLE_RE =
@@ -70,6 +74,9 @@ export function formatNotificationDisplay(
 
   const postLikeMatch = rawTitle.match(POST_LIKE_TITLE_RE)
   const postCommentMatch = rawTitle.match(POST_COMMENT_TITLE_RE)
+  const postCommentReplyMatch = rawTitle.match(POST_COMMENT_REPLY_TITLE_RE)
+  const supportTicketTitleMatch = rawTitle.match(SUPPORT_TICKET_TITLE_RE)
+  const supportTicketBodyMatch = rawBody.match(SUPPORT_TICKET_BODY_RE)
   const groupJoinReqMatch = rawTitle.match(GROUP_JOIN_REQUEST_RE)
   const groupJoinApprovedMatch = rawTitle.match(GROUP_JOIN_APPROVED_RE)
   const missedCallMatch = rawTitle.match(MISSED_CALL_TITLE_RE)
@@ -80,6 +87,7 @@ export function formatNotificationDisplay(
     actorName = normalizeExtractedActor(
       missedCallMatch?.[1] ||
         postLikeMatch?.[1] ||
+        postCommentReplyMatch?.[1] ||
         postCommentMatch?.[1] ||
         groupJoinReqMatch?.[1] ||
         genericActorMatch?.[1],
@@ -93,7 +101,9 @@ export function formatNotificationDisplay(
   const isPostReaction =
     Boolean(postLikeMatch) || (notification.type === 'reaction' && !notification.conversationId)
   const isMessageReaction = notification.type === 'reaction' && !isPostReaction
+  const isPostCommentReply = Boolean(postCommentReplyMatch)
   const isPostComment = Boolean(postCommentMatch)
+  const isSupportTicketUpdate = Boolean(supportTicketTitleMatch)
   const isGroupJoinRequest = Boolean(groupJoinReqMatch)
   const isGroupJoinApproved = Boolean(groupJoinApprovedMatch)
   const isStoryReply = notification.type === 'story_reply'
@@ -133,6 +143,13 @@ export function formatNotificationDisplay(
     title = actorName
       ? t('reactionTitle', { name: actorName })
       : t('reactionGenericTitle', { defaultValue: 'Ai đó đã thả cảm xúc vào tin nhắn!' })
+  } else if (isPostCommentReply) {
+    title = actorName
+      ? t('postCommentReplyTitle', {
+          name: actorName,
+          defaultValue: `${actorName} đã phản hồi bình luận của bạn!`,
+        })
+      : t('postCommentReplyGenericTitle', { defaultValue: 'Ai đó đã phản hồi bình luận của bạn!' })
   } else if (isPostComment) {
     title = actorName
       ? t('postCommentTitle', {
@@ -140,6 +157,21 @@ export function formatNotificationDisplay(
           defaultValue: `${actorName} đã bình luận bài viết của bạn!`,
         })
       : t('postCommentGenericTitle', { defaultValue: 'Ai đó đã bình luận bài viết của bạn!' })
+  } else if (isSupportTicketUpdate) {
+    title = t('supportTicketUpdateTitle', {
+      code: supportTicketTitleMatch?.[1] || '',
+      defaultValue: rawTitle,
+    })
+  } else if (/^Mật khẩu tài khoản đã thay đổi$/i.test(rawTitle)) {
+    title = t('securityNotif.passwordChangedTitle', { defaultValue: rawTitle })
+  } else if (/^Mật khẩu tài khoản đã được đặt lại$/i.test(rawTitle)) {
+    title = t('securityNotif.passwordResetTitle', { defaultValue: rawTitle })
+  } else if (/^Đã thiết lập mật khẩu đăng nhập$/i.test(rawTitle)) {
+    title = t('securityNotif.passwordSetTitle', { defaultValue: rawTitle })
+  } else if (/^Đã kích hoạt Xác thực 2 bước \(2FA\)$/i.test(rawTitle)) {
+    title = t('securityNotif.twoFactorEnabledTitle', { defaultValue: rawTitle })
+  } else if (/^Đã tắt Xác thực 2 bước \(2FA\)$/i.test(rawTitle)) {
+    title = t('securityNotif.twoFactorDisabledTitle', { defaultValue: rawTitle })
   } else if (isGroupJoinRequest) {
     const groupName =
       groupJoinReqMatch?.[2]?.trim() ||
@@ -246,8 +278,42 @@ export function formatNotificationDisplay(
     body = t('nowFriendsDesc', { defaultValue: 'Hai bạn đã trở thành bạn bè.' })
   } else if (isPostReaction && !body) {
     body = t('postReactionDefaultBody', { defaultValue: 'Đã thích bài viết của bạn' })
+  } else if (isPostCommentReply && !body) {
+    body = t('postCommentReplyDefaultBody', { defaultValue: 'Đã phản hồi bình luận của bạn' })
   } else if (isPostComment && !body) {
     body = t('postCommentDefaultBody', { defaultValue: 'Đã bình luận bài viết của bạn' })
+  } else if (isSupportTicketUpdate && supportTicketBodyMatch) {
+    const [, subject, rawStatusLabel, rawReplyPreview] = supportTicketBodyMatch
+    const normalizedStatus = rawStatusLabel.trim().toLowerCase()
+    const localizedStatus =
+      normalizedStatus === 'mới tiếp nhận'
+        ? t('supportTicketStatus.open', { defaultValue: 'Mới tiếp nhận' })
+        : normalizedStatus === 'đang xử lý'
+          ? t('supportTicketStatus.inProgress', { defaultValue: 'Đang xử lý' })
+          : normalizedStatus === 'đã giải quyết'
+            ? t('supportTicketStatus.resolved', { defaultValue: 'Đã giải quyết' })
+            : rawStatusLabel.trim()
+    const baseBody = t('supportTicketUpdateBody', {
+      subject,
+      status: localizedStatus,
+      defaultValue: `Trạng thái yêu cầu "${subject}" đã chuyển sang: ${localizedStatus}.`,
+    })
+    body = rawReplyPreview
+      ? `${baseBody} ${t('supportTicketReplyPreview', {
+          reply: rawReplyPreview.trim(),
+          defaultValue: `Phản hồi từ hỗ trợ: ${rawReplyPreview.trim()}`,
+        })}`
+      : baseBody
+  } else if (/^Mật khẩu tài khoản Inbox System của bạn vừa được thay đổi thành công\.$/i.test(rawBody)) {
+    body = t('securityNotif.passwordChangedBody', { defaultValue: rawBody })
+  } else if (/^Bạn vừa thiết lập mật khẩu đăng nhập cho tài khoản liên kết OAuth\.$/i.test(rawBody)) {
+    body = t('securityNotif.passwordSetBody', { defaultValue: rawBody })
+  } else if (/^Mật khẩu tài khoản Inbox System của bạn vừa được đặt lại và tất cả các phiên đăng nhập khác đã được đăng xuất\.$/i.test(rawBody)) {
+    body = t('securityNotif.passwordResetBody', { defaultValue: rawBody })
+  } else if (/^Tài khoản Inbox System của bạn vừa bật bảo mật xác thực 2 bước \(TOTP\)\. Hãy lưu giữ bộ mã dự phòng ở nơi an toàn\.$/i.test(rawBody)) {
+    body = t('securityNotif.twoFactorEnabledBody', { defaultValue: rawBody })
+  } else if (/^Tính năng xác thực 2 bước \(2FA\) trên tài khoản Inbox System của bạn vừa bị tắt\.$/i.test(rawBody)) {
+    body = t('securityNotif.twoFactorDisabledBody', { defaultValue: rawBody })
   } else if (isMessageReaction && SHORT_REACTION_ONLY_RE.test(body)) {
     body = t('reactionEmojiBody', {
       emoji: body,
@@ -262,6 +328,8 @@ export function formatNotificationDisplay(
     body = t('storyReplyDefaultBody', { defaultValue: 'Đã phản hồi tin của bạn' })
   } else if (isGroupJoinRequest && (!body || body === 'Nhóm chat')) {
     body = t('defaultGroupName', { defaultValue: 'Nhóm chat' })
+  } else if (isGroupJoinRequest && body === 'Nhấn để xem xét yêu cầu tham gia nhóm.') {
+    body = t('groupJoinRequestBody', { defaultValue: 'Nhấn để xem xét yêu cầu tham gia nhóm.' })
   } else if (isGroupJoinApproved && (!body || body === 'Nhấn để mở cuộc trò chuyện.')) {
     body = t('groupJoinApprovedBody', { defaultValue: 'Nhấn để mở cuộc trò chuyện.' })
   } else if (
@@ -381,7 +449,7 @@ export function formatNotificationDisplay(
     category = t('contactRequestNotificationLabel')
   } else if (isStoryReply || isStoryReaction) {
     category = t('storyCategoryLabel', { defaultValue: 'Tin 24h' })
-  } else if (!notification.conversationId && (isPostReaction || isPostComment)) {
+  } else if (!notification.conversationId && (isPostReaction || isPostComment || isPostCommentReply)) {
     category = t('profileActivityCategory', { defaultValue: 'Trang cá nhân' })
   } else if (resolvedConversationName) {
     category = resolvedConversationName

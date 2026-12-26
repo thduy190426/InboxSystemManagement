@@ -7,6 +7,7 @@ import {
   type TimelineMediaErrorCode,
 } from '../../services/api/timelineMediaClient'
 import { clearAllVideoPlaybackStates } from './timelineVideoPlaybackStore'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
 export interface TimelineMediaBlobState {
   key: string
@@ -155,11 +156,11 @@ export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
         })
         .catch((error: unknown) => {
           if (!active) return
-          const message = error instanceof Error ? error.message : 'Không thể tải media!'
+          const rawMessage = error instanceof Error ? error.message : 'Không thể tải media!'
           setResult({
             key: mediaUrl,
             token: currentToken,
-            error: message,
+            error: localizeServerMessage(rawMessage),
             errorCode:
               error instanceof TimelineMediaError ? error.code : 'TIMELINE_MEDIA_LOAD_FAILED',
           })
@@ -168,7 +169,7 @@ export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
       setResult({
         key: mediaUrl,
         token: null,
-        error: 'Phiên truy cập media đã thay đổi.',
+        error: localizeServerMessage('Phiên truy cập media đã thay đổi.'),
         errorCode: 'TIMELINE_MEDIA_SESSION_CHANGED',
       })
     }
@@ -181,7 +182,7 @@ export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
       setResult({
         key: mediaUrl,
         token: null,
-        error: 'Phiên truy cập media đã thay đổi.',
+        error: localizeServerMessage('Phiên truy cập media đã thay đổi.'),
         errorCode: 'TIMELINE_MEDIA_SESSION_CHANGED',
       })
     }

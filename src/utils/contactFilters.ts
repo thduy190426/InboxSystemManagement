@@ -58,8 +58,7 @@ export function hasAnyContactFilter(
   )
 }
 
-export function matchesContactQuery(user: ContactUser, rawQuery: string): boolean {
-  const foldedQuery = foldVietnamese(rawQuery)
+function matchesFoldedContactQuery(user: ContactUser, foldedQuery: string): boolean {
   if (!foldedQuery) return true
   const fields = [
     user.nickname,
@@ -70,12 +69,18 @@ export function matchesContactQuery(user: ContactUser, rawQuery: string): boolea
     user.phone,
     user.address,
   ]
-  return fields.some((field) => {
-    if (!field) return false
-    const lower = field.toLowerCase()
-    if (lower.includes(rawQuery.trim().toLowerCase())) return true
-    return foldVietnamese(field).includes(foldedQuery)
-  })
+  for (let i = 0; i < fields.length; i += 1) {
+    const field = fields[i]
+    if (field && foldVietnamese(field).includes(foldedQuery)) {
+      return true
+    }
+  }
+  return false
+}
+
+export function matchesContactQuery(user: ContactUser, rawQuery: string): boolean {
+  const foldedQuery = foldVietnamese(rawQuery)
+  return matchesFoldedContactQuery(user, foldedQuery)
 }
 
 export function matchesContactStatus(
@@ -89,9 +94,10 @@ export function matchesContactStatus(
   return true
 }
 
-export function matchesContactAdvancedFilters(
+function matchesFoldedAdvancedFilters(
   user: ContactUser,
   filters: ContactAdvancedFilters,
+  foldedLocation: string,
 ): boolean {
   if (filters.gender !== 'all') {
     if (user.gender !== filters.gender) return false
@@ -102,14 +108,20 @@ export function matchesContactAdvancedFilters(
   if (filters.mutualOnly && (user.mutualCount ?? 0) <= 0) {
     return false
   }
-  const locationQuery = foldVietnamese(filters.location)
-  if (locationQuery) {
+  if (foldedLocation) {
     const foldedAddress = foldVietnamese(user.address)
-    if (!foldedAddress || !foldedAddress.includes(locationQuery)) {
+    if (!foldedAddress || !foldedAddress.includes(foldedLocation)) {
       return false
     }
   }
   return true
+}
+
+export function matchesContactAdvancedFilters(
+  user: ContactUser,
+  filters: ContactAdvancedFilters,
+): boolean {
+  return matchesFoldedAdvancedFilters(user, filters, foldVietnamese(filters.location))
 }
 
 function getTimestamp(value?: string | null): number {
@@ -178,11 +190,14 @@ export function filterAndSortContacts(
     sortLocale = 'vi',
   } = options
 
+  const foldedQuery = foldVietnamese(query)
+  const foldedLocation = foldVietnamese(advancedFilters.location)
+
   const filtered = list.filter(
     (user) =>
-      matchesContactQuery(user, query) &&
+      matchesFoldedContactQuery(user, foldedQuery) &&
       matchesContactStatus(user, statusFilter) &&
-      matchesContactAdvancedFilters(user, advancedFilters),
+      matchesFoldedAdvancedFilters(user, advancedFilters, foldedLocation),
   )
 
   return sortContacts(filtered, sortOrder, sortLocale)

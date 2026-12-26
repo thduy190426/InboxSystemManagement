@@ -198,16 +198,196 @@ exports.getPostMedia = createTimelineMediaHandler({
   pool, canViewPost, assertTargetUserAccess, deliverMedia: deliverTimelineMedia,
 })
 
+exports.getSocialFeed = async (req, res, next) => {
+  try {
+    await ensureTimelineSchema()
+    await ensureUserProfileColumns()
+    const viewerId = Number(req.user.id)
+    const viewerRole = String(req.user.role || '').toLowerCase()
+    const isViewerPrivileged = viewerRole === 'admin' || viewerRole === 'owner'
+    const rawFilter = String(req.query.filter || 'all').trim().toLowerCase()
+    const filter = ['all', 'friends', 'following', 'saved'].includes(rawFilter) ? rawFilter : 'all'
+    const rawLimit = Number(req.query.limit)
+    const rawOffset = Number(req.query.offset)
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 40) : 15
+    const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+
+    const activeAuthorSql = `
+      u.is_active = 1
+      AND u.deleted_at IS NULL
+      AND u.deactivated_at IS NULL
+      AND u.deletion_scheduled_at IS NULL
+      AND p.deleted_at IS NULL
+    `
+    const notBlockedSql = `
+      NOT EXISTS (
+        SELECT 1 FROM contacts cb
+        WHERE cb.status = 'blocked'
+          AND ((cb.owner_user_id = ? AND cb.contact_user_id = p.user_id)
+            OR (cb.owner_user_id = p.user_id AND cb.contact_user_id = ?))
+      )
+    `
+    const isFriendSql = `
+      EXISTS (
+        SELECT 1 FROM contacts cf
+        WHERE cf.status = 'accepted'
+          AND ((cf.owner_user_id = ? AND cf.contact_user_id = p.user_id)
+            OR (cf.owner_user_id = p.user_id AND cf.contact_user_id = ?))
+      )
+    `
+    const isFollowingSql = `
+      EXISTS (
+        SELECT 1 FROM user_follows uf
+        WHERE uf.follower_id = ? AND uf.following_id = p.user_id
+      )
+    `
+    const privilegedGuardSql = isViewerPrivileged
+      ? '1 = 1'
+      : `(u.role NOT IN ('admin', 'owner') OR p.user_id = ? OR ${isFriendSql})`
+    const privilegedParams = isViewerPrivileged ? [] : [viewerId, viewerId, viewerId]
+
+    let scopeSql = ''
+    let scopeParams = []
+    if (filter === 'saved') {
+      scopeSql = `
+        EXISTS (
+          SELECT 1 FROM profile_post_saves ps
+          WHERE ps.post_id = p.id AND ps.user_id = ?
+        )
+        AND (p.user_id = ? OR p.privacy = 'public' OR (p.privacy = 'friends' AND ${isFriendSql}))
+      `
+      scopeParams = [viewerId, viewerId, viewerId, viewerId]
+    } else if (filter === 'friends') {
+      scopeSql = `
+        ((p.user_id = ?) OR (${isFriendSql} AND p.privacy IN ('public', 'friends')))
+      `
+      scopeParams = [viewerId, viewerId, viewerId]
+    } else if (filter === 'following') {
+      scopeSql = `
+        (${isFollowingSql} AND (p.privacy = 'public' OR (p.privacy = 'friends' AND ${isFriendSql})))
+      `
+      scopeParams = [viewerId, viewerId, viewerId]
+    } else {
+      scopeSql = `
+        (
+          p.user_id = ?
+          OR (${isFriendSql} AND p.privacy IN ('public', 'friends'))
+          OR (${isFollowingSql} AND p.privacy = 'public')
+        )
+      `
+      scopeParams = [viewerId, viewerId, viewerId, viewerId]
+    }
+
+    const whereClause = `
+      WHERE ${activeAuthorSql}
+        AND ${notBlockedSql}
+        AND ${privilegedGuardSql}
+        AND ${scopeSql}
+    `
+    const baseParams = [viewerId, viewerId, ...privilegedParams, ...scopeParams]
+
+    const [[[countRow]], [rows]] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*) AS total
+         FROM profile_posts p
+         JOIN users u ON u.id = p.user_id
+         ${whereClause}`,
+        baseParams,
+      ),
+      pool.query(
+        `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
+                u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
+                u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge
+         FROM profile_posts p
+         JOIN users u ON u.id = p.user_id
+         ${whereClause}
+         ORDER BY p.created_at DESC
+         LIMIT ? OFFSET ?`,
+        [...baseParams, limit, offset],
+      ),
+    ])
+
+    const posts = await hydratePosts(rows, viewerId)
+    const total = Number(countRow?.total || 0)
+    res.json({
+      posts,
+      total,
+      hasMore: offset + posts.length < total,
+      filter,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+exports.getPostById = async (req, res, next) => {
+  try {
+    await ensureTimelineSchema()
+    await ensureUserProfileColumns()
+    const viewerId = Number(req.user.id)
+    const postId = String(req.params.postId || '').trim()
+    if (!postId) {
+      return res.status(400).json({ message: 'Mã bài viết không hợp lệ!' })
+    }
+
+    const [rows] = await pool.query(
+      `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
+              u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
+              u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge,
+              u.is_active AS author_is_active, u.deleted_at AS author_deleted_at,
+              u.deactivated_at AS author_deactivated_at, u.deletion_scheduled_at AS author_deletion_scheduled_at
+       FROM profile_posts p
+       JOIN users u ON u.id = p.user_id
+       WHERE p.id = ?
+         AND p.deleted_at IS NULL
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
+         AND u.deactivated_at IS NULL
+         AND u.deletion_scheduled_at IS NULL
+       LIMIT 1`,
+      [postId],
+    )
+    const rawPost = rows[0]
+    if (!rawPost) {
+      return res.status(404).json({ message: 'Không tìm thấy bài viết!' })
+    }
+
+    const access = await assertTargetUserAccess(pool, req.user, {
+      id: rawPost.user_id,
+      role: rawPost.author_role,
+    })
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
+    }
+
+    const allowed = await canViewPost(viewerId, rawPost)
+    if (!allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xem bài viết này!' })
+    }
+
+    const [post] = await hydratePosts([rawPost], viewerId)
+    res.json({ post })
+  } catch (error) {
+    next(error)
+  }
+}
+
 
 async function hydratePosts(postRows, viewerId = null) {
   if (!postRows || postRows.length === 0) return []
   const postIds = postRows.map((p) => p.id)
   const placeholders = postIds.map(() => '?').join(', ')
+  const isSinglePost = postIds.length === 1
+  const maxLikesPerPost = isSinglePost ? 50 : 25
+  const maxCommentsPerPost = isSinglePost ? 50 : 15
+  const numericViewerId = viewerId ? Number(viewerId) : 0
 
   const [
     [mediaRows],
     [likeRows],
+    [likeSummaryRows],
     [commentRows],
+    [commentCountRows],
     saveQueryResult,
   ] = await Promise.all([
     pool.query(
@@ -218,7 +398,27 @@ async function hydratePosts(postRows, viewerId = null) {
       postIds,
     ),
     pool.query(
-      `SELECT pl.post_id, pl.reaction, pl.created_at, u.public_id AS user_public_id, u.full_name, u.display_name
+      `SELECT ranked.post_id, ranked.reaction, ranked.created_at, ranked.user_public_id, ranked.full_name, ranked.display_name
+       FROM (
+         SELECT pl.post_id, pl.reaction, pl.created_at, u.public_id AS user_public_id, u.full_name, u.display_name,
+                ROW_NUMBER() OVER (
+                  PARTITION BY pl.post_id
+                  ORDER BY CASE WHEN pl.user_id = ? THEN 0 ELSE 1 END, pl.created_at DESC
+                ) AS rn
+         FROM profile_post_likes pl
+         JOIN users u ON u.id = pl.user_id
+         WHERE pl.post_id IN (${placeholders})
+           AND u.is_active = 1
+           AND u.deleted_at IS NULL
+           AND u.deactivated_at IS NULL
+           AND u.deletion_scheduled_at IS NULL
+       ) ranked
+       WHERE ranked.rn <= ?
+       ORDER BY ranked.created_at ASC`,
+      [numericViewerId, ...postIds, maxLikesPerPost],
+    ),
+    pool.query(
+      `SELECT pl.post_id, COALESCE(pl.reaction, 'like') AS reaction, COUNT(*) AS total
        FROM profile_post_likes pl
        JOIN users u ON u.id = pl.user_id
        WHERE pl.post_id IN (${placeholders})
@@ -226,26 +426,49 @@ async function hydratePosts(postRows, viewerId = null) {
          AND u.deleted_at IS NULL
          AND u.deactivated_at IS NULL
          AND u.deletion_scheduled_at IS NULL
-       ORDER BY pl.created_at ASC`,
+       GROUP BY pl.post_id, COALESCE(pl.reaction, 'like')`,
       postIds,
     ),
     pool.query(
-      `SELECT pc.id, pc.post_id, pc.parent_comment_id, pc.root_comment_id, pc.depth,
-              pc.content, pc.created_at, pc.updated_at,
-              u.public_id AS user_public_id, u.full_name, u.display_name, u.avatar_url, u.handle,
-              u.role AS user_role, u.is_verified_badge AS user_verified_badge,
-              ru.public_id AS reply_to_user_public_id, ru.full_name AS reply_to_full_name,
-              ru.display_name AS reply_to_display_name, ru.handle AS reply_to_handle
+      `SELECT ranked.id, ranked.post_id, ranked.parent_comment_id, ranked.root_comment_id, ranked.depth,
+              ranked.content, ranked.created_at, ranked.updated_at,
+              ranked.user_public_id, ranked.full_name, ranked.display_name, ranked.avatar_url, ranked.handle,
+              ranked.user_role, ranked.user_verified_badge,
+              ranked.reply_to_user_public_id, ranked.reply_to_full_name,
+              ranked.reply_to_display_name, ranked.reply_to_handle
+       FROM (
+         SELECT pc.id, pc.post_id, pc.parent_comment_id, pc.root_comment_id, pc.depth,
+                pc.content, pc.created_at, pc.updated_at,
+                u.public_id AS user_public_id, u.full_name, u.display_name, u.avatar_url, u.handle,
+                u.role AS user_role, u.is_verified_badge AS user_verified_badge,
+                ru.public_id AS reply_to_user_public_id, ru.full_name AS reply_to_full_name,
+                ru.display_name AS reply_to_display_name, ru.handle AS reply_to_handle,
+                ROW_NUMBER() OVER (PARTITION BY pc.post_id ORDER BY pc.created_at ASC, pc.id ASC) AS rn
+         FROM profile_post_comments pc
+         JOIN users u ON u.id = pc.user_id
+         LEFT JOIN users ru ON ru.id = pc.reply_to_user_id
+         WHERE pc.post_id IN (${placeholders})
+           AND pc.deleted_at IS NULL
+           AND u.is_active = 1
+           AND u.deleted_at IS NULL
+           AND u.deactivated_at IS NULL
+           AND u.deletion_scheduled_at IS NULL
+       ) ranked
+       WHERE ranked.rn <= ?
+       ORDER BY ranked.created_at ASC, ranked.id ASC`,
+      [...postIds, maxCommentsPerPost],
+    ),
+    pool.query(
+      `SELECT pc.post_id, COUNT(*) AS total
        FROM profile_post_comments pc
        JOIN users u ON u.id = pc.user_id
-       LEFT JOIN users ru ON ru.id = pc.reply_to_user_id
        WHERE pc.post_id IN (${placeholders})
          AND pc.deleted_at IS NULL
          AND u.is_active = 1
          AND u.deleted_at IS NULL
          AND u.deactivated_at IS NULL
          AND u.deletion_scheduled_at IS NULL
-       ORDER BY pc.created_at ASC`,
+       GROUP BY pc.post_id`,
       postIds,
     ),
     viewerId
@@ -271,6 +494,20 @@ async function hydratePosts(postRows, viewerId = null) {
       type: l.reaction || 'like',
       createdAt: l.created_at,
     })
+  }
+
+  const reactionSummaryByPost = new Map()
+  const reactionTotalsByPost = new Map()
+  for (const row of likeSummaryRows) {
+    const count = Number(row.total || 0)
+    if (!reactionSummaryByPost.has(row.post_id)) reactionSummaryByPost.set(row.post_id, {})
+    reactionSummaryByPost.get(row.post_id)[row.reaction || 'like'] = count
+    reactionTotalsByPost.set(row.post_id, (reactionTotalsByPost.get(row.post_id) || 0) + count)
+  }
+
+  const commentCountByPost = new Map()
+  for (const row of commentCountRows) {
+    commentCountByPost.set(row.post_id, Number(row.total || 0))
   }
 
   const commentsByPost = new Map()
@@ -307,24 +544,33 @@ async function hydratePosts(postRows, viewerId = null) {
     savedPostIds.add(s.post_id)
   }
 
-  return postRows.map((p) => ({
-    id: p.id,
-    userId: p.author_public_id,
-    authorName: p.author_display_name || p.author_full_name,
-    authorAvatar: p.author_avatar_url || null,
-    authorHandle: p.author_handle || null,
-    authorRole: p.author_role || 'user',
-    authorVerifiedBadge: resolveVerifiedBadge(p.author_verified_badge, p.author_role),
-    content: p.content || '',
-    mediaUrls: mediaByPost.get(p.id) || [],
-    privacy: p.privacy || 'public',
-    reactions: likesByPost.get(p.id) || [],
-    comments: commentsByPost.get(p.id) || [],
-    commentsCount: (commentsByPost.get(p.id) || []).length,
-    isSaved: savedPostIds.has(p.id),
-    createdAt: p.created_at,
-    updatedAt: p.updated_at,
-  }))
+  return postRows.map((p) => {
+    const hydratedComments = commentsByPost.get(p.id) || []
+    const totalComments = commentCountByPost.get(p.id) ?? hydratedComments.length
+    const hydratedReactions = likesByPost.get(p.id) || []
+    const totalReactions = reactionTotalsByPost.get(p.id) ?? hydratedReactions.length
+    return {
+      id: p.id,
+      userId: p.author_public_id,
+      authorName: p.author_display_name || p.author_full_name,
+      authorAvatar: p.author_avatar_url || null,
+      authorHandle: p.author_handle || null,
+      authorRole: p.author_role || 'user',
+      authorVerifiedBadge: resolveVerifiedBadge(p.author_verified_badge, p.author_role),
+      content: p.content || '',
+      mediaUrls: mediaByPost.get(p.id) || [],
+      privacy: p.privacy || 'public',
+      reactions: hydratedReactions,
+      reactionsCount: totalReactions,
+      reactionSummary: reactionSummaryByPost.get(p.id) || {},
+      comments: hydratedComments,
+      commentsCount: totalComments,
+      hasMoreComments: totalComments > hydratedComments.length,
+      isSaved: savedPostIds.has(p.id),
+      createdAt: p.created_at,
+      updatedAt: p.updated_at,
+    }
+  })
 }
 
 async function fetchSingleHydratedPost(postId, viewerId = null) {
@@ -556,7 +802,7 @@ exports.updatePost = async (req, res, next) => {
     const postId = String(req.params.postId || '').trim()
 
     const [rows] = await pool.query(
-      'SELECT * FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      'SELECT id, user_id, content, privacy, media_urls, deleted_at FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       [postId],
     )
     const existing = rows[0]
@@ -774,7 +1020,7 @@ exports.togglePostReaction = async (req, res, next) => {
     const reactionType = VALID_POST_REACTIONS.has(req.body?.type) ? req.body.type : 'like'
 
     const [rows] = await pool.query(
-      'SELECT * FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      'SELECT id, user_id, privacy, deleted_at FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       [postId],
     )
     if (!(await canViewPost(userId, rows[0]))) {

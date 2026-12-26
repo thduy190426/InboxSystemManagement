@@ -418,23 +418,22 @@ export function ContactsPanel({
                 <div className="cp-adv-panel">
                   <div className="cp-adv-grid">
                     <div className="cp-adv-field">
-                      <label htmlFor="cp-filter-gender" className="cp-adv-field-label">
+                      <span className="cp-adv-field-label">
                         {t('filterGenderLabel', { defaultValue: 'Giới tính' })}
-                      </label>
-                      <select
-                        id="cp-filter-gender"
-                        className="cp-adv-select"
-                        tabIndex={isAdvancedFilterOpen ? 0 : -1}
+                      </span>
+                      <AdminSelect
+                        ariaLabel={t('filterGenderLabel', { defaultValue: 'Giới tính' })}
+                        className="cp-adv-select-picker"
+                        disabled={!isAdvancedFilterOpen}
                         value={advancedFilters.gender}
-                        onChange={(e) =>
-                          updateAdvancedFilter('gender', e.target.value as ContactGenderFilter)
-                        }
-                      >
-                        <option value="all">{t('filterGenderAll', { defaultValue: 'Tất cả giới tính' })}</option>
-                        <option value="male">{t('genderM', { defaultValue: 'Nam' })}</option>
-                        <option value="female">{t('genderF', { defaultValue: 'Nữ' })}</option>
-                        <option value="other">{t('genderO', { defaultValue: 'Khác' })}</option>
-                      </select>
+                        onChange={(val) => updateAdvancedFilter('gender', val as ContactGenderFilter)}
+                        options={[
+                          { value: 'all', label: t('filterGenderAll', { defaultValue: 'Tất cả giới tính' }) },
+                          { value: 'male', label: t('genderM', { defaultValue: 'Nam' }) },
+                          { value: 'female', label: t('genderF', { defaultValue: 'Nữ' }) },
+                          { value: 'other', label: t('genderO', { defaultValue: 'Khác' }) },
+                        ]}
+                      />
                     </div>
 
                     <div className="cp-adv-field">

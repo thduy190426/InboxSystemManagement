@@ -10,6 +10,8 @@ import {
   MessageCircle,
   MoreHorizontal,
   Moon,
+  Newspaper,
+  PhoneCall,
   Settings,
   Shield,
   Sun,
@@ -42,6 +44,8 @@ type NavItemDef = {
 
 const navItemsConfig: NavItemDef[] = [
   { value: 'chat', icon: MessageCircle },
+  { value: 'feed', icon: Newspaper, desktopOnly: true },
+  { value: 'calls', icon: PhoneCall, desktopOnly: true },
   { value: 'contacts', icon: Users },
   { value: 'profile', icon: UserRound },
   { value: 'admin', icon: Shield, desktopOnly: true },
@@ -355,10 +359,10 @@ export function NavRail({
 
           const Icon = item.icon
           const itemKey = item.value as NavBadgeKey
-          const badgeCount = resolvedCounts[itemKey] || 0
-          const isItemRinging = Boolean(ringingItems[itemKey])
+          const badgeCount = itemKey in resolvedCounts ? (resolvedCounts[itemKey] || 0) : 0
+          const isItemRinging = itemKey in ringingItems ? Boolean(ringingItems[itemKey]) : false
           const isActive = item.value === 'more'
-            ? (activeView === 'admin' || activeView === 'settings' || isMoreSheetOpen)
+            ? (activeView === 'admin' || activeView === 'settings' || activeView === 'feed' || activeView === 'calls' || activeView === 'billing' || isMoreSheetOpen)
             : activeView === item.value
 
           const badgeAriaLabel = (() => {
@@ -547,6 +551,50 @@ export function NavRail({
                     <span className="nav-sheet-menu-desc">
                       {theme === 'dark' ? t('switchToLight') : t('switchToDark')}
                     </span>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="nav-sheet-chevron" />
+              </button>
+
+              <button
+                type="button"
+                className={`nav-sheet-menu-item ${activeView === 'feed' ? 'is-active' : ''}`}
+                onMouseEnter={() => preloadAppView('feed')}
+                onFocus={() => preloadAppView('feed')}
+                onClick={() => {
+                  onChangeView('feed')
+                  setIsMoreSheetOpen(false)
+                }}
+              >
+                <div className="nav-sheet-menu-item-left">
+                  <span className="nav-sheet-menu-icon is-feed">
+                    <Newspaper size={20} />
+                  </span>
+                  <div className="nav-sheet-menu-text">
+                    <span className="nav-sheet-menu-title">{t('feed', { defaultValue: 'Bảng tin' })}</span>
+                    <span className="nav-sheet-menu-desc">{t('feedDesc', { defaultValue: 'Bài viết mới từ bạn bè & người theo dõi' })}</span>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="nav-sheet-chevron" />
+              </button>
+
+              <button
+                type="button"
+                className={`nav-sheet-menu-item ${activeView === 'calls' ? 'is-active' : ''}`}
+                onMouseEnter={() => preloadAppView('calls')}
+                onFocus={() => preloadAppView('calls')}
+                onClick={() => {
+                  onChangeView('calls')
+                  setIsMoreSheetOpen(false)
+                }}
+              >
+                <div className="nav-sheet-menu-item-left">
+                  <span className="nav-sheet-menu-icon is-calls">
+                    <PhoneCall size={20} />
+                  </span>
+                  <div className="nav-sheet-menu-text">
+                    <span className="nav-sheet-menu-title">{t('calls', { defaultValue: 'Cuộc gọi' })}</span>
+                    <span className="nav-sheet-menu-desc">{t('callsDesc', { defaultValue: 'Toàn bộ lịch sử cuộc gọi thoại & video' })}</span>
                   </div>
                 </div>
                 <ChevronRight size={18} className="nav-sheet-chevron" />

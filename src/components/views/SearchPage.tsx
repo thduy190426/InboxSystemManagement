@@ -12,6 +12,7 @@ import {
   FileText,
   LayoutGrid,
   Loader2,
+  MessageCircle,
   RotateCcw,
   Search,
   Users,
@@ -21,6 +22,9 @@ import { VerifiedBadge } from '../ui/VerifiedBadge'
 import type { AuthUser } from '../../services/api/authApi'
 import {
   fetchSearchResults,
+  globalSearch,
+  type GlobalSearchConversation,
+  type GlobalSearchMessage,
   type SearchPersonResult,
   type SearchSuggestionUser,
 } from '../../services/api/searchApi'
@@ -66,6 +70,8 @@ type SearchPageProps = {
   onSubmitSearch: (query: string) => void
   onOpenUserProfile: (user: SearchSuggestionUser | SearchPersonResult) => void
   onOpenPost: (profileSlug: string, postId: string) => void
+  onOpenConversation?: (conversationId: string) => void
+  onOpenMessage?: (conversationId: string, messageId: string) => void
   pushToast?: (text: string, tone?: 'info' | 'error') => void
 }
 
@@ -80,6 +86,8 @@ export function SearchPage({
   onSubmitSearch,
   onOpenUserProfile,
   onOpenPost,
+  onOpenConversation,
+  onOpenMessage,
   pushToast,
 }: SearchPageProps) {
   const { t: tCommon } = useTranslation('common')
@@ -95,6 +103,9 @@ export function SearchPage({
   const [postsHasMore, setPostsHasMore] = useState(false)
   const [postsNextOffset, setPostsNextOffset] = useState<number | null>(null)
   const [postsError, setPostsError] = useState<string | null>(null)
+  const [matchedConversations, setMatchedConversations] = useState<GlobalSearchConversation[]>([])
+  const [matchedMessages, setMatchedMessages] = useState<GlobalSearchMessage[]>([])
+  const [chatsError, setChatsError] = useState<string | null>(null)
 
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingMorePeople, setIsLoadingMorePeople] = useState(false)
@@ -157,6 +168,9 @@ export function SearchPage({
     setPostsHasMore(false)
     setPostsNextOffset(null)
     setPostsError(null)
+    setMatchedConversations([])
+    setMatchedMessages([])
+    setChatsError(null)
     setLoadError(null)
     setLoadMorePeopleError(null)
     setLoadMorePostsError(null)
@@ -187,6 +201,7 @@ export function SearchPage({
     setLoadError(null)
     setPeopleError(null)
     setPostsError(null)
+    setChatsError(null)
     setLoadMorePeopleError(null)
     setLoadMorePostsError(null)
     setIsLoadingMorePeople(false)
@@ -199,6 +214,8 @@ export function SearchPage({
       setPosts([])
       setPostsHasMore(false)
       setPostsNextOffset(null)
+      setMatchedConversations([])
+      setMatchedMessages([])
       setIsLoading(false)
       return
     }
@@ -207,9 +224,50 @@ export function SearchPage({
     activeAbortRef.current = controller
     setIsLoading(true)
 
+    const shouldFetchChats = tab === 'all' || tab === 'chats'
+    const chatsPromise =
+      shouldFetchChats && normalizedQuery.length >= 2
+        ? globalSearch(normalizedQuery, controller.signal)
+            .then((chatRes) => {
+              if (controller.signal.aborted || requestSeqRef.current !== seq) return
+              setMatchedConversations(Array.isArray(chatRes.conversations) ? chatRes.conversations : [])
+              setMatchedMessages(Array.isArray(chatRes.messages) ? chatRes.messages : [])
+              setChatsError(null)
+            })
+            .catch(() => {
+              if (controller.signal.aborted || requestSeqRef.current !== seq) return
+              setMatchedConversations([])
+              setMatchedMessages([])
+              setChatsError(
+                tCommon('search.chatsLoadErr', { defaultValue: 'Không thể tải kết quả tin nhắn.' }),
+              )
+            })
+        : Promise.resolve().then(() => {
+            if (controller.signal.aborted || requestSeqRef.current !== seq) return
+            setMatchedConversations([])
+            setMatchedMessages([])
+          })
+
+    if (tab === 'chats') {
+      setPeople([])
+      setPeopleHasMore(false)
+      setPeopleNextOffset(null)
+      setPosts([])
+      setPostsHasMore(false)
+      setPostsNextOffset(null)
+      void chatsPromise.finally(() => {
+        if (requestSeqRef.current === seq) {
+          setIsLoading(false)
+        }
+      })
+      return () => {
+        controller.abort()
+      }
+    }
+
     const limit = tab === 'all' ? undefined : SEARCH_PAGE_SIZE
 
-    fetchSearchResults({
+    const mainPromise = fetchSearchResults({
       q: normalizedQuery,
       tab,
       offset: 0,
@@ -240,11 +298,12 @@ export function SearchPage({
               }),
         )
       })
-      .finally(() => {
-        if (requestSeqRef.current === seq) {
-          setIsLoading(false)
-        }
-      })
+
+    void Promise.all([mainPromise, chatsPromise]).finally(() => {
+      if (requestSeqRef.current === seq) {
+        setIsLoading(false)
+      }
+    })
 
     return () => {
       controller.abort()
@@ -679,17 +738,30 @@ export function SearchPage({
     (tab === 'all' || tab === 'posts') &&
     (posts.length > 0 || Boolean(postsError))
 
+  const showChatsSection =
+    (tab === 'all' || tab === 'chats') &&
+    (matchedConversations.length > 0 || matchedMessages.length > 0 || Boolean(chatsError))
+
   const hasAnyResults =
     tab === 'all'
-      ? people.length > 0 || posts.length > 0 || Boolean(peopleError) || Boolean(postsError)
+      ? people.length > 0 ||
+        posts.length > 0 ||
+        matchedConversations.length > 0 ||
+        matchedMessages.length > 0 ||
+        Boolean(peopleError) ||
+        Boolean(postsError) ||
+        Boolean(chatsError)
       : tab === 'people'
         ? people.length > 0 || Boolean(peopleError)
-        : posts.length > 0 || Boolean(postsError)
+        : tab === 'chats'
+          ? matchedConversations.length > 0 || matchedMessages.length > 0 || Boolean(chatsError)
+          : posts.length > 0 || Boolean(postsError)
 
   const tabs: Array<{ id: SearchTab; label: string; icon: typeof LayoutGrid }> = [
     { id: 'all', label: tCommon('search.tabAll', { defaultValue: 'Tất cả' }), icon: LayoutGrid },
     { id: 'people', label: tCommon('search.tabPeople', { defaultValue: 'Mọi người' }), icon: Users },
     { id: 'posts', label: tCommon('search.tabPosts', { defaultValue: 'Bài viết' }), icon: FileText },
+    { id: 'chats', label: tCommon('search.tabChats', { defaultValue: 'Cuộc trò chuyện' }), icon: MessageCircle },
   ]
 
   function renderPersonRow(person: SearchPersonResult) {
@@ -946,6 +1018,81 @@ export function SearchPage({
             </div>
           ) : (
             <div className="search-results-stack">
+              {showChatsSection ? (
+                <section className="search-group-card">
+                  <div className="search-group-card__header">
+                    <h2>
+                      <MessageCircle size={18} aria-hidden="true" />
+                      <span>{tCommon('search.tabChats', { defaultValue: 'Cuộc trò chuyện & Tin nhắn' })}</span>
+                    </h2>
+                    {tab === 'all' && matchedConversations.length + matchedMessages.length > 3 ? (
+                      <button
+                        type="button"
+                        className="search-see-all-btn"
+                        onClick={() => onChangeTab('chats')}
+                      >
+                        {tCommon('search.seeAll', { defaultValue: 'Xem tất cả' })}
+                      </button>
+                    ) : null}
+                  </div>
+                  {chatsError ? (
+                    <div className="search-inline-error" role="alert">
+                      <span>{chatsError}</span>
+                    </div>
+                  ) : (
+                    <div className="search-chats-list">
+                      {(tab === 'all' ? matchedConversations.slice(0, 3) : matchedConversations).map((conv) => (
+                        <button
+                          key={`conv-${conv.id}`}
+                          type="button"
+                          className="search-person-card"
+                          onClick={() => onOpenConversation?.(conv.id)}
+                        >
+                          <AvatarFallback
+                            className="search-person-card__avatar"
+                            name={conv.name}
+                            src={conv.avatar}
+                          />
+                          <span className="search-person-card__meta">
+                            <strong>{conv.name}</strong>
+                            {conv.lastMessage ? <small>{conv.lastMessage}</small> : null}
+                          </span>
+                          <ChevronRight size={17} className="search-person-card__chevron" aria-hidden="true" />
+                        </button>
+                      ))}
+                      {(tab === 'all' ? matchedMessages.slice(0, 3) : matchedMessages).map((msg) => (
+                        <button
+                          key={`msg-${msg.id}`}
+                          type="button"
+                          className="search-person-card search-message-hit"
+                          onClick={() => {
+                            if (onOpenMessage) {
+                              onOpenMessage(msg.conversationId, msg.id)
+                            } else {
+                              onOpenConversation?.(msg.conversationId)
+                            }
+                          }}
+                        >
+                          <span className="search-message-hit__icon" aria-hidden="true">
+                            <MessageCircle size={16} />
+                          </span>
+                          <span className="search-person-card__meta">
+                            <strong>
+                              {msg.conversationName}
+                              {msg.time ? <span className="search-message-hit__time">{msg.time}</span> : null}
+                            </strong>
+                            <small>
+                              {msg.senderName}: {msg.text}
+                            </small>
+                          </span>
+                          <ChevronRight size={17} className="search-person-card__chevron" aria-hidden="true" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ) : null}
+
               {showPeopleSection ? (
                 <section className="search-group-card">
                   <div className="search-group-card__header">

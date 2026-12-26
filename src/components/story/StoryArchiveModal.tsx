@@ -275,8 +275,17 @@ export function StoryArchiveModal({
                   {stories.map(story => (
                     <div
                       key={story.id}
+                      role="button"
+                      tabIndex={0}
                       className="story-archive-card"
                       onClick={() => openStoryPreview(story)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          openStoryPreview(story)
+                        }
+                      }}
                     >
                       {story.media_type === 'video' ? (
                         <>

@@ -9,6 +9,12 @@ const {
   assertTargetUserAccess,
 } = require('../../utils/adminAccessPolicy')
 const {
+  buildFastSqlFoldedExpr,
+  buildNgramBooleanQuery,
+  foldVietnamese,
+  normalizeSearchQuery,
+} = require('../../utils/searchNormalization')
+const {
   USER_CONTACT_COLUMNS,
   escapeLikePattern,
   parsePagination,
@@ -19,18 +25,36 @@ const {
 async function searchUsers(request, response, next) {
   try {
     const currentUserId = request.user.id
-    const keyword =
-      typeof request.query.q === 'string' ? request.query.q.trim().slice(0, 100) : ''
+    const keyword = normalizeSearchQuery(request.query.q)
+    const foldedKeyword = foldVietnamese(keyword)
 
-    if (keyword.length < 2) {
+    if (foldedKeyword.length < 2) {
       return response.json({
         users: [],
       })
     }
 
     await ensureUserProfileColumns()
-    const escaped = escapeLikePattern(keyword)
+    const escaped = escapeLikePattern(foldedKeyword)
     const likeKeyword = `%${escaped}%`
+    const ngramQuery = buildNgramBooleanQuery(foldedKeyword)
+    const fullNameExpr = buildFastSqlFoldedExpr('users.full_name', foldedKeyword)
+    const displayNameExpr = buildFastSqlFoldedExpr('users.display_name', foldedKeyword)
+    const handleExpr = buildFastSqlFoldedExpr('users.handle', foldedKeyword)
+    const ngramPrefilterSql = ngramQuery
+      ? 'AND MATCH(users.search_folded) AGAINST (? IN BOOLEAN MODE)'
+      : ''
+    const queryParams = [
+      currentUserId,
+      currentUserId,
+      currentUserId,
+      currentUserId,
+      currentUserId,
+      ...(ngramQuery ? [ngramQuery] : []),
+      likeKeyword,
+      likeKeyword,
+      likeKeyword,
+    ]
     const [rows] = await pool.execute(
       `SELECT
         ${USER_CONTACT_COLUMNS},
@@ -59,14 +83,15 @@ async function searchUsers(request, response, next) {
               OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
             AND blk.status = 'blocked'
         )
+        ${ngramPrefilterSql}
         AND (
-          users.full_name LIKE ? ESCAPE '\\\\'
-          OR users.display_name LIKE ? ESCAPE '\\\\'
-          OR users.handle LIKE ? ESCAPE '\\\\'
+          ${fullNameExpr} LIKE ? ESCAPE '\\\\'
+          OR ${displayNameExpr} LIKE ? ESCAPE '\\\\'
+          OR ${handleExpr} LIKE ? ESCAPE '\\\\'
         )
       ORDER BY users.full_name ASC
       LIMIT 20`,
-      [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, likeKeyword, likeKeyword, likeKeyword],
+      queryParams,
     )
 
     const enrichedRows = await attachMutualFriendsSummary(currentUserId, rows)

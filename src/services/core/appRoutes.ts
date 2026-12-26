@@ -4,8 +4,9 @@ export type AppRoute = {
   view: AppView
   conversationId?: string
   profileUserId?: string
+  postId?: string
   searchQuery?: string
-  searchTab?: 'all' | 'people' | 'posts'
+  searchTab?: 'all' | 'people' | 'posts' | 'chats'
 }
 
 function safeDecodeSegment(segment: string): string {
@@ -56,6 +57,22 @@ export function readAppRouteFromLocation(location: RouteLocation = window.locati
   const [firstSegment, secondSegment] = getPathSegments(location)
   const legacyHash = getLegacyHash(location)
 
+  if (firstSegment === 'feed' || legacyHash === 'feed') {
+    return { view: 'feed' }
+  }
+
+  if (firstSegment === 'calls' || legacyHash === 'calls') {
+    return { view: 'calls' }
+  }
+
+  if (firstSegment === 'post' && secondSegment) {
+    return { view: 'post', postId: safeDecodeSegment(secondSegment) }
+  }
+
+  if (firstSegment === 'billing' || legacyHash === 'billing') {
+    return { view: 'billing' }
+  }
+
   if (firstSegment === 'contacts' || legacyHash === 'contacts') {
     return { view: 'contacts' }
   }
@@ -75,8 +92,8 @@ export function readAppRouteFromLocation(location: RouteLocation = window.locati
     const rawQ = params.get('q') || ''
     const q = rawQ.trim().replace(/\s+/g, ' ').slice(0, 100)
     const rawTab = (params.get('tab') || '').trim().toLowerCase()
-    const tab: 'all' | 'people' | 'posts' =
-      rawTab === 'people' || rawTab === 'posts' ? rawTab : 'all'
+    const tab: 'all' | 'people' | 'posts' | 'chats' =
+      rawTab === 'people' || rawTab === 'posts' || rawTab === 'chats' ? rawTab : 'all'
     return { view: 'search', searchQuery: q, searchTab: tab }
   }
 
@@ -121,6 +138,26 @@ export function isAuthRoute(location: RouteLocation = window.location) {
 }
 
 export const PENDING_GROUP_JOIN_TOKEN_KEY = 'pending_group_join_token'
+export const PENDING_RETURN_PATH_KEY = 'pending_auth_return_path'
+
+export function sanitizeReturnPath(rawPath: string | null | undefined): string | null {
+  if (typeof rawPath !== 'string') return null
+  const trimmed = rawPath.trim()
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || /[\r\n\\]/.test(trimmed)) {
+    return null
+  }
+  try {
+    const parsed = new URL(trimmed, 'https://app.local')
+    if (parsed.origin !== 'https://app.local') return null
+    const loc = { pathname: parsed.pathname, search: parsed.search, hash: '' }
+    if (!isKnownRoute(loc) || !isAppRoute(loc) || isAuthRoute(loc)) {
+      return null
+    }
+    return `${parsed.pathname}${parsed.search}`
+  } catch {
+    return null
+  }
+}
 
 export function extractGroupJoinToken(location: Pick<Location, 'pathname' | 'search'> = window.location): string | null {
   const fromQuery = new URLSearchParams(location.search).get('join')?.trim()
@@ -144,6 +181,10 @@ export function isAppRoute(location: RouteLocation = window.location) {
 
   return (
     firstSegment === 'chat' ||
+    firstSegment === 'feed' ||
+    firstSegment === 'calls' ||
+    firstSegment === 'post' ||
+    firstSegment === 'billing' ||
     firstSegment === 'join' ||
     firstSegment === 'contacts' ||
     firstSegment === 'notifications' ||
@@ -153,6 +194,9 @@ export function isAppRoute(location: RouteLocation = window.location) {
     firstSegment === 'settings' ||
     firstSegment === 'admin' ||
     legacyHash === 'chat' ||
+    legacyHash === 'feed' ||
+    legacyHash === 'calls' ||
+    legacyHash === 'billing' ||
     legacyHash === 'contacts' ||
     legacyHash === 'notifications' ||
     legacyHash === 'profile' ||
@@ -173,6 +217,10 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     'verify-account',
     'reset-password',
     'chat',
+    'feed',
+    'calls',
+    'post',
+    'billing',
     'join',
     'contacts',
     'notifications',
@@ -195,6 +243,9 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     'verify-account',
     'reset-password',
     'chat',
+    'feed',
+    'calls',
+    'billing',
     'contacts',
     'notifications',
     'profile',
@@ -216,8 +267,24 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     return false
   }
 
-  if (firstSegment === 'chat' || firstSegment === 'join' || firstSegment === 'profile') {
+  if (firstSegment === 'join') {
+    return segments.length === 2 && Boolean(segments[1]?.trim())
+  }
+
+  if (firstSegment === 'chat' || firstSegment === 'profile') {
     return segments.length <= 2
+  }
+
+  if (firstSegment === 'post') {
+    return segments.length === 2
+  }
+
+  if (firstSegment === 'support') {
+    return segments.length === 1 || (segments.length === 2 && segments[1] === 'tickets')
+  }
+
+  if (firstSegment === 'billing') {
+    return segments.length === 1
   }
 
   if (firstSegment === 'u') {
@@ -232,6 +299,22 @@ export function toAuthPath(screen: AuthScreen) {
 }
 
 export function toAppPath(route: AppRoute) {
+  if (route.view === 'feed') {
+    return '/feed'
+  }
+
+  if (route.view === 'calls') {
+    return '/calls'
+  }
+
+  if (route.view === 'post') {
+    return route.postId ? `/post/${encodeURIComponent(route.postId)}` : '/feed'
+  }
+
+  if (route.view === 'billing') {
+    return '/billing'
+  }
+
   if (route.view === 'contacts') {
     return '/contacts'
   }

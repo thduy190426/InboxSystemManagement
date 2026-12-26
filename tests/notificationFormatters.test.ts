@@ -8,9 +8,23 @@ const require = createRequire(import.meta.url)
 const viLocale = require('../src/locales/vi.json') as { notifications: Record<string, string> }
 const enLocale = require('../src/locales/en.json') as { notifications: Record<string, string> }
 
-function makeTranslator(dict: Record<string, string>) {
+function resolveKey(dict: Record<string, unknown>, key: string): string | undefined {
+  let cur: unknown = dict
+  for (const part of key.split('.')) {
+    if (cur && typeof cur === 'object' && Object.prototype.hasOwnProperty.call(cur, part)) {
+      cur = (cur as Record<string, unknown>)[part]
+    } else {
+      return undefined
+    }
+  }
+  return typeof cur === 'string' ? cur : undefined
+}
+
+function makeTranslator(dict: Record<string, unknown>) {
   return (key: string, options?: Record<string, unknown>) => {
-    const template = dict[key] ?? (typeof options?.defaultValue === 'string' ? options.defaultValue : key)
+    const template =
+      resolveKey(dict, key) ??
+      (typeof options?.defaultValue === 'string' ? options.defaultValue : key)
     return template.replace(/\{\{(\w+)\}\}/g, (_match, token) =>
       options && options[token] !== undefined ? String(options[token]) : '',
     )
@@ -173,5 +187,43 @@ describe('formatNotificationDisplay EN/VI localization', () => {
       body: 'In 1 day(s) (16/12), it will be 2 years since you connected.',
       category: 'Events & Milestones',
     })
+  })
+
+  it('localizes comment replies, support ticket updates, and account security system notifications', () => {
+    const commentReply = makeNotif({
+      type: 'system',
+      title: 'Minh Anh đã phản hồi bình luận của bạn!',
+      body: 'Cảm ơn bạn!',
+      actor: { id: 'u2', fullName: 'Minh Anh', avatarUrl: null },
+    })
+    assert.deepEqual(formatNotificationDisplay(commentReply, tEn), {
+      actorName: 'Minh Anh',
+      title: 'Minh Anh replied to your comment!',
+      body: 'Cảm ơn bạn!',
+      category: 'Profile & Posts',
+    })
+
+    const supportUpdate = makeNotif({
+      type: 'system',
+      title: 'Cập nhật phiếu hỗ trợ SUP-9912',
+      body: 'Trạng thái yêu cầu "Lỗi thanh toán" đã chuyển sang: Đã giải quyết. Phản hồi từ hỗ trợ: Đã hoàn tiền thành công.',
+    })
+    const formattedSupport = formatNotificationDisplay(supportUpdate, tEn)
+    assert.equal(formattedSupport.title, 'Support ticket update SUP-9912')
+    assert.equal(
+      formattedSupport.body,
+      'Request "Lỗi thanh toán" status changed to: Resolved. Support reply: Đã hoàn tiền thành công.',
+    )
+
+    const pwdReset = makeNotif({
+      type: 'system',
+      title: 'Mật khẩu tài khoản đã được đặt lại',
+      body: 'Mật khẩu tài khoản Inbox System của bạn vừa được đặt lại và tất cả các phiên đăng nhập khác đã được đăng xuất.',
+    })
+    assert.equal(formatNotificationDisplay(pwdReset, tEn).title, 'Account password reset')
+    assert.equal(
+      formatNotificationDisplay(pwdReset, tEn).body,
+      'Your Inbox System account password was reset and all other active sessions were signed out.',
+    )
   })
 })

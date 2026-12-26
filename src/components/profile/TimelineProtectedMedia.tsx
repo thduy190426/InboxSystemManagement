@@ -62,18 +62,26 @@ export function TimelineProtectedMedia({
   const { t } = useTranslation('profile')
   const ref = useRef<HTMLSpanElement>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const progressTrackRef = useRef<HTMLSpanElement | null>(null)
+  const progressFillRef = useRef<HTMLSpanElement | null>(null)
   const pendingSeekRef = useRef<number | null>(null)
   const instanceId = useId()
   const isVideo = isTimelineVideo(mediaUrl)
   const shouldAutoPlay = autoPlayInView && isVideo
 
   const [visible, setVisible] = useState(() => Boolean(getCachedTimelineMediaSrc(mediaUrl)))
-  const [progressRatio, setProgressRatio] = useState(() => {
-    const saved = getVideoPlaybackState(mediaUrl)
-    return saved.ended ? 1 : 0
-  })
   const [isCompleted, setIsCompleted] = useState(() => getVideoPlaybackState(mediaUrl).ended)
   const result = useTimelineMediaBlob(mediaUrl, visible)
+
+  const updateProgressBarDom = useCallback((ratio: number) => {
+    const clamped = Math.max(0, Math.min(1, ratio))
+    if (progressTrackRef.current) {
+      progressTrackRef.current.style.opacity = clamped > 0 ? '1' : '0'
+    }
+    if (progressFillRef.current) {
+      progressFillRef.current.style.width = `${Math.round(clamped * 100)}%`
+    }
+  }, [])
 
   const saveCurrentVideoProgress = useCallback(() => {
     const el = videoRef.current
@@ -81,19 +89,19 @@ export function TimelineProtectedMedia({
     if (el.ended) {
       markVideoPlaybackCompleted(mediaUrl)
       setIsCompleted(true)
-      setProgressRatio(1)
+      updateProgressBarDom(1)
       return
     }
     if (el.currentTime > 0) {
       const saved = saveVideoPlaybackProgress(mediaUrl, el.currentTime, el.duration)
       if (saved.ended) {
         setIsCompleted(true)
-        setProgressRatio(1)
+        updateProgressBarDom(1)
       } else if (Number.isFinite(el.duration) && el.duration > 0) {
-        setProgressRatio(Math.max(0, Math.min(1, saved.currentTime / el.duration)))
+        updateProgressBarDom(saved.currentTime / el.duration)
       }
     }
-  }, [mediaUrl, shouldAutoPlay])
+  }, [mediaUrl, shouldAutoPlay, updateProgressBarDom])
 
   useEffect(() => {
     if (!ref.current || !('IntersectionObserver' in window)) {
@@ -122,7 +130,7 @@ export function TimelineProtectedMedia({
       const saved = getVideoPlaybackState(mediaUrl)
       if (saved.ended) {
         setIsCompleted(true)
-        setProgressRatio(1)
+        updateProgressBarDom(1)
         return false
       }
       if (saved.currentTime > 0) {
@@ -209,12 +217,12 @@ export function TimelineProtectedMedia({
       el.currentTime = Math.min(pending, maxTime)
       pendingSeekRef.current = null
       if (Number.isFinite(el.duration) && el.duration > 0) {
-        setProgressRatio(Math.max(0, Math.min(1, el.currentTime / el.duration)))
+        updateProgressBarDom(el.currentTime / el.duration)
       }
     } else {
       const saved = getVideoPlaybackState(mediaUrl)
       if (!saved.ended && saved.currentTime > 0 && Number.isFinite(el.duration) && el.duration > 0) {
-        setProgressRatio(Math.max(0, Math.min(1, saved.currentTime / el.duration)))
+        updateProgressBarDom(saved.currentTime / el.duration)
       }
     }
   }
@@ -225,7 +233,7 @@ export function TimelineProtectedMedia({
     if (el.currentTime > 0) {
       saveVideoPlaybackProgress(mediaUrl, el.currentTime, el.duration)
       if (Number.isFinite(el.duration) && el.duration > 0) {
-        setProgressRatio(Math.max(0, Math.min(1, el.currentTime / el.duration)))
+        updateProgressBarDom(el.currentTime / el.duration)
       }
     }
   }
@@ -234,7 +242,7 @@ export function TimelineProtectedMedia({
     if (!shouldAutoPlay) return
     markVideoPlaybackCompleted(mediaUrl)
     setIsCompleted(true)
-    setProgressRatio(1)
+    updateProgressBarDom(1)
     notifyAutoPlayVideoCompleted(instanceId)
   }
 
@@ -254,11 +262,17 @@ export function TimelineProtectedMedia({
               onTimeUpdate={handleTimeUpdate}
               onEnded={handleEnded}
             />
-            {shouldAutoPlay && (progressRatio > 0 || isCompleted) && !isCompleted ? (
-              <span className="timeline-video-progress-track" aria-hidden="true">
+            {shouldAutoPlay && !isCompleted ? (
+              <span
+                ref={progressTrackRef}
+                className="timeline-video-progress-track"
+                style={{ opacity: 0 }}
+                aria-hidden="true"
+              >
                 <span
+                  ref={progressFillRef}
                   className="timeline-video-progress-fill"
-                  style={{ width: `${Math.round(progressRatio * 100)}%` }}
+                  style={{ width: '0%' }}
                 />
               </span>
             ) : null}

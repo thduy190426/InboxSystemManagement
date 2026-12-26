@@ -1,11 +1,12 @@
 import '../../styles/story/studio-creator.css'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Star, Search, Check, Plus, Loader2, RefreshCw } from 'lucide-react'
 import { fetchFriends } from '../../services/api/contactApi'
 import { storyApi } from '../../services/api/storyApi'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { useTranslation } from 'react-i18next'
+import { foldVietnamese } from '../../utils/searchUtils'
 import type { ContactUser } from '../../types'
 
 type CloseFriendsModalProps = {
@@ -129,20 +130,18 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
     }
   }
 
-  const normalizedQuery = searchTerm.toLowerCase().trim()
-  const filteredFriends = friends.filter(friend => {
-    if (!normalizedQuery) return true
-    const haystack = [
-      friend.nickname,
-      friend.fullName,
-      friend.handle,
-      friend.email,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-    return haystack.includes(normalizedQuery)
-  })
+  const filteredFriends = useMemo(() => {
+    const normalizedQuery = foldVietnamese(searchTerm)
+    if (!normalizedQuery) return friends
+    return friends.filter((friend) => {
+      const haystack = foldVietnamese(
+        [friend.nickname, friend.displayName, friend.fullName, friend.handle, friend.email]
+          .filter(Boolean)
+          .join(' '),
+      )
+      return haystack.includes(normalizedQuery)
+    })
+  }, [friends, searchTerm])
 
   if (!mounted || typeof document === 'undefined') return null
 
@@ -230,8 +229,17 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
               return (
                 <div
                   key={friend.id}
+                  role="button"
+                  tabIndex={0}
                   className="close-friends-row"
                   onClick={() => !isToggling && handleToggle(numId)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      if (!isToggling) handleToggle(numId)
+                    }
+                  }}
                 >
                   <div className="close-friend-user-info">
                     <AvatarFallback name={friend.fullName} src={friend.avatarUrl || ''} />

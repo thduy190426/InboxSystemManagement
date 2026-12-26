@@ -51,11 +51,69 @@ function buildMilestoneNotificationCopy(candidate) {
   }
 }
 
-async function fetchConnectedMilestoneGraph(userIds = null, dbPool = defaultPool) {
+function buildWindowMonthDayList(now = new Date(), daysBack = 1, daysAhead = 8) {
+  const keys = new Set()
+  const baseMs = (now instanceof Date ? now : new Date(now)).getTime()
+  const dayMs = 24 * 60 * 60 * 1000
+  for (let offset = -daysBack; offset <= daysAhead; offset += 1) {
+    const d = new Date(baseMs + offset * dayMs)
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0')
+    const dd = String(d.getUTCDate()).padStart(2, '0')
+    keys.add(`${mm}-${dd}`)
+  }
+  return Array.from(keys)
+}
+
+async function fetchDirectConversationMap(pairs, dbPool) {
+  const map = new Map()
+  if (!pairs.length) return map
+
+  const userIds = Array.from(
+    new Set(pairs.flatMap(([a, b]) => [Number(a), Number(b)]).filter(Boolean)),
+  )
+  if (!userIds.length) return map
+
+  const placeholders = userIds.map(() => '?').join(', ')
+  const [rows] = await dbPool.execute(
+    `SELECT
+      LEAST(cp1.user_id, cp2.user_id) AS u1,
+      GREATEST(cp1.user_id, cp2.user_id) AS u2,
+      MIN(c_conv.id) AS direct_conversation_id
+     FROM conversations AS c_conv
+     INNER JOIN conversation_participants AS cp1
+       ON cp1.conversation_id = c_conv.id AND cp1.left_at IS NULL AND cp1.user_id IN (${placeholders})
+     INNER JOIN conversation_participants AS cp2
+       ON cp2.conversation_id = c_conv.id AND cp2.left_at IS NULL AND cp2.user_id IN (${placeholders}) AND cp2.user_id > cp1.user_id
+     WHERE c_conv.type = 'direct'
+       AND c_conv.deleted_at IS NULL
+     GROUP BY u1, u2`,
+    [...userIds, ...userIds],
+  )
+
+  for (const row of rows || []) {
+    map.set(`${Number(row.u1)}:${Number(row.u2)}`, Number(row.direct_conversation_id))
+  }
+  return map
+}
+
+async function fetchConnectedMilestoneGraph(userIds = null, dbPool = defaultPool, options = {}) {
   const hasFilter = Array.isArray(userIds) && userIds.length > 0
   const filterPlaceholders = hasFilter ? userIds.map(() => '?').join(', ') : ''
   const whereFilter = hasFilter ? `AND u_me.id IN (${filterPlaceholders})` : ''
   const params = hasFilter ? [...userIds] : []
+
+  let dateWindowFilter = ''
+  if (!hasFilter) {
+    // Full background scan: pre-filter to peers whose birthday or friendship anniversary
+    // falls inside [-1d .. +8d] MM-DD window (covers all timezones and lead days up to 7).
+    const monthDays = buildWindowMonthDayList(options.now || new Date(), 1, 8)
+    const mdPlaceholders = monthDays.map(() => '?').join(', ')
+    dateWindowFilter = `AND (
+      (u_peer.birth_date IS NOT NULL AND DATE_FORMAT(u_peer.birth_date, '%m-%d') IN (${mdPlaceholders}))
+      OR (edges.friendship_since IS NOT NULL AND DATE_FORMAT(edges.friendship_since, '%m-%d') IN (${mdPlaceholders}))
+    )`
+    params.push(...monthDays, ...monthDays)
+  }
 
   // Canonical reciprocal pairing: one deterministic row per (me_id, peer_id)
   const [rows] = await dbPool.execute(
@@ -78,19 +136,7 @@ async function fetchConnectedMilestoneGraph(userIds = null, dbPool = defaultPool
       u_peer.show_birth_date AS peer_show_birth_date,
       u_peer_pref.share_birthday_milestone AS peer_share_birthday,
       u_peer_pref.share_friendship_anniversary AS peer_share_anniversary,
-      edges.friendship_since,
-      (
-        SELECT c_conv.id
-        FROM conversations AS c_conv
-        INNER JOIN conversation_participants AS cp1
-          ON cp1.conversation_id = c_conv.id AND cp1.user_id = u_me.id AND cp1.left_at IS NULL
-        INNER JOIN conversation_participants AS cp2
-          ON cp2.conversation_id = c_conv.id AND cp2.user_id = u_peer.id AND cp2.left_at IS NULL
-        WHERE c_conv.type = 'direct'
-          AND c_conv.deleted_at IS NULL
-        ORDER BY c_conv.id ASC
-        LIMIT 1
-      ) AS direct_conversation_id
+      edges.friendship_since
     FROM (
       SELECT me_id, peer_id, MIN(since_at) AS friendship_since
       FROM (
@@ -122,9 +168,13 @@ async function fetchConnectedMilestoneGraph(userIds = null, dbPool = defaultPool
             OR (blk.owner_user_id = u_peer.id AND blk.contact_user_id = u_me.id))
           AND blk.status = 'blocked'
       )
-      ${whereFilter}`,
+      ${whereFilter}
+      ${dateWindowFilter}`,
     params,
   )
+
+  const directPairs = (rows || []).map((row) => [row.recipient_user_id, row.peer_user_id])
+  const directConvMap = await fetchDirectConversationMap(directPairs, dbPool)
 
   const byRecipient = new Map()
   for (const row of rows) {
@@ -181,7 +231,10 @@ async function fetchConnectedMilestoneGraph(userIds = null, dbPool = defaultPool
         row.peer_share_anniversary === undefined || row.peer_share_anniversary === null
           ? true
           : Boolean(row.peer_share_anniversary),
-      directConversationId: row.direct_conversation_id ? Number(row.direct_conversation_id) : null,
+      directConversationId:
+        directConvMap.get(
+          `${Math.min(Number(row.recipient_user_id), Number(row.peer_user_id))}:${Math.max(Number(row.recipient_user_id), Number(row.peer_user_id))}`,
+        ) || null,
     })
   }
 
@@ -302,7 +355,7 @@ async function runMilestoneCheckCycle(options = {}) {
   const execute = async () => {
     const now = options.now instanceof Date ? options.now : new Date()
     const dbPool = options.pool || defaultPool
-    const graph = await fetchConnectedMilestoneGraph(options.userIds || null, dbPool)
+    const graph = await fetchConnectedMilestoneGraph(options.userIds || null, dbPool, { now })
 
     let checkedUsers = 0
     let dueCount = 0

@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { memo, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
@@ -83,7 +83,7 @@ function renderPrivacyIcon(p: PostPrivacy, t: TFunction<'profile'>) {
   }
 }
 
-export function PostCard({
+export const PostCard = memo(function PostCard({
   post,
   currentUser,
   isOwnProfile,
@@ -336,4 +336,4 @@ export function PostCard({
       </div>
     </article>
   )
-}
+})

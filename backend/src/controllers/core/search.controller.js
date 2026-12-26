@@ -12,7 +12,8 @@ const {
   ALL_TAB_POSTS_LIMIT,
   DEFAULT_PAGE_SIZE,
   SUGGESTION_LIMIT,
-  buildSqlFoldedExpr,
+  buildFastSqlFoldedExpr,
+  buildNgramBooleanQuery,
   escapeLikePattern,
   foldVietnamese,
   normalizeSearchQuery,
@@ -396,11 +397,12 @@ async function queryRankedPeople({
   const handlePrefixPattern = `${escapedHandle}%`
   const handleContainsPattern = `%${escapedHandle}%`
 
-  const fullNameExpr = buildSqlFoldedExpr('users.full_name')
-  const displayNameExpr = buildSqlFoldedExpr("NULLIF(TRIM(users.display_name), '')")
-  const handleExpr = buildSqlFoldedExpr('users.handle')
-  const effectiveNameExpr = buildSqlFoldedExpr(
+  const fullNameExpr = buildFastSqlFoldedExpr('users.full_name', foldedKeyword)
+  const displayNameExpr = buildFastSqlFoldedExpr("NULLIF(TRIM(users.display_name), '')", foldedKeyword)
+  const handleExpr = buildFastSqlFoldedExpr('users.handle', foldedHandleKeyword || foldedKeyword)
+  const effectiveNameExpr = buildFastSqlFoldedExpr(
     "COALESCE(NULLIF(TRIM(users.display_name), ''), users.full_name)",
+    foldedKeyword,
   )
 
   const matchRankSql = `
@@ -444,6 +446,10 @@ async function queryRankedPeople({
   const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || SUGGESTION_LIMIT)))
   const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))
   const fetchCount = safeLimit + 1
+  const ngramQuery = buildNgramBooleanQuery(foldedHandleKeyword || foldedKeyword)
+  const ngramPrefilterSql = ngramQuery
+    ? 'AND MATCH(users.search_folded) AGAINST (? IN BOOLEAN MODE)'
+    : ''
 
   const [rows] = await db.query(
     `SELECT
@@ -483,6 +489,7 @@ async function queryRankedPeople({
             OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
           AND blk.status = 'blocked'
       )
+      ${ngramPrefilterSql}
       AND (
         ${fullNameExpr} LIKE ? ESCAPE '\\\\'
         OR (users.display_name IS NOT NULL AND TRIM(users.display_name) <> '' AND ${displayNameExpr} LIKE ? ESCAPE '\\\\')
@@ -498,6 +505,7 @@ async function queryRankedPeople({
       viewerIsPrivileged,
       viewerId,
       viewerId,
+      ...(ngramQuery ? [ngramQuery] : []),
       containsPattern,
       containsPattern,
       hasHandleQuery ? 1 : 0,
@@ -550,7 +558,7 @@ async function queryVisiblePosts({
 
   const viewerIsPrivileged = isPrivilegedAccountRole(viewerRole) ? 1 : 0
   const containsPattern = `%${escapeLikePattern(foldedKeyword)}%`
-  const contentExpr = buildSqlFoldedExpr('p.content')
+  const contentExpr = buildFastSqlFoldedExpr('p.content', foldedKeyword)
 
   const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || DEFAULT_PAGE_SIZE)))
   const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))

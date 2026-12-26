@@ -7,6 +7,7 @@ import {
   isAppRoute,
   isKnownRoute,
   extractGroupJoinToken,
+  sanitizeReturnPath,
   toAuthPath,
   toAppPath,
 } from '../src/services/core/appRoutes.ts'
@@ -27,6 +28,12 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(isKnownRoute({ pathname: '/chat/123', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/join/invite-abc', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/profile/123', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/feed', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/calls', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/post/post-1', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/billing', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/billing/result', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/support/tickets', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/u/alex_nguyen', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/u', hash: '' }), false)
     assert.equal(isKnownRoute({ pathname: '/does-not-exist', hash: '' }), false)
@@ -48,6 +55,13 @@ describe('frontend route helpers (appRoutes.ts)', () => {
       extractGroupJoinToken({ pathname: '/chat', search: '?join=queryToken99' }),
       'queryToken99',
     )
+    assert.equal(sanitizeReturnPath('/post/abc-123'), '/post/abc-123')
+    assert.equal(sanitizeReturnPath('/search?q=da+lat&tab=posts'), '/search?q=da+lat&tab=posts')
+    assert.equal(sanitizeReturnPath('/billing'), '/billing')
+    assert.equal(sanitizeReturnPath('//evil.example/phish'), null)
+    assert.equal(sanitizeReturnPath('https://evil.example/chat'), null)
+    assert.equal(sanitizeReturnPath('/login'), null)
+    assert.equal(sanitizeReturnPath('/billing/result'), null)
     assert.deepEqual(readAppRouteFromLocation({ pathname: '/profile/42', hash: '' }), {
       view: 'profile',
       profileUserId: '42',
@@ -60,6 +74,14 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(toAppPath({ view: 'chat', conversationId: '99' }), '/chat/99')
     assert.equal(toAppPath({ view: 'profile', profileUserId: 'alex_dev' }), '/profile/alex_dev')
     assert.equal(toAppPath({ view: 'profile' }), '/profile')
+    assert.equal(toAppPath({ view: 'feed' }), '/feed')
+    assert.equal(toAppPath({ view: 'calls' }), '/calls')
+    assert.equal(toAppPath({ view: 'post', postId: 'p1' }), '/post/p1')
+    assert.equal(toAppPath({ view: 'billing' }), '/billing')
+    assert.deepEqual(readAppRouteFromLocation({ pathname: '/post/abc%201', hash: '' }), {
+      view: 'post',
+      postId: 'abc 1',
+    })
     assert.equal(toAppPath({ view: 'settings' }), '/settings')
     assert.deepEqual(
       readAppRouteFromLocation({ pathname: '/search', search: '?q=da+lat&tab=posts', hash: '' }),

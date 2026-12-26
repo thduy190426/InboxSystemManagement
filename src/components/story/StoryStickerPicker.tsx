@@ -194,7 +194,8 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
         <button
           type="button"
           className="story-camera-circle-btn"
-          style={{ width: '36px', height: '36px' }}
+          aria-label={t('closeModal', { defaultValue: 'Đóng' })}
+          style={{ width: '44px', height: '44px', minWidth: '44px', minHeight: '44px' }}
           onClick={onClose}
         >
           <X size={18} />

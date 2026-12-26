@@ -1,3 +1,4 @@
+import '../../styles/core/legal-redesign.css'
 import {
   AlertTriangle,
   BadgeCheck,
@@ -22,8 +23,10 @@ type LegalPageProps = {
 export function TermsPage({ isAuthenticated = false, onNavigate }: LegalPageProps = {}) {
   const { t } = useTranslation(['terms', 'privacy'])
 
-  const backHref = isAuthenticated ? '/chat' : '/register'
-  const backLabel = isAuthenticated ? t('backToApp') : t('backToRegister')
+  const backHref = isAuthenticated ? '/chat' : '/login'
+  const backLabel = isAuthenticated
+    ? t('backToApp')
+    : t('help:backToLogin', { defaultValue: 'Quay lại đăng nhập' })
 
   const termsSections: LegalSectionItem[] = [
     { id: 'terms-s1', icon: BookOpen, title: t('s1Title'), body: t('s1Body') },

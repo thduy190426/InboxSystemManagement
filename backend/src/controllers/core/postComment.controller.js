@@ -213,7 +213,7 @@ exports.listPostComments = async (req, res, next) => {
     }
 
     const [postRows] = await pool.query(
-      'SELECT * FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      'SELECT id, user_id, privacy, deleted_at FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       [postId],
     )
     const post = postRows[0]
@@ -417,33 +417,42 @@ exports.addPostComment = async (req, res, next) => {
     if (postAuthorId && postAuthorId !== userId) notifyTargets.add(postAuthorId)
     if (replyToUserId && replyToUserId !== userId) notifyTargets.add(replyToUserId)
 
-    for (const targetId of notifyTargets) {
+    if (notifyTargets.size > 0) {
       try {
         const [authorRows] = await pool.query('SELECT public_id FROM users WHERE id = ? LIMIT 1', [postAuthorId])
         const authorPublicId = authorRows[0]?.public_id
         const actorName = req.user.display_name || req.user.full_name
-        const isReplyTarget = replyToUserId && targetId === replyToUserId && targetId !== postAuthorId
-        const notifTitle = isReplyTarget
-          ? `${actorName} đã phản hồi bình luận của bạn!`.slice(0, 160)
-          : `${actorName} đã bình luận bài viết của bạn!`.slice(0, 160)
         const notifBody = mod.text.slice(0, 200)
+        const targetList = Array.from(notifyTargets).map((targetId) => {
+          const isReplyTarget = replyToUserId && targetId === replyToUserId && targetId !== postAuthorId
+          const notifTitle = isReplyTarget
+            ? `${actorName} đã phản hồi bình luận của bạn!`.slice(0, 160)
+            : `${actorName} đã bình luận bài viết của bạn!`.slice(0, 160)
+          return { targetId, isReplyTarget, notifTitle }
+        })
+
+        const placeholders = targetList.map(() => "(?, ?, 'system', ?, ?)").join(', ')
+        const values = targetList.flatMap((item) => [item.targetId, userId, item.notifTitle, notifBody])
         await pool.execute(
           `INSERT INTO notifications (user_id, actor_id, type, title, body)
-           VALUES (?, ?, 'system', ?, ?)`,
-          [targetId, userId, notifTitle, notifBody],
+           VALUES ${placeholders}`,
+          values,
         )
-        emitToUsers([targetId], 'notifications:changed', {
-          eventType: isReplyTarget ? 'post_comment_reply' : 'post_comment',
-          actorUserId: String(userId),
-        })
-        sendWebPushToUsers([targetId], {
-          type: 'system',
-          title: notifTitle,
-          body: notifBody,
-          tag: `post-comment:${postId}`,
-          renotify: true,
-          url: authorPublicId ? `/?profile=${encodeURIComponent(authorPublicId)}` : '/profile',
-        }).catch(() => undefined)
+
+        for (const item of targetList) {
+          emitToUsers([item.targetId], 'notifications:changed', {
+            eventType: item.isReplyTarget ? 'post_comment_reply' : 'post_comment',
+            actorUserId: String(userId),
+          })
+          sendWebPushToUsers([item.targetId], {
+            type: 'system',
+            title: item.notifTitle,
+            body: notifBody,
+            tag: `post-comment:${postId}`,
+            renotify: true,
+            url: authorPublicId ? `/?profile=${encodeURIComponent(authorPublicId)}` : '/profile',
+          }).catch(() => undefined)
+        }
       } catch {
         // Non-fatal
       }

@@ -47,7 +47,7 @@ function controllerFixture() {
       }
       if (sql.includes("status = 'blocked'")) return [state.blocked ? [{}] : []]
       if (sql.includes("status = 'accepted'")) return [state.friend ? [{}] : []]
-      if (sql.includes('SELECT * FROM profile_posts')) return [[post()]]
+      if (sql.includes('FROM profile_posts WHERE id = ?')) return [[post()]]
       if (sql.includes('SELECT id, media_url, media_public_id')) return [state.media]
       if (sql.includes('SELECT p.*, u.public_id')) return [[post()]]
       if (sql.includes('SELECT id, post_id, media_type')) return [state.media]

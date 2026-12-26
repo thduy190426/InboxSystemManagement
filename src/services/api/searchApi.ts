@@ -81,10 +81,10 @@ export type SearchResultsResponse = {
   }
 }
 
-export function globalSearch(query: string) {
+export function globalSearch(query: string, signal?: AbortSignal) {
   return requestJson<GlobalSearchResponse>(
     `/search?q=${encodeURIComponent(query)}`,
-    {},
+    { signal },
     i18n.t('api.error', { defaultValue: 'Không thể tìm kiếm!' }),
   )
 }

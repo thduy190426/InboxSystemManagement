@@ -22,9 +22,12 @@ import {
   loadRecentSearches,
   normalizeSearchQuery,
   removeRecentSearch,
+  replaceRecentSearches,
   saveRecentSearch,
   clearRecentSearches,
 } from '../../utils/searchUtils'
+import { fetchClientState, patchClientState, type ClientStatePayload } from '../../services/api/clientStateApi'
+import { getRealtimeSocket } from '../../services/realtime/realtime'
 
 type GlobalSearchBarProps = {
   currentUserId?: string | number | null
@@ -129,6 +132,37 @@ export function GlobalSearchBar({
     setIsOverlayClosing(false)
     setInputValue(syncQuery !== undefined ? syncQuery : '')
   }, [currentUserId, cancelPendingSuggest])
+
+  const tabUpdateIdRef = useRef(`gs-${Math.random().toString(36).slice(2, 10)}`)
+
+  // Sync recent searches across devices/tabs via server + realtime socket
+  useEffect(() => {
+    if (!currentUserId) return
+    let active = true
+
+    void fetchClientState()
+      .then((state) => {
+        if (!active || !Array.isArray(state?.recentSearches)) return
+        const local = loadRecentSearches(currentUserId)
+        const merged = state.recentSearches.length > 0 ? state.recentSearches : local
+        if (merged.length > 0) {
+          setRecentItems(replaceRecentSearches(currentUserId, merged))
+        }
+      })
+      .catch(() => {})
+
+    const socket = getRealtimeSocket()
+    const handleClientStateUpdated = (payload: ClientStatePayload) => {
+      if (!active || !payload || !Array.isArray(payload.recentSearches)) return
+      if (payload.clientUpdateId && payload.clientUpdateId === tabUpdateIdRef.current) return
+      setRecentItems(replaceRecentSearches(currentUserId, payload.recentSearches))
+    }
+    socket?.on('user:client-state-updated', handleClientStateUpdated)
+    return () => {
+      active = false
+      socket?.off('user:client-state-updated', handleClientStateUpdated)
+    }
+  }, [currentUserId])
 
   // Sync URL query when navigating back/forward or opening /search
   useEffect(() => {
@@ -344,6 +378,9 @@ export function GlobalSearchBar({
       cancelPendingSuggest()
       const nextRecent = saveRecentSearch(currentUserId, cleaned)
       setRecentItems(nextRecent)
+      if (currentUserId) {
+        void patchClientState({ recentSearches: nextRecent, clientUpdateId: tabUpdateIdRef.current }).catch(() => {})
+      }
       setInputValue(cleaned)
       setIsOpen(false)
       setIsOverlayOpen(false)
@@ -367,12 +404,18 @@ export function GlobalSearchBar({
   const handleRemoveRecent = (item: string) => {
     const next = removeRecentSearch(currentUserId, item)
     setRecentItems(next)
+    if (currentUserId) {
+      void patchClientState({ recentSearches: next, clientUpdateId: tabUpdateIdRef.current }).catch(() => {})
+    }
     setActiveIndex(-1)
   }
 
   const handleClearAllRecent = () => {
     clearRecentSearches(currentUserId)
     setRecentItems([])
+    if (currentUserId) {
+      void patchClientState({ recentSearches: [], clientUpdateId: tabUpdateIdRef.current }).catch(() => {})
+    }
     setActiveIndex(-1)
   }
 

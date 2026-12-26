@@ -20,6 +20,7 @@ import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
 import type { ProfilePayload } from '../../services/api/userApi'
 import type { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react'
+import { AdminSelect } from '../views/admin/AdminSelect'
 import {
   validateProfileForm,
   PROFILE_LIMITS,
@@ -125,17 +126,20 @@ export function AboutTab({
     bio: errors.bio || (touched.bio ? formValidation.errors.bio : undefined),
   }
 
-  function handleChange(
-    event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
-  ) {
-    const { name, value } = event.target
-    const fieldName = name as keyof ProfilePayload
+  function updateFieldValue(fieldName: keyof ProfilePayload, value: string) {
     setForm((prev) => ({
       ...prev,
       [fieldName]: fieldName === 'handle' ? value.toLowerCase() : value,
     }))
     setTouched((prev) => ({ ...prev, [fieldName]: true }))
     setErrors((prev) => ({ ...prev, [fieldName]: '' }))
+  }
+
+  function handleChange(
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
+  ) {
+    const { name, value } = event.target
+    updateFieldValue(name as keyof ProfilePayload, value)
   }
 
   function handleCancelEdit() {
@@ -240,21 +244,22 @@ export function AboutTab({
               {visibleErrors.phone && <span className="pp-field-error">{visibleErrors.phone}</span>}
             </label>
 
-            <label className="pp-field">
+            <div className="pp-field">
               <span className="pp-field-label"><Users size={14} /> {t('genderLabel', { defaultValue: 'Giới tính' })}</span>
-              <select
-                className="pp-input pp-select"
-                name="gender"
-                onChange={handleChange}
-                value={form.gender}
-              >
-                <option value="">{t('genderPlaceholder', { defaultValue: 'Chưa cập nhật' })}</option>
-                <option value="male">{t('genderMale', { defaultValue: 'Nam' })}</option>
-                <option value="female">{t('genderFemale', { defaultValue: 'Nữ' })}</option>
-                <option value="other">{t('genderOther', { defaultValue: 'Khác' })}</option>
-                <option value="prefer_not_to_say">{t('genderPreferNotToSay', { defaultValue: 'Không muốn chia sẻ' })}</option>
-              </select>
-            </label>
+              <AdminSelect
+                ariaLabel={t('genderLabel', { defaultValue: 'Giới tính' })}
+                className="pp-select-picker"
+                onChange={(val) => updateFieldValue('gender', val)}
+                options={[
+                  { value: '', label: t('genderPlaceholder', { defaultValue: 'Chưa cập nhật' }) },
+                  { value: 'male', label: t('genderMale', { defaultValue: 'Nam' }) },
+                  { value: 'female', label: t('genderFemale', { defaultValue: 'Nữ' }) },
+                  { value: 'other', label: t('genderOther', { defaultValue: 'Khác' }) },
+                  { value: 'prefer_not_to_say', label: t('genderPreferNotToSay', { defaultValue: 'Không muốn chia sẻ' }) },
+                ]}
+                value={form.gender || ''}
+              />
+            </div>
 
             <label className={`pp-field${visibleErrors.birthDate ? ' pp-field--error' : ''}`}>
               <span className="pp-field-label"><CalendarDays size={14} /> {t('birthDateLabel', { defaultValue: 'Ngày sinh' })}</span>
@@ -285,9 +290,9 @@ export function AboutTab({
           </div>
 
           <div style={{ marginTop: '16px' }}>
-            <label className={`pp-field${visibleErrors.statusMessage ? ' pp-field--error' : ''}`}>
+            <div className={`pp-field${visibleErrors.statusMessage ? ' pp-field--error' : ''}`}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span className="pp-field-label"><MessageSquare size={14} /> {t('statusLabel', { defaultValue: 'Trạng thái cá nhân' })}</span>
+                <label htmlFor="pp-status-message-input" className="pp-field-label"><MessageSquare size={14} /> {t('statusLabel', { defaultValue: 'Trạng thái cá nhân' })}</label>
                 <span style={{ fontSize: '11px', color: '#94a3b8' }}>
                   {form.statusMessage ? form.statusMessage.length : 0}/{PROFILE_LIMITS.STATUS_MESSAGE_MAX}
                 </span>
@@ -314,6 +319,7 @@ export function AboutTab({
                   </div>
                 )}
                 <input
+                  id="pp-status-message-input"
                   className="pp-input"
                   maxLength={PROFILE_LIMITS.STATUS_MESSAGE_MAX}
                   name="statusMessage"
@@ -322,23 +328,23 @@ export function AboutTab({
                   style={{ flexGrow: 1 }}
                   value={form.statusMessage}
                 />
-                <select
-                  aria-label={t('statusDurationLabel', { defaultValue: 'Thời hạn trạng thái' })}
-                  className="pp-input pp-select"
-                  name="statusDuration"
-                  onChange={handleChange}
-                  style={{ width: '150px', flexShrink: 0 }}
+                <AdminSelect
+                  align="right"
+                  ariaLabel={t('statusDurationLabel', { defaultValue: 'Thời hạn trạng thái' })}
+                  className="pp-select-picker pp-status-duration-picker"
+                  onChange={(val) => updateFieldValue('statusDuration', val)}
+                  options={[
+                    { value: 'none', label: t('statusDurationNone', { defaultValue: 'Không tự xóa' }) },
+                    { value: '1h', label: t('statusDuration1h', { defaultValue: '1 giờ' }) },
+                    { value: '4h', label: t('statusDuration4h', { defaultValue: '4 giờ' }) },
+                    { value: 'today', label: t('statusDurationToday', { defaultValue: '24 giờ' }) },
+                    { value: '1w', label: t('statusDuration1w', { defaultValue: '1 tuần' }) },
+                  ]}
                   value={form.statusDuration || 'none'}
-                >
-                  <option value="none">{t('statusDurationNone', { defaultValue: 'Không tự xóa' })}</option>
-                  <option value="1h">{t('statusDuration1h', { defaultValue: '1 giờ' })}</option>
-                  <option value="4h">{t('statusDuration4h', { defaultValue: '4 giờ' })}</option>
-                  <option value="today">{t('statusDurationToday', { defaultValue: '24 giờ' })}</option>
-                  <option value="1w">{t('statusDuration1w', { defaultValue: '1 tuần' })}</option>
-                </select>
+                />
               </div>
               {visibleErrors.statusMessage && <span className="pp-field-error">{visibleErrors.statusMessage}</span>}
-            </label>
+            </div>
           </div>
 
           <div style={{ marginTop: '16px' }}>

@@ -18,6 +18,7 @@ const NotFoundPage = lazy(() => import('../../pages/errors/NotFoundPage').then((
 const MaintenancePage = lazy(() => import('../../pages/errors/MaintenancePage').then((m) => ({ default: m.MaintenancePage })))
 const OfflineFallbackPage = lazy(() => import('../../pages/errors/OfflineFallbackPage').then((m) => ({ default: m.OfflineFallbackPage })))
 const HelpSupportPage = lazy(() => import('../../pages/legal/HelpSupportPage').then((m) => ({ default: m.HelpSupportPage })))
+const SupportTicketsPage = lazy(() => import('../../pages/legal/SupportTicketsPage').then((m) => ({ default: m.SupportTicketsPage })))
 const PrivacyPolicyPage = lazy(() => import('../../pages/legal/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })))
 const RegisterPage = lazy(() => import('../../pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })))
 const TermsPage = lazy(() => import('../../pages/legal/TermsPage').then((m) => ({ default: m.TermsPage })))
@@ -40,7 +41,7 @@ interface AppRouterProps {
   pendingVerifyEmail: string
   pendingVerifyDevCode: string | null
   autoSendVerifyOnMount: boolean
-  pausedUnrememberedSession: { user: AuthUser; refreshToken: string; expiresAt?: string } | null
+  pausedUnrememberedSession: { user: AuthUser; refreshToken?: string; accessToken?: string; expiresAt?: string } | null
   twoFactorToken: string | null
   pendingRecovery: PendingAccountRecovery | null
   accountNotice: { tone: 'info' | 'warning' | 'danger'; message: string } | null
@@ -143,6 +144,16 @@ export function AppRouter(props: AppRouterProps) {
       return <PrivacyPolicyPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
     }
 
+    if (window.location.pathname === '/support/tickets' || legacyHash === 'support/tickets') {
+      return (
+        <SupportTicketsPage
+          isAuthenticated={isAuthenticated}
+          currentUser={currentUser}
+          onNavigate={navigateSpaPath}
+        />
+      )
+    }
+
     if (
       window.location.pathname === '/help' ||
       window.location.pathname === '/support' ||
@@ -163,16 +174,28 @@ export function AppRouter(props: AppRouterProps) {
         <OfflineFallbackPage
           isAuthenticated={isAuthenticated}
           onGoBack={handleGoBackFromNotFound}
+          onRetry={() => window.location.reload()}
         />
       )
     }
 
     const joinToken = extractGroupJoinToken(window.location)
     if (joinToken) {
+      const isPrivilegedAdmin = currentUser?.role === 'admin' || currentUser?.role === 'owner'
+      if (systemStatus.maintenanceMode && !isPrivilegedAdmin) {
+        return (
+          <MaintenancePage
+            message={maintenanceMessage}
+            onLogoutToSwitchAccount={() => (isAuthenticated ? void handleLogout() : navigateAuth('login'))}
+            onNavigateHelp={() => navigateSpaPath('/help')}
+          />
+        )
+      }
       return (
         <GroupJoinLandingPage
           token={joinToken}
           isAuthenticated={isAuthenticated}
+          allowRegistration={systemStatus.allowRegistration}
           onRequireLogin={(tokenToSave) => {
             try {
               sessionStorage.setItem(PENDING_GROUP_JOIN_TOKEN_KEY, tokenToSave)
@@ -270,6 +293,7 @@ export function AppRouter(props: AppRouterProps) {
       return (
         <ForgotPasswordPage
           initialEmail={prefilledLoginEmail}
+          initialStep={authScreen === 'reset-password' ? 2 : 1}
           recaptchaEnabled={authConfig?.recaptchaEnabled}
           onBackToLogin={(resetEmail) => {
             if (resetEmail) setPrefilledLoginEmail(resetEmail)

@@ -41,6 +41,33 @@ export const timelineApi = {
     )
   },
 
+  async fetchSocialFeed(params?: {
+    filter?: 'all' | 'friends' | 'following' | 'saved'
+    limit?: number
+    offset?: number
+    signal?: AbortSignal
+  }): Promise<PaginatedPostsResponse & { filter?: string }> {
+    const search = new URLSearchParams()
+    if (params?.filter) search.set('filter', params.filter)
+    if (params?.limit) search.set('limit', String(params.limit))
+    if (params?.offset) search.set('offset', String(params.offset))
+    const qs = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<PaginatedPostsResponse & { filter?: string }>(
+      `/users/feed${qs}`,
+      { signal: params?.signal },
+      i18n.t('api.error'),
+    )
+  },
+
+  async fetchPostById(postId: string, signal?: AbortSignal): Promise<TimelinePost> {
+    const res = await requestJson<{ post: TimelinePost }>(
+      `/users/posts/${encodeURIComponent(postId)}`,
+      { signal },
+      i18n.t('api.error'),
+    )
+    return res.post
+  },
+
   async createPost(_user: AuthUser, payload: CreatePostPayload): Promise<TimelinePost> {
     const formData = new FormData()
     formData.append('content', payload.content || '')
@@ -107,7 +134,7 @@ export const timelineApi = {
           mediaUrls: updates.mediaUrls,
         }),
       },
-      'Không thể cập nhật bài viết!',
+      i18n.t('api.postUpdateErr', { defaultValue: 'Không thể cập nhật bài viết!' }),
     )
     return res.post
   },
@@ -116,7 +143,7 @@ export const timelineApi = {
     return requestJson<{ saved: boolean; postId: string }>(
       `/users/posts/${encodeURIComponent(postId)}/save`,
       { method: 'POST' },
-      'Không thể lưu bài viết!',
+      i18n.t('api.postSaveErr', { defaultValue: 'Không thể lưu bài viết!' }),
     )
   },
 
@@ -130,7 +157,7 @@ export const timelineApi = {
     return requestJson<PaginatedPostsResponse>(
       `/users/me/saved-posts${qs}`,
       {},
-      'Không thể tải danh sách bài viết đã lưu!',
+      i18n.t('api.savedPostsLoadErr', { defaultValue: 'Không thể tải danh sách bài viết đã lưu!' }),
     )
   },
 
@@ -145,7 +172,7 @@ export const timelineApi = {
         method: 'POST',
         body: JSON.stringify({ type }),
       },
-      'Không thể gửi tương tác!',
+      i18n.t('api.reactionSubmitErr', { defaultValue: 'Không thể gửi tương tác!' }),
     )
     return res.post
   },
@@ -162,7 +189,7 @@ export const timelineApi = {
     return requestJson<PostCommentsPage>(
       `/users/posts/${encodeURIComponent(postId)}/comments${qs ? `?${qs}` : ''}`,
       {},
-      'Không thể tải bình luận!',
+      i18n.t('api.commentsLoadErr', { defaultValue: 'Không thể tải bình luận!' }),
     )
   },
 
@@ -181,7 +208,7 @@ export const timelineApi = {
           ...(parentCommentId ? { parentCommentId } : {}),
         }),
       },
-      'Không thể gửi bình luận!',
+      i18n.t('api.commentSubmitErr', { defaultValue: 'Không thể gửi bình luận!' }),
     )
     return res.comment
   },
@@ -204,7 +231,7 @@ export const timelineApi = {
           ...(payload.parentCommentId ? { parentCommentId: payload.parentCommentId } : {}),
         }),
       },
-      'Không thể gửi bình luận!',
+      i18n.t('api.commentSubmitErr', { defaultValue: 'Không thể gửi bình luận!' }),
     )
   },
 
@@ -215,7 +242,7 @@ export const timelineApi = {
     return requestJson(
       `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/like`,
       { method: 'POST' },
-      'Không thể cập nhật lượt thích!',
+      i18n.t('api.commentLikeErr', { defaultValue: 'Không thể cập nhật lượt thích!' }),
     )
   },
 
@@ -226,7 +253,7 @@ export const timelineApi = {
         method: 'PATCH',
         body: JSON.stringify({ content }),
       },
-      'Không thể cập nhật bình luận!',
+      i18n.t('api.commentUpdateErr', { defaultValue: 'Không thể cập nhật bình luận!' }),
     )
     return res.comment
   },
@@ -235,7 +262,7 @@ export const timelineApi = {
     await requestJson<{ success: boolean }>(
       `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
       { method: 'DELETE' },
-      'Không thể xóa bình luận!',
+      i18n.t('api.commentDeleteErr', { defaultValue: 'Không thể xóa bình luận!' }),
     )
     return true
   },
@@ -253,7 +280,7 @@ export const timelineApi = {
     return requestJson(
       `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
       { method: 'DELETE' },
-      'Không thể xóa bình luận!',
+      i18n.t('api.commentDeleteErr', { defaultValue: 'Không thể xóa bình luận!' }),
     )
   },
 
@@ -265,7 +292,7 @@ export const timelineApi = {
     return requestJson<FollowStats>(
       `/users/${encodeURIComponent(targetUserId)}/follow-stats`,
       { signal: options?.signal },
-      'Không thể tải thống kê theo dõi!',
+      i18n.t('api.followStatsLoadErr', { defaultValue: 'Không thể tải thống kê theo dõi!' }),
     )
   },
 
@@ -276,7 +303,7 @@ export const timelineApi = {
     return requestJson<{ isFollowing: boolean; stats: FollowStats }>(
       `/users/${encodeURIComponent(targetUserId)}/follow`,
       { method: 'POST' },
-      'Không thể cập nhật trạng thái theo dõi!',
+      i18n.t('api.followUpdateErr', { defaultValue: 'Không thể cập nhật trạng thái theo dõi!' }),
     )
   },
 
@@ -284,7 +311,7 @@ export const timelineApi = {
     const res = await requestJson<{ users: ContactUser[] }>(
       `/users/${encodeURIComponent(userId)}/followers`,
       { signal: options?.signal },
-      'Không thể tải danh sách người theo dõi!',
+      i18n.t('api.followersLoadErr', { defaultValue: 'Không thể tải danh sách người theo dõi!' }),
     )
     return res.users || []
   },
@@ -293,7 +320,7 @@ export const timelineApi = {
     const res = await requestJson<{ users: ContactUser[] }>(
       `/users/${encodeURIComponent(userId)}/following`,
       { signal: options?.signal },
-      'Không thể tải danh sách đang theo dõi!',
+      i18n.t('api.followingLoadErr', { defaultValue: 'Không thể tải danh sách đang theo dõi!' }),
     )
     return res.users || []
   },
@@ -302,7 +329,7 @@ export const timelineApi = {
     const res = await requestJson<{ friends: ContactUser[] }>(
       `/users/${encodeURIComponent(userId)}/friends`,
       { signal: options?.signal },
-      'Không thể tải danh sách bạn bè!',
+      i18n.t('api.friendsLoadErr', { defaultValue: 'Không thể tải danh sách bạn bè!' }),
     )
     return res.friends || []
   },

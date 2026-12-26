@@ -20,6 +20,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CallParticipant, CallSession } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { AdminSelect } from '../views/admin/AdminSelect'
 import { useCallOverlayController } from '../../hooks/media/useCallOverlayController'
 
 export type CallOverlayProps = {
@@ -486,73 +487,59 @@ export function CallOverlay(props: CallOverlayProps) {
               <div className={`call-device-drawer ${showDevices ? 'is-open' : ''}`} aria-hidden={!showDevices}>
                 <div className="call-device-drawer-inner">
                   <div className="call-device-panel">
-                    <label className="call-device-field">
+                    <div className="call-device-field">
                       <span className="call-device-label">
                         <Mic size={12} />
                         <span>{t('micDeviceLabel', { defaultValue: 'Micro' })}</span>
                       </span>
-                      <select
-                        aria-label={t('micDeviceLabel', { defaultValue: 'Micro' })}
-                        onChange={(event) => setSelectedAudioInputId(event.target.value)}
-                        tabIndex={showDevices ? 0 : -1}
+                      <AdminSelect
+                        ariaLabel={t('micDeviceLabel', { defaultValue: 'Micro' })}
+                        disabled={!showDevices}
                         value={selectedAudioInputId}
-                      >
-                        {audioInputs.length ? (
-                          audioInputs.map((device) => (
-                            <option key={device.id} value={device.id}>
-                              {device.label}
-                            </option>
-                          ))
-                        ) : (
-                          <option value="">{t('defaultMic', { defaultValue: 'Micro mặc định' })}</option>
-                        )}
-                      </select>
-                    </label>
+                        onChange={(val) => setSelectedAudioInputId(val)}
+                        options={
+                          audioInputs.length
+                            ? audioInputs.map((device) => ({ value: device.id, label: device.label }))
+                            : [{ value: '', label: t('defaultMic', { defaultValue: 'Micro mặc định' }) }]
+                        }
+                      />
+                    </div>
 
-                    <label className="call-device-field">
+                    <div className="call-device-field">
                       <span className="call-device-label">
                         <Volume2 size={12} />
                         <span>{t('speakerDeviceLabel', { defaultValue: 'Loa' })}</span>
                       </span>
-                      <select
-                        aria-label={t('speakerDeviceLabel', { defaultValue: 'Loa' })}
-                        disabled={!canSelectAudioOutput}
-                        onChange={(event) => setSelectedAudioOutputId(event.target.value)}
-                        tabIndex={showDevices ? 0 : -1}
+                      <AdminSelect
+                        ariaLabel={t('speakerDeviceLabel', { defaultValue: 'Loa' })}
+                        disabled={!showDevices || !canSelectAudioOutput}
                         value={selectedAudioOutputId}
-                      >
-                        <option value="default">{t('defaultSpeaker', { defaultValue: 'Loa mặc định' })}</option>
-                        {audioOutputs.map((device) => (
-                          <option key={device.id} value={device.id}>
-                            {device.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        onChange={(val) => setSelectedAudioOutputId(val)}
+                        options={[
+                          { value: 'default', label: t('defaultSpeaker', { defaultValue: 'Loa mặc định' }) },
+                          ...audioOutputs.map((device) => ({ value: device.id, label: device.label })),
+                        ]}
+                      />
+                    </div>
 
                     {canShowVideo && (
-                      <label className="call-device-field">
+                      <div className="call-device-field">
                         <span className="call-device-label">
                           <Video size={12} />
                           <span>{t('cameraDeviceLabel', { defaultValue: 'Camera' })}</span>
                         </span>
-                        <select
-                          aria-label={t('cameraDeviceLabel', { defaultValue: 'Camera' })}
-                          onChange={(event) => setSelectedVideoInputId(event.target.value)}
-                          tabIndex={showDevices ? 0 : -1}
+                        <AdminSelect
+                          ariaLabel={t('cameraDeviceLabel', { defaultValue: 'Camera' })}
+                          disabled={!showDevices}
                           value={selectedVideoInputId}
-                        >
-                          {videoInputs.length ? (
-                            videoInputs.map((device) => (
-                              <option key={device.id} value={device.id}>
-                                {device.label}
-                              </option>
-                            ))
-                          ) : (
-                            <option value="">{t('defaultCamera', { defaultValue: 'Camera mặc định' })}</option>
-                          )}
-                        </select>
-                      </label>
+                          onChange={(val) => setSelectedVideoInputId(val)}
+                          options={
+                            videoInputs.length
+                              ? videoInputs.map((device) => ({ value: device.id, label: device.label }))
+                              : [{ value: '', label: t('defaultCamera', { defaultValue: 'Camera mặc định' }) }]
+                          }
+                        />
+                      </div>
                     )}
                   </div>
                 </div>

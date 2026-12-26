@@ -1,4 +1,4 @@
-export type SearchTab = 'all' | 'people' | 'posts'
+export type SearchTab = 'all' | 'people' | 'posts' | 'chats'
 
 export const MAX_SEARCH_QUERY_LENGTH = 100
 export const MAX_RECENT_SEARCHES = 5
@@ -27,7 +27,7 @@ export function foldVietnamese(value?: string | null): string {
 
 export function parseSearchTab(rawTab?: string | null): SearchTab {
   const normalized = String(rawTab || '').trim().toLowerCase()
-  if (normalized === 'people' || normalized === 'posts') {
+  if (normalized === 'people' || normalized === 'posts' || normalized === 'chats') {
     return normalized
   }
   return 'all'
@@ -129,6 +129,35 @@ export function removeRecentSearch(
     storage.setItem(key, JSON.stringify(next))
   } catch {
     // Ignore quota errors
+  }
+  return next
+}
+
+export function replaceRecentSearches(
+  accountId: string | number | null | undefined,
+  rawItems: string[],
+  storage: Pick<Storage, 'setItem'> | null = getSessionStorage(),
+): string[] {
+  const key = getRecentStorageKey(accountId)
+  if (!key) return []
+  const seen = new Set<string>()
+  const next: string[] = []
+  for (const item of rawItems) {
+    if (typeof item !== 'string') continue
+    const cleaned = normalizeSearchQuery(item)
+    if (!cleaned) continue
+    const folded = foldVietnamese(cleaned)
+    if (seen.has(folded)) continue
+    seen.add(folded)
+    next.push(cleaned)
+    if (next.length >= MAX_RECENT_SEARCHES) break
+  }
+  if (storage) {
+    try {
+      storage.setItem(key, JSON.stringify(next))
+    } catch {
+      // Ignore quota errors
+    }
   }
   return next
 }

@@ -47,6 +47,7 @@ describe('searchUtils', () => {
   it('parses and builds /search URLs consistently', () => {
     assert.equal(parseSearchTab('people'), 'people')
     assert.equal(parseSearchTab('POSTS'), 'posts')
+    assert.equal(parseSearchTab('CHATS'), 'chats')
     assert.equal(parseSearchTab('unknown'), 'all')
 
     assert.equal(buildSearchPath('da lat', 'posts'), '/search?q=da+lat&tab=posts')

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import QRCode from 'qrcode'
-import jsQR from 'jsqr'
 import {
   Camera,
   CameraOff,
@@ -254,6 +253,12 @@ export function UserQrModal({
           return
         }
 
+        const { default: jsQR } = await import('jsqr')
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
+
         streamRef.current = stream
         const video = videoRef.current
         if (video) {
@@ -358,7 +363,7 @@ export function UserQrModal({
     const reader = new FileReader()
     reader.onload = () => {
       const img = new Image()
-      img.onload = () => {
+      img.onload = async () => {
         const canvas = document.createElement('canvas')
         const maxSide = 1024
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
@@ -371,6 +376,7 @@ export function UserQrModal({
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        const { default: jsQR } = await import('jsqr')
         const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
           inversionAttempts: 'attemptBoth',
         })

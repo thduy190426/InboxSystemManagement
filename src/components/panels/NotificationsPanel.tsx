@@ -147,15 +147,50 @@ export function NotificationsPanel({
     [unreadConversations],
   )
 
-  const mentionNotifications = useMemo(
-    () => notifications.filter((n) => n.type === 'mention'),
-    [notifications],
-  )
+  const {
+    mentionNotifications,
+    contactRequestNotifications,
+    otherNotifications,
+    unreadNotifications,
+    unreadMentionNotifications,
+    unreadContactRequestNotifications,
+    unreadOtherNotifications,
+  } = useMemo(() => {
+    const mentions: typeof notifications = []
+    const contactRequests: typeof notifications = []
+    const others: typeof notifications = []
+    const unreadAll: typeof notifications = []
+    const unreadMentions: typeof notifications = []
+    const unreadContactRequests: typeof notifications = []
+    const unreadOthers: typeof notifications = []
 
-  const contactRequestNotifications = useMemo(
-    () => notifications.filter((n) => n.type === 'contact_request'),
-    [notifications],
-  )
+    for (let i = 0; i < notifications.length; i += 1) {
+      const n = notifications[i]
+      const isUnread = !n.readAt
+      if (isUnread) unreadAll.push(n)
+
+      if (n.type === 'mention') {
+        mentions.push(n)
+        if (isUnread) unreadMentions.push(n)
+      } else if (n.type === 'contact_request') {
+        contactRequests.push(n)
+        if (isUnread) unreadContactRequests.push(n)
+      } else {
+        others.push(n)
+        if (isUnread) unreadOthers.push(n)
+      }
+    }
+
+    return {
+      mentionNotifications: mentions,
+      contactRequestNotifications: contactRequests,
+      otherNotifications: others,
+      unreadNotifications: unreadAll,
+      unreadMentionNotifications: unreadMentions,
+      unreadContactRequestNotifications: unreadContactRequests,
+      unreadOtherNotifications: unreadOthers,
+    }
+  }, [notifications])
 
   // Deduplicate live incoming friend requests against persistent contact_request notifications
   const uniquePendingFriendRequests = useMemo(() => {
@@ -164,34 +199,6 @@ export function NotificationsPanel({
     )
     return friendRequests.filter((req) => !actorIdsInNotifs.has(req.id))
   }, [friendRequests, contactRequestNotifications])
-
-  const otherNotifications = useMemo(
-    () =>
-      notifications.filter(
-        (n) => n.type !== 'mention' && n.type !== 'contact_request',
-      ),
-    [notifications],
-  )
-
-  const unreadNotifications = useMemo(
-    () => notifications.filter((n) => !n.readAt),
-    [notifications],
-  )
-
-  const unreadMentionNotifications = useMemo(
-    () => mentionNotifications.filter((n) => !n.readAt),
-    [mentionNotifications],
-  )
-
-  const unreadContactRequestNotifications = useMemo(
-    () => contactRequestNotifications.filter((n) => !n.readAt),
-    [contactRequestNotifications],
-  )
-
-  const unreadOtherNotifications = useMemo(
-    () => otherNotifications.filter((n) => !n.readAt),
-    [otherNotifications],
-  )
 
   const totalUnreadNotificationsOnly = unreadNotifications.length
   const totalUnreadCount = totalUnreadMessages + unreadNotifications.length + uniquePendingFriendRequests.length

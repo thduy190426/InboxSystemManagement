@@ -1,3 +1,4 @@
+import '../../styles/core/legal-redesign.css'
 import {
   BadgeCheck,
   Database,
@@ -24,8 +25,10 @@ type PrivacyPolicyPageProps = {
 export function PrivacyPolicyPage({ isAuthenticated = false, onNavigate }: PrivacyPolicyPageProps = {}) {
   const { t } = useTranslation(['privacy', 'terms'])
 
-  const backHref = isAuthenticated ? '/chat' : '/register'
-  const backLabel = isAuthenticated ? t('backToApp') : t('backToRegister')
+  const backHref = isAuthenticated ? '/chat' : '/login'
+  const backLabel = isAuthenticated
+    ? t('backToApp')
+    : t('help:backToLogin', { defaultValue: 'Quay lại đăng nhập' })
 
   const privacySections: LegalSectionItem[] = [
     { id: 'privacy-s1', icon: HardDrive, title: t('s1Title'), body: t('s1Body') },
