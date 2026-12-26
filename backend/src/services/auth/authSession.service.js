@@ -17,6 +17,14 @@ const {
   recordLoginAttemptSafely,
   resolveSessionContext,
 } = require('../security/loginAnomaly.service')
+const { issueAccessToken } = require('./accessToken.service')
+const {
+  assertRefreshCsrfOrigin,
+  clearRefreshTokenCookie,
+  getRefreshTokenFromCookie,
+  setRefreshTokenCookie,
+} = require('./refreshCookie.service')
+const { invalidateSessionCacheById } = require('../../middleware/auth.middleware')
 const logger = require('../../utils/logger')
 
 let otpAttemptColumnsReadyPromise = null
@@ -501,6 +509,16 @@ async function completeAuthenticatedLogin(
   )
   await emitPresenceChanged(user.id, 'online')
 
+  const rememberLogin = request?.body?.rememberLogin !== false
+  setRefreshTokenCookie(response, request, session.refreshToken, {
+    expiresAt: session.expiresAt,
+    remember: rememberLogin,
+  })
+  const issuedAccess = issueAccessToken({
+    sessionId: session.sessionId,
+    userId: user.id,
+  })
+
   return response.json({
     message: loginMessage,
     wasReactivated: Boolean(wasReactivated),
@@ -511,8 +529,148 @@ async function completeAuthenticatedLogin(
       online_since: user.online_since || new Date(),
     }),
     session: {
-      refreshToken: session.refreshToken,
+      accessToken: issuedAccess.accessToken,
+      accessTokenExpiresAt: issuedAccess.accessTokenExpiresAt,
       expiresAt: session.expiresAt,
+    },
+  })
+}
+
+async function rotateRefreshSession(request, response) {
+  if (!assertRefreshCsrfOrigin(request)) {
+    return response.status(403).json({
+      code: 'CSRF_ORIGIN_MISMATCH',
+      message: 'Yêu cầu làm mới phiên không hợp lệ!',
+    })
+  }
+
+  const rawRefreshToken = getRefreshTokenFromCookie(request)
+  if (!rawRefreshToken) {
+    clearRefreshTokenCookie(response, request)
+    return response.status(401).json({
+      code: 'REFRESH_TOKEN_MISSING',
+      message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!',
+    })
+  }
+
+  const presentedHash = hashToken(rawRefreshToken)
+  await ensureUserProfileColumns()
+
+  const [rows] = await pool.execute(
+    `SELECT
+      s.id AS session_id,
+      s.user_id,
+      s.refresh_token_hash,
+      s.previous_refresh_token_hash,
+      s.rotated_at,
+      s.expires_at,
+      s.revoked_at
+    FROM user_sessions s
+    WHERE s.refresh_token_hash = ? OR s.previous_refresh_token_hash = ?
+    LIMIT 1`,
+    [presentedHash, presentedHash],
+  )
+
+  const sessionRow = rows[0]
+  if (!sessionRow) {
+    clearRefreshTokenCookie(response, request)
+    return response.status(401).json({
+      code: 'REFRESH_TOKEN_INVALID',
+      message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!',
+    })
+  }
+
+  // Reuse detection: presenting a previously rotated token revokes the entire session.
+  const isReusedPreviousToken =
+    sessionRow.previous_refresh_token_hash &&
+    hashesEqual(sessionRow.previous_refresh_token_hash, presentedHash) &&
+    !hashesEqual(sessionRow.refresh_token_hash, presentedHash)
+
+  if (isReusedPreviousToken) {
+    await pool.execute(
+      `UPDATE user_sessions
+       SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [sessionRow.session_id],
+    )
+    invalidateSessionCacheById(sessionRow.session_id)
+    try {
+      const { disconnectUserSessions } = require('../../realtime/socket')
+      disconnectUserSessions(sessionRow.user_id, [sessionRow.session_id])
+    } catch {}
+    clearRefreshTokenCookie(response, request)
+    logger.warn('[AUTH][REFRESH_TOKEN_REUSE_DETECTED]', {
+      userId: sessionRow.user_id,
+      sessionId: sessionRow.session_id,
+    })
+    return response.status(401).json({
+      code: 'REFRESH_TOKEN_REUSED',
+      message: 'Phát hiện sử dụng lại mã làm mới phiên. Phiên đã bị thu hồi để bảo vệ tài khoản!',
+    })
+  }
+
+  if (sessionRow.revoked_at || new Date(sessionRow.expires_at).getTime() <= Date.now()) {
+    clearRefreshTokenCookie(response, request)
+    return response.status(401).json({
+      code: 'SESSION_EXPIRED',
+      message: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi!',
+    })
+  }
+
+  const user = await getUserById(sessionRow.user_id)
+  if (
+    !user ||
+    user.deleted_at ||
+    user.deactivated_at ||
+    user.deletion_scheduled_at
+  ) {
+    clearRefreshTokenCookie(response, request)
+    return response.status(401).json({
+      code: 'ACCOUNT_UNAVAILABLE',
+      message: 'Tài khoản hiện không khả dụng!',
+    })
+  }
+
+  const nextRefreshToken = createRefreshToken()
+  const nextRefreshHash = hashToken(nextRefreshToken)
+  const [updateResult] = await pool.execute(
+    `UPDATE user_sessions
+     SET previous_refresh_token_hash = refresh_token_hash,
+         refresh_token_hash = ?,
+         rotated_at = CURRENT_TIMESTAMP,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?
+       AND refresh_token_hash = ?
+       AND revoked_at IS NULL
+       AND expires_at > CURRENT_TIMESTAMP`,
+    [nextRefreshHash, sessionRow.session_id, presentedHash],
+  )
+
+  if (!updateResult || Number(updateResult.affectedRows || 0) === 0) {
+    clearRefreshTokenCookie(response, request)
+    return response.status(401).json({
+      code: 'REFRESH_ROTATION_CONFLICT',
+      message: 'Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại!',
+    })
+  }
+
+  invalidateSessionCacheById(sessionRow.session_id)
+  setRefreshTokenCookie(response, request, nextRefreshToken, {
+    expiresAt: sessionRow.expires_at,
+    remember: true,
+  })
+  const issuedAccess = issueAccessToken({
+    sessionId: sessionRow.session_id,
+    userId: user.id,
+  })
+
+  return response.json({
+    user: toPublicUser(user),
+    session: {
+      accessToken: issuedAccess.accessToken,
+      accessTokenExpiresAt: issuedAccess.accessTokenExpiresAt,
+      expiresAt: sessionRow.expires_at,
     },
   })
 }
@@ -619,5 +777,6 @@ module.exports = {
   hashesEqual,
   isVerificationRequired,
   issueTwoFactorLoginChallenge,
+  rotateRefreshSession,
   verifyBackupCodeAgainstList,
 }

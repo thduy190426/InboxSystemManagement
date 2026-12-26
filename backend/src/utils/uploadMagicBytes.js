@@ -1,3 +1,84 @@
+const DANGEROUS_ZIP_EXT_SET = new Set([
+  'exe', 'dll', 'com', 'bat', 'cmd', 'msi', 'msp', 'mst', 'scr', 'pif',
+  'sh', 'bash', 'zsh', 'csh', 'ksh', 'ps1', 'psm1', 'psd1', 'vbs', 'vbe',
+  'js', 'mjs', 'cjs', 'jse', 'wsf', 'wsh', 'hta', 'lnk', 'reg', 'scf',
+  'url', 'inf', 'iso', 'img', 'vhd', 'vhdx', 'cab', 'cpl', 'gadget',
+  'php', 'phtml', 'php3', 'php4', 'php5', 'phar', 'asp', 'aspx', 'jsp',
+  'jspx', 'py', 'pyw', 'rb', 'pl', 'cgi', 'jar', 'class', 'war', 'apk',
+  'app', 'dmg', 'pkg', 'deb', 'rpm', 'elf', 'wasm',
+  'htm', 'html', 'xhtml', 'mhtml', 'svg', 'svgz', 'xml', 'xsl', 'xslt',
+  'docm', 'dotm', 'xlsm', 'xltm', 'xlam', 'pptm', 'potm', 'ppam', 'ppsm',
+])
+
+const ACTIVE_TEXT_PAYLOAD_RE =
+  /<\s*script\b|<\s*svg\b|<\s*iframe\b|<\s*object\b|<\s*embed\b|<!\s*doctype\s+html|<\s*html\b|<\?php|javascript\s*:|vbscript\s*:|\bon(?:error|load|click|mouseover)\s*=/i
+
+function hasDangerousHeaderBytes(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 2) return false
+  if (buffer[0] === 0x4d && buffer[1] === 0x5a) return true
+  if (buffer.length >= 4 && buffer[0] === 0x7f && buffer[1] === 0x45 && buffer[2] === 0x4c && buffer[3] === 0x46) return true
+  if (buffer.length >= 4) {
+    const m0 = buffer[0]
+    const m1 = buffer[1]
+    const m2 = buffer[2]
+    const m3 = buffer[3]
+    const isMachO =
+      (m0 === 0xfe && m1 === 0xed && m2 === 0xfa && (m3 === 0xce || m3 === 0xcf)) ||
+      ((m0 === 0xce || m0 === 0xcf) && m1 === 0xfa && m2 === 0xed && m3 === 0xfe) ||
+      (m0 === 0xca && m1 === 0xfe && m2 === 0xba && m3 === 0xbe)
+    if (isMachO) return true
+  }
+  if (buffer[0] === 0x23 && buffer[1] === 0x21) return true
+  const head = buffer.subarray(0, Math.min(256, buffer.length)).toString('utf8').trimStart()
+  return /^(?:<\?php|<\s*script\b|<!\s*doctype\s+html|<\s*html\b|<\s*svg\b)/i.test(head)
+}
+
+function hasDangerousZipEntryName(entryName) {
+  const parts = String(entryName || '').toLowerCase().split('.')
+  if (parts.length < 2) return false
+  for (let i = 1; i < parts.length; i += 1) {
+    const ext = parts[i].trim()
+    if (ext && DANGEROUS_ZIP_EXT_SET.has(ext)) return true
+  }
+  return false
+}
+
+function hasDangerousZipEntries(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 30) return false
+  let offset = 0
+  let scanned = 0
+  const maxEntries = 500
+  while (offset + 30 <= buffer.length && scanned < maxEntries) {
+    const sig = buffer.readUInt32LE(offset)
+    if (sig === 0x04034b50) {
+      const compressedSize = buffer.readUInt32LE(offset + 18)
+      const nameLen = buffer.readUInt16LE(offset + 26)
+      const extraLen = buffer.readUInt16LE(offset + 28)
+      if (offset + 30 + nameLen > buffer.length) break
+      const name = buffer.subarray(offset + 30, offset + 30 + nameLen).toString('utf8')
+      if (hasDangerousZipEntryName(name)) return true
+      const nextOffset = offset + 30 + nameLen + extraLen + compressedSize
+      if (nextOffset <= offset) break
+      offset = nextOffset
+      scanned += 1
+      continue
+    }
+    if (sig === 0x02014b50 && offset + 46 <= buffer.length) {
+      const nameLen = buffer.readUInt16LE(offset + 28)
+      const extraLen = buffer.readUInt16LE(offset + 30)
+      const commentLen = buffer.readUInt16LE(offset + 32)
+      if (offset + 46 + nameLen > buffer.length) break
+      const name = buffer.subarray(offset + 46, offset + 46 + nameLen).toString('utf8')
+      if (hasDangerousZipEntryName(name)) return true
+      offset += 46 + nameLen + extraLen + commentLen
+      scanned += 1
+      continue
+    }
+    break
+  }
+  return false
+}
+
 function validateMediaMagicBytes(buffer, mimetype) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false
   const mime = String(mimetype || '').toLowerCase()
@@ -68,6 +149,21 @@ function magicBytesMessageMiddleware(request, response, next) {
   }
   const mime = String(request.file.mimetype || '').toLowerCase()
   const buffer = request.file.buffer
+  if (hasDangerousHeaderBytes(buffer)) {
+    return response.status(422).json({
+      message: 'Tệp bị từ chối do phát hiện nội dung thực thi hoặc mã độc tiềm ẩn!',
+    })
+  }
+  if (mime === 'text/plain' || mime === 'text/csv') {
+    const sampleBuf = Buffer.isBuffer(buffer) ? buffer.subarray(0, Math.min(8192, buffer.length)) : Buffer.alloc(0)
+    if (sampleBuf.includes(0x00) || ACTIVE_TEXT_PAYLOAD_RE.test(sampleBuf.toString('utf8'))) {
+      return response.status(422).json({
+        message: 'Tệp văn bản chứa nội dung không an toàn hoặc mã thực thi!',
+      })
+    }
+    next()
+    return
+  }
   if (mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/')) {
     if (!validateMediaMagicBytes(buffer, mime)) {
       return response.status(422).json({
@@ -84,11 +180,102 @@ function magicBytesMessageMiddleware(request, response, next) {
         message: 'Nội dung tệp PDF không hợp lệ!',
       })
     }
+    next()
+    return
+  }
+  const ZIP_BASED_MIMES = new Set([
+    'application/zip',
+    'application/x-zip-compressed',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  ])
+  if (ZIP_BASED_MIMES.has(mime)) {
+    const isZip =
+      Buffer.isBuffer(buffer) &&
+      buffer.length >= 4 &&
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07) &&
+      (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08)
+    if (!isZip) {
+      return response.status(422).json({
+        message: 'Nội dung tệp nén hoặc tài liệu Office không hợp lệ!',
+      })
+    }
+    if ((mime === 'application/zip' || mime === 'application/x-zip-compressed') && hasDangerousZipEntries(buffer)) {
+      return response.status(422).json({
+        message: 'Tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm bị chặn!',
+      })
+    }
+    next()
+    return
+  }
+  if (mime === 'application/x-rar-compressed' || mime === 'application/vnd.rar') {
+    const isRar =
+      Buffer.isBuffer(buffer) &&
+      buffer.length >= 7 &&
+      buffer[0] === 0x52 &&
+      buffer[1] === 0x61 &&
+      buffer[2] === 0x72 &&
+      buffer[3] === 0x21 &&
+      buffer[4] === 0x1a &&
+      buffer[5] === 0x07
+    if (!isRar) {
+      return response.status(422).json({
+        message: 'Nội dung tệp RAR không hợp lệ!',
+      })
+    }
+    next()
+    return
+  }
+  if (mime === 'application/x-7z-compressed') {
+    const is7z =
+      Buffer.isBuffer(buffer) &&
+      buffer.length >= 6 &&
+      buffer[0] === 0x37 &&
+      buffer[1] === 0x7a &&
+      buffer[2] === 0xbc &&
+      buffer[3] === 0xaf &&
+      buffer[4] === 0x27 &&
+      buffer[5] === 0x1c
+    if (!is7z) {
+      return response.status(422).json({
+        message: 'Nội dung tệp 7z không hợp lệ!',
+      })
+    }
+    next()
+    return
+  }
+  const OLE2_OFFICE_MIMES = new Set([
+    'application/msword',
+    'application/vnd.ms-excel',
+    'application/vnd.ms-powerpoint',
+  ])
+  if (OLE2_OFFICE_MIMES.has(mime)) {
+    const isOle2 =
+      Buffer.isBuffer(buffer) &&
+      buffer.length >= 8 &&
+      buffer[0] === 0xd0 &&
+      buffer[1] === 0xcf &&
+      buffer[2] === 0x11 &&
+      buffer[3] === 0xe0 &&
+      buffer[4] === 0xa1 &&
+      buffer[5] === 0xb1 &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0xe1
+    if (!isOle2) {
+      return response.status(422).json({
+        message: 'Nội dung tài liệu Office cũ (OLE2) không hợp lệ!',
+      })
+    }
   }
   next()
 }
 
 module.exports = {
+  hasDangerousHeaderBytes,
+  hasDangerousZipEntries,
   magicBytesImageMiddleware,
   magicBytesMessageMiddleware,
   validateMediaMagicBytes,

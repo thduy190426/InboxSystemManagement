@@ -1,4 +1,5 @@
 const { pool } = require('../config/db')
+const { checkSocketRateLimit } = require('../middleware/rateLimit.middleware')
 const { getConversationRoom, getUserRoom } = require('./socketEmitters')
 
 function registerTypingHandlers(io, socket) {
@@ -7,6 +8,7 @@ function registerTypingHandlers(io, socket) {
       const numericConvId = Number(conversationId)
       if (!conversationId || !Number.isInteger(numericConvId) || !socket.user) return
       if (!socket.rooms.has(getConversationRoom(conversationId))) return
+      if (!checkSocketRateLimit(`typing:${socket.user.id}`, 20, 10_000)) return
 
       try {
         const [memberRows] = await pool.execute(

@@ -1,6 +1,7 @@
 const { randomUUID } = require('crypto')
 const { pool } = require('../config/db')
 const logger = require('../utils/logger')
+const { checkSocketRateLimit } = require('../middleware/rateLimit.middleware')
 const { logSocketEvent } = require('./socketAuth')
 const {
   emitToConversation,
@@ -25,6 +26,10 @@ const {
 function registerCallSignalingHandlers(io, socket) {
     socket.on('call:start', async (payload = {}, ack) => {
       ack = logSocketEvent(socket, 'call:start', payload, ack)
+      if (!checkSocketRateLimit(`call:start:${socket.user?.id || socket.id}`, 10, 30_000)) {
+        ack?.({ ok: false, message: 'Bạn thực hiện cuộc gọi quá nhanh. Vui lòng thử lại sau!' })
+        return
+      }
       const connection = await pool.getConnection()
 
       try {

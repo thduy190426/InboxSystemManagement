@@ -21,7 +21,9 @@ import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import {
   isAppRoute,
   PENDING_GROUP_JOIN_TOKEN_KEY,
+  PENDING_RETURN_PATH_KEY,
   readAppRouteFromLocation,
+  sanitizeReturnPath,
   toAppPath,
   toAuthPath,
 } from '../../services/core/appRoutes'
@@ -191,15 +193,20 @@ export function useAuthSessionActions({
     setCurrentUser(response.user)
 
     let pendingJoinToken: string | null = null
+    let pendingReturnPath: string | null = null
     try {
       pendingJoinToken = sessionStorage.getItem(PENDING_GROUP_JOIN_TOKEN_KEY)
       if (pendingJoinToken) {
         sessionStorage.removeItem(PENDING_GROUP_JOIN_TOKEN_KEY)
       }
+      pendingReturnPath = sanitizeReturnPath(sessionStorage.getItem(PENDING_RETURN_PATH_KEY))
+      sessionStorage.removeItem(PENDING_RETURN_PATH_KEY)
     } catch {}
 
     if (pendingJoinToken) {
       window.history.replaceState(null, '', `/join/${encodeURIComponent(pendingJoinToken)}`)
+    } else if (pendingReturnPath) {
+      window.history.replaceState(null, '', pendingReturnPath)
     } else if (isAppRoute()) {
       window.history.replaceState(null, '', toAppPath(readAppRouteFromLocation()))
     } else {
@@ -326,20 +333,39 @@ export function useAuthSessionActions({
 
   async function handleSwitchAccount(targetAccount: SavedAccount): Promise<boolean> {
     const previousSession = getStoredAuthSession()
-    const wasPreviousRemembered = isCurrentSessionRemembered()
 
-    if (!isSavedAccountSessionActive(targetAccount) || !targetAccount.refreshToken) {
-      invalidateSavedAccountToken(targetAccount.user.id)
+    if (
+      previousSession &&
+      String(previousSession.user.id) === String(targetAccount.user.id) &&
+      isSavedAccountSessionActive(targetAccount)
+    ) {
+      return true
+    }
+
+    // HttpOnly cookie sessions never persist multi-account raw tokens in localStorage;
+    // prompt clean re-authentication with the target account email prefilled.
+    if (!targetAccount.refreshToken) {
+      setPrefilledLoginEmail(targetAccount.user.email || '')
+      if (previousSession) {
+        await logout().catch(() => undefined)
+        resetClientSessionResources()
+        await clearStoredAuthSession()
+        void clearAllUserCaches({ preservePendingQueue: true })
+        setIsAuthenticated(false)
+        setCurrentUser(null)
+      }
+      navigateAuth('login')
       pushToast(
-        t('accountSwitcher.switchFailed', {
-          defaultValue: 'Phiên đăng nhập của tài khoản này đã hết hạn. Vui lòng đăng nhập lại!',
+        t('accountSwitcher.reauthRequired', {
+          defaultValue: 'Vui lòng nhập mật khẩu để chuyển sang tài khoản đã chọn!',
         }),
-        'error',
-        'switch-failed',
+        'info',
+        'switch-reauth',
       )
       return false
     }
 
+    const wasPreviousRemembered = isCurrentSessionRemembered()
     const verifiedUser = await verifyAccountSession(targetAccount.refreshToken)
     if (!verifiedUser) {
       invalidateSavedAccountToken(targetAccount.user.id)
@@ -449,6 +475,7 @@ export function useAuthSessionActions({
       const response = await login({
         email: payload.email,
         password: payload.password,
+        rememberLogin: payload.rememberLogin === 'true',
         ...(payload.recaptchaToken ? { recaptchaToken: payload.recaptchaToken } : {}),
       })
 

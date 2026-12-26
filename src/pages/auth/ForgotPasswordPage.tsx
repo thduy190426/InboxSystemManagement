@@ -38,6 +38,7 @@ import {
 
 export interface ForgotPasswordPageProps {
   initialEmail?: string
+  initialStep?: 1 | 2
   recaptchaEnabled?: boolean
   onBackToLogin: (email?: string) => void
 }
@@ -62,14 +63,39 @@ function getNewPasswordErrors(password: string, t: (key: string) => string) {
 
 export function ForgotPasswordPage({
   initialEmail = '',
+  initialStep = 1,
   recaptchaEnabled = true,
   onBackToLogin,
 }: ForgotPasswordPageProps) {
   const { t, i18n } = useTranslation('auth')
   const { theme } = useTheme()
-  const [step, setStep] = useState<1 | 2>(1)
-  const [email, setEmail] = useState(initialEmail)
-  const [resetCode, setResetCode] = useState('')
+  const initialQuery = (() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const qEmail = String(params.get('email') || '').trim()
+      const qToken = String(params.get('token') || params.get('code') || params.get('otp') || '')
+        .replace(/\D/g, '')
+        .slice(0, 6)
+      return { qEmail, qToken }
+    } catch {
+      return { qEmail: '', qToken: '' }
+    }
+  })()
+  const resolvedInitialEmail = initialQuery.qEmail || initialEmail
+  const [step, setStep] = useState<1 | 2>(() => {
+    if (initialStep === 2 || initialQuery.qToken.length > 0) return 2
+    const clean = resolvedInitialEmail.trim().toLowerCase()
+    if (
+      clean &&
+      (readCooldownSecondsFromStorage(FORGOT_COOLDOWN_STORAGE_KEY, clean) > 0 ||
+        readCooldownSecondsFromStorage(FORGOT_EXPIRES_STORAGE_KEY, clean) > 0)
+    ) {
+      return 2
+    }
+    return 1
+  })
+  const [email, setEmail] = useState(resolvedInitialEmail)
+  const [resetCode, setResetCode] = useState(initialQuery.qToken)
   const [devResetCode, setDevResetCode] = useState<string | null>(null)
   const [copiedDevOtp, setCopiedDevOtp] = useState(false)
   const [newPassword, setNewPassword] = useState('')
@@ -236,9 +262,10 @@ export function ForgotPasswordPage({
     const cfmErr = newPassword !== confirmNewPassword ? t('forgotPassword.errorMismatch') : ''
     setPasswordError(pwdErr)
     setConfirmError(cfmErr)
-    if (normalizedResetCode.length !== 6 || pwdErr || cfmErr) {
-      const msg =
-        normalizedResetCode.length !== 6
+    if (!isEmailValid || normalizedResetCode.length !== 6 || pwdErr || cfmErr) {
+      const msg = !isEmailValid
+        ? t('forgotPassword.errorInvalidEmail')
+        : normalizedResetCode.length !== 6
           ? t('verifyAccount.invalidOtp', { defaultValue: 'Vui lòng nhập đủ mã OTP 6 chữ số!' })
           : pwdErr || cfmErr || t('forgotPassword.errorGeneric')
       setFormError(msg)
@@ -398,35 +425,56 @@ export function ForgotPasswordPage({
                       </div>
                     ) : null}
 
-                    <div className="auth-target-email-card">
-                      <span className="auth-target-email-icon" aria-hidden="true">
-                        <Mail size={16} />
-                      </span>
-                      <div className="auth-target-email-meta">
-                        <small>{t('verifyAccount.targetEmailLabel', { defaultValue: 'Hộp thư nhận mã' })}</small>
-                        <strong>{normalizedEmail}</strong>
+                    {isEmailValid ? (
+                      <div className="auth-target-email-card">
+                        <span className="auth-target-email-icon" aria-hidden="true">
+                          <Mail size={16} />
+                        </span>
+                        <div className="auth-target-email-meta">
+                          <small>{t('verifyAccount.targetEmailLabel', { defaultValue: 'Hộp thư nhận mã' })}</small>
+                          <strong>{normalizedEmail}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          className="auth-selected-banner-switch"
+                          disabled={isSubmitting || isResending}
+                          onClick={() => {
+                            setStep(1)
+                            setResetCode('')
+                            setDevResetCode(null)
+                            setNewPassword('')
+                            setConfirmNewPassword('')
+                            setPasswordError('')
+                            setConfirmError('')
+                            setFormError('')
+                            setOtpExpiresIn(0)
+                            setRecaptchaToken(null)
+                          }}
+                        >
+                          <Pencil size={12} />
+                          <span>{t('forgotPassword.changeEmail', { defaultValue: 'Đổi email' })}</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        className="auth-selected-banner-switch"
-                        disabled={isSubmitting || isResending}
-                        onClick={() => {
-                          setStep(1)
-                          setResetCode('')
-                          setDevResetCode(null)
-                          setNewPassword('')
-                          setConfirmNewPassword('')
-                          setPasswordError('')
-                          setConfirmError('')
-                          setFormError('')
-                          setOtpExpiresIn(0)
-                          setRecaptchaToken(null)
-                        }}
-                      >
-                        <Pencil size={12} />
-                        <span>{t('forgotPassword.changeEmail', { defaultValue: 'Đổi email' })}</span>
-                      </button>
-                    </div>
+                    ) : (
+                      <label className="auth-field" htmlFor="reset-email">
+                        <span>{t('forgotPassword.emailLabel')}</span>
+                        <div className="auth-input-row">
+                          <Mail size={18} />
+                          <input
+                            id="reset-email"
+                            type="email"
+                            autoComplete="email"
+                            required
+                            placeholder={t('forgotPassword.emailPlaceholder')}
+                            value={email}
+                            onChange={(e) => {
+                              setEmail(e.target.value)
+                              if (formError) setFormError('')
+                            }}
+                          />
+                        </div>
+                      </label>
+                    )}
 
                     <div className="auth-field">
                       <label htmlFor="reset-code">{t('forgotPassword.otpLabel')}</label>
@@ -591,24 +639,44 @@ export function ForgotPasswordPage({
               {/* 3. Cuối (Footer) */}
               <footer className="auth-otp-footer">
                 {step === 1 ? (
-                  <button
-                    className="auth-primary"
-                    disabled={isSubmitting || !isEmailValid || activeCooldown > 0 || (isRecaptchaEnabled && !recaptchaToken)}
-                    type="submit"
-                  >
-                    <span>
-                      {isSubmitting
-                        ? t('forgotPassword.sending')
-                        : activeCooldown > 0
-                          ? t('forgotPassword.resendAfter', { seconds: activeCooldown })
-                          : t('forgotPassword.getOtp')}
-                    </span>
-                    <ArrowRight size={18} />
-                  </button>
+                  <>
+                    <button
+                      className="auth-primary"
+                      disabled={isSubmitting || !isEmailValid || activeCooldown > 0 || (isRecaptchaEnabled && !recaptchaToken)}
+                      type="submit"
+                    >
+                      <span>
+                        {isSubmitting
+                          ? t('forgotPassword.sending')
+                          : activeCooldown > 0
+                            ? t('forgotPassword.resendAfter', { seconds: activeCooldown })
+                            : t('forgotPassword.getOtp')}
+                      </span>
+                      <ArrowRight size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className="auth-secondary-action"
+                      disabled={isSubmitting || !isEmailValid}
+                      onClick={() => {
+                        setFormError('')
+                        const persistedExpiry = readCooldownSecondsFromStorage(FORGOT_EXPIRES_STORAGE_KEY, normalizedEmail)
+                        if (persistedExpiry > 0) setOtpExpiresIn(persistedExpiry)
+                        setStep(2)
+                      }}
+                    >
+                      <KeyRound size={15} />
+                      <span>
+                        {t('forgotPassword.alreadyHaveOtp', {
+                          defaultValue: 'Đã có mã OTP? Nhập mã đặt lại ngay',
+                        })}
+                      </span>
+                    </button>
+                  </>
                 ) : (
                   <button
                     className="auth-primary"
-                    disabled={isSubmitting || normalizedResetCode.length !== 6 || !newPassword || !confirmNewPassword}
+                    disabled={isSubmitting || !isEmailValid || normalizedResetCode.length !== 6 || !newPassword || !confirmNewPassword}
                     type="submit"
                   >
                     <CheckCircle2 size={18} />

@@ -1,14 +1,49 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
-import { ChevronDown, ChevronUp, EyeOff, Lock, ShieldCheck } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronUp,
+  Clock,
+  Cloud,
+  CloudDownload,
+  CloudOff,
+  CloudUpload,
+  Database,
+  EyeOff,
+  Info,
+  KeyRound,
+  Loader2,
+  Lock,
+  LockOpen,
+  MonitorSmartphone,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldPlus,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { vault } from '../../lib/e2ee/vault'
+import {
+  deleteVaultBackup,
+  fetchVaultBackup,
+  fetchVaultBackupMeta,
+  uploadVaultBackup,
+  type VaultBackupMeta,
+} from '../../services/api/e2eeVaultApi'
+import { getRealtimeSocket } from '../../services/realtime/realtime'
 import {
   cleanupLegacyVaultSources,
   migrateLegacyVaultSources,
   scanLegacyVaultSources,
 } from '../../lib/e2ee/legacyVaultMigration'
 import type { LegacyCheckpoint, LegacyScan } from '../../lib/e2ee/legacyVaultMigration'
+import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import './vault.css'
 
 const subscribe = (listener: () => void) => vault.subscribe(listener)
@@ -18,8 +53,8 @@ const copy = {
   en: {
     title: 'Local encrypted vault',
     description: 'Protect secret-chat keys and history saved in this browser profile. Signing in does not unlock this vault.',
-    limits: 'This protects stored data, not an unlocked tab from malicious scripts, extensions or malware. History is local to this device; it is not synchronized between devices.',
-    recovery: 'There is no server recovery. Your sign-in password or OTP cannot recover the vault if you forget its passphrase or clear browser storage.',
+    limits: 'This protects stored data, not an unlocked tab from malicious scripts, extensions or malware. Encrypted cloud backup only stores ciphertext locked by your vault passphrase.',
+    recovery: 'The server never receives your vault passphrase or plaintext keys. If you forget the passphrase, neither your sign-in password nor OTP can recover the vault or its cloud backup.',
     passphrase: 'Separate vault passphrase', confirm: 'Confirm vault passphrase', minimum: 'Use at least 12 characters. Do not reuse your sign-in password.',
     acknowledge: 'I understand that losing the passphrase or browser storage can permanently lose my local secret-chat history.',
     create: 'Create vault', unlock: 'Unlock vault', lock: 'Lock vault now', retry: 'Check vault again',
@@ -41,12 +76,24 @@ const copy = {
     cleanupConsent: 'Remove only the exact legacy records verified against this vault. This is logical removal, not guaranteed physical erasure of disk pages or backups.',
     cleanup: 'Remove verified legacy copies', cleaned: 'Verified legacy copies were logically removed. Physical erasure and external backups are not guaranteed.',
     source: { signal: 'Signal keys and sessions', plaintext: 'Local decrypted history', draft: 'Drafts', pending: 'Pending messages', cache: 'Shared chat cache', query: 'Shared query cache' },
+    cloudTitle: 'Multi-device encrypted backup',
+    cloudHelp: 'Back up your encrypted vault to sync secret-chat keys and history across devices. Only encrypted ciphertext leaves this browser.',
+    cloudNone: 'No encrypted cloud backup yet.',
+    cloudMeta: '{{count}} encrypted records · updated {{date}}',
+    cloudBackupNow: 'Back up encrypted vault',
+    cloudRestoreNow: 'Restore from cloud backup',
+    cloudDelete: 'Delete cloud backup',
+    cloudBackedUp: 'Encrypted vault backed up to cloud.',
+    cloudRestored: 'Vault restored from cloud backup and unlocked.',
+    cloudDeleted: 'Cloud backup deleted.',
+    cloudNeedPassphrase: 'Enter your vault passphrase above to restore from cloud backup.',
+    cloudNoBackup: 'No cloud backup found for this account.',
   },
   vi: {
     title: 'Kho mã hóa cục bộ',
     description: 'Bảo vệ khóa và lịch sử trò chuyện bí mật lưu trong hồ sơ trình duyệt này. Đăng nhập không tự mở kho.',
-    limits: 'Kho bảo vệ dữ liệu khi lưu, không chống mã độc, tiện ích hoặc script độc hại khi tab đang mở khóa. Lịch sử chỉ có trên thiết bị này, không đồng bộ giữa thiết bị.',
-    recovery: 'Không có khôi phục từ máy chủ. Mật khẩu đăng nhập hoặc OTP không khôi phục được kho nếu quên mật khẩu kho hoặc xóa dữ liệu trình duyệt.',
+    limits: 'Kho bảo vệ dữ liệu khi lưu, không chống mã độc, tiện ích hoặc script độc hại khi tab đang mở khóa. Sao lưu đám mây chỉ lưu bản mã hóa được khóa bằng mật khẩu kho của bạn.',
+    recovery: 'Máy chủ không bao giờ nhận mật khẩu kho hoặc khóa gốc. Nếu quên mật khẩu kho, mật khẩu đăng nhập hoặc OTP đều không thể khôi phục kho hay bản sao lưu đám mây.',
     passphrase: 'Mật khẩu riêng để mở kho', confirm: 'Nhập lại mật khẩu kho', minimum: 'Dùng ít nhất 12 ký tự. Không dùng lại mật khẩu đăng nhập.',
     acknowledge: 'Tôi hiểu rằng mất mật khẩu kho hoặc dữ liệu trình duyệt có thể làm mất vĩnh viễn lịch sử trò chuyện bí mật cục bộ.',
     create: 'Tạo kho', unlock: 'Mở khóa kho', lock: 'Khóa kho ngay', retry: 'Kiểm tra lại kho',
@@ -68,10 +115,28 @@ const copy = {
     cleanupConsent: 'Chỉ xóa đúng bản cũ đã kiểm chứng với kho này. Đây là xóa logic, không bảo đảm xóa vật lý trên đĩa hoặc trong bản sao lưu.',
     cleanup: 'Dọn các bản cũ đã kiểm chứng', cleaned: 'Đã xóa logic các bản cũ đã kiểm chứng. Không bảo đảm xóa vật lý hoặc các bản sao lưu bên ngoài.',
     source: { signal: 'Khóa và phiên Signal', plaintext: 'Lịch sử đã giải mã cục bộ', draft: 'Bản nháp', pending: 'Tin chờ gửi', cache: 'Cache trò chuyện chung', query: 'Cache truy vấn chung' },
+    cloudTitle: 'Sao lưu mã hóa đa thiết bị',
+    cloudHelp: 'Sao lưu kho mã hóa để đồng bộ khóa và lịch sử trò chuyện bí mật sang thiết bị khác. Chỉ dữ liệu đã mã hóa được gửi khỏi trình duyệt.',
+    cloudNone: 'Chưa có bản sao lưu mã hóa trên đám mây.',
+    cloudMeta: '{{count}} bản ghi mã hóa · cập nhật {{date}}',
+    cloudBackupNow: 'Sao lưu kho mã hóa',
+    cloudRestoreNow: 'Khôi phục từ đám mây',
+    cloudDelete: 'Xóa bản sao lưu đám mây',
+    cloudBackedUp: 'Đã sao lưu kho mã hóa lên đám mây.',
+    cloudRestored: 'Đã khôi phục kho mã hóa từ đám mây và mở khóa.',
+    cloudDeleted: 'Đã xóa bản sao lưu đám mây.',
+    cloudNeedPassphrase: 'Hãy nhập mật khẩu kho ở phía trên trước khi khôi phục từ đám mây.',
+    cloudNoBackup: 'Chưa tìm thấy bản sao lưu nào cho tài khoản này.',
   },
 }
 
-export function VaultPanel({ userId }: { userId: string }) {
+export function VaultPanel({
+  userId,
+  placement = 'settings',
+}: {
+  userId: string
+  placement?: 'settings' | 'chat'
+}) {
   const { i18n } = useTranslation()
   const text = copy[(i18n.resolvedLanguage || i18n.language).startsWith('en') ? 'en' : 'vi']
   const state = useSyncExternalStore(subscribe, snapshot, snapshot)
@@ -81,6 +146,16 @@ export function VaultPanel({ userId }: { userId: string }) {
   const [passphrase, setPassphrase] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [acknowledged, setAcknowledged] = useState(false)
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
+
+  useEffect(() => {
+    const handleOpenVault = () => {
+      setHiddenPersisted(false)
+      setIsExpanded(true)
+    }
+    window.addEventListener('vault:open', handleOpenVault)
+    return () => window.removeEventListener('vault:open', handleOpenVault)
+  }, [])
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
   const [error, setError] = useState('')
@@ -89,6 +164,8 @@ export function VaultPanel({ userId }: { userId: string }) {
   const [claims, setClaims] = useState<string[]>([])
   const [migrationConsent, setMigrationConsent] = useState(false)
   const [cleanupConsent, setCleanupConsent] = useState(false)
+  const [cloudMeta, setCloudMeta] = useState<VaultBackupMeta | null>(null)
+  const [cloudStatusMsg, setCloudStatusMsg] = useState('')
   const [isExpanded, setIsExpanded] = useState(false)
   const [isHidden, setIsHidden] = useState(() => {
     try {
@@ -119,6 +196,36 @@ export function VaultPanel({ userId }: { userId: string }) {
   const unlocked = accountReady && state.status === 'unlocked'
   const missing = accountReady && state.status === 'missing'
   const working = busy || state.status === 'creating' || state.status === 'unlocking'
+  const visualState: 'unlocked' | 'locked' | 'missing' | 'working' | 'error' = !accountReady
+    ? 'locked'
+    : working
+      ? 'working'
+      : state.status === 'unlocked'
+        ? 'unlocked'
+        : state.status === 'error'
+          ? 'error'
+          : state.status === 'missing'
+            ? 'missing'
+            : 'locked'
+
+  useEffect(() => {
+    if (!isExpanded || confirmDialog) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExpanded(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isExpanded, confirmDialog])
+
+  function renderStatusIcon(size = 15) {
+    if (visualState === 'unlocked') return <ShieldCheck size={size} aria-hidden="true" />
+    if (visualState === 'working') return <Loader2 size={size} className="vault-spin" aria-hidden="true" />
+    if (visualState === 'error') return <AlertTriangle size={size} aria-hidden="true" />
+    if (visualState === 'missing') return <ShieldAlert size={size} aria-hidden="true" />
+    return <Lock size={size} aria-hidden="true" />
+  }
 
   useEffect(() => {
     setPassphrase(''); setConfirmation(''); setAcknowledged(false); setBusy(false)
@@ -138,6 +245,43 @@ export function VaultPanel({ userId }: { userId: string }) {
     }).catch(() => { if (active) setError(text.actionError) })
     return () => { active = false }
   }, [unlocked, userId])
+
+  useEffect(() => {
+    if (!userId) return
+    let active = true
+    void fetchVaultBackupMeta()
+      .then((meta) => {
+        if (active && currentAccount.current === userId) setCloudMeta(meta)
+      })
+      .catch(() => {})
+
+    const socket = getRealtimeSocket()
+    const handleBackupUpdated = (meta: VaultBackupMeta) => {
+      if (active && currentAccount.current === userId && meta) setCloudMeta(meta)
+    }
+    socket?.on('e2ee:vault-backup-updated', handleBackupUpdated)
+    return () => {
+      active = false
+      socket?.off('e2ee:vault-backup-updated', handleBackupUpdated)
+    }
+  }, [userId])
+
+  function formatBackupDate(value?: string | null): string {
+    if (!value) return '—'
+    const d = new Date(value)
+    if (Number.isNaN(d.getTime())) return '—'
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  }
+
+  function getDeviceLabel(): string {
+    if (typeof navigator === 'undefined') return 'Browser'
+    const ua = navigator.userAgent || ''
+    if (/Edg\//.test(ua)) return 'Edge'
+    if (/Chrome\//.test(ua)) return 'Chrome'
+    if (/Firefox\//.test(ua)) return 'Firefox'
+    if (/Safari\//.test(ua)) return 'Safari'
+    return 'Browser'
+  }
 
   async function run(operation: () => Promise<void>) {
     const account = userId
@@ -164,30 +308,47 @@ export function VaultPanel({ userId }: { userId: string }) {
 
   if (isHidden) {
     return (
-      <div className="vault-launcher vault-launcher--minimized">
+      <div
+        className={`vault-launcher vault-launcher--minimized vault-launcher--${placement}`}
+        data-vault-state={visualState}
+      >
         <button
           type="button"
-          className={`vault-mini-fab${unlocked ? ' is-unlocked' : ''}`}
+          className={`vault-mini-fab is-${visualState}`}
           onClick={() => setHiddenPersisted(false)}
           title={`${text.showVault} (${statusText})`}
           aria-label={`${text.showVault}: ${statusText}`}
         >
-          {unlocked ? <ShieldCheck size={16} /> : <Lock size={15} />}
-          <span>{text.shortLabel}</span>
-          <ChevronUp size={14} />
+          <span className={`vault-status-badge-icon is-${visualState}`}>
+            {renderStatusIcon(15)}
+          </span>
+          <span className="vault-mini-fab__label">{text.shortLabel}</span>
+          <span className={`vault-status-dot is-${visualState}`} aria-hidden="true" />
+          <ChevronLeft size={14} className="vault-mini-fab__chevron" aria-hidden="true" />
         </button>
       </div>
     )
   }
 
   return (
-    <div className={`vault-launcher${isExpanded ? ' is-open' : ''}`}>
+    <div
+      className={`vault-launcher vault-launcher--${placement}${isExpanded ? ' is-open' : ''}`}
+      data-vault-state={visualState}
+    >
       {isExpanded && (
         <section className="vault-panel" aria-labelledby={`${id}-title`} aria-busy={working}>
           <header className="vault-panel__header">
-            <h2 id={`${id}-title`}>{text.title}</h2>
+            <div className="vault-panel__title-group">
+              <span className={`vault-status-badge-icon vault-status-badge-icon--lg is-${visualState}`}>
+                {renderStatusIcon(17)}
+              </span>
+              <h2 id={`${id}-title`}>{text.title}</h2>
+            </div>
             <div className="vault-panel__header-actions">
-              <p className="vault-panel__status" role="status">{statusText}</p>
+              <span className={`vault-status-pill is-${visualState}`} role="status">
+                <span className="vault-status-dot" aria-hidden="true" />
+                <span>{statusText}</span>
+              </span>
               <button
                 type="button"
                 className="vault-header-icon-btn"
@@ -195,39 +356,222 @@ export function VaultPanel({ userId }: { userId: string }) {
                 title={text.collapseVault}
                 aria-label={text.collapseVault}
               >
-                <ChevronDown size={16} />
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="vault-header-icon-btn"
+                onClick={() => setHiddenPersisted(true)}
+                title={text.hideVault}
+                aria-label={text.hideVault}
+              >
+                <EyeOff size={15} aria-hidden="true" />
               </button>
             </div>
           </header>
-          <p>{text.description}</p>
-          <p className="vault-panel__notice">{text.recovery}</p>
-          <p className="vault-panel__muted">{text.limits}</p>
-          <p className="vault-panel__muted">{text.pending}</p>
-          {error && <p id={`${id}-error`} className="vault-panel__error" role="alert">{error}</p>}
+          <p className="vault-panel__lead">{text.description}</p>
+          <p className="vault-panel__notice">
+            <AlertTriangle size={16} className="vault-inline-icon" aria-hidden="true" />
+            <span>{text.recovery}</span>
+          </p>
+          <div className="vault-panel__meta-list">
+            <p className="vault-panel__muted vault-panel__meta-row">
+              <Info size={14} className="vault-inline-icon" aria-hidden="true" />
+              <span>{text.limits}</span>
+            </p>
+            <p className="vault-panel__muted vault-panel__meta-row">
+              <Clock size={14} className="vault-inline-icon" aria-hidden="true" />
+              <span>{text.pending}</span>
+            </p>
+          </div>
+          {error && (
+            <p id={`${id}-error`} className="vault-panel__error" role="alert">
+              <ShieldAlert size={16} className="vault-inline-icon" aria-hidden="true" />
+              <span>{error}</span>
+            </p>
+          )}
           {accountReady && (missing || state.status === 'locked') && (
             <form className="vault-panel__form" onSubmit={submit}>
-              <label htmlFor={`${id}-passphrase`}>{text.passphrase}</label>
+              <label htmlFor={`${id}-passphrase`} className="vault-panel__field-label">
+                <KeyRound size={14} aria-hidden="true" />
+                <span>{text.passphrase}</span>
+              </label>
               <input id={`${id}-passphrase`} name="vault-passphrase" type="password" maxLength={1024} autoComplete={missing ? 'new-password' : 'current-password'} minLength={missing ? 12 : undefined} required value={passphrase} onChange={(event) => setPassphrase(event.target.value)} disabled={working} aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`} />
               <small id={`${id}-hint`}>{missing ? text.minimum : text.recovery}</small>
               {missing && <>
-                <label htmlFor={`${id}-confirmation`}>{text.confirm}</label>
+                <label htmlFor={`${id}-confirmation`} className="vault-panel__field-label">
+                  <KeyRound size={14} aria-hidden="true" />
+                  <span>{text.confirm}</span>
+                </label>
                 <input id={`${id}-confirmation`} name="vault-passphrase-confirmation" type="password" maxLength={1024} autoComplete="new-password" minLength={12} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={working} />
                 <label className="vault-panel__check"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} disabled={working} required /><span>{text.acknowledge}</span></label>
               </>}
-              <button type="submit" className="vault-panel__primary" disabled={working || (missing && !acknowledged)}>{working ? text.busy : missing ? text.create : text.unlock}</button>
+              <button type="submit" className="vault-panel__primary" disabled={working || (missing && !acknowledged)}>
+                {working ? <Loader2 size={15} className="vault-spin" aria-hidden="true" /> : missing ? <ShieldPlus size={15} aria-hidden="true" /> : <LockOpen size={15} aria-hidden="true" />}
+                <span>{working ? text.busy : missing ? text.create : text.unlock}</span>
+              </button>
             </form>
           )}
-          {accountReady && state.status === 'error' && <button type="button" disabled={working} onClick={() => void run(async () => { await vault.inspect() })}>{text.retry}</button>}
-          {unlocked && <button type="button" onClick={() => { setPassphrase(''); setConfirmation(''); vault.lock() }}>{text.lock}</button>}
+          {accountReady && state.status === 'error' && (
+            <button type="button" disabled={working} onClick={() => void run(async () => { await vault.inspect() })}>
+              <RefreshCw size={15} aria-hidden="true" />
+              <span>{text.retry}</span>
+            </button>
+          )}
+          {unlocked && (
+            <button type="button" onClick={() => { setPassphrase(''); setConfirmation(''); vault.lock() }}>
+              <Lock size={15} aria-hidden="true" />
+              <span>{text.lock}</span>
+            </button>
+          )}
+          {accountReady && (
+            <section className="vault-panel__migration vault-panel__cloud" aria-labelledby={`${id}-cloud-title`}>
+              <h3 id={`${id}-cloud-title`} className="vault-panel__section-title">
+                <Cloud size={16} aria-hidden="true" />
+                <span>{text.cloudTitle}</span>
+              </h3>
+              <p className="vault-panel__muted">{text.cloudHelp}</p>
+              <p className="vault-panel__status vault-panel__cloud-meta" role="status">
+                {cloudMeta?.exists ? (
+                  <>
+                    <CheckCircle2 size={15} className="vault-inline-icon is-success" aria-hidden="true" />
+                    <span>
+                      {text.cloudMeta
+                        .replace('{{count}}', String(cloudMeta.recordCount))
+                        .replace('{{date}}', formatBackupDate(cloudMeta.updatedAt))}
+                    </span>
+                    {cloudMeta.deviceLabel && (
+                      <span className="vault-device-chip">
+                        <MonitorSmartphone size={12} aria-hidden="true" />
+                        <span>{cloudMeta.deviceLabel}</span>
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <CloudOff size={15} className="vault-inline-icon" aria-hidden="true" />
+                    <span>{text.cloudNone}</span>
+                  </>
+                )}
+              </p>
+              {cloudStatusMsg && (
+                <p className="vault-panel__notice" role="status">
+                  <CheckCircle2 size={15} className="vault-inline-icon" aria-hidden="true" />
+                  <span>{cloudStatusMsg}</span>
+                </p>
+              )}
+              <div className="vault-panel__cloud-actions">
+                {unlocked && (
+                  <button
+                    type="button"
+                    className="vault-panel__primary"
+                    disabled={working}
+                    onClick={() => void run(async () => {
+                      setCloudStatusMsg('')
+                      const envelope = await vault.exportEncryptedBackup(getDeviceLabel())
+                      const meta = await uploadVaultBackup(envelope)
+                      if (currentAccount.current === userId) {
+                        setCloudMeta(meta)
+                        setCloudStatusMsg(text.cloudBackedUp)
+                      }
+                    })}
+                  >
+                    <CloudUpload size={15} />
+                    <span>{working ? text.busy : text.cloudBackupNow}</span>
+                  </button>
+                )}
+                {!unlocked && cloudMeta?.exists && (
+                  <button
+                    type="button"
+                    className="vault-panel__primary"
+                    disabled={working}
+                    onClick={() => {
+                      if (!passphrase || passphrase.length < 12) {
+                        setError(text.cloudNeedPassphrase)
+                        return
+                      }
+                      const secret = passphrase
+                      setConfirmDialog({
+                        title: text.cloudRestoreNow,
+                        description: text.cloudHelp,
+                        confirmLabel: text.cloudRestoreNow,
+                        tone: 'danger',
+                        onConfirm: async () => {
+                          setConfirmDialog(null)
+                          setPassphrase(''); setConfirmation('')
+                          await run(async () => {
+                            setCloudStatusMsg('')
+                            const res = await fetchVaultBackup()
+                            if (!res.exists || !res.backup) {
+                              setError(text.cloudNoBackup)
+                              return
+                            }
+                            await vault.restoreEncryptedBackup(res.backup, secret)
+                            if (currentAccount.current === userId) {
+                              setCloudStatusMsg(text.cloudRestored)
+                            }
+                          })
+                        },
+                      })
+                    }}
+                  >
+                    <CloudDownload size={15} />
+                    <span>{working ? text.busy : text.cloudRestoreNow}</span>
+                  </button>
+                )}
+                {unlocked && cloudMeta?.exists && (
+                  <button
+                    type="button"
+                    className="vault-panel__danger-btn"
+                    disabled={working}
+                    onClick={() => {
+                      setConfirmDialog({
+                        title: text.cloudDelete,
+                        description: text.recovery,
+                        confirmLabel: text.cloudDelete,
+                        tone: 'danger',
+                        onConfirm: async () => {
+                          setConfirmDialog(null)
+                          await run(async () => {
+                            setCloudStatusMsg('')
+                            const res = await deleteVaultBackup()
+                            if (currentAccount.current === userId) {
+                              setCloudMeta({
+                                exists: Boolean(res.exists),
+                                version: null,
+                                recordCount: 0,
+                                deviceLabel: null,
+                                updatedAt: null,
+                              })
+                              setCloudStatusMsg(text.cloudDeleted)
+                            }
+                          })
+                        },
+                      })
+                    }}
+                  >
+                    <Trash2 size={15} />
+                    <span>{text.cloudDelete}</span>
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
           {accountReady && <section className="vault-panel__migration" aria-labelledby={`${id}-migration-title`}>
-            <h3 id={`${id}-migration-title`}>{text.migration}</h3>
-            <p>{text.scanHelp}</p>
+            <h3 id={`${id}-migration-title`} className="vault-panel__section-title">
+              <Database size={16} aria-hidden="true" />
+              <span>{text.migration}</span>
+            </h3>
+            <p className="vault-panel__muted">{text.scanHelp}</p>
             <button type="button" disabled={working} onClick={() => void run(async () => {
               const result = await scanLegacyVaultSources(userId)
               if (currentAccount.current !== userId) return
               setScan(result); setClaims([]); setMigrationConsent(false); setCleanupConsent(false)
-            })}>{text.scan}</button>
-            {scan && (scan.total === 0 ? <p role="status">{text.noLegacy}</p> : <>
+            })}>
+              <Search size={15} aria-hidden="true" />
+              <span>{text.scan}</span>
+            </button>
+            {scan && (scan.total === 0 ? <p role="status" className="vault-panel__muted">{text.noLegacy}</p> : <>
               <p>{text.found}: {scan.total}</p>
               <ul className="vault-panel__sources">{scan.sources.map((source) => <li key={source.id}>
                 <strong>{text.source[source.label]}: {source.count}</strong>
@@ -240,20 +584,44 @@ export function VaultPanel({ userId }: { userId: string }) {
                 <button type="button" className="vault-panel__primary" disabled={working || !migrationConsent} onClick={() => void run(async () => {
                   const result = await migrateLegacyVaultSources(vault, consent)
                   if (currentAccount.current === userId) { setCheckpoint(result); setCleanupConsent(false) }
-                })}>{text.migrate}</button>
+                })}>
+                  <ArrowRightLeft size={15} aria-hidden="true" />
+                  <span>{text.migrate}</span>
+                </button>
               </>}
             </>)}
-            {unlocked && checkpoint?.status === 'blocked' && <p className="vault-panel__notice" role="status">{text.migrationBlocked}</p>}
-            {unlocked && checkpoint?.status === 'copying' && <p className="vault-panel__notice" role="status">{text.migrationBlocked}</p>}
+            {unlocked && checkpoint?.status === 'blocked' && (
+              <p className="vault-panel__notice" role="status">
+                <AlertTriangle size={15} className="vault-inline-icon" aria-hidden="true" />
+                <span>{text.migrationBlocked}</span>
+              </p>
+            )}
+            {unlocked && checkpoint?.status === 'copying' && (
+              <p className="vault-panel__notice" role="status">
+                <AlertTriangle size={15} className="vault-inline-icon" aria-hidden="true" />
+                <span>{text.migrationBlocked}</span>
+              </p>
+            )}
             {unlocked && checkpoint?.status === 'verified' && <>
-              <p role="status">{text.verified}</p>
+              <p role="status" className="vault-panel__meta-row">
+                <CheckCircle2 size={15} className="vault-inline-icon is-success" aria-hidden="true" />
+                <span>{text.verified}</span>
+              </p>
               <label className="vault-panel__check"><input type="checkbox" checked={cleanupConsent} disabled={working} onChange={(event) => setCleanupConsent(event.target.checked)} /><span>{text.cleanupConsent}</span></label>
-              <button type="button" disabled={working || !cleanupConsent} onClick={() => void run(async () => {
+              <button type="button" className="vault-panel__danger-btn" disabled={working || !cleanupConsent} onClick={() => void run(async () => {
                 const result = await cleanupLegacyVaultSources(vault, { ...consent, cleanupConfirmed: true })
                 if (currentAccount.current === userId) { setCheckpoint(result); setScan(null); setCleanupConsent(false) }
-              })}>{text.cleanup}</button>
+              })}>
+                <Trash2 size={15} aria-hidden="true" />
+                <span>{text.cleanup}</span>
+              </button>
             </>}
-            {unlocked && checkpoint?.status === 'cleaned' && <p role="status">{text.cleaned}</p>}
+            {unlocked && checkpoint?.status === 'cleaned' && (
+              <p role="status" className="vault-panel__meta-row">
+                <CheckCircle2 size={15} className="vault-inline-icon is-success" aria-hidden="true" />
+                <span>{text.cleaned}</span>
+              </p>
+            )}
           </section>}
         </section>
       )}
@@ -264,12 +632,34 @@ export function VaultPanel({ userId }: { userId: string }) {
           className="vault-launcher__toggle"
           onClick={() => setIsExpanded((prev) => !prev)}
           aria-expanded={isExpanded}
-          title={isExpanded ? text.collapseVault : text.expandVault}
+          title={`${text.title}: ${statusText} — ${isExpanded ? text.collapseVault : text.expandVault}`}
         >
-          {unlocked ? <ShieldCheck size={15} className="vault-status-icon is-unlocked" /> : <Lock size={15} className="vault-status-icon" />}
-          <span className="vault-launcher__summary-text">{text.title}: {statusText}</span>
-          {isExpanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          <span className={`vault-status-badge-icon is-${visualState}`}>
+            {renderStatusIcon(15)}
+          </span>
+          <span className="vault-launcher__label-wrap">
+            <span className="vault-launcher__title-full">{text.title}</span>
+            <span className="vault-launcher__title-short" aria-hidden="true">{text.shortLabel}</span>
+          </span>
+          <span className={`vault-status-pill vault-status-pill--compact is-${visualState}`}>
+            <span className="vault-status-dot" aria-hidden="true" />
+            <span>{statusText}</span>
+          </span>
+          {cloudMeta?.exists && (
+            <span
+              className="vault-cloud-indicator"
+              title={text.cloudTitle}
+              aria-label={text.cloudTitle}
+            >
+              <Cloud size={13} aria-hidden="true" />
+            </span>
+          )}
+          <span className="vault-launcher__chevron" aria-hidden="true">
+            {isExpanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          </span>
         </button>
+
+        <span className="vault-launcher__divider" aria-hidden="true" />
 
         <button
           type="button"
@@ -278,9 +668,17 @@ export function VaultPanel({ userId }: { userId: string }) {
           title={text.hideVault}
           aria-label={text.hideVault}
         >
-          <EyeOff size={15} />
+          <EyeOff size={15} aria-hidden="true" />
         </button>
       </div>
+      <ConfirmDialog
+        dialog={confirmDialog}
+        isWorking={working}
+        onCancel={() => setConfirmDialog(null)}
+        onConfirm={() => {
+          void confirmDialog?.onConfirm()
+        }}
+      />
     </div>
   )
 }

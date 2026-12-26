@@ -24,6 +24,7 @@ import type { Conversation } from '../../types'
 type GroupJoinLandingPageProps = {
   token: string
   isAuthenticated: boolean
+  allowRegistration?: boolean
   onRequireLogin: (token: string) => void
   onRequireRegister: (token: string) => void
   onOpenConversation: (conversationId: string, conversation?: Conversation) => void
@@ -42,6 +43,7 @@ function getGroupInitials(title: string) {
 export function GroupJoinLandingPage({
   token,
   isAuthenticated,
+  allowRegistration = true,
   onRequireLogin,
   onRequireRegister,
   onOpenConversation,
@@ -272,14 +274,16 @@ export function GroupJoinLandingPage({
                     <LogIn size={16} />
                     <span>{t('groupJoin.loginToJoin', { defaultValue: 'Đăng nhập để tham gia' })}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="group-join-secondary-btn"
-                    onClick={() => onRequireRegister(token)}
-                  >
-                    <UserPlus size={15} />
-                    <span>{t('groupJoin.registerToJoin', { defaultValue: 'Chưa có tài khoản? Đăng ký' })}</span>
-                  </button>
+                  {allowRegistration ? (
+                    <button
+                      type="button"
+                      className="group-join-secondary-btn"
+                      onClick={() => onRequireRegister(token)}
+                    >
+                      <UserPlus size={15} />
+                      <span>{t('groupJoin.registerToJoin', { defaultValue: 'Chưa có tài khoản? Đăng ký' })}</span>
+                    </button>
+                  ) : null}
                 </div>
               </>
             ) : status === 'joined' ? (

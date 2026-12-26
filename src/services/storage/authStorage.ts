@@ -1,15 +1,21 @@
 import type { AuthResponse, AuthUser } from '../api/authApi'
-import { cacheAuthToken, clearAuthTokenCache } from '../core/indexedDB'
+import { clearAuthTokenCache } from '../core/indexedDB'
 import { clearAllRecentSearches } from '../../utils/searchUtils'
 
 const AUTH_USER_KEY = 'auth_user'
-const REFRESH_TOKEN_KEY = 'refresh_token'
+const LEGACY_REFRESH_TOKEN_KEY = 'refresh_token'
 const REFRESH_TOKEN_EXPIRES_AT_KEY = 'refresh_token_expires_at'
 const SAVED_ACCOUNTS_KEY = 'saved_accounts'
 
+// Short-lived access token lives exclusively in JS memory (never persisted to localStorage/sessionStorage/IndexedDB).
+let inMemoryAccessToken: string | null = null
+let inMemoryAccessTokenExpiresAtMs = 0
+
 export type StoredAuthSession = {
   user: AuthUser
-  refreshToken: string
+  refreshToken?: string
+  accessToken?: string
+  accessTokenExpiresAt?: string
   expiresAt: string
 }
 
@@ -21,10 +27,34 @@ export type SavedAccount = {
   signedOut?: boolean
 }
 
+export function getAccessToken(): string | null {
+  if (!inMemoryAccessToken) return null
+  if (inMemoryAccessTokenExpiresAtMs > 0 && inMemoryAccessTokenExpiresAtMs <= Date.now()) {
+    return null
+  }
+  return inMemoryAccessToken
+}
+
+export function isAccessTokenExpiringSoon(bufferMs = 30_000): boolean {
+  if (!inMemoryAccessToken) return true
+  if (inMemoryAccessTokenExpiresAtMs <= 0) return false
+  return inMemoryAccessTokenExpiresAtMs - Date.now() <= bufferMs
+}
+
+export function setInMemoryAccessToken(accessToken: string | null, expiresAtIso?: string | null): void {
+  inMemoryAccessToken = accessToken && accessToken.trim() ? accessToken.trim() : null
+  if (inMemoryAccessToken && expiresAtIso) {
+    const parsed = new Date(expiresAtIso).getTime()
+    inMemoryAccessTokenExpiresAtMs = Number.isNaN(parsed) ? 0 : parsed
+  } else {
+    inMemoryAccessTokenExpiresAtMs = 0
+  }
+}
+
 export function isSavedAccountSessionActive(account: SavedAccount): boolean {
-  if (!account.refreshToken || !account.expiresAt) return false
-  const exp = new Date(account.expiresAt).getTime()
-  return !Number.isNaN(exp) && exp > Date.now()
+  if (account.signedOut) return false
+  const current = getStoredAuthSession()
+  return Boolean(current && String(current.user.id) === String(account.user.id) && getAccessToken())
 }
 
 function getStorage(rememberLogin: boolean) {
@@ -33,16 +63,19 @@ function getStorage(rememberLogin: boolean) {
 
 function clearStorage(storage: Storage) {
   storage.removeItem(AUTH_USER_KEY)
-  storage.removeItem(REFRESH_TOKEN_KEY)
+  storage.removeItem(LEGACY_REFRESH_TOKEN_KEY)
   storage.removeItem(REFRESH_TOKEN_EXPIRES_AT_KEY)
 }
 
 function readSessionFromStorage(storage: Storage): StoredAuthSession | null {
+  // Always scrub any legacy refresh_token left from older builds.
+  if (storage.getItem(LEGACY_REFRESH_TOKEN_KEY) !== null) {
+    storage.removeItem(LEGACY_REFRESH_TOKEN_KEY)
+  }
   const rawUser = storage.getItem(AUTH_USER_KEY)
-  const refreshToken = storage.getItem(REFRESH_TOKEN_KEY)
   const expiresAt = storage.getItem(REFRESH_TOKEN_EXPIRES_AT_KEY)
 
-  if (!rawUser || !refreshToken || !expiresAt) {
+  if (!rawUser || !expiresAt) {
     return null
   }
 
@@ -54,8 +87,8 @@ function readSessionFromStorage(storage: Storage): StoredAuthSession | null {
   try {
     return {
       user: JSON.parse(rawUser) as AuthUser,
-      refreshToken,
       expiresAt,
+      ...(inMemoryAccessToken ? { accessToken: inMemoryAccessToken } : {}),
     }
   } catch {
     clearStorage(storage)
@@ -68,8 +101,7 @@ export function getStoredAuthSession(): StoredAuthSession | null {
 }
 
 export function getStoredRefreshToken(): string | null {
-  const storedSession = getStoredAuthSession()
-  return storedSession?.refreshToken ?? null
+  return getAccessToken()
 }
 
 export function getSavedAccounts(): SavedAccount[] {
@@ -79,9 +111,25 @@ export function getSavedAccounts(): SavedAccount[] {
     const parsed = JSON.parse(raw) as SavedAccount[]
     if (!Array.isArray(parsed)) return []
 
-    return parsed
+    let hadLegacyTokens = false
+    const cleaned = parsed
       .filter((item) => item?.user?.id)
+      .map((item) => {
+        if (item.refreshToken) {
+          hadLegacyTokens = true
+        }
+        return {
+          user: item.user,
+          lastActiveAt: item.lastActiveAt,
+          signedOut: Boolean(item.signedOut),
+        }
+      })
       .sort((a, b) => new Date(b.lastActiveAt || 0).getTime() - new Date(a.lastActiveAt || 0).getTime())
+
+    if (hadLegacyTokens) {
+      window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(cleaned))
+    }
+    return cleaned
   } catch {
     return []
   }
@@ -89,11 +137,10 @@ export function getSavedAccounts(): SavedAccount[] {
 
 export function saveAccountSession(
   user: AuthUser,
-  session?: { refreshToken: string; expiresAt: string },
+  _session?: { refreshToken?: string; accessToken?: string; expiresAt: string },
 ): void {
   try {
     const accounts = getSavedAccounts()
-    const currentSession = session ?? getStoredAuthSession()
 
     const existingIndex = accounts.findIndex(
       (acc) => String(acc.user.id) === String(user.id) || acc.user.email === user.email,
@@ -101,8 +148,6 @@ export function saveAccountSession(
 
     const updatedAccount: SavedAccount = {
       user,
-      refreshToken: currentSession?.refreshToken || accounts[existingIndex]?.refreshToken || '',
-      expiresAt: currentSession?.expiresAt || accounts[existingIndex]?.expiresAt || '',
       lastActiveAt: new Date().toISOString(),
       signedOut: false,
     }
@@ -129,9 +174,7 @@ export function invalidateSavedAccountToken(
       (acc) => String(acc.user.id) === String(userIdOrEmail) || acc.user.email === String(userIdOrEmail),
     )
     if (targetIndex >= 0) {
-      accounts[targetIndex].refreshToken = ''
-      accounts[targetIndex].expiresAt = ''
-      accounts[targetIndex].signedOut = Boolean(options?.signedOut)
+      accounts[targetIndex].signedOut = Boolean(options?.signedOut ?? true)
       window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts))
     }
   } catch (error) {
@@ -156,15 +199,9 @@ export function switchActiveAccount(userIdOrEmail: string | number): SavedAccoun
     (acc) => String(acc.user.id) === String(userIdOrEmail) || acc.user.email === String(userIdOrEmail),
   )
 
-  if (!target || !target.refreshToken || !isSavedAccountSessionActive(target)) {
+  if (!target || !isSavedAccountSessionActive(target)) {
     return null
   }
-
-  clearStorage(window.sessionStorage)
-  window.localStorage.setItem(AUTH_USER_KEY, JSON.stringify(target.user))
-  window.localStorage.setItem(REFRESH_TOKEN_KEY, target.refreshToken)
-  window.localStorage.setItem(REFRESH_TOKEN_EXPIRES_AT_KEY, target.expiresAt || '')
-  void cacheAuthToken(target.refreshToken, target.user.id).catch(console.error)
 
   target.lastActiveAt = new Date().toISOString()
   window.localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(accounts))
@@ -175,7 +212,7 @@ export function switchActiveAccount(userIdOrEmail: string | number): SavedAccoun
 export function isCurrentSessionRemembered(): boolean {
   return Boolean(
     window.localStorage.getItem(AUTH_USER_KEY) &&
-      window.localStorage.getItem(REFRESH_TOKEN_KEY),
+      window.localStorage.getItem(REFRESH_TOKEN_EXPIRES_AT_KEY),
   )
 }
 
@@ -184,17 +221,18 @@ export function storeAuthSession(response: AuthResponse, rememberLogin: boolean)
   const unusedStorage = getStorage(!rememberLogin)
 
   clearStorage(unusedStorage)
+  targetStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY)
   targetStorage.setItem(AUTH_USER_KEY, JSON.stringify(response.user))
 
   if (response.session) {
-    targetStorage.setItem(REFRESH_TOKEN_KEY, response.session.refreshToken)
+    const token = response.session.accessToken || response.session.refreshToken || null
+    setInMemoryAccessToken(token, response.session.accessTokenExpiresAt)
     targetStorage.setItem(REFRESH_TOKEN_EXPIRES_AT_KEY, response.session.expiresAt)
+    // Never cache raw tokens in IndexedDB; purge any legacy cache entry.
+    void clearAuthTokenCache().catch(() => undefined)
     if (rememberLogin) {
-      void cacheAuthToken(response.session.refreshToken, response.user.id).catch(console.error)
-      saveAccountSession(response.user, response.session)
+      saveAccountSession(response.user)
     } else {
-      // Do not persist refreshToken in IndexedDB or saved_accounts on shared/unremembered sessions
-      void clearAuthTokenCache().catch(console.error)
       removeSavedAccount(response.user.id)
     }
   }
@@ -211,6 +249,7 @@ export function updateStoredAuthUser(user: AuthUser) {
 }
 
 export function clearStoredAuthSession() {
+  setInMemoryAccessToken(null)
   clearAllRecentSearches()
   clearStorage(window.localStorage)
   clearStorage(window.sessionStorage)

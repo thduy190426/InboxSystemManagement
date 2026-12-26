@@ -47,7 +47,33 @@ export interface VaultStorage {
   header(accountId: string): Promise<VaultHeader | undefined>
   read(accountId: string, type: string, key: string): Promise<VaultRecord | undefined>
   records(accountId: string, type: string): Promise<VaultRecord[]>
+  allRecords?(accountId: string): Promise<VaultRecord[]>
   commit(accountId: string, changes: VaultChange[], header: VaultHeader | undefined, guard: VaultCommitGuard, createOnly?: boolean): Promise<void>
+}
+export interface SerializedVaultHeader {
+  accountId: string
+  version: 1
+  kdf: 'PBKDF2-SHA256'
+  iterations: number
+  salt: string
+  iv: string
+  wrappedKey: string
+  migration?: VaultMigrationCheckpoint
+}
+export interface SerializedVaultRecord {
+  type: string
+  key: string
+  version: 1
+  iv: string
+  ciphertext: string
+}
+export interface EncryptedVaultBackupEnvelope {
+  version: 1
+  header: SerializedVaultHeader
+  records: SerializedVaultRecord[]
+  recordCount?: number
+  deviceLabel?: string | null
+  updatedAt?: string | null
 }
 export interface VaultTransaction {
   list<T = unknown>(type: string): Promise<Array<{ key: string; value: T }>>

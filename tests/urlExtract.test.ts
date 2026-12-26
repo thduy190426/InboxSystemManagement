@@ -5,6 +5,7 @@ import {
   extractUrlsFromText,
   normalizeExtractableUrl,
   splitTextWithUrls,
+  toSafeUrl,
 } from '../src/utils/urlExtract.ts'
 
 describe('urlExtract utilities', () => {
@@ -45,5 +46,17 @@ describe('urlExtract utilities', () => {
       'https://changed.example.com/new',
     )
     assert.equal(extractFirstUrl('No URLs left here'), null)
+  })
+
+  it('validates safe URLs and blocks dangerous schemes or traversal prefixes', () => {
+    assert.equal(toSafeUrl('https://example.com/file.pdf'), 'https://example.com/file.pdf')
+    assert.equal(toSafeUrl('http://example.com/a'), 'http://example.com/a')
+    assert.equal(toSafeUrl('/uploads/messages/a.png', { allowRelativeUploads: true }), '/uploads/messages/a.png')
+    assert.equal(toSafeUrl('/uploads/messages/a.png'), null)
+    assert.equal(toSafeUrl('javascript:alert(1)', { allowRelativeUploads: true }), null)
+    assert.equal(toSafeUrl('data:text/html,<script>alert(1)</script>', { allowRelativeUploads: true }), null)
+    assert.equal(toSafeUrl('vbscript:msgbox(1)', { allowRelativeUploads: true }), null)
+    assert.equal(toSafeUrl('//evil.example/x', { allowRelativeUploads: true }), null)
+    assert.equal(toSafeUrl('/uploads/foo\\bar', { allowRelativeUploads: true }), null)
   })
 })

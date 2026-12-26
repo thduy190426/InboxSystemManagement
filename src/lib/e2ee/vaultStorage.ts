@@ -59,6 +59,10 @@ export class IndexedDbVaultStorage implements VaultStorage {
   records(accountId: string, type: string): Promise<VaultRecord[]> {
     return this.readRequest(RECORDS, store => store.index('accountType').getAll([accountId, type]))
   }
+  allRecords(accountId: string): Promise<VaultRecord[]> {
+    const range = IDBKeyRange.bound([accountId, '', ''], [accountId, '\uffff', '\uffff'])
+    return this.readRequest(RECORDS, store => store.getAll(range))
+  }
 
   async commit(accountId: string, changes: VaultChange[], header: VaultHeader | undefined, guard: VaultCommitGuard, createOnly = false): Promise<void> {
     const db = await this.database()

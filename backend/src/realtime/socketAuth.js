@@ -2,6 +2,7 @@ const { createHash } = require('crypto')
 const { pool } = require('../config/db')
 const logger = require('../utils/logger')
 const { getConversationRoom } = require('./socketEmitters')
+const { isSignedAccessToken, verifyAccessToken } = require('../services/auth/accessToken.service')
 
 function hashToken(token) {
   return createHash('sha256').update(token).digest('hex')
@@ -62,27 +63,61 @@ async function authenticateSocket(socket, next) {
       return
     }
 
-    const [rows] = await pool.execute(
-      `SELECT
-        users.id,
-        users.public_id,
-        users.full_name,
-        users.display_name,
-        users.avatar_url,
-        users.role,
-        user_sessions.id AS session_id
-      FROM user_sessions
-      INNER JOIN users ON users.id = user_sessions.user_id
-      WHERE user_sessions.refresh_token_hash = ?
-        AND user_sessions.revoked_at IS NULL
-        AND user_sessions.expires_at > CURRENT_TIMESTAMP
-        AND users.is_active = 1
-        AND users.deleted_at IS NULL
-        AND users.deactivated_at IS NULL
-        AND users.deletion_scheduled_at IS NULL
-      LIMIT 1`,
-      [hashToken(token)],
-    )
+    let rows = []
+    if (isSignedAccessToken(token)) {
+      const payload = verifyAccessToken(token)
+      if (!payload) {
+        next(new Error('Invalid or expired access token!'))
+        return
+      }
+      ;[rows] = await pool.execute(
+        `SELECT
+          users.id,
+          users.public_id,
+          users.full_name,
+          users.display_name,
+          users.avatar_url,
+          users.role,
+          user_sessions.id AS session_id
+        FROM user_sessions
+        INNER JOIN users ON users.id = user_sessions.user_id
+        WHERE user_sessions.id = ?
+          AND user_sessions.user_id = ?
+          AND user_sessions.revoked_at IS NULL
+          AND user_sessions.expires_at > CURRENT_TIMESTAMP
+          AND users.is_active = 1
+          AND users.deleted_at IS NULL
+          AND users.deactivated_at IS NULL
+          AND users.deletion_scheduled_at IS NULL
+        LIMIT 1`,
+        [payload.sessionId, payload.userId],
+      )
+    } else if (
+      process.env.NODE_ENV !== 'production' &&
+      String(process.env.ALLOW_LEGACY_BEARER_REFRESH || '').trim().toLowerCase() === 'true'
+    ) {
+      ;[rows] = await pool.execute(
+        `SELECT
+          users.id,
+          users.public_id,
+          users.full_name,
+          users.display_name,
+          users.avatar_url,
+          users.role,
+          user_sessions.id AS session_id
+        FROM user_sessions
+        INNER JOIN users ON users.id = user_sessions.user_id
+        WHERE user_sessions.refresh_token_hash = ?
+          AND user_sessions.revoked_at IS NULL
+          AND user_sessions.expires_at > CURRENT_TIMESTAMP
+          AND users.is_active = 1
+          AND users.deleted_at IS NULL
+          AND users.deactivated_at IS NULL
+          AND users.deletion_scheduled_at IS NULL
+        LIMIT 1`,
+        [hashToken(token)],
+      )
+    }
 
     if (!rows[0]) {
       next(new Error('Invalid auth token!'))

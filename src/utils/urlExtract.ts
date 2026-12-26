@@ -33,6 +33,19 @@ export function normalizeExtractableUrl(rawUrl: string): string | null {
   }
 }
 
+export function toSafeUrl(
+  rawUrl?: string | null,
+  options: { allowRelativeUploads?: boolean } = {},
+): string | null {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  if (options.allowRelativeUploads && trimmed.startsWith('/uploads/')) {
+    return trimmed.includes('\\') || trimmed.startsWith('//') ? null : trimmed
+  }
+  return normalizeExtractableUrl(trimmed)
+}
+
 export function extractUrlsFromText(text: string): string[] {
   if (!text) return []
   const matches = text.match(/https?:\/\/[^\s<>"']+/gi)

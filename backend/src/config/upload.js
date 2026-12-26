@@ -114,14 +114,83 @@ const ALLOWED_RASTER_IMAGE_MIMES = new Set([
   'image/avif',
 ])
 
-const BLOCKED_EXECUTABLE_EXT_PATTERN =
-  /\.(exe|bat|cmd|com|msi|sh|bash|ps1|vbs|js|mjs|cjs|html?|xhtml|svg|php|phtml|jar|scr|dll)$/i
+const BIDI_OR_CONTROL_NAME_RE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/
+
+const DANGEROUS_EXT_SET = new Set([
+  'exe', 'dll', 'com', 'bat', 'cmd', 'msi', 'msp', 'mst', 'scr', 'pif',
+  'sh', 'bash', 'zsh', 'csh', 'ksh', 'ps1', 'psm1', 'psd1', 'vbs', 'vbe',
+  'js', 'mjs', 'cjs', 'jse', 'wsf', 'wsh', 'hta', 'lnk', 'reg', 'scf',
+  'url', 'inf', 'iso', 'img', 'vhd', 'vhdx', 'cab', 'cpl', 'gadget',
+  'php', 'phtml', 'php3', 'php4', 'php5', 'phar', 'asp', 'aspx', 'jsp',
+  'jspx', 'py', 'pyw', 'rb', 'pl', 'cgi', 'jar', 'class', 'war', 'apk',
+  'app', 'dmg', 'pkg', 'deb', 'rpm', 'elf', 'wasm',
+  'htm', 'html', 'xhtml', 'mhtml', 'svg', 'svgz', 'xml', 'xsl', 'xslt',
+  'docm', 'dotm', 'xlsm', 'xltm', 'xlam', 'pptm', 'potm', 'ppam', 'ppsm',
+])
+
+const BLOCKED_EXECUTABLE_EXT_PATTERN = new RegExp(`\\.(${Array.from(DANGEROUS_EXT_SET).join('|')})$`, 'i')
+
+const MESSAGE_EXTENSION_MIMES = {
+  jpg: ['image/jpeg', 'image/jpg'],
+  jpeg: ['image/jpeg', 'image/jpg'],
+  png: ['image/png'],
+  gif: ['image/gif'],
+  webp: ['image/webp'],
+  avif: ['image/avif'],
+  mp3: ['audio/mpeg', 'audio/mp3'],
+  m4a: ['audio/mp4', 'audio/x-m4a', 'audio/m4a'],
+  aac: ['audio/aac', 'audio/x-aac', 'audio/mp4'],
+  ogg: ['audio/ogg', 'application/ogg'],
+  wav: ['audio/wav', 'audio/wave', 'audio/x-wav'],
+  mp4: ['video/mp4'],
+  m4v: ['video/x-m4v', 'video/mp4'],
+  mov: ['video/quicktime'],
+  webm: ['video/webm', 'audio/webm'],
+  pdf: ['application/pdf'],
+  doc: ['application/msword'],
+  xls: ['application/vnd.ms-excel'],
+  ppt: ['application/vnd.ms-powerpoint'],
+  docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  txt: ['text/plain'],
+  csv: ['text/csv', 'application/vnd.ms-excel', 'text/plain'],
+  zip: ['application/zip', 'application/x-zip-compressed'],
+  rar: ['application/x-rar-compressed', 'application/vnd.rar'],
+}
+
+function hasDangerousExtensionToken(fileName) {
+  const parts = String(fileName || '').toLowerCase().split('.')
+  if (parts.length < 2) return false
+  for (let i = 1; i < parts.length; i += 1) {
+    const ext = parts[i].trim()
+    if (ext && DANGEROUS_EXT_SET.has(ext)) {
+      return true
+    }
+  }
+  return false
+}
+
+function hasUnsafeFilenameChars(fileName) {
+  const raw = String(fileName || '')
+  return BIDI_OR_CONTROL_NAME_RE.test(raw) || raw.includes('/') || raw.includes('\\')
+}
+
+function extractExtension(fileName) {
+  const raw = String(fileName || '')
+  const dotIdx = raw.lastIndexOf('.')
+  return dotIdx >= 0 ? raw.slice(dotIdx + 1).trim().toLowerCase() : ''
+}
 
 function imageFileFilter(_request, file, callback) {
-  const originalName = String(file.originalname || '').toLowerCase()
+  const originalName = String(file.originalname || '')
+  const mime = String(file.mimetype || '').toLowerCase()
+  const ext = extractExtension(originalName)
   if (
-    !ALLOWED_RASTER_IMAGE_MIMES.has(file.mimetype) ||
-    BLOCKED_EXECUTABLE_EXT_PATTERN.test(originalName)
+    hasUnsafeFilenameChars(originalName) ||
+    !ALLOWED_RASTER_IMAGE_MIMES.has(mime) ||
+    !['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'].includes(ext) ||
+    hasDangerousExtensionToken(originalName)
   ) {
     const error = new Error('Chỉ hỗ trợ upload file ảnh hợp lệ (JPG, PNG, GIF, WEBP, AVIF)!')
     error.statusCode = 422
@@ -133,31 +202,24 @@ function imageFileFilter(_request, file, callback) {
 }
 
 function messageFileFilter(_request, file, callback) {
-  const originalName = String(file.originalname || '').toLowerCase()
-  if (BLOCKED_EXECUTABLE_EXT_PATTERN.test(originalName) || file.mimetype === 'image/svg+xml') {
+  const originalName = String(file.originalname || '')
+  const mime = String(file.mimetype || '').toLowerCase()
+  if (
+    hasUnsafeFilenameChars(originalName) ||
+    hasDangerousExtensionToken(originalName) ||
+    mime === 'image/svg+xml' ||
+    mime === 'text/html' ||
+    mime === 'application/xhtml+xml'
+  ) {
     const error = new Error('Định dạng tệp không được phép tải lên vì lý do bảo mật!')
     error.statusCode = 422
     callback(error)
     return
   }
 
-  const hasSupportedMessageExtension =
-    /\.(jpe?g|png|gif|webp|avif|mp3|m4a|ogg|wav|webm|mp4|mov|m4v|pdf|docx?|xlsx?|pptx?|txt|csv|zip|rar)$/i.test(originalName)
-  const hasSupportedMime =
-    ALLOWED_RASTER_IMAGE_MIMES.has(file.mimetype) ||
-    file.mimetype.startsWith('audio/') ||
-    file.mimetype.startsWith('video/') ||
-    file.mimetype === 'application/pdf' ||
-    file.mimetype === 'text/plain' ||
-    file.mimetype === 'text/csv' ||
-    file.mimetype === 'application/zip' ||
-    file.mimetype === 'application/x-rar-compressed' ||
-    file.mimetype.includes('officedocument') ||
-    file.mimetype === 'application/msword' ||
-    file.mimetype === 'application/vnd.ms-excel' ||
-    file.mimetype === 'application/vnd.ms-powerpoint'
-
-  if (!hasSupportedMime || !hasSupportedMessageExtension) {
+  const ext = extractExtension(originalName)
+  const allowedMimes = MESSAGE_EXTENSION_MIMES[ext]
+  if (!allowedMimes || !allowedMimes.includes(mime)) {
     const error = new Error('Chỉ hỗ trợ gửi ảnh, âm thanh, video hoặc tài liệu hợp lệ trong cuộc trò chuyện!')
     error.statusCode = 422
     callback(error)

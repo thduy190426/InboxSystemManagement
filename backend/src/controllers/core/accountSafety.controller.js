@@ -7,6 +7,7 @@ const {
   evictUsersFromConversation,
   joinUsersToConversation,
 } = require('../../realtime/socket')
+const { invalidateAdminStatsCache } = require('../system/admin.controller')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { deletePushSubscriptionsByUser } = require('../../services/push.service')
@@ -550,6 +551,9 @@ async function reportUser(request, response, next) {
           reason: rawReason,
         },
       )
+      if (typeof invalidateAdminStatsCache === 'function') {
+        invalidateAdminStatsCache()
+      }
       if (typeof emitToAdmins === 'function') {
         emitToAdmins('admin:alerts-changed', { source: 'user_report' })
       }

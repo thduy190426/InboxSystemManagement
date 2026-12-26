@@ -1,10 +1,19 @@
-import { clearStoredAuthSession, getStoredRefreshToken } from '../storage/authStorage'
+import {
+  clearStoredAuthSession,
+  getAccessToken,
+  isAccessTokenExpiringSoon,
+  isCurrentSessionRemembered,
+  setInMemoryAccessToken,
+  storeAuthSession,
+} from '../storage/authStorage'
+import type { AuthResponse } from './authApi'
 import { disconnectRealtimeSocket } from '../realtime/realtime'
 import i18n from '../../i18n'
 import { captureAuthSnapshot, assertAuthSnapshot, invalidateVaultSessionBoundary } from '../../lib/e2ee/vaultSession'
 import { localizeFieldErrors, localizeServerMessage } from '../../utils/localizeServerMessage'
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4000/api'
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/api' : 'http://127.0.0.1:4000/api')
 export const SESSION_EXPIRED_EVENT = 'auth:session-expired'
 export const MAINTENANCE_MODE_EVENT = 'system:maintenance-mode'
 export const SUBSCRIPTION_UPGRADE_REQUIRED_EVENT = 'subscription:upgrade-required'
@@ -147,10 +156,60 @@ export function onMaintenanceMode(listener: (detail: { active: boolean; message?
   return () => window.removeEventListener(MAINTENANCE_MODE_EVENT, handler)
 }
 
+let inFlightRefreshPromise: Promise<string | null> | null = null
+
+export async function refreshAccessToken(force = false): Promise<string | null> {
+  if (!force && !isAccessTokenExpiringSoon()) {
+    return getAccessToken()
+  }
+  if (inFlightRefreshPromise) {
+    return inFlightRefreshPromise
+  }
+
+  inFlightRefreshPromise = (async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Auth-Refresh': '1',
+        },
+      })
+      if (!response.ok) {
+        setInMemoryAccessToken(null)
+        return null
+      }
+      const data = (await response.json().catch(() => null)) as AuthResponse | null
+      const nextToken = data?.session?.accessToken ?? null
+      if (!nextToken || !data?.user) {
+        setInMemoryAccessToken(null)
+        return null
+      }
+      storeAuthSession(data, isCurrentSessionRemembered())
+      return nextToken
+    } catch {
+      return null
+    } finally {
+      inFlightRefreshPromise = null
+    }
+  })()
+
+  return inFlightRefreshPromise
+}
+
+export async function ensureAccessToken(): Promise<string | null> {
+  const existing = getAccessToken()
+  if (existing && !isAccessTokenExpiringSoon()) {
+    return existing
+  }
+  return refreshAccessToken(false)
+}
+
 export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
   const { auth = true, headers, ...requestOptions } = options
   const session = auth ? captureAuthSnapshot() : null
-  const token = auth ? getStoredRefreshToken() : null
+  let token = auth ? await ensureAccessToken() : getAccessToken()
 
   if (auth && !token) {
     expireSession()
@@ -158,7 +217,8 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
   }
 
   if (session) assertAuthSnapshot(session)
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  let response = await fetch(`${API_BASE_URL}${path}`, {
+    credentials: 'include',
     ...requestOptions,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -168,7 +228,23 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
 
   if (session) assertAuthSnapshot(session)
   if (auth && response.status === 401) {
-    expireSession()
+    const refreshedToken = await refreshAccessToken(true)
+    if (refreshedToken) {
+      token = refreshedToken
+      if (session) assertAuthSnapshot(session)
+      response = await fetch(`${API_BASE_URL}${path}`, {
+        credentials: 'include',
+        ...requestOptions,
+        headers: {
+          Authorization: `Bearer ${refreshedToken}`,
+          ...headers,
+        },
+      })
+      if (session) assertAuthSnapshot(session)
+    }
+    if (response.status === 401) {
+      expireSession()
+    }
   }
 
   if (response.status === 503) {
@@ -217,7 +293,7 @@ export async function requestJson<T>(
           : undefined
 
     const localizedRawMessage = errorBody.message ? localizeServerMessage(errorBody.message) : ''
-    let message = localizedRawMessage || defaultErrorMessage
+    let message = localizedRawMessage || localizeServerMessage(defaultErrorMessage)
     if (response.status === 429) {
       if (errorBody.code === 'OTP_ATTEMPTS_EXHAUSTED' && localizedRawMessage) {
         message = localizedRawMessage

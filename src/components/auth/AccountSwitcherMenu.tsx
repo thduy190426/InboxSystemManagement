@@ -387,9 +387,26 @@ export function AccountSwitcherMenu({
             const isDeleting = accountToDelete?.user.id === account.user.id
             const isSessionActive = isSavedAccountSessionActive(account)
 
+            const handleSwitchRow = async () => {
+              if (!isDeleting && !switchingId) {
+                setSwitchingId(account.user.id)
+                try {
+                  const success = await onSwitchAccount(account)
+                  if (success !== false) {
+                    onClose()
+                  }
+                } finally {
+                  setSwitchingId(null)
+                  setSavedAccounts(getSavedAccounts())
+                }
+              }
+            }
+
             return (
               <div
                 key={account.user.id}
+                role="button"
+                tabIndex={switchingId ? -1 : 0}
                 className="account-item-row"
                 style={{
                   position: 'relative',
@@ -406,18 +423,12 @@ export function AccountSwitcherMenu({
                   border: '1px solid transparent',
                   pointerEvents: switchingId ? 'none' : 'auto',
                 }}
-                onClick={async () => {
-                  if (!isDeleting && !switchingId) {
-                    setSwitchingId(account.user.id)
-                    try {
-                      const success = await onSwitchAccount(account)
-                      if (success !== false) {
-                        onClose()
-                      }
-                    } finally {
-                      setSwitchingId(null)
-                      setSavedAccounts(getSavedAccounts())
-                    }
+                onClick={handleSwitchRow}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    void handleSwitchRow()
                   }
                 }}
               >

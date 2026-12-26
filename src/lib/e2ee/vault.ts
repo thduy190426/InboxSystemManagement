@@ -1,10 +1,39 @@
 import { decodeVaultValue, encodeVaultValue } from './vaultCodec.ts'
 import { createVaultKey, decryptVaultRecord, encryptVaultRecord, rewrapVaultKey, unlockVaultKey, validateVaultHeader } from './vaultCrypto.ts'
 import { IndexedDbVaultStorage } from './vaultStorage.ts'
-import { VAULT_AUTO_LOCK_MS, VaultError } from './vaultTypes.ts'
-import type { VaultChange, VaultCommitGuard, VaultHeader, VaultSnapshot, VaultState, VaultStorage, VaultTransaction } from './vaultTypes.ts'
+import { VAULT_AUTO_LOCK_MS, VAULT_VERSION, VaultError } from './vaultTypes.ts'
+import type {
+  EncryptedVaultBackupEnvelope,
+  VaultChange,
+  VaultCommitGuard,
+  VaultHeader,
+  VaultRecord,
+  VaultSnapshot,
+  VaultState,
+  VaultStorage,
+  VaultTransaction,
+} from './vaultTypes.ts'
 export { VaultError } from './vaultTypes.ts'
-export type { VaultSnapshot, VaultState, VaultTransaction, VaultStorage } from './vaultTypes.ts'
+export type { EncryptedVaultBackupEnvelope, VaultSnapshot, VaultState, VaultTransaction, VaultStorage } from './vaultTypes.ts'
+
+function bytesToBase64(bytes: Uint8Array | ArrayBuffer): string {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < view.length; i += chunk) {
+    binary += String.fromCharCode(...view.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
+
+function base64ToBytes(encoded: string): Uint8Array<ArrayBuffer> {
+  if (typeof encoded !== 'string' || !encoded) throw new VaultError('invalid-backup')
+  let binary: string
+  try { binary = atob(encoded) } catch { throw new VaultError('invalid-backup') }
+  const out = new Uint8Array(new ArrayBuffer(binary.length))
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i)
+  return out
+}
 
 export const VAULT_LOCK_NAME = 'ism-e2ee-vault-owner-v1'
 let operationQueue: Promise<unknown> = Promise.resolve()
@@ -226,6 +255,117 @@ export class EncryptedVault {
       this.check(snapshot, true)
       this.header = replacement
       this.publish('unlocked')
+    })
+  }
+
+  async exportEncryptedBackup(deviceLabel?: string | null): Promise<EncryptedVaultBackupEnvelope> {
+    const snapshot = this.snapshot()
+    return serialize(async () => {
+      this.check(snapshot, true)
+      if (!this.storage.allRecords) throw new VaultError('storage-unavailable')
+      const header = await this.storage.header(snapshot.accountId)
+      this.check(snapshot, true)
+      if (!header) throw new VaultError('not-created')
+      validateVaultHeader(header, snapshot.accountId)
+      const records = await this.storage.allRecords(snapshot.accountId)
+      this.check(snapshot, true)
+      return {
+        version: VAULT_VERSION,
+        header: {
+          accountId: header.accountId,
+          version: VAULT_VERSION,
+          kdf: header.kdf,
+          iterations: header.iterations,
+          salt: bytesToBase64(header.salt),
+          iv: bytesToBase64(header.iv),
+          wrappedKey: bytesToBase64(header.wrappedKey),
+          ...(header.migration ? { migration: header.migration } : {}),
+        },
+        records: records.map((rec) => ({
+          type: rec.type,
+          key: rec.key,
+          version: rec.version,
+          iv: bytesToBase64(rec.iv),
+          ciphertext: bytesToBase64(rec.ciphertext),
+        })),
+        recordCount: records.length,
+        deviceLabel: deviceLabel ?? null,
+      }
+    })
+  }
+
+  async restoreEncryptedBackup(backup: EncryptedVaultBackupEnvelope, passphrase: string): Promise<void> {
+    const snapshot = this.context()
+    await serialize(async () => {
+      this.check(snapshot, false)
+      if (!this.crypto?.subtle) throw new VaultError('crypto-unavailable')
+      if (!backup || backup.version !== VAULT_VERSION || !backup.header || !Array.isArray(backup.records)) {
+        throw new VaultError('invalid-backup')
+      }
+
+      const rawHeader = backup.header
+      const header: VaultHeader = {
+        accountId: rawHeader.accountId,
+        version: rawHeader.version,
+        kdf: rawHeader.kdf,
+        iterations: rawHeader.iterations,
+        salt: base64ToBytes(rawHeader.salt),
+        iv: base64ToBytes(rawHeader.iv),
+        wrappedKey: base64ToBytes(rawHeader.wrappedKey).buffer,
+        ...(rawHeader.migration ? { migration: rawHeader.migration } : {}),
+      }
+      validateVaultHeader(header, snapshot.accountId)
+
+      // Decrypt & verify wrapped key locally before touching IndexedDB.
+      const candidateKey = await unlockVaultKey(this.crypto, header, passphrase)
+      this.check(snapshot, false)
+
+      const decodedRecords: VaultRecord[] = backup.records.map((rec) => ({
+        accountId: snapshot.accountId,
+        type: rec.type,
+        key: rec.key,
+        version: rec.version,
+        iv: base64ToBytes(rec.iv),
+        ciphertext: base64ToBytes(rec.ciphertext).buffer,
+      }))
+
+      // Spot-check authenticity of up to 5 encrypted records before committing.
+      const sampleCount = Math.min(decodedRecords.length, 5)
+      for (let i = 0; i < sampleCount; i += 1) {
+        const sample = decodedRecords[i]
+        await decryptVaultRecord(this.crypto, candidateKey, snapshot.accountId, sample.type, sample.key, sample)
+        this.check(snapshot, false)
+      }
+
+      let release = this.ownerRelease
+      const acquiredHere = !release
+      try {
+        if (!release) {
+          release = await this.acquireOwnership()
+          this.check(snapshot, false)
+          this.ownerRelease = release
+        }
+        const changes: VaultChange[] = decodedRecords.map((record) => ({
+          type: record.type,
+          key: record.key,
+          record,
+        }))
+        await this.storage.commit(snapshot.accountId, changes, header, this.guard(snapshot, false), false)
+        this.check(snapshot, false)
+        this.header = header
+        this.key = candidateKey
+        this.bindActivity()
+        this.publish('unlocked')
+      } catch (error) {
+        if (acquiredHere) {
+          release?.()
+          this.ownerRelease = undefined
+        }
+        if (snapshot.accountId === this.state.accountId && snapshot.epoch === this.epoch) {
+          this.publish('error', error instanceof VaultError ? error.code : 'restore-failed')
+        }
+        throw error
+      }
     })
   }
 

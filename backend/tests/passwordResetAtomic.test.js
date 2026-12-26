@@ -187,6 +187,9 @@ function makeHarness(options = {}) {
         geo: { ipAddress: null, country: null, region: null, city: null, source: 'unavailable' },
       }),
     },
+    './accessToken.service': require('../src/services/auth/accessToken.service'),
+    './refreshCookie.service': require('../src/services/auth/refreshCookie.service'),
+    '../../middleware/auth.middleware': { invalidateSessionCacheById() {} },
     '../../utils/logger': { warn() {}, error() {} },
   }
   vm.runInNewContext(
@@ -208,7 +211,13 @@ function makeHarness(options = {}) {
     '../../utils/userDto': require('../src/utils/userDto'),
     '../../services/mail.service': { async sendSecurityAlertEmail() { afterCommit('email') } },
     '../../services/push.service': { async deletePushSubscriptionsByUser() { afterCommit('push') } },
-    '../../middleware/auth.middleware': { invalidateUserSessionCache() { afterCommit('cache') } },
+    '../../middleware/auth.middleware': {
+      invalidateSessionCacheById() {},
+      invalidateTokenCache() {},
+      invalidateUserSessionCache() { afterCommit('cache') },
+    },
+    '../../services/auth/refreshCookie.service': require('../src/services/auth/refreshCookie.service'),
+    '../../realtime/socket': { disconnectUserSessions() {} },
     '../../services/platformSettings.service': {},
     '../../services/user/accountLifecycle.service': {
       cancelAccountRecoveryChallenge: async () => false,

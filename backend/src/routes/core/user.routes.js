@@ -2,6 +2,7 @@ const express = require('express')
 const { avatarUpload, coverUpload } = require('../../config/upload')
 const {
   changePasswordRateLimit,
+  contactMutationRateLimit,
   reportMessageRateLimit,
   updateProfileRateLimit,
   uploadAvatarRateLimit,
@@ -36,11 +37,17 @@ const {
   reportUser,
   unblockUser,
 } = require('../../controllers/core/accountSafety.controller')
+const {
+  getClientState,
+  patchClientState,
+} = require('../../controllers/core/clientState.controller')
 const timelineRoutes = require('./timeline.routes')
 
 const router = express.Router()
 
 router.get('/me', getProfile)
+router.get('/me/client-state', getClientState)
+router.patch('/me/client-state', updateProfileRateLimit, patchClientState)
 router.patch('/me', updateProfileRateLimit, updateProfile)
 router.patch('/me/password', changePasswordRateLimit, changePassword)
 router.patch('/me/privacy', updateProfileRateLimit, updatePrivacy)
@@ -62,8 +69,8 @@ router.delete('/me', changePasswordRateLimit, deleteAccount)
 router.use('/', timelineRoutes)
 
 // Public profile, block & report
-router.post('/:userId/block', blockUser)
-router.delete('/:userId/block', unblockUser)
+router.post('/:userId/block', contactMutationRateLimit, blockUser)
+router.delete('/:userId/block', contactMutationRateLimit, unblockUser)
 router.post('/:userId/report', reportMessageRateLimit, reportUser)
 router.get('/:userId', getPublicProfile)
 

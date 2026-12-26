@@ -74,7 +74,9 @@ export type AuthResponse = {
   requiresVerification?: boolean
   tempToken?: string
   session?: {
-    refreshToken: string
+    accessToken?: string
+    accessTokenExpiresAt?: string
+    refreshToken?: string
     expiresAt: string
   }
   verification?: VerificationState
@@ -94,6 +96,7 @@ export type VerificationState = {
 export type LoginPayload = {
   email: string
   password: string
+  rememberLogin?: boolean
   recaptchaToken?: string
 }
 
@@ -282,8 +285,13 @@ async function requestAuthenticated(path: string, options: RequestInit = {}) {
 }
 
 export function logout() {
-  return requestAuthenticated('/auth/logout', {
+  return apiFetch('/auth/logout', {
+    auth: false,
     method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Auth-Refresh': '1',
+    },
   })
 }
 

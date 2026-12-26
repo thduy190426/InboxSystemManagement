@@ -6,6 +6,7 @@ const {
   login,
   logout,
   recoverAccount,
+  refreshSession,
   register,
   resendVerification,
   resetPassword,
@@ -23,15 +24,17 @@ const {
   setup2FA,
   verifySetup2FA,
 } = require('../../controllers/system/authTwoFactor.controller')
-const { authenticate } = require('../../middleware/auth.middleware')
+const { authenticate, optionalAuthenticate } = require('../../middleware/auth.middleware')
 const {
   forgotPasswordRateLimit,
+  forgotPasswordTargetEmailRateLimit,
   login2FARateLimit,
   loginRateLimit,
   oauthRateLimit,
   presenceRateLimit,
   registerRateLimit,
   resendVerificationRateLimit,
+  resendVerificationTargetEmailRateLimit,
   resetPasswordRateLimit,
   verificationRateLimit,
   verify2FASetupRateLimit,
@@ -48,12 +51,13 @@ router.post('/account/recovery-cancel', loginRateLimit, cancelAccountRecovery)
 router.post('/google', oauthRateLimit, googleLogin)
 router.post('/facebook', oauthRateLimit, facebookLogin)
 router.post('/verify', verificationRateLimit, verifyAccount)
-router.post('/resend-verification', resendVerificationRateLimit, resendVerification)
-router.post('/forgot-password', forgotPasswordRateLimit, forgotPassword)
+router.post('/resend-verification', resendVerificationTargetEmailRateLimit, resendVerificationRateLimit, resendVerification)
+router.post('/forgot-password', forgotPasswordTargetEmailRateLimit, forgotPasswordRateLimit, forgotPassword)
 router.post('/reset-password', resetPasswordRateLimit, resetPassword)
-router.post('/logout', authenticate, logout)
+router.post('/refresh', loginRateLimit, refreshSession)
+router.post('/logout', optionalAuthenticate, logout)
 router.post('/presence', authenticate, presenceRateLimit, touchPresence)
-router.post('/2fa/setup', authenticate, setup2FA)
+router.post('/2fa/setup', authenticate, verify2FASetupRateLimit, setup2FA)
 router.post('/2fa/verify-setup', authenticate, verify2FASetupRateLimit, verifySetup2FA)
 router.post('/2fa/disable', authenticate, verify2FASetupRateLimit, disable2FA)
 router.post('/2fa/backup-codes/regenerate', authenticate, verify2FASetupRateLimit, regenerateBackupCodes)

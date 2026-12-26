@@ -156,11 +156,27 @@ async function facebookLogin(req, res, next) {
 
     await ensureUserProfileColumns()
     const [users] = await pool.execute(
-      `SELECT *, (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired
+      `SELECT id, public_id, full_name, display_name, handle, email, phone, gender, address, birth_date,
+              avatar_url, cover_url, bio, status_message, status_emoji, status_expires_at,
+              role, is_verified_badge, plan_tier, presence, is_email_verified, is_active,
+              password_hash, two_factor_enabled, last_seen_at, online_since,
+              show_activity_status, show_phone, show_address, show_gender, show_birth_date,
+              show_bio, show_status_message, show_typing_indicator, show_read_receipts,
+              deactivated_at, deactivation_reason, deletion_scheduled_at, deletion_requested_at,
+              deletion_reason, deleted_at, created_at, updated_at,
+              (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired
        FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
       [email],
     )
     let user = users[0]
+
+    // Prevent silent takeover of an existing unverified password account via unverified OAuth email match.
+    if (user && hasRealEmail && user.password_hash && !user.is_email_verified) {
+      return res.status(403).json({
+        code: 'OAUTH_EMAIL_VERIFICATION_REQUIRED',
+        message: 'Email này đã gắn với tài khoản chưa xác thực. Vui lòng xác thực email trước khi đăng nhập bằng Facebook!',
+      })
+    }
 
     if (!user) {
       const sysSettings = await getSystemSettings()

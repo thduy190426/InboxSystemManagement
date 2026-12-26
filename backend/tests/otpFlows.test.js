@@ -332,6 +332,9 @@ function loadControllersHarness(options = {}) {
         geo: { ipAddress: null, country: null, region: null, city: null, source: 'unavailable' },
       }),
     },
+    './accessToken.service': require('../src/services/auth/accessToken.service'),
+    './refreshCookie.service': require('../src/services/auth/refreshCookie.service'),
+    '../../middleware/auth.middleware': { invalidateSessionCacheById() {} },
     '../../utils/logger': { warn() {}, error() {}, info() {} },
   }
   vm.runInNewContext(readFileSync(authSessionPath, 'utf8'), {
@@ -353,9 +356,12 @@ function loadControllersHarness(options = {}) {
       deletePushSubscriptionsByUser: async () => {},
     },
     '../../middleware/auth.middleware': {
+      invalidateSessionCacheById() {},
       invalidateTokenCache() {},
       invalidateUserSessionCache() {},
     },
+    '../../services/auth/refreshCookie.service': require('../src/services/auth/refreshCookie.service'),
+    '../../realtime/socket': { disconnectUserSessions() {} },
     '../../services/platformSettings.service': {
       getSystemSettings: async () => ({ allowRegistration: true, maintenanceMode: false }),
     },

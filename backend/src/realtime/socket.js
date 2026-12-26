@@ -31,6 +31,7 @@ const {
 
 function initRealtime(server, corsOrigin) {
   const io = new Server(server, {
+    maxHttpBufferSize: 64 * 1024,
     cors: {
       origin: corsOrigin,
       credentials: true,

@@ -16,9 +16,15 @@ const {
   deletePushSubscriptionsByUser,
 } = require('../../services/push.service')
 const {
+  invalidateSessionCacheById,
   invalidateTokenCache,
   invalidateUserSessionCache,
 } = require('../../middleware/auth.middleware')
+const {
+  clearRefreshTokenCookie,
+  getRefreshTokenFromCookie,
+} = require('../../services/auth/refreshCookie.service')
+const { disconnectUserSessions } = require('../../realtime/socket')
 const { getSystemSettings } = require('../../services/platformSettings.service')
 const {
   cancelAccountRecoveryChallenge,
@@ -56,6 +62,7 @@ const {
   hashesEqual,
   isVerificationRequired,
   issueTwoFactorLoginChallenge,
+  rotateRefreshSession,
 } = require('../../services/auth/authSession.service')
 
 const forgotPasswordCooldownUntil = new Map()
@@ -810,29 +817,69 @@ async function resetPassword(request, response, next) {
   }
 }
 
+async function refreshSession(request, response, next) {
+  try {
+    return await rotateRefreshSession(request, response)
+  } catch (error) {
+    next(error)
+  }
+}
+
 async function logout(request, response, next) {
   try {
-    const token = getTokenFromRequest(request)
+    const bearerToken = getTokenFromRequest(request)
+    const cookieRefreshToken = getRefreshTokenFromCookie(request)
+    let targetUserId = request.user?.id || null
+    let targetSessionId = request.user?.session_id || null
 
-    if (token) {
+    if (targetSessionId && targetUserId) {
       await pool.execute(
         `UPDATE user_sessions
         SET revoked_at = CURRENT_TIMESTAMP
-        WHERE refresh_token_hash = ? AND user_id = ?`,
-        [hashToken(token), request.user.id],
+        WHERE id = ? AND user_id = ?`,
+        [targetSessionId, targetUserId],
       )
-      invalidateTokenCache(token)
+      invalidateSessionCacheById(targetSessionId)
+    } else if (cookieRefreshToken) {
+      const cookieHash = hashToken(cookieRefreshToken)
+      const [sessionRows] = await pool.execute(
+        `SELECT id, user_id
+         FROM user_sessions
+         WHERE refresh_token_hash = ? OR previous_refresh_token_hash = ?
+         LIMIT 1`,
+        [cookieHash, cookieHash],
+      )
+      if (sessionRows[0]) {
+        targetSessionId = sessionRows[0].id
+        targetUserId = sessionRows[0].user_id
+        await pool.execute(
+          `UPDATE user_sessions
+           SET revoked_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+          [targetSessionId],
+        )
+        invalidateSessionCacheById(targetSessionId)
+      }
     }
 
-    if (request.user?.session_id) {
-      await deletePushSubscriptionsByUser(request.user.id, request.user.session_id).catch(() => undefined)
+    if (bearerToken) {
+      invalidateTokenCache(bearerToken)
+    }
+
+    if (targetUserId && targetSessionId) {
+      disconnectUserSessions(targetUserId, [targetSessionId])
+      await deletePushSubscriptionsByUser(targetUserId, targetSessionId).catch(() => undefined)
     }
     const endpoint = typeof request.body?.endpoint === 'string' ? request.body.endpoint.trim() : ''
-    if (endpoint && endpoint.length <= 1024) {
-      await deletePushSubscription(request.user.id, endpoint).catch(() => undefined)
+    if (targetUserId && endpoint && endpoint.length <= 1024) {
+      await deletePushSubscription(targetUserId, endpoint).catch(() => undefined)
     }
 
-    await updateUserPresenceFromSessions(request.user.id)
+    if (targetUserId) {
+      await updateUserPresenceFromSessions(targetUserId)
+    }
+
+    clearRefreshTokenCookie(response, request)
 
     response.json({
       message: 'Đăng xuất thành công!',
@@ -899,6 +946,7 @@ module.exports = {
   login,
   logout,
   recoverAccount,
+  refreshSession,
   register,
   resendVerification,
   resetPassword,
