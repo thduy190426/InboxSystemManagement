@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { ServerErrorPage } from '../../pages/errors/ServerErrorPage'
+import { captureClientException } from '../../services/core/telemetry'
 import i18n from '../../i18n'
 
 type ErrorBoundaryProps = {
@@ -28,6 +29,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error(`[ErrorBoundary:${this.props.sectionName || 'App'}]`, error, info.componentStack)
+    captureClientException(error, {
+      section: this.props.sectionName || 'App',
+      componentStack: info.componentStack || undefined,
+    })
   }
 
   handleRetry = () => {

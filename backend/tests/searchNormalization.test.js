@@ -1,6 +1,7 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
 const {
+  buildFastSqlFoldedExpr,
   buildSqlFoldedExpr,
   compareRankedUsers,
   escapeLikePattern,
@@ -44,6 +45,15 @@ describe('searchNormalization', () => {
     assert.match(expr, /'đ', 'd'/)
     assert.match(expr, /'Đ', 'd'/)
     assert.match(expr, /utf8mb4_unicode_ci/)
+
+    const fastSingle = buildFastSqlFoldedExpr('p.content', 'duy')
+    assert.doesNotMatch(fastSingle, /REGEXP_REPLACE/)
+    assert.match(fastSingle, /'đ', 'd'/)
+    assert.match(fastSingle, /'Đ', 'd'/)
+    assert.match(fastSingle, /utf8mb4_unicode_ci/)
+
+    const fastMulti = buildFastSqlFoldedExpr('p.content', 'da lat')
+    assert.match(fastMulti, /REGEXP_REPLACE/)
   })
 
   it('validates search tabs and clamps pagination parameters', () => {

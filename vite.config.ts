@@ -24,6 +24,23 @@ function optionalSeoSitemapPlugin(): Plugin {
 }
 
 export default defineConfig({
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:4000',
+        changeOrigin: true,
+      },
+      '/socket.io': {
+        target: 'http://127.0.0.1:4000',
+        changeOrigin: true,
+        ws: true,
+      },
+      '/uploads': {
+        target: 'http://127.0.0.1:4000',
+        changeOrigin: true,
+      },
+    },
+  },
   plugins: [
     react(),
     optionalSeoSitemapPlugin(),
@@ -41,6 +58,14 @@ export default defineConfig({
           '**/mediapipe-vendor*.js',
           '**/vision_bundle*.js',
           '**/AdminCharts*.js',
+          '**/AdminPage*.js',
+          '**/AdminSubscriptionsTab*.js',
+          '**/AdminOverviewTab*.js',
+          '**/AdminUsersTab*.js',
+          '**/SettingsPage*.js',
+          '**/UserQrModal*.js',
+          '**/vi-*.js',
+          '**/en-*.js',
           '**/emoji-picker*.js',
           '**/crypto-vendor*.js',
           '**/LoginBG*.jpg',

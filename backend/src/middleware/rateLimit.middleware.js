@@ -1,5 +1,13 @@
 const buckets = new Map()
 const MAX_BUCKETS = 50000
+let customStore = null
+
+function setRateLimitStore(adapter) {
+  if (adapter && typeof adapter.consume !== 'function') {
+    throw new TypeError('Rate limit store adapter must implement consume(key, limit, windowMs)')
+  }
+  customStore = adapter || null
+}
 
 function getClientIp(request) {
   return request.ip || request.socket?.remoteAddress || 'unknown'
@@ -22,18 +30,74 @@ function resetRateLimitBuckets() {
 function cleanupExpiredBuckets(defaultMaxIdleTimeMs = 15 * 60 * 1000) {
   const now = Date.now()
   for (const [key, entry] of buckets.entries()) {
-    const timestamps = Array.isArray(entry) ? entry : entry?.timestamps
-    const ttlMs = Array.isArray(entry) ? defaultMaxIdleTimeMs : entry?.windowMs || defaultMaxIdleTimeMs
-    if (!Array.isArray(timestamps) || timestamps.length === 0) {
+    if (Array.isArray(entry)) {
+      if (entry.length === 0 || now - entry[entry.length - 1] >= defaultMaxIdleTimeMs) {
+        buckets.delete(key)
+      }
+      continue
+    }
+    if (!entry || typeof entry !== 'object') {
       buckets.delete(key)
       continue
     }
-
-    const newestHit = timestamps[timestamps.length - 1]
-    if (now - newestHit >= ttlMs) {
+    const ttlMs = (entry.windowMs || defaultMaxIdleTimeMs) * 2
+    const lastHit = Number(entry.lastHit || entry.windowStart || 0)
+    if (now - lastHit >= ttlMs) {
       buckets.delete(key)
     }
   }
+}
+
+function consumeSlidingWindowCounter(key, limit, windowMs, now = Date.now()) {
+  const existing = buckets.get(key)
+  let windowStart = now
+  let count = 0
+  let prevCount = 0
+
+  if (existing && !Array.isArray(existing) && typeof existing.windowStart === 'number') {
+    const elapsed = now - existing.windowStart
+    if (elapsed < windowMs) {
+      windowStart = existing.windowStart
+      count = existing.count
+      prevCount = existing.prevCount
+    } else if (elapsed < windowMs * 2) {
+      windowStart = existing.windowStart + windowMs
+      prevCount = existing.count
+      count = 0
+    }
+  } else if (Array.isArray(existing) && existing.length > 0) {
+    count = existing.filter((ts) => now - ts < windowMs).length
+  }
+
+  const elapsedInWindow = Math.max(0, now - windowStart)
+  const weight = Math.max(0, 1 - elapsedInWindow / windowMs)
+  const estimatedHits = count + prevCount * weight
+
+  if (estimatedHits >= limit) {
+    const resetAt = Math.ceil((windowStart + windowMs) / 1000)
+    const retryAfterSeconds = Math.max(1, Math.ceil((windowMs - elapsedInWindow) / 1000))
+    return { allowed: false, remaining: 0, retryAfterSeconds, resetAt }
+  }
+
+  const nextCount = count + 1
+  if (!buckets.has(key) && buckets.size >= MAX_BUCKETS) {
+    cleanupExpiredBuckets()
+    if (buckets.size >= MAX_BUCKETS) {
+      const oldestKey = buckets.keys().next().value
+      if (oldestKey !== undefined) {
+        buckets.delete(oldestKey)
+      }
+    }
+  }
+  buckets.set(key, { windowMs, windowStart, count: nextCount, prevCount, lastHit: now })
+
+  const remaining = Math.max(0, Math.floor(limit - (nextCount + prevCount * weight)))
+  const resetAt = Math.ceil((windowStart + windowMs) / 1000)
+  return { allowed: true, remaining, retryAfterSeconds: 0, resetAt }
+}
+
+function checkSocketRateLimit(key, limit, windowMs) {
+  return consumeSlidingWindowCounter(`ws:${key}`, limit, windowMs).allowed
 }
 
 const cleanupInterval = setInterval(() => {
@@ -62,40 +126,34 @@ function createRateLimiter({
         ? `user:${request.user.id}`
         : `ip:${getClientIp(request)}`
     const key = `${keyPrefix}:${identity}`
-    const now = Date.now()
-    const existing = buckets.get(key)
-    const rawTimestamps = Array.isArray(existing) ? existing : existing?.timestamps || []
-    const recentHits = rawTimestamps.filter((timestamp) => now - timestamp < windowMs)
 
-    if (recentHits.length >= limit) {
-      const oldestHit = recentHits[0]
-      const retryAfterSeconds = Math.max(1, Math.ceil((windowMs - (now - oldestHit)) / 1000))
-
-      response.setHeader('Retry-After', String(retryAfterSeconds))
+    const finalize = (result) => {
       response.setHeader('X-RateLimit-Limit', String(limit))
-      response.setHeader('X-RateLimit-Remaining', '0')
-      return response.status(429).json({
-        message,
-        retryAfterSeconds,
-      })
-    }
-
-    recentHits.push(now)
-    if (!buckets.has(key) && buckets.size >= MAX_BUCKETS) {
-      cleanupExpiredBuckets()
-      if (buckets.size >= MAX_BUCKETS) {
-        const oldestKey = buckets.keys().next().value
-        if (oldestKey !== undefined) {
-          buckets.delete(oldestKey)
-        }
+      response.setHeader('X-RateLimit-Remaining', String(result.remaining))
+      if (result.resetAt) {
+        response.setHeader('X-RateLimit-Reset', String(result.resetAt))
       }
+
+      if (!result.allowed) {
+        const retryAfterSeconds = Math.max(1, Number(result.retryAfterSeconds || 1))
+        response.setHeader('Retry-After', String(retryAfterSeconds))
+        return response.status(429).json({
+          message,
+          retryAfterSeconds,
+        })
+      }
+
+      return next()
     }
-    buckets.set(key, { windowMs, timestamps: recentHits })
 
-    response.setHeader('X-RateLimit-Limit', String(limit))
-    response.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - recentHits.length)))
+    if (customStore) {
+      Promise.resolve(customStore.consume(key, limit, windowMs))
+        .then(finalize)
+        .catch(() => finalize(consumeSlidingWindowCounter(key, limit, windowMs)))
+      return undefined
+    }
 
-    next()
+    return finalize(consumeSlidingWindowCounter(key, limit, windowMs))
   }
 }
 
@@ -363,6 +421,67 @@ const e2eeFetchKeysRateLimit = createRateLimiter({
   message: 'Yêu cầu lấy khóa E2EE quá nhanh. Vui lòng chậm lại!',
 })
 
+const targetEmailRateLimitKey = (request) => {
+  const rawEmail = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : ''
+  return rawEmail ? `email:${rawEmail}` : `ip:${getClientIp(request)}`
+}
+
+const forgotPasswordTargetEmailRateLimit = createRateLimiter({
+  keyPrefix: 'auth:forgot-password-email',
+  keyGenerator: targetEmailRateLimitKey,
+  limit: 10,
+  windowMs: 60 * 60 * 1000,
+  message: 'Email này đã nhận quá nhiều yêu cầu đặt lại mật khẩu. Vui lòng thử lại sau!',
+})
+
+const resendVerificationTargetEmailRateLimit = createRateLimiter({
+  keyPrefix: 'auth:resend-verification-email',
+  keyGenerator: targetEmailRateLimitKey,
+  limit: 10,
+  windowMs: 60 * 60 * 1000,
+  message: 'Email này đã nhận quá nhiều yêu cầu gửi lại mã xác thực. Vui lòng thử lại sau!',
+})
+
+const noteWriteRateLimit = createRateLimiter({
+  keyPrefix: 'notes:write',
+  keyGenerator: userRateLimitKey,
+  limit: 10,
+  windowMs: 10 * 60 * 1000,
+  message: 'Bạn cập nhật ghi chú quá nhanh. Vui lòng thử lại sau!',
+})
+
+const storyViewRateLimit = createRateLimiter({
+  keyPrefix: 'stories:view',
+  keyGenerator: userRateLimitKey,
+  limit: 120,
+  windowMs: 60 * 1000,
+  message: 'Yêu cầu xem story quá nhanh. Vui lòng chậm lại!',
+})
+
+const billingMutationRateLimit = createRateLimiter({
+  keyPrefix: 'billing:mutation',
+  keyGenerator: userRateLimitKey,
+  limit: 10,
+  windowMs: 15 * 60 * 1000,
+  message: 'Thao tác gói đăng ký quá nhiều lần. Vui lòng thử lại sau!',
+})
+
+const adminMutationRateLimit = createRateLimiter({
+  keyPrefix: 'admin:mutation',
+  keyGenerator: userRateLimitKey,
+  limit: 60,
+  windowMs: 60 * 1000,
+  message: 'Thao tác quản trị quá nhanh. Vui lòng thử lại sau!',
+})
+
+const adminBroadcastRateLimit = createRateLimiter({
+  keyPrefix: 'admin:broadcast',
+  keyGenerator: userRateLimitKey,
+  limit: 5,
+  windowMs: 10 * 60 * 1000,
+  message: 'Bạn gửi thông báo toàn hệ thống quá thường xuyên. Vui lòng chờ vài phút!',
+})
+
 const globalRateLimit = createRateLimiter({
   keyPrefix: 'global',
   keyGenerator: (request) => `ip:${getClientIp(request)}`,
@@ -377,6 +496,8 @@ const globalRateLimit = createRateLimiter({
 
 module.exports = {
   createRateLimiter,
+  checkSocketRateLimit,
+  setRateLimitStore,
   cleanupExpiredBuckets,
   isLoopbackIp,
   resetRateLimitBuckets,
@@ -386,12 +507,19 @@ module.exports = {
   registerRateLimit,
   oauthRateLimit,
   forgotPasswordRateLimit,
+  forgotPasswordTargetEmailRateLimit,
   resetPasswordRateLimit,
   verificationRateLimit,
   resendVerificationRateLimit,
+  resendVerificationTargetEmailRateLimit,
   verify2FASetupRateLimit,
   presenceRateLimit,
   createStoryRateLimit,
+  storyViewRateLimit,
+  noteWriteRateLimit,
+  billingMutationRateLimit,
+  adminMutationRateLimit,
+  adminBroadcastRateLimit,
   sendMessageRateLimit,
   attachmentUploadRateLimit,
   createConversationRateLimit,

@@ -34,6 +34,11 @@ const SEO_COPY = {
     joinTitle: 'Tham gia nhóm trò chuyện · TDuyyMessage',
     joinDesc: 'Mở liên kết mời để tham gia nhóm trò chuyện trên TDuyyMessage.',
     searchTitle: 'Tìm kiếm · TDuyyMessage',
+    feedTitle: 'Bảng tin · TDuyyMessage',
+    callsTitle: 'Lịch sử cuộc gọi · TDuyyMessage',
+    postTitle: 'Chi tiết bài viết · TDuyyMessage',
+    billingTitle: 'Hóa đơn & Gói đăng ký · TDuyyMessage',
+    ticketsTitle: 'Theo dõi phiếu hỗ trợ · TDuyyMessage',
     notFoundTitle: 'Không tìm thấy trang · TDuyyMessage',
     offlineTitle: 'Đang ngoại tuyến · TDuyyMessage',
     verifyTitle: 'Xác thực tài khoản · TDuyyMessage',
@@ -56,6 +61,11 @@ const SEO_COPY = {
     joinTitle: 'Join Group Chat · TDuyyMessage',
     joinDesc: 'Open this invite link to join a group conversation on TDuyyMessage.',
     searchTitle: 'Search · TDuyyMessage',
+    feedTitle: 'Newsfeed · TDuyyMessage',
+    callsTitle: 'Call History · TDuyyMessage',
+    postTitle: 'Post Details · TDuyyMessage',
+    billingTitle: 'Billing & Invoices · TDuyyMessage',
+    ticketsTitle: 'Support Tickets · TDuyyMessage',
     notFoundTitle: 'Page Not Found · TDuyyMessage',
     offlineTitle: 'Offline · TDuyyMessage',
     verifyTitle: 'Verify Account · TDuyyMessage',
@@ -113,6 +123,56 @@ export function resolveRouteSeo({
       description: copy.helpDesc,
       robots: 'index, follow',
       canonicalPath: '/help',
+      lang,
+    }
+  }
+
+  if (cleanPath === '/support/tickets') {
+    return {
+      title: copy.ticketsTitle,
+      description: copy.helpDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
+      lang,
+    }
+  }
+
+  if (cleanPath === '/feed' || legacyHash === 'feed') {
+    return {
+      title: copy.feedTitle,
+      description: copy.defaultDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
+      lang,
+    }
+  }
+
+  if (cleanPath === '/calls' || legacyHash === 'calls') {
+    return {
+      title: copy.callsTitle,
+      description: copy.defaultDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
+      lang,
+    }
+  }
+
+  if (cleanPath.startsWith('/post/')) {
+    return {
+      title: copy.postTitle,
+      description: copy.defaultDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
+      lang,
+    }
+  }
+
+  if (cleanPath === '/billing' || legacyHash === 'billing') {
+    return {
+      title: copy.billingTitle,
+      description: copy.defaultDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
       lang,
     }
   }

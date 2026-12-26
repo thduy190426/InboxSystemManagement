@@ -1,10 +1,13 @@
 const { describe, it, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
 const {
+  checkSocketRateLimit,
   createRateLimiter,
   cleanupExpiredBuckets,
+  forgotPasswordTargetEmailRateLimit,
   globalRateLimit,
   isLoopbackIp,
+  setRateLimitStore,
   _buckets,
 } = require('../src/middleware/rateLimit.middleware')
 
@@ -68,7 +71,42 @@ describe('rateLimit middleware', () => {
     assert.equal(res3.statusCode, 429)
     assert.equal(res3.headers['X-RateLimit-Remaining'], '0')
     assert.ok(Number(res3.headers['Retry-After']) >= 1)
+    assert.ok(Number(res3.headers['X-RateLimit-Reset']) > 0)
     assert.equal(res3.body.message, 'Rate limit exceeded')
+  })
+
+  it('enforces target-email limit across rotating IPs and exposes socket/store hooks', () => {
+    for (let i = 0; i < 10; i += 1) {
+      const res = createMockRes()
+      let ok = false
+      forgotPasswordTargetEmailRateLimit(
+        { ip: `198.51.100.${i + 1}`, body: { email: 'victim@example.com' } },
+        res,
+        () => {
+          ok = true
+        },
+      )
+      assert.equal(ok, true)
+    }
+
+    const blockedRes = createMockRes()
+    let passed = false
+    forgotPasswordTargetEmailRateLimit(
+      { ip: '203.0.113.99', body: { email: 'VICTIM@example.com' } },
+      blockedRes,
+      () => {
+        passed = true
+      },
+    )
+    assert.equal(passed, false)
+    assert.equal(blockedRes.statusCode, 429)
+
+    assert.equal(checkSocketRateLimit('typing:42', 2, 10_000), true)
+    assert.equal(checkSocketRateLimit('typing:42', 2, 10_000), true)
+    assert.equal(checkSocketRateLimit('typing:42', 2, 10_000), false)
+
+    assert.throws(() => setRateLimitStore({}), TypeError)
+    setRateLimitStore(null)
   })
 
   it('evicts idle buckets in cleanupExpiredBuckets', () => {

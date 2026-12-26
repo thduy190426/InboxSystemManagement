@@ -5,7 +5,7 @@ import {
   type AuthConfig,
   type AuthUser,
 } from './services/api/authApi'
-import { onMaintenanceMode, onSessionExpired } from './services/api/apiClient'
+import { ensureAccessToken, onMaintenanceMode, onSessionExpired } from './services/api/apiClient'
 import { fetchPublicSystemStatus, type PublicSystemStatus } from './services/api/adminApi'
 import { fetchProfile, hasAuthUserProfileChanged } from './services/api/userApi'
 import {
@@ -13,24 +13,31 @@ import {
   isAppRoute,
   isAuthRoute,
   isKnownRoute,
+  PENDING_RETURN_PATH_KEY,
   readAuthScreenFromLocation,
+  sanitizeReturnPath,
   toAppPath,
   toAuthPath,
 } from './services/core/appRoutes'
 import {
+  clearStoredAuthSession,
+  getAccessToken,
   getStoredAuthSession,
   updateStoredAuthUser,
 } from './services/storage/authStorage'
+import { GlobalLoader } from './components/ui/AppSkeleton'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { clearAllUserCaches } from './services/core/queryClient'
 import { applyDocumentSeo } from './services/core/seoManager'
 import { AppRouter } from './components/views/AppRouter'
 import { resetClientSessionResources, useAuthSessionActions } from './hooks/auth/useAuthSessionActions'
+import { localizeServerMessage } from './utils/localizeServerMessage'
 import type { AuthScreen } from './types'
 import { vault } from './lib/e2ee/vault'
 import { bindVaultSession, initializeVaultSessionBoundary } from './lib/e2ee/vaultSession'
 import { installGlobalModalScrollLock } from './utils/modalScrollLock'
+import { installGlobalModalFocusTrap } from './hooks/ui/useFocusTrap'
 
 function getInitialAuthScreen(): AuthScreen {
   return readAuthScreenFromLocation()
@@ -45,8 +52,13 @@ export function App() {
   const storedAuthSession = getStoredAuthSession()
   const [authScreen, setAuthScreen] = useState<AuthScreen>(getInitialAuthScreen)
   const [isRouteKnown, setIsRouteKnown] = useState(getInitialRouteKnown)
-  const [routeKey, setRouteKey] = useState(() => `${window.location.pathname}${window.location.hash}`)
+  const [routeKey, setRouteKey] = useState(
+    () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  )
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(storedAuthSession))
+  const [isBootstrappingSession, setIsBootstrappingSession] = useState(
+    () => Boolean(storedAuthSession) && !getAccessToken(),
+  )
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     storedAuthSession?.user ?? null,
@@ -63,6 +75,19 @@ export function App() {
 
   useEffect(() => initializeVaultSessionBoundary(), [])
   useEffect(() => installGlobalModalScrollLock(), [])
+  useEffect(() => installGlobalModalFocusTrap(), [])
+  useEffect(() => {
+    const syncRouteKey = () => {
+      setRouteKey(`${window.location.pathname}${window.location.search}${window.location.hash}`)
+    }
+    window.addEventListener('app:route-changed', syncRouteKey)
+    window.addEventListener('popstate', syncRouteKey)
+    return () => {
+      window.removeEventListener('app:route-changed', syncRouteKey)
+      window.removeEventListener('popstate', syncRouteKey)
+    }
+  }, [])
+
   useEffect(() => {
     applyDocumentSeo({
       isAuthenticated,
@@ -184,7 +209,43 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    if (!isAuthenticated || !currentUser?.id) {
+    if (!isBootstrappingSession) return
+    let cancelled = false
+
+    ensureAccessToken()
+      .then((token) => {
+        if (cancelled) return
+        if (!token) {
+          void clearStoredAuthSession()
+          setIsAuthenticated(false)
+          setCurrentUser(null)
+        } else {
+          const refreshed = getStoredAuthSession()
+          if (refreshed?.user) {
+            setCurrentUser(refreshed.user)
+          }
+          setIsAuthenticated(true)
+        }
+      })
+      .catch(() => {
+        if (cancelled) return
+        void clearStoredAuthSession()
+        setIsAuthenticated(false)
+        setCurrentUser(null)
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsBootstrappingSession(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [isBootstrappingSession])
+
+  useEffect(() => {
+    if (!isAuthenticated || isBootstrappingSession || !currentUser?.id) {
       if (!isAuthenticated) {
         lastHydratedUserIdRef.current = null
       }
@@ -241,12 +302,17 @@ export function App() {
   }, [isAuthenticated, isRouteKnown])
 
   useEffect(() => {
-    if (isRouteKnown && !isAuthenticated && isAppRoute() && !extractGroupJoinToken(window.location)) {
+    if (isRouteKnown && !isAuthenticated && !isBootstrappingSession && isAppRoute() && !extractGroupJoinToken(window.location)) {
       let nextScreen: AuthScreen = 'login'
       try {
         if (window.sessionStorage.getItem('post_logout_auth_screen') === 'forgot-password') {
           window.sessionStorage.removeItem('post_logout_auth_screen')
           nextScreen = 'forgot-password'
+        } else {
+          const returnPath = sanitizeReturnPath(`${window.location.pathname}${window.location.search}`)
+          if (returnPath) {
+            window.sessionStorage.setItem(PENDING_RETURN_PATH_KEY, returnPath)
+          }
         }
       } catch {
         // ignore storage errors
@@ -255,7 +321,7 @@ export function App() {
       setIsRouteKnown(true)
       setAuthScreen(nextScreen)
     }
-  }, [isAuthenticated, isRouteKnown])
+  }, [isAuthenticated, isBootstrappingSession, isRouteKnown])
 
   useEffect(() => {
     return onSessionExpired(() => {
@@ -273,10 +339,12 @@ export function App() {
 
   const pushToast = useCallback(
     (text: string, tone: 'info' | 'error' = 'info', id?: string) => {
+      const localized = localizeServerMessage(text)
+      if (!localized) return
       if (tone === 'error') {
-        toast.error(text, id ? { id } : undefined)
+        toast.error(localized, id ? { id } : undefined)
       } else {
-        toast.success(text, id ? { id } : undefined)
+        toast.success(localized, id ? { id } : undefined)
       }
     },
     [],
@@ -330,7 +398,7 @@ export function App() {
 
   function navigateSpaPath(path: string) {
     window.history.pushState(null, '', path)
-    setRouteKey(`${window.location.pathname}${window.location.hash}`)
+    setRouteKey(`${window.location.pathname}${window.location.search}${window.location.hash}`)
     setIsRouteKnown(isKnownRoute())
     if (!isAuthenticated) {
       setAuthScreen(readAuthScreenFromLocation())
@@ -341,7 +409,7 @@ export function App() {
     const nextPath = isAuthenticated ? toAppPath({ view: 'chat' }) : toAuthPath('login')
 
     window.history.pushState(null, '', nextPath)
-    setRouteKey(`${window.location.pathname}${window.location.hash}`)
+    setRouteKey(`${window.location.pathname}${window.location.search}${window.location.hash}`)
     setIsRouteKnown(true)
     setAuthScreen('login')
   }
@@ -353,6 +421,10 @@ export function App() {
     }
 
     handleGoHomeFromNotFound()
+  }
+
+  if (isBootstrappingSession) {
+    return <GlobalLoader />
   }
 
   return (

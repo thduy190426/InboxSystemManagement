@@ -34,6 +34,7 @@ const pool = mysql.createPool({
   enableKeepAlive: true,
   keepAliveInitialDelay: 10000,
   namedPlaceholders: true,
+  multipleStatements: false,
   charset: 'utf8mb4',
   ...(dbSslEnabled ? { ssl: { rejectUnauthorized: dbSslRejectUnauthorized } } : {}),
   ...(allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),

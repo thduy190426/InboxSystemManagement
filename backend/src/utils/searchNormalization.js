@@ -37,6 +37,27 @@ function buildSqlFoldedExpr(columnSql) {
   return `REPLACE(REPLACE(TRIM(REGEXP_REPLACE(COALESCE(${columnSql}, ''), '[[:space:]]+', ' ')), 'đ', 'd'), 'Đ', 'd') COLLATE utf8mb4_unicode_ci`
 }
 
+function buildFastSqlFoldedExpr(columnSql, foldedQuery = '') {
+  // For single-token queries (no spaces), collapsing internal whitespace never
+  // affects exact/prefix/substring matching, so we skip costly REGEXP_REPLACE.
+  if (typeof foldedQuery === 'string' && foldedQuery.length > 0 && !foldedQuery.includes(' ')) {
+    return `REPLACE(REPLACE(TRIM(COALESCE(${columnSql}, '')), 'đ', 'd'), 'Đ', 'd') COLLATE utf8mb4_unicode_ci`
+  }
+  return buildSqlFoldedExpr(columnSql)
+}
+
+function buildNgramBooleanQuery(foldedQuery) {
+  if (typeof foldedQuery !== 'string') return ''
+  const tokens = foldedQuery
+    .replace(/[+\-><()~*"@]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token.length >= 2)
+    .slice(0, 8)
+  if (tokens.length === 0) return ''
+  return tokens.map((token) => `+${token}`).join(' ')
+}
+
 function parseSearchTab(rawTab) {
   if (rawTab === undefined || rawTab === null || rawTab === '') return 'all'
   const normalized = String(rawTab).trim().toLowerCase()
@@ -108,6 +129,8 @@ module.exports = {
   MAX_SEARCH_QUERY_LENGTH,
   SUGGESTION_LIMIT,
   VALID_SEARCH_TABS,
+  buildFastSqlFoldedExpr,
+  buildNgramBooleanQuery,
   buildSqlFoldedExpr,
   compareRankedUsers,
   escapeLikePattern,

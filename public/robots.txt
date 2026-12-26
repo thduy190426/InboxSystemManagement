@@ -6,10 +6,17 @@ Allow: /terms
 Allow: /privacy
 Allow: /help
 Disallow: /chat
+Disallow: /feed
+Disallow: /calls
+Disallow: /post/
+Disallow: /billing
+Disallow: /search
+Disallow: /support/tickets
 Disallow: /contacts
 Disallow: /notifications
 Disallow: /settings
 Disallow: /profile
+Disallow: /u/
 Disallow: /admin
 Disallow: /verify-account
 Disallow: /reset-password
@@ -17,3 +24,5 @@ Disallow: /forgot-password
 Disallow: /offline
 Disallow: /join/
 Disallow: /api/
+
+Sitemap: /sitemap.xml

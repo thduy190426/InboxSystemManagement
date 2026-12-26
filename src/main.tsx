@@ -1,7 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
-import { GoogleOAuthProvider } from '@react-oauth/google'
 import './i18n'
 import './style.css'
 import { App } from './App'
@@ -9,10 +8,20 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { ThemeProvider } from './components/providers/ThemeProvider'
 import { Toaster } from 'sonner'
 import { queryClient, queryPersistenceOptions } from './services/core/queryClient'
+import { installGlobalClientTelemetry } from './services/core/telemetry'
+
+installGlobalClientTelemetry()
 
 const interFontLink = document.getElementById('google-fonts-inter') as HTMLLinkElement | null
 if (interFontLink && interFontLink.rel !== 'stylesheet') {
   interFontLink.rel = 'stylesheet'
+}
+
+// Clear reload guard once the bundle boots cleanly so future chunk updates can recover
+try {
+  sessionStorage.removeItem('vite-preload-error-reload')
+} catch {
+  // ignore storage errors
 }
 
 window.addEventListener('vite:preloadError', () => {
@@ -31,8 +40,6 @@ if ('serviceWorker' in navigator) {
   })
 }
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
-
 const appTree = (
   <ErrorBoundary sectionName="Root">
     <PersistQueryClientProvider client={queryClient} persistOptions={queryPersistenceOptions}>
@@ -45,11 +52,5 @@ const appTree = (
 )
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    {GOOGLE_CLIENT_ID ? (
-      <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>{appTree}</GoogleOAuthProvider>
-    ) : (
-      <GoogleOAuthProvider clientId="unconfigured.apps.googleusercontent.com">{appTree}</GoogleOAuthProvider>
-    )}
-  </StrictMode>,
+  <StrictMode>{appTree}</StrictMode>,
 )

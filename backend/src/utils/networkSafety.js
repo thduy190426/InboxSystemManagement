@@ -190,6 +190,21 @@ async function assertSafeExternalUrl(rawUrl) {
   }
 }
 
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'push.services.mozilla.com',
+  'web.push.apple.com',
+  'notify.windows.com',
+]
+
+function isAllowedPushHost(hostname) {
+  return ALLOWED_PUSH_HOST_SUFFIXES.some(
+    (suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`),
+  )
+}
+
 function isSafePushEndpoint(endpoint) {
   if (typeof endpoint !== 'string') return false
   const trimmed = endpoint.trim()
@@ -212,11 +227,11 @@ function isSafePushEndpoint(endpoint) {
     return false
   }
 
-  if (net.isIP(hostname) && isPrivateOrReservedIp(hostname)) {
+  if (net.isIP(hostname)) {
     return false
   }
 
-  return true
+  return isAllowedPushHost(hostname)
 }
 
 module.exports = {

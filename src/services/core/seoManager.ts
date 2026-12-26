@@ -56,16 +56,21 @@ export function applyDocumentSeo(options: {
   document.title = seo.title
   syncBaseDocumentTitle(seo.title)
 
+  const siteOrigin = (String(import.meta.env.VITE_SITE_URL || '').trim() || window.location.origin).replace(/\/+$/, '')
+  const absoluteOgImage = `${siteOrigin}/Favicon.png`
+
   upsertMetaTag('name', 'description', seo.description)
   upsertMetaTag('name', 'robots', seo.robots)
   upsertMetaTag('property', 'og:title', seo.title)
   upsertMetaTag('property', 'og:description', seo.description)
+  upsertMetaTag('property', 'og:image', absoluteOgImage)
   upsertMetaTag('property', 'og:locale', seo.lang === 'en' ? 'en_US' : 'vi_VN')
   upsertMetaTag('name', 'twitter:title', seo.title)
   upsertMetaTag('name', 'twitter:description', seo.description)
+  upsertMetaTag('name', 'twitter:image', absoluteOgImage)
 
   if (seo.canonicalPath) {
-    upsertMetaTag('property', 'og:url', `${window.location.origin}${seo.canonicalPath}`)
+    upsertMetaTag('property', 'og:url', `${siteOrigin}${seo.canonicalPath}`)
   }
   updateCanonicalLink(seo.canonicalPath)
 }

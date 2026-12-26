@@ -1,4 +1,5 @@
 const logger = require('../utils/logger')
+const { captureException } = require('../services/telemetry.service')
 
 const LOGGED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
 const ERROR_CATEGORIES = new Set(['Error', 'TypeError', 'RangeError', 'MulterError'])
@@ -44,6 +45,14 @@ function errorHandler(error, request, response, _next) {
   logger.error('[BE][ERROR][DETAIL]', errorMetadata(request, statusCode, error))
   const isProd = process.env.NODE_ENV === 'production'
   const isServerError = statusCode >= 500
+  if (isServerError) {
+    captureException(error, {
+      requestId: request.requestId,
+      route: request.route?.path ? `${request.baseUrl || ''}${request.route.path}` : undefined,
+      method: request.method,
+      statusCode,
+    })
+  }
   response.status(statusCode).json({
     message: isProd && isServerError
       ? 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau!'

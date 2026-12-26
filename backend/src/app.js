@@ -1,3 +1,4 @@
+const path = require('node:path')
 const cors = require('cors')
 const compression = require('compression')
 const express = require('express')
@@ -19,7 +20,7 @@ const musicRoutes = require('./routes/core/music.routes')
 const subscriptionRoutes = require('./routes/system/subscription.routes')
 const { authenticate, optionalAuthenticate, requireAdmin } = require('./middleware/auth.middleware')
 const { previewGroupInvite } = require('./controllers/core/groupInvite.controller')
-const { createSupportTicket } = require('./controllers/system/support.controller')
+const { createSupportTicket, listMySupportTickets, lookupSupportTicket } = require('./controllers/system/support.controller')
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware')
 const { globalRateLimit, groupInviteRateLimit, supportTicketRateLimit } = require('./middleware/rateLimit.middleware')
 const { logRequest } = require('./middleware/requestLogger.middleware')
@@ -30,16 +31,23 @@ const { getSystemSettings } = require('./services/platformSettings.service')
 const { pool } = require('./config/db')
 
 const app = express()
+const isProduction = process.env.NODE_ENV === 'production'
 const configuredTrustProxy = process.env.TRUST_PROXY_HOPS
-app.set(
-  'trust proxy',
-  configuredTrustProxy !== undefined && configuredTrustProxy !== ''
-    ? Number(configuredTrustProxy)
-    : process.env.NODE_ENV === 'production'
-      ? 1
-      : 0,
-)
-const allowedOrigins = new Set(getAllowedOrigins())
+let trustProxyHops = isProduction ? 1 : 0
+if (configuredTrustProxy !== undefined && String(configuredTrustProxy).trim() !== '') {
+  const parsedHops = Number(configuredTrustProxy)
+  if (!Number.isInteger(parsedHops) || parsedHops < 0 || parsedHops > 5) {
+    throw new Error('Invalid TRUST_PROXY_HOPS: expected an integer between 0 and 5')
+  }
+  trustProxyHops = parsedHops
+}
+app.set('trust proxy', trustProxyHops)
+
+const allowedOriginsList = getAllowedOrigins()
+if (isProduction && allowedOriginsList.includes('*')) {
+  throw new Error('Insecure CORS configuration: wildcard "*" is not allowed in production')
+}
+const allowedOrigins = new Set(allowedOriginsList)
 const corsOptions = {
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(normalizeOrigin(origin))) {
@@ -53,13 +61,23 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Range', 'X-Device-Id', 'X-Device-Name'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Range', 'X-Device-Id', 'X-Device-Name', 'X-Auth-Refresh', 'X-Requested-With'],
   exposedHeaders: ['Content-Range', 'Accept-Ranges'],
 }
 
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: isProduction
+      ? { maxAge: 31536000, includeSubDomains: true }
+      : false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
   }),
 )
 app.use(cors(corsOptions))
@@ -68,34 +86,91 @@ app.use(compression({
   threshold: 1024,
   level: 6,
 }))
-app.use(express.json({ limit: '1mb' }))
+app.put('/api/e2ee/vault-backup', express.json({ limit: '5mb' }))
+app.use(express.json({ limit: '256kb' }))
 app.use(logRequest)
+const INLINE_SAFE_UPLOAD_EXTS = new Set([
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif',
+  '.mp3', '.m4a', '.ogg', '.wav', '.webm', '.mp4', '.mov', '.m4v',
+])
+function denyPrivateUploadsStatic(req, res, next) {
+  const enforcePrivate =
+    process.env.NODE_ENV === 'production' ||
+    String(process.env.REQUIRE_AUTH_MEDIA || '').trim().toLowerCase() === 'true'
+  if (enforcePrivate) {
+    const cleanPath = String(req.path || '').replace(/\\/g, '/')
+    if (
+      cleanPath === '/messages' ||
+      cleanPath.startsWith('/messages/') ||
+      cleanPath === '/stories' ||
+      cleanPath.startsWith('/stories/')
+    ) {
+      return res.status(403).json({ message: 'Tệp đính kèm riêng tư yêu cầu xác thực!' })
+    }
+  }
+  return next()
+}
 app.use(
   '/uploads',
   denyTimelineStatic,
+  denyPrivateUploadsStatic,
   express.static(LOCAL_UPLOADS_DIR, {
     dotfiles: 'deny',
     index: false,
     maxAge: '1h',
-    setHeaders(res) {
+    setHeaders(res, filePath) {
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+      const ext = path.extname(String(filePath || '')).toLowerCase()
+      if (!INLINE_SAFE_UPLOAD_EXTS.has(ext)) {
+        res.setHeader('Content-Disposition', 'attachment')
+      }
     },
   }),
 )
-app.get('/api/health', async (_request, response) => {
+const { getRedisHealth } = require('./config/redis')
+const {
+  validateRequest,
+  supportTicketCreateSchema,
+  supportTicketLookupSchema,
+} = require('./middleware/validate.middleware')
+
+app.get('/api/health/live', (_request, response) => {
+  response.json({
+    ok: true,
+    status: 'alive',
+    service: 'inbox-system-management-api',
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  })
+})
+
+async function handleReadinessProbe(_request, response) {
   const uptimeSeconds = Math.floor(process.uptime())
+  if (app.locals.isShuttingDown) {
+    return response.status(503).json({
+      ok: false,
+      status: 'draining',
+      db: 'draining',
+      service: 'inbox-system-management-api',
+      uptimeSeconds,
+      timestamp: new Date().toISOString(),
+    })
+  }
   try {
     await pool.query('SELECT 1')
-    response.json({
-      ok: true,
+    const redis = await getRedisHealth()
+    const isReady = !redis.configured || redis.status === 'up'
+    return response.status(isReady ? 200 : 503).json({
+      ok: isReady,
       db: 'up',
+      redis: redis.status,
       service: 'inbox-system-management-api',
       uptimeSeconds,
       timestamp: new Date().toISOString(),
     })
   } catch {
-    response.status(503).json({
+    return response.status(503).json({
       ok: false,
       db: 'down',
       service: 'inbox-system-management-api',
@@ -103,7 +178,10 @@ app.get('/api/health', async (_request, response) => {
       timestamp: new Date().toISOString(),
     })
   }
-})
+}
+
+app.get('/api/health/ready', handleReadinessProbe)
+app.get('/api/health', handleReadinessProbe)
 
 app.use('/api', globalRateLimit)
 
@@ -124,7 +202,9 @@ app.get('/api/system/status', async (_request, response, next) => {
 })
 
 app.use('/api/auth', authRoutes)
-app.post('/api/support/tickets', supportTicketRateLimit, optionalAuthenticate, createSupportTicket)
+app.post('/api/support/tickets', supportTicketRateLimit, optionalAuthenticate, validateRequest(supportTicketCreateSchema), createSupportTicket)
+app.get('/api/support/tickets/me', authenticate, listMySupportTickets)
+app.get('/api/support/tickets/lookup', supportTicketRateLimit, validateRequest(supportTicketLookupSchema), lookupSupportTicket)
 app.use('/api/admin', authenticate, requireAdmin, adminRoutes)
 app.get('/api/moderation/settings', authenticate, getModerationSettings)
 app.use('/api/contacts', authenticate, contactRoutes)

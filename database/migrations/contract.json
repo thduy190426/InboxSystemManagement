@@ -60,6 +60,21 @@
       "version": 12,
       "file": "012_subscription_promotions.sql",
       "checksum": "5774946e751cd7fefb10f75eb23861f437c3185dfab5ebe1d8530fefebc23362"
+    },
+    {
+      "version": 13,
+      "file": "013_multi_device_and_renewal_reminders.sql",
+      "checksum": "37773a456509e51647e3876c93e0367655b52959a8814b1966ba150e7e9a4c5e"
+    },
+    {
+      "version": 14,
+      "file": "014_auth_rotation_and_search_indexes.sql",
+      "checksum": "19c60b067d4ad5a49e8d74580e2b7edcdadc664853e4270e0102f958a8bdbc24"
+    },
+    {
+      "version": 15,
+      "file": "015_support_ticket_replies.sql",
+      "checksum": "d7966f010e3494502ed186c56fffc8c71dce680dfd72348c2482a0593d176476"
     }
   ]
 }

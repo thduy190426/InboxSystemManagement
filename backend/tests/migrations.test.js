@@ -86,7 +86,17 @@ test('canonical SQL and version contract are complete, schema-local and immutabl
   const migrations = loadMigrations()
   assert.equal(migrations.at(-1).version, REQUIRED_SCHEMA_VERSION)
   const sql = migrations.flatMap((item) => item.statements).join('\n')
-  for (const table of ['user_notes', 'support_tickets', 'profile_post_saves', 'push_subscriptions', 'admin_audit_logs', 'two_factor_challenges']) assert.match(sql, new RegExp('CREATE TABLE ' + table + ' '))
+  for (const table of [
+    'user_notes',
+    'support_tickets',
+    'profile_post_saves',
+    'push_subscriptions',
+    'admin_audit_logs',
+    'two_factor_challenges',
+    'subscription_renewal_reminders',
+    'user_client_state',
+    'e2ee_vault_backups',
+  ]) assert.match(sql, new RegExp('CREATE TABLE ' + table + ' '))
   assert.doesNotMatch(sql, /CREATE DATABASE|\bUSE\b|\bDROP\b|MODIFY COLUMN/i)
   assert.match(sql, /uq_group_join_requests_pending/)
   const rows = migrations.map((item) => ({ ...item, status: 'complete', schema_hash: 'a'.repeat(64) }))

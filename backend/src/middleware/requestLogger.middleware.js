@@ -75,9 +75,13 @@ function logRequest(request, _response, next) {
     const level = statusCode >= 500 ? 'error' : statusCode >= 400 ? 'warn' : 'info'
     const label = isError ? 'ERROR' : 'SUCCESS'
 
+    const routeTemplate = request.route?.path
+      ? `${request.baseUrl || ''}${request.route.path}`
+      : undefined
     const logData = {
       requestId,
       method,
+      ...(routeTemplate ? { route: routeTemplate } : {}),
       statusCode,
       durationMs: Number(durationMs.toFixed(2)),
     }

@@ -6,8 +6,18 @@ if (dns.setDefaultResultOrder) {
 const http = require('http')
 const app = require('./app')
 const { pool, testConnection } = require('./config/db')
+const {
+  attachSocketRedisAdapter,
+  closeRedis,
+  createRedisRateLimitStore,
+  initRedisInfrastructure,
+  subscribeSessionInvalidation,
+} = require('./config/redis')
 const { assertSchemaReady } = require('./services/schemaReadiness.service')
 const { initRealtime, getIO } = require('./realtime/socket')
+const { setRateLimitStore } = require('./middleware/rateLimit.middleware')
+const { applyRemoteSessionInvalidation } = require('./middleware/auth.middleware')
+const { captureException } = require('./services/telemetry.service')
 const { getAllowedOrigins } = require('./utils/allowedOrigins')
 const {
   startMilestoneScheduler,
@@ -39,10 +49,14 @@ let isShuttingDown = false
 async function gracefulShutdown(signal) {
   if (isShuttingDown) return
   isShuttingDown = true
+  app.locals.isShuttingDown = true
   logger.info(`Nhận tín hiệu ${signal}, đang dừng máy chủ an toàn...`)
 
   const forceTimer = setTimeout(() => {
-    logger.error('Hết thời gian chờ dừng máy chủ an toàn, buộc thoát.')
+    logger.error('Hết thời gian chờ dừng máy chủ an toàn, buộc ngắt kết nối còn lại và thoát.')
+    if (typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections()
+    }
     process.exit(1)
   }, 10000)
   if (forceTimer.unref) forceTimer.unref()
@@ -58,13 +72,16 @@ async function gracefulShutdown(signal) {
     } catch {
       io = null
     }
+    // Drain in-flight HTTP requests first; only close idle keep-alive sockets so active calls finish cleanly.
+    const httpClosePromise = new Promise((resolve) => server.close(() => resolve()))
+    if (typeof server.closeIdleConnections === 'function') {
+      server.closeIdleConnections()
+    }
     if (io) {
       await new Promise((resolve) => io.close(() => resolve()))
     }
-    if (typeof server.closeAllConnections === 'function') {
-      server.closeAllConnections()
-    }
-    await new Promise((resolve) => server.close(() => resolve()))
+    await httpClosePromise
+    await closeRedis()
     await pool.end()
     clearTimeout(forceTimer)
     logger.info('Máy chủ đã dừng sạch sẽ.')
@@ -79,9 +96,11 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 process.on('SIGINT', () => gracefulShutdown('SIGINT'))
 process.on('unhandledRejection', (reason) => {
   logger.error('Unhandled Promise Rejection', reason instanceof Error ? reason : { reason })
+  captureException(reason instanceof Error ? reason : new Error(String(reason)), { route: 'process.unhandledRejection' })
 })
 process.on('uncaughtException', (error) => {
   logger.error('Uncaught Exception', error)
+  captureException(error, { route: 'process.uncaughtException' })
   gracefulShutdown('uncaughtException')
 })
 
@@ -90,12 +109,25 @@ async function startServer() {
     await testConnection()
     logger.info('Kết nối cơ sở dữ liệu thành công.')
     await assertSchemaReady()
+    const redisState = await initRedisInfrastructure()
+    if (redisState.enabled) {
+      const redisRateLimitStore = createRedisRateLimitStore()
+      if (redisRateLimitStore) {
+        setRateLimitStore(redisRateLimitStore)
+      }
+      await subscribeSessionInvalidation((payload) => {
+        applyRemoteSessionInvalidation(payload)
+      })
+    }
     await loadPlanOverridesFromDb(pool)
     await loadPromotionsFromDb(pool)
     await getSystemSettings({ bypassCache: true }).catch((err) => {
       logger.warn('Không thể nạp trước cấu hình hệ thống:', err?.message || err)
     })
-    initRealtime(server, getAllowedOrigins())
+    const io = initRealtime(server, getAllowedOrigins())
+    if (redisState.enabled) {
+      attachSocketRedisAdapter(io)
+    }
     startMilestoneScheduler()
     startSubscriptionScheduler()
     startAccountLifecycleScheduler()

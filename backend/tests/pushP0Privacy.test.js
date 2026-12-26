@@ -27,7 +27,7 @@ const rawPayload = {
 }
 const subscription = (id, preferences = null) => ({
   user_id: 1, session_id: id, endpoint_hash: `hash-${id}`,
-  endpoint: `https://push.example.com/device-${id}`,
+  endpoint: `https://fcm.googleapis.com/fcm/send/device-${id}`,
   p256dh_key: 'test-p256dh', auth_key: 'test-auth', notification_preferences: preferences,
 })
 
@@ -118,7 +118,7 @@ test('no eligible subscriptions results in no sends', async () => {
 
 test('registration cannot bind missing, revoked, expired or foreign sessions', async () => {
   const { service, calls } = harness([], { insertRejected: true })
-  const sub = { endpoint: 'https://push.example.com/device', keys: { p256dh: 'test', auth: 'test' } }
+  const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/device', keys: { p256dh: 'test', auth: 'test' } }
   assert.equal(await service.savePushSubscription(1, sub, '', null), false)
   assert.equal(calls.length, 0)
   assert.equal(await service.savePushSubscription(1, sub, '', 7), false)

@@ -27,7 +27,16 @@ self.addEventListener('fetch', (event) => {
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000/api').replace(/\/+$/, '')
 
 self.addEventListener('install', () => {
-  self.skipWaiting()
+  // Only skipWaiting immediately on initial installation; updates wait for client consent via SKIP_WAITING.
+  if (!self.registration?.active) {
+    self.skipWaiting()
+  }
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
 })
 
 self.addEventListener('activate', (event) => {
