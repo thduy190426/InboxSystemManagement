@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
 import { fetchMySubscription, type SubscriptionSummary } from '../../services/api/subscriptionApi'
 import {
@@ -10,7 +10,10 @@ import {
   type SubscriptionPlanDefinition,
   type SubscriptionUpgradeDetail,
 } from '../../utils/subscriptionPlans'
-import { SubscriptionUpgradeModal } from '../modals/SubscriptionUpgradeModal'
+
+const SubscriptionUpgradeModal = lazy(() =>
+  import('../modals/SubscriptionUpgradeModal').then((m) => ({ default: m.SubscriptionUpgradeModal })),
+)
 
 export const SUBSCRIPTION_UPGRADE_EVENT = 'subscription:upgrade-required'
 export const SUBSCRIPTION_UPDATED_EVENT = 'user:subscription_updated'
@@ -52,20 +55,23 @@ export function SubscriptionProvider({
   const [upgradeDetail, setUpgradeDetail] = useState<SubscriptionUpgradeDetail | null>(null)
   const inFlightRefreshRef = useRef<Promise<SubscriptionSummary | null> | null>(null)
   const lastFetchedAtRef = useRef<number>(0)
+  const currentUserRef = useRef<AuthUser | null>(currentUser)
+  currentUserRef.current = currentUser
 
   const syncUserTier = useCallback(
     (nextPlanTier: PlanTier, nextEffectiveTier: PlanTier) => {
-      if (!currentUser || !onUserChange) return
-      if (currentUser.planTier === nextPlanTier && currentUser.effectivePlanTier === nextEffectiveTier) {
+      const latestUser = currentUserRef.current
+      if (!latestUser || !onUserChange) return
+      if (latestUser.planTier === nextPlanTier && latestUser.effectivePlanTier === nextEffectiveTier) {
         return
       }
       onUserChange({
-        ...currentUser,
+        ...latestUser,
         planTier: nextPlanTier,
         effectivePlanTier: nextEffectiveTier,
       })
     },
-    [currentUser, onUserChange],
+    [onUserChange],
   )
 
   const applyPlansCatalog = useCallback((nextPlans: SubscriptionPlanDefinition[]) => {
@@ -149,7 +155,7 @@ export function SubscriptionProvider({
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'hidden') return
-      if (Date.now() - lastFetchedAtRef.current < 5000) return
+      if (Date.now() - lastFetchedAtRef.current < 60_000) return
       void refreshSubscription({ silent: true })
     }
 
@@ -220,16 +226,21 @@ export function SubscriptionProvider({
   return (
     <SubscriptionContext.Provider value={value}>
       {children}
-      <SubscriptionUpgradeModal
-        isOpen={upgradeModalOpen}
-        onClose={() => setUpgradeModalOpen(false)}
-        currentTier={planTier}
-        isRoleBypass={isRoleBypass}
-        plans={plans}
-        initialDetail={upgradeDetail}
-        onUpgraded={applySubscriptionSummary}
-        pushToast={pushToast}
-      />
+      {upgradeModalOpen ? (
+        <Suspense fallback={null}>
+          <SubscriptionUpgradeModal
+            isOpen={upgradeModalOpen}
+            onClose={() => setUpgradeModalOpen(false)}
+            currentTier={planTier}
+            activeSubscription={summary?.subscription ?? null}
+            isRoleBypass={isRoleBypass}
+            plans={plans}
+            initialDetail={upgradeDetail}
+            onUpgraded={applySubscriptionSummary}
+            pushToast={pushToast}
+          />
+        </Suspense>
+      ) : null}
     </SubscriptionContext.Provider>
   )
 }

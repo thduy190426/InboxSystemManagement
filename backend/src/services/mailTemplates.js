@@ -132,7 +132,7 @@ function buildPasswordResetEmailHtml({ fullName, code }) {
                                 </td>
                                 <td valign="middle">
                                   <p class="notice-text" style="margin: 0; color: #92400e; font-size: 13px; line-height: 20px;">
-                                    Mã này có hiệu lực trong <strong>30 phút</strong>.
+                                    Mã này có hiệu lực trong <strong>15 phút</strong>.
                                   </p>
                                 </td>
                               </tr>
@@ -680,8 +680,400 @@ function buildSecurityAlertEmailHtml({
   `;
 }
 
+function buildSubscriptionInvoiceEmailHtml({
+  fullName,
+  email,
+  userPublicId,
+  phone,
+  invoiceId,
+  eventLabel,
+  planName,
+  billingCycleLabel,
+  periodStart,
+  periodEnd,
+  issuedAt,
+  providerLabel,
+  statusLabel,
+  originalAmountFormatted,
+  discountAmountFormatted,
+  promotionName,
+  totalAmountFormatted,
+  isSandbox,
+  note,
+  billingUrl,
+  pdfFilename,
+}) {
+  const safeHref =
+    typeof billingUrl === 'string' && /^https?:\/\//i.test(billingUrl.trim())
+      ? billingUrl.trim()
+      : '';
+
+  const customerRows = [
+    { label: 'Họ và tên', value: fullName || '—' },
+    { label: 'Email đăng ký', value: email || '—' },
+    ...(userPublicId ? [{ label: 'Mã tài khoản', value: userPublicId }] : []),
+    ...(phone ? [{ label: 'Số điện thoại', value: phone }] : []),
+  ];
+
+  const invoiceRows = [
+    { label: 'Mã hóa đơn', value: invoiceId || '—' },
+    { label: 'Loại giao dịch', value: eventLabel || 'Thanh toán gói đăng ký' },
+    { label: 'Ngày lập', value: issuedAt || '—' },
+    { label: 'Gói dịch vụ', value: planName || '—' },
+    { label: 'Chu kỳ', value: billingCycleLabel || '—' },
+    ...(periodStart || periodEnd
+      ? [{ label: 'Thời hạn hiệu lực', value: `${periodStart || '—'} → ${periodEnd || 'Không thời hạn'}` }]
+      : []),
+    { label: 'Thanh toán qua', value: providerLabel || 'Sandbox' },
+    { label: 'Trạng thái', value: statusLabel || 'Thành công' },
+    ...(note ? [{ label: 'Ghi chú', value: note }] : []),
+  ];
+
+  const renderRows = (rows) =>
+    rows
+      .map(
+        (row, idx) => `
+          <tr>
+            <td style="padding:9px 0;color:#64748b;font-size:13px;line-height:19px;${idx > 0 ? 'border-top:1px solid #eef2f7;' : ''}width:42%;vertical-align:top;">
+              ${escapeHtml(row.label)}
+            </td>
+            <td style="padding:9px 0;color:#0f172a;font-size:13px;font-weight:600;line-height:19px;${idx > 0 ? 'border-top:1px solid #eef2f7;' : ''}text-align:right;vertical-align:top;word-break:break-word;">
+              ${escapeHtml(row.value)}
+            </td>
+          </tr>
+        `,
+      )
+      .join('');
+
+  return `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="color-scheme" content="light dark">
+      <meta name="supported-color-schemes" content="light dark">
+      <title>Hóa đơn ${escapeHtml(invoiceId || '')}</title>
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+      <style>
+        * { font-family: 'Inter', sans-serif !important; }
+        @media (prefers-color-scheme: dark) {
+          .email-bg { background-color: #0b0f19 !important; }
+          .email-card { background-color: #161b26 !important; border-color: #262e3d !important; }
+          .email-heading { color: #f8fafc !important; }
+          .email-text { color: #cbd5e1 !important; }
+          .email-muted { color: #94a3b8 !important; }
+          .email-section { background-color: #1e2534 !important; border-color: #2d374a !important; }
+          .divider { border-color: #262e3d !important; }
+        }
+        @media screen and (max-width: 600px) {
+          .container { width: 100% !important; }
+          .card-padding { padding: 24px 18px !important; }
+        }
+      </style>
+    </head>
+    <body class="email-bg" style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;width:100%!important;">
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="email-bg" style="background-color:#f1f5f9;padding:36px 14px;">
+        <tr>
+          <td align="center">
+            <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="container" style="max-width:560px;">
+              <tr>
+                <td class="email-card" style="background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 28px rgba(15,23,42,0.08);">
+                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                    <tr>
+                      <td style="height:5px;background:linear-gradient(90deg,#0f9f8e 0%,#14b8a6 55%,#2563eb 100%);font-size:0;line-height:5px;">&nbsp;</td>
+                    </tr>
+                    <tr>
+                      <td class="card-padding" style="padding:32px 28px 24px 28px;">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:18px;">
+                          <tr>
+                            <td style="vertical-align:middle;">
+                              <div style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#0f9f8e;">
+                                TDuyyMessage · Inbox System
+                              </div>
+                              <h1 class="email-heading" style="margin:6px 0 0 0;color:#0f172a;font-size:22px;font-weight:700;line-height:28px;">
+                                Hóa đơn thanh toán gói dịch vụ
+                              </h1>
+                            </td>
+                            <td align="right" style="vertical-align:top;">
+                              <span style="display:inline-block;padding:5px 11px;border-radius:999px;background-color:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:11.5px;font-weight:700;white-space:nowrap;">
+                                ${escapeHtml(eventLabel || 'Đã thanh toán')}
+                              </span>
+                            </td>
+                          </tr>
+                        </table>
+
+                        <p class="email-text" style="margin:0 0 20px 0;color:#475569;font-size:14.5px;line-height:22px;">
+                          Xin chào <strong>${escapeHtml(fullName || 'bạn')}</strong>, cảm ơn bạn đã sử dụng dịch vụ. Dưới đây là thông tin chi tiết hóa đơn đã được ghi nhận cho tài khoản của bạn.
+                        </p>
+
+                        ${isSandbox ? `
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:18px;">
+                          <tr>
+                            <td style="padding:10px 14px;border-radius:10px;background-color:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:12.5px;line-height:18px;">
+                              <strong>Chế độ Sandbox:</strong> Giao dịch thử nghiệm được kích hoạt tức thời để phục vụ kiểm thử.
+                            </td>
+                          </tr>
+                        </table>` : ''}
+
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="email-section" style="margin-bottom:16px;padding:14px 16px;border-radius:12px;background-color:#f8fafc;border:1px solid #e2e8f0;">
+                          <tr>
+                            <td colspan="2" style="padding-bottom:8px;font-size:11.5px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#64748b;">
+                              Thông tin khách hàng
+                            </td>
+                          </tr>
+                          ${renderRows(customerRows)}
+                        </table>
+
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="email-section" style="margin-bottom:16px;padding:14px 16px;border-radius:12px;background-color:#f8fafc;border:1px solid #e2e8f0;">
+                          <tr>
+                            <td colspan="2" style="padding-bottom:8px;font-size:11.5px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#64748b;">
+                              Chi tiết hóa đơn &amp; gói đăng ký
+                            </td>
+                          </tr>
+                          ${renderRows(invoiceRows)}
+                        </table>
+
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:22px;padding:14px 16px;border-radius:12px;background-color:#f0fdfa;border:1px solid #99f6e4;">
+                          ${originalAmountFormatted ? `
+                          <tr>
+                            <td style="padding-bottom:6px;color:#0f766e;font-size:13px;">Giá gốc</td>
+                            <td style="padding-bottom:6px;color:#0f766e;font-size:13px;text-align:right;text-decoration:line-through;">${escapeHtml(originalAmountFormatted)}</td>
+                          </tr>` : ''}
+                          ${discountAmountFormatted ? `
+                          <tr>
+                            <td style="padding-bottom:8px;color:#047857;font-size:13px;">
+                              Giảm giá${promotionName ? ` (${escapeHtml(promotionName)})` : ''}
+                            </td>
+                            <td style="padding-bottom:8px;color:#047857;font-size:13px;font-weight:600;text-align:right;">-${escapeHtml(discountAmountFormatted)}</td>
+                          </tr>` : ''}
+                          <tr>
+                            <td style="color:#0f172a;font-size:15px;font-weight:700;${originalAmountFormatted || discountAmountFormatted ? 'border-top:1px solid #99f6e4;padding-top:10px;' : ''}">Tổng thanh toán</td>
+                            <td style="color:#0f9f8e;font-size:19px;font-weight:700;text-align:right;${originalAmountFormatted || discountAmountFormatted ? 'border-top:1px solid #99f6e4;padding-top:10px;' : ''}">${escapeHtml(totalAmountFormatted || '0 ₫')}</td>
+                          </tr>
+                        </table>
+
+                        ${pdfFilename ? `
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:18px;padding:11px 14px;border-radius:10px;background-color:#f8fafc;border:1px solid #e2e8f0;">
+                          <tr>
+                            <td style="color:#334155;font-size:12.5px;line-height:18px;">
+                              <strong style="color:#0e7490;">Đính kèm PDF:</strong> Hóa đơn điện tử <span style="font-family:Consolas,monospace;color:#0f172a;">${escapeHtml(pdfFilename)}</span> đã được đính kèm theo email này để bạn lưu trữ hoặc in ấn.
+                            </td>
+                          </tr>
+                        </table>` : ''}
+
+                        ${safeHref ? `
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                          <tr>
+                            <td align="center">
+                              <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:11px 24px;border-radius:10px;background-color:#0f9f8e;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">
+                                Xem lịch sử hóa đơn
+                              </a>
+                            </td>
+                          </tr>
+                        </table>` : ''}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="padding:0 28px 24px 28px;">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="divider" style="border-top:1px solid #eef2f7;">
+                          <tr>
+                            <td style="padding-top:16px;text-align:center;">
+                              <p class="email-muted" style="margin:0 0 4px 0;color:#94a3b8;font-size:12px;line-height:18px;">
+                                Email này được gửi tự động sau khi thanh toán / gia hạn gói đăng ký trên TDuyyMessage.
+                              </p>
+                              <p class="email-muted" style="margin:0;color:#94a3b8;font-size:11.5px;line-height:16px;">
+                                © 2026 Inbox System. All rights reserved.
+                              </p>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+}
+
+function buildSubscriptionRenewalReminderEmailHtml({
+  fullName,
+  email,
+  planName,
+  billingCycleLabel,
+  renewalDate,
+  daysRemainingLabel,
+  amountFormatted,
+  isSandbox,
+  billingUrl,
+}) {
+  const safeHref =
+    typeof billingUrl === 'string' && /^https?:\/\//i.test(billingUrl.trim())
+      ? billingUrl.trim()
+      : '';
+
+  const detailRows = [
+    { label: 'Tài khoản nhận', value: email || '—' },
+    { label: 'Gói hiện tại', value: planName || '—' },
+    { label: 'Chu kỳ thanh toán', value: billingCycleLabel || '—' },
+    { label: 'Ngày gia hạn dự kiến', value: renewalDate || '—' },
+    { label: 'Chi phí dự kiến', value: amountFormatted || '—' },
+    { label: 'Trạng thái gia hạn', value: 'Đang bật tự động gia hạn' },
+  ];
+
+  const renderRows = detailRows
+    .map(
+      (row, idx) => `
+        <tr>
+          <td style="padding:9px 0;color:#64748b;font-size:13px;line-height:19px;${idx > 0 ? 'border-top:1px solid #eef2f7;' : ''}width:44%;vertical-align:top;">
+            ${escapeHtml(row.label)}
+          </td>
+          <td style="padding:9px 0;color:#0f172a;font-size:13px;font-weight:600;line-height:19px;${idx > 0 ? 'border-top:1px solid #eef2f7;' : ''}text-align:right;vertical-align:top;word-break:break-word;">
+            ${escapeHtml(row.value)}
+          </td>
+        </tr>
+      `,
+    )
+    .join('');
+
+  return `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="color-scheme" content="light dark">
+      <meta name="supported-color-schemes" content="light dark">
+      <title>Nhắc nhở gia hạn gói ${escapeHtml(planName || '')}</title>
+      <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+      <style>
+        * { font-family: 'Inter', sans-serif !important; }
+        @media (prefers-color-scheme: dark) {
+          .email-bg { background-color: #0b0f19 !important; }
+          .email-card { background-color: #161b26 !important; border-color: #262e3d !important; }
+          .email-heading { color: #f8fafc !important; }
+          .email-text { color: #cbd5e1 !important; }
+          .email-muted { color: #94a3b8 !important; }
+          .email-section { background-color: #1e2534 !important; border-color: #2d374a !important; }
+          .divider { border-color: #262e3d !important; }
+        }
+        @media screen and (max-width: 600px) {
+          .container { width: 100% !important; }
+          .card-padding { padding: 24px 18px !important; }
+        }
+      </style>
+    </head>
+    <body class="email-bg" style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;width:100%!important;">
+      <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="email-bg" style="background-color:#f1f5f9;padding:36px 14px;">
+        <tr>
+          <td align="center">
+            <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="container" style="max-width:560px;">
+              <tr>
+                <td class="email-card" style="background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 28px rgba(15,23,42,0.08);">
+                  <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                    <tr>
+                      <td style="height:5px;background:linear-gradient(90deg,#f59e0b 0%,#0f9f8e 100%);font-size:0;line-height:5px;">&nbsp;</td>
+                    </tr>
+                    <tr>
+                      <td class="card-padding" style="padding:32px 28px 24px 28px;">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:18px;">
+                          <tr>
+                            <td style="vertical-align:middle;">
+                              <div style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#0f9f8e;">
+                                TDuyyMessage · Inbox System
+                              </div>
+                              <h1 class="email-heading" style="margin:6px 0 0 0;color:#0f172a;font-size:22px;font-weight:700;line-height:28px;">
+                                Nhắc nhở gia hạn gói dịch vụ
+                              </h1>
+                            </td>
+                            <td align="right" style="vertical-align:top;">
+                              <span style="display:inline-block;padding:5px 11px;border-radius:999px;background-color:#fffbeb;border:1px solid #fde68a;color:#b45309;font-size:11.5px;font-weight:700;white-space:nowrap;">
+                                ${escapeHtml(daysRemainingLabel || 'Còn 2 ngày')}
+                              </span>
+                            </td>
+                          </tr>
+                        </table>
+
+                        <p class="email-text" style="margin:0 0 16px 0;color:#475569;font-size:14.5px;line-height:22px;">
+                          Xin chào <strong>${escapeHtml(fullName || 'bạn')}</strong>, gói đăng ký <strong>${escapeHtml(planName || '')}</strong> của bạn sẽ tự động gia hạn vào ngày <strong>${escapeHtml(renewalDate || '—')}</strong> nếu bạn không hủy thủ công trước thời điểm đó.
+                        </p>
+
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:18px;">
+                          <tr>
+                            <td style="padding:11px 14px;border-radius:10px;background-color:#f0fdfa;border:1px solid #99f6e4;color:#0f766e;font-size:13px;line-height:19px;">
+                              Nếu bạn chủ động hủy gia hạn trước ngày <strong>${escapeHtml(renewalDate || '—')}</strong>, toàn bộ quyền lợi hiện tại của gói <strong>${escapeHtml(planName || '')}</strong> vẫn tiếp tục có hiệu lực cho đến hết chu kỳ đã thanh toán.
+                            </td>
+                          </tr>
+                        </table>
+
+                        ${isSandbox ? `
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:18px;">
+                          <tr>
+                            <td style="padding:10px 14px;border-radius:10px;background-color:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:12.5px;line-height:18px;">
+                              <strong>Chế độ Sandbox:</strong> Gói này được kích hoạt trong môi trường thử nghiệm.
+                            </td>
+                          </tr>
+                        </table>` : ''}
+
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="email-section" style="margin-bottom:22px;padding:14px 16px;border-radius:12px;background-color:#f8fafc;border:1px solid #e2e8f0;">
+                          <tr>
+                            <td colspan="2" style="padding-bottom:8px;font-size:11.5px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#64748b;">
+                              Thông tin gói đăng ký
+                            </td>
+                          </tr>
+                          ${renderRows}
+                        </table>
+
+                        ${safeHref ? `
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                          <tr>
+                            <td align="center">
+                              <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:11px 24px;border-radius:10px;background-color:#0f9f8e;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">
+                                Quản lý / Hủy gia hạn
+                              </a>
+                            </td>
+                          </tr>
+                        </table>` : ''}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="padding:0 28px 24px 28px;">
+                        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" class="divider" style="border-top:1px solid #eef2f7;">
+                          <tr>
+                            <td style="padding-top:16px;text-align:center;">
+                              <p class="email-muted" style="margin:0 0 4px 0;color:#94a3b8;font-size:12px;line-height:18px;">
+                                Email này được gửi tự động trước 2 ngày khi gói đăng ký trả phí trên TDuyyMessage sắp đến kỳ gia hạn.
+                              </p>
+                              <p class="email-muted" style="margin:0;color:#94a3b8;font-size:11.5px;line-height:16px;">
+                                © 2026 Inbox System. All rights reserved.
+                              </p>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    </body>
+    </html>
+  `;
+}
+
 module.exports = {
   buildEmailVerificationHtml,
   buildPasswordResetEmailHtml,
   buildSecurityAlertEmailHtml,
+  buildSubscriptionInvoiceEmailHtml,
+  buildSubscriptionRenewalReminderEmailHtml,
 };

@@ -2,6 +2,7 @@ const logger = require('../../utils/logger')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { emitToUsers } = require('../../realtime/socket')
 const { expireOverdueSubscriptions } = require('./subscription.service')
+const { sendDueSubscriptionRenewalReminders } = require('./renewalReminder.service')
 const { resolveEffectiveTier } = require('./subscriptionPlans')
 
 const DEFAULT_SCAN_INTERVAL_MS = 10 * 60 * 1000
@@ -28,6 +29,14 @@ async function runSubscriptionExpirySweep() {
       logger.info('Đã tự động hạ hạng các gói đăng ký hết hạn.', {
         expiredCount: result.expiredCount,
       })
+    }
+    try {
+      const reminderResult = await sendDueSubscriptionRenewalReminders()
+      if (reminderResult.sentCount > 0 || reminderResult.failedCount > 0) {
+        logger.info('Đã xử lý lượt gửi email nhắc nhở gia hạn gói đăng ký.', reminderResult)
+      }
+    } catch (reminderError) {
+      logger.warn('Không thể gửi email nhắc nhở gia hạn gói đăng ký:', reminderError?.message || reminderError)
     }
     return result
   } catch (error) {

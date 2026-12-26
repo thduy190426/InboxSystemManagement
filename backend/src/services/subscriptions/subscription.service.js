@@ -69,6 +69,13 @@ function toTransactionDto(row) {
   }
 }
 
+function formatPeriodEndDdMmYyyy(value) {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
+}
+
 function createHttpError(statusCode, message, code = 'SUBSCRIPTION_ERROR') {
   const err = new Error(message)
   err.statusCode = statusCode
@@ -127,8 +134,28 @@ async function getUserSubscriptionUsage(executor, userId) {
   }
 }
 
+const SUMMARY_CACHE_TTL_MS = 30_000
+const SUMMARY_CACHE_MAX_ENTRIES = 1000
+const subscriptionSummaryCache = new Map()
+
+function invalidateSubscriptionSummaryCache(userId = null) {
+  if (userId === null || userId === undefined) {
+    subscriptionSummaryCache.clear()
+    return
+  }
+  subscriptionSummaryCache.delete(Number(userId))
+}
+
 async function getMySubscriptionSummary(userId, options = {}) {
   const db = options.pool || defaultPool
+  const useCache = !options.pool && !options.skipCache
+  const cacheKey = Number(userId)
+  if (useCache) {
+    const cached = subscriptionSummaryCache.get(cacheKey)
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value
+    }
+  }
   if (!options.skipReadiness) await assertSchemaReady(db)
 
   const [[userRow]] = await db.execute(
@@ -159,7 +186,7 @@ async function getMySubscriptionSummary(userId, options = {}) {
     ),
   ])
 
-  return {
+  const summary = {
     planTier: storedTier,
     effectiveTier,
     isAdminBypass: userRow.role === 'admin' || userRow.role === 'owner',
@@ -169,6 +196,26 @@ async function getMySubscriptionSummary(userId, options = {}) {
     transactions: txRows.map(toTransactionDto),
     plans: getPublicPlansCatalog(),
   }
+
+  if (useCache) {
+    if (subscriptionSummaryCache.size >= SUMMARY_CACHE_MAX_ENTRIES) {
+      const oldestKey = subscriptionSummaryCache.keys().next().value
+      subscriptionSummaryCache.delete(oldestKey)
+    }
+    subscriptionSummaryCache.set(cacheKey, {
+      expiresAt: Date.now() + SUMMARY_CACHE_TTL_MS,
+      value: summary,
+    })
+  }
+
+  return summary
+}
+
+function isSandboxCheckoutEnabled(env = process.env) {
+  if (String(env?.NODE_ENV || '').trim().toLowerCase() !== 'production') {
+    return true
+  }
+  return String(env?.ALLOW_SANDBOX_CHECKOUT || '').trim().toLowerCase() === 'true'
 }
 
 async function checkoutSubscription({
@@ -180,6 +227,13 @@ async function checkoutSubscription({
   skipReadiness = false,
   now = new Date(),
 }) {
+  if (!isSandboxCheckoutEnabled()) {
+    throw createHttpError(
+      503,
+      'Thanh toán Sandbox bị vô hiệu hóa trên môi trường Production. Vui lòng tích hợp cổng thanh toán chính thức!',
+      'SANDBOX_CHECKOUT_DISABLED',
+    )
+  }
   if (!skipReadiness) await assertSchemaReady(pool)
 
   const nextTier = String(planTier || '').trim().toLowerCase()
@@ -239,6 +293,8 @@ async function checkoutSubscription({
       }
     }
 
+    const nowDate = now instanceof Date ? now : new Date(now)
+
     const [currentSubRows] = await connection.execute(
       `SELECT *
        FROM user_subscriptions
@@ -263,7 +319,29 @@ async function checkoutSubscription({
       )
     }
 
-    const nowDate = now instanceof Date ? now : new Date(now)
+    const isSameTierCycleUpgrade =
+      currentSub &&
+      normalizePlanTier(currentSub.plan_tier) === nextTier &&
+      String(currentSub.billing_cycle || '').toLowerCase() === 'monthly' &&
+      nextCycle === 'yearly'
+
+    if (
+      currentSub &&
+      normalizePlanTier(currentSub.plan_tier) === nextTier &&
+      !isSameTierCycleUpgrade &&
+      (!currentSub.current_period_end || new Date(currentSub.current_period_end).getTime() > nowDate.getTime())
+    ) {
+      await connection.rollback()
+      const endDateStr = formatPeriodEndDdMmYyyy(currentSub.current_period_end)
+      throw createHttpError(
+        409,
+        endDateStr
+          ? `Bạn đang sử dụng gói ${nextTier.toUpperCase()} còn hiệu lực đến ngày ${endDateStr}. Không thể đăng ký trùng gói cùng loại khi chưa hết chu kỳ hiện tại!`
+          : `Bạn đang sử dụng gói ${nextTier.toUpperCase()} vĩnh viễn. Không thể đăng ký trùng gói cùng loại!`,
+        'SUBSCRIPTION_ALREADY_ACTIVE',
+      )
+    }
+
     const nextPeriodEnd = calculateNextPeriodEnd({
       now: nowDate,
       currentSubscription: currentSub,
@@ -386,6 +464,7 @@ async function checkoutSubscription({
     )
 
     await connection.commit()
+    invalidateSubscriptionSummaryCache(userId)
 
     return {
       idempotentReplay: false,
@@ -451,6 +530,7 @@ async function setSubscriptionCancelAtPeriodEnd({
       [activeSub.id],
     )
     await connection.commit()
+    invalidateSubscriptionSummaryCache(userId)
     return toSubscriptionDto(updatedRows[0])
   } catch (error) {
     await connection.rollback()
@@ -575,6 +655,7 @@ async function adminAssignSubscription({
     )
 
     await connection.commit()
+    invalidateSubscriptionSummaryCache(targetUserId)
 
     return {
       userPublicId: targetUser.public_id,
@@ -658,25 +739,33 @@ async function expireOverdueSubscriptions(options = {}) {
       subIds,
     )
 
+    const activeUserPlaceholders = userIds.map(() => '?').join(', ')
+    const [stillActiveRows] = await connection.execute(
+      `SELECT user_id, plan_tier
+       FROM user_subscriptions
+       WHERE user_id IN (${activeUserPlaceholders})
+         AND status = 'active'
+         AND (current_period_end IS NULL OR current_period_end > ?)
+       ORDER BY id DESC`,
+      [...userIds, nowDate],
+    )
+
+    const nextTierByUser = new Map()
+    for (const row of stillActiveRows || []) {
+      const uid = Number(row.user_id)
+      if (!nextTierByUser.has(uid)) {
+        nextTierByUser.set(uid, normalizePlanTier(row.plan_tier))
+      }
+    }
+
+    const userIdsByNextTier = new Map()
     const downgradedUsers = []
     for (const uid of userIds) {
-      const [stillActive] = await connection.execute(
-        `SELECT plan_tier
-         FROM user_subscriptions
-         WHERE user_id = ?
-           AND status = 'active'
-           AND (current_period_end IS NULL OR current_period_end > ?)
-         ORDER BY id DESC
-         LIMIT 1`,
-        [uid, nowDate],
-      )
-      const nextTier = stillActive[0] ? normalizePlanTier(stillActive[0].plan_tier) : 'free'
-      await connection.execute(
-        `UPDATE users
-         SET plan_tier = ?, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [nextTier, uid],
-      )
+      const nextTier = nextTierByUser.get(uid) || 'free'
+      if (!userIdsByNextTier.has(nextTier)) {
+        userIdsByNextTier.set(nextTier, [])
+      }
+      userIdsByNextTier.get(nextTier).push(uid)
       downgradedUsers.push({
         userId: uid,
         role: userRoleById.get(uid) || 'user',
@@ -684,7 +773,20 @@ async function expireOverdueSubscriptions(options = {}) {
       })
     }
 
+    for (const [tier, uids] of userIdsByNextTier.entries()) {
+      const tierPlaceholders = uids.map(() => '?').join(', ')
+      await connection.execute(
+        `UPDATE users
+         SET plan_tier = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id IN (${tierPlaceholders})`,
+        [tier, ...uids],
+      )
+    }
+
     await connection.commit()
+    for (const uid of userIds) {
+      invalidateSubscriptionSummaryCache(uid)
+    }
     return {
       expiredCount: overdueRows.length,
       affectedUsers: downgradedUsers,
@@ -921,6 +1023,7 @@ async function updatePlanConfig({
   )
 
   const plans = await loadPlanOverridesFromDb(pool)
+  invalidateSubscriptionSummaryCache()
   const updatedPlan = plans.find((p) => p.id === validated.planTier) || null
   return { plan: updatedPlan, plans }
 }
@@ -937,6 +1040,7 @@ async function resetPlanConfig({
   }
   await pool.execute(`DELETE FROM subscription_plan_configs WHERE plan_tier = ?`, [tier])
   const plans = await loadPlanOverridesFromDb(pool)
+  invalidateSubscriptionSummaryCache()
   const resetPlan = plans.find((p) => p.id === tier) || null
   return { plan: resetPlan, plans }
 }
@@ -1182,6 +1286,7 @@ module.exports = {
   getAdminSubscriptionsOverview,
   getMySubscriptionSummary,
   getUserSubscriptionUsage,
+  isSandboxCheckoutEnabled,
   listAdminPromotions,
   loadPlanOverridesFromDb,
   loadPromotionsFromDb,

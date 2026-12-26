@@ -26,6 +26,7 @@ const {
   adminAssignSubscription,
   checkoutSubscription,
   expireOverdueSubscriptions,
+  isSandboxCheckoutEnabled,
   setSubscriptionCancelAtPeriodEnd,
 } = require('../src/services/subscriptions/subscription.service')
 
@@ -175,7 +176,12 @@ function createMockPool() {
       if (s.startsWith('SELECT * FROM user_subscriptions WHERE user_id = ?') && s.includes("status = 'active'")) {
         const found = [...state.subs]
           .reverse()
-          .find((sub) => sub.user_id === Number(params[0]) && sub.status === 'active')
+          .find(
+            (sub) =>
+              sub.user_id === Number(params[0]) &&
+              sub.status === 'active' &&
+              (!sub.current_period_end || new Date(sub.current_period_end).getTime() > Date.now()),
+          )
         return [found ? [{ ...found }] : []]
       }
       if (s.startsWith('SELECT * FROM user_subscriptions WHERE id = ?')) {
@@ -223,6 +229,15 @@ function createMockPool() {
           sub.canceled_at = params[1]
         }
         return [{ affectedRows: sub ? 1 : 0 }]
+      }
+      if (s.startsWith('UPDATE users SET plan_tier = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN')) {
+        const tier = params[0]
+        const ids = params.slice(1).map(Number)
+        for (const uid of ids) {
+          const u = state.users.get(uid)
+          if (u) u.plan_tier = tier
+        }
+        return [{ affectedRows: ids.length }]
       }
       if (s.startsWith('UPDATE users SET plan_tier = ?')) {
         const u = state.users.get(Number(params[1]))
@@ -292,6 +307,15 @@ function createMockPool() {
           }
         }
         return [{ affectedRows: idSet.size }]
+      }
+      if (s.startsWith('SELECT user_id, plan_tier FROM user_subscriptions WHERE user_id IN')) {
+        const now = params[params.length - 1]
+        const uidSet = new Set(params.slice(0, -1).map(Number))
+        const activeRows = [...state.subs]
+          .reverse()
+          .filter((sub) => uidSet.has(sub.user_id) && sub.status === 'active' && (!sub.current_period_end || new Date(sub.current_period_end) > now))
+          .map((sub) => ({ user_id: sub.user_id, plan_tier: sub.plan_tier }))
+        return [activeRows]
       }
       if (s.startsWith('SELECT plan_tier FROM user_subscriptions WHERE user_id = ?')) {
         const uid = Number(params[0])
@@ -372,6 +396,20 @@ test('checkout handles upgrade, idempotent replay, cancel/resume, and blocks imm
     /hủy gia hạn/,
   )
 
+  await assert.rejects(
+    checkoutSubscription({
+      userId: 1,
+      planTier: 'pro',
+      billingCycle: 'monthly',
+      idempotencyKey: 'idem-key-0003',
+      pool,
+      skipReadiness: true,
+      now,
+    }),
+    (err) => err.statusCode === 409 && err.code === 'SUBSCRIPTION_ALREADY_ACTIVE',
+  )
+  assert.equal(state.txs.length, 1)
+
   const canceled = await setSubscriptionCancelAtPeriodEnd({
     userId: 1,
     cancelAtPeriodEnd: true,
@@ -380,6 +418,50 @@ test('checkout handles upgrade, idempotent replay, cancel/resume, and blocks imm
     now,
   })
   assert.equal(canceled.cancelAtPeriodEnd, true)
+
+  // Even after manual cancel, duplicate same-cycle purchase is still blocked
+  await assert.rejects(
+    checkoutSubscription({
+      userId: 1,
+      planTier: 'pro',
+      billingCycle: 'monthly',
+      idempotencyKey: 'idem-key-0004',
+      pool,
+      skipReadiness: true,
+      now,
+    }),
+    (err) => err.statusCode === 409 && err.code === 'SUBSCRIPTION_ALREADY_ACTIVE',
+  )
+  assert.equal(state.txs.length, 1)
+
+  // Upgrading billing cycle on the same tier (monthly -> yearly) is allowed and clears cancelAtPeriodEnd
+  const upgradedCycle = await checkoutSubscription({
+    userId: 1,
+    planTier: 'pro',
+    billingCycle: 'yearly',
+    idempotencyKey: 'idem-key-0004-yearly',
+    pool,
+    skipReadiness: true,
+    now,
+  })
+  assert.equal(upgradedCycle.idempotentReplay, false)
+  assert.equal(upgradedCycle.subscription.billingCycle, 'yearly')
+  assert.equal(upgradedCycle.subscription.cancelAtPeriodEnd, false)
+  assert.equal(state.txs.length, 2)
+
+  // Downgrading yearly -> monthly on the same tier remains blocked
+  await assert.rejects(
+    checkoutSubscription({
+      userId: 1,
+      planTier: 'pro',
+      billingCycle: 'monthly',
+      idempotencyKey: 'idem-key-0004-downgrade',
+      pool,
+      skipReadiness: true,
+      now,
+    }),
+    (err) => err.statusCode === 409 && err.code === 'SUBSCRIPTION_ALREADY_ACTIVE',
+  )
 
   const resumed = await setSubscriptionCancelAtPeriodEnd({
     userId: 1,
@@ -393,7 +475,7 @@ test('checkout handles upgrade, idempotent replay, cancel/resume, and blocks imm
   const sweep = await expireOverdueSubscriptions({
     pool,
     skipReadiness: true,
-    now: new Date('2027-02-01T00:00:00.000Z'),
+    now: new Date('2028-02-01T00:00:00.000Z'),
   })
   assert.equal(sweep.expiredCount, 1)
   assert.deepEqual(state.lockOrder, ['users', 'user_subscriptions'])
@@ -403,9 +485,47 @@ test('checkout handles upgrade, idempotent replay, cancel/resume, and blocks imm
   const emptySweep = await expireOverdueSubscriptions({
     pool,
     skipReadiness: true,
-    now: new Date('2027-02-01T00:00:00.000Z'),
+    now: new Date('2028-02-01T00:00:00.000Z'),
   })
   assert.deepEqual(emptySweep, { expiredCount: 0, affectedUsers: [] })
+
+  // After expiry, user may subscribe to the same plan tier again
+  const resubscribed = await checkoutSubscription({
+    userId: 1,
+    planTier: 'pro',
+    billingCycle: 'monthly',
+    idempotencyKey: 'idem-key-0005',
+    pool,
+    skipReadiness: true,
+    now: new Date('2028-02-02T00:00:00.000Z'),
+  })
+  assert.equal(resubscribed.idempotentReplay, false)
+  assert.equal(resubscribed.planTier, 'pro')
+  assert.equal(state.txs.length, 3)
+
+  // Admin who holds an active paid subscription cannot buy duplicate same-tier either
+  const adminFirst = await checkoutSubscription({
+    userId: 2,
+    planTier: 'pro',
+    billingCycle: 'monthly',
+    idempotencyKey: 'idem-admin-0001',
+    pool,
+    skipReadiness: true,
+    now,
+  })
+  assert.equal(adminFirst.planTier, 'pro')
+  await assert.rejects(
+    checkoutSubscription({
+      userId: 2,
+      planTier: 'pro',
+      billingCycle: 'monthly',
+      idempotencyKey: 'idem-admin-0002',
+      pool,
+      skipReadiness: true,
+      now,
+    }),
+    (err) => err.statusCode === 409 && err.code === 'SUBSCRIPTION_ALREADY_ACTIVE',
+  )
 
   const granted = await adminAssignSubscription({
     targetUserId: 2,
@@ -665,4 +785,36 @@ test('checkoutSubscription applies active promotion and snapshots original & dis
   assert.equal(result.transaction.promotionName, 'Giáng sinh 20%')
   assert.equal(state.txs[0].promotion_id, 7)
   assert.match(state.txs[0].note, /Giáng sinh 20%/)
+})
+
+test('checkoutSubscription blocks sandbox activation in production unless explicitly allowed', async () => {
+  const prevNodeEnv = process.env.NODE_ENV
+  const prevAllow = process.env.ALLOW_SANDBOX_CHECKOUT
+  try {
+    process.env.NODE_ENV = 'production'
+    delete process.env.ALLOW_SANDBOX_CHECKOUT
+    assert.equal(isSandboxCheckoutEnabled(), false)
+
+    const fakePool = { getConnection() { throw new Error('Should reject before opening DB connection') } }
+    await assert.rejects(
+      () =>
+        checkoutSubscription({
+          userId: 42,
+          planTier: 'pro',
+          billingCycle: 'monthly',
+          idempotencyKey: 'prod-sandbox-block-1',
+          pool: fakePool,
+          skipReadiness: true,
+        }),
+      (err) => err.statusCode === 503 && err.code === 'SANDBOX_CHECKOUT_DISABLED',
+    )
+
+    process.env.ALLOW_SANDBOX_CHECKOUT = 'true'
+    assert.equal(isSandboxCheckoutEnabled(), true)
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = prevNodeEnv
+    if (prevAllow === undefined) delete process.env.ALLOW_SANDBOX_CHECKOUT
+    else process.env.ALLOW_SANDBOX_CHECKOUT = prevAllow
+  }
 })

@@ -122,7 +122,7 @@ export async function fetchSubscriptionPlans() {
   return requestJson<{ plans: SubscriptionPlanDefinition[] }>(
     '/subscriptions/plans',
     { method: 'GET', auth: false },
-    i18n.t('subscription.errors.loadPlansFailed', { defaultValue: 'Không thể tải danh sách gói đăng ký!' }),
+    i18n.t('subscription.errors.loadPlansFailed', { ns: 'common', defaultValue: 'Không thể tải danh sách gói đăng ký!' }),
   )
 }
 
@@ -130,7 +130,7 @@ export async function fetchMySubscription() {
   return requestJson<SubscriptionSummary>(
     '/subscriptions/me',
     { method: 'GET' },
-    i18n.t('subscription.errors.loadSummaryFailed', { defaultValue: 'Không thể tải thông tin gói đăng ký!' }),
+    i18n.t('subscription.errors.loadSummaryFailed', { ns: 'common', defaultValue: 'Không thể tải thông tin gói đăng ký!' }),
   )
 }
 
@@ -141,7 +141,7 @@ export async function checkoutSubscriptionApi(payload: CheckoutSubscriptionPaylo
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    i18n.t('subscription.errors.checkoutFailed', { defaultValue: 'Không thể nâng cấp gói đăng ký!' }),
+    i18n.t('subscription.errors.checkoutFailed', { ns: 'common', defaultValue: 'Không thể nâng cấp gói đăng ký!' }),
   )
 }
 
@@ -149,7 +149,7 @@ export async function cancelSubscriptionApi() {
   return requestJson<{ message: string; subscription: SubscriptionSummary }>(
     '/subscriptions/cancel',
     { method: 'POST' },
-    i18n.t('subscription.errors.cancelFailed', { defaultValue: 'Không thể hủy gia hạn tự động!' }),
+    i18n.t('subscription.errors.cancelFailed', { ns: 'common', defaultValue: 'Không thể hủy gia hạn tự động!' }),
   )
 }
 
@@ -157,7 +157,7 @@ export async function resumeSubscriptionApi() {
   return requestJson<{ message: string; subscription: SubscriptionSummary }>(
     '/subscriptions/resume',
     { method: 'POST' },
-    i18n.t('subscription.errors.resumeFailed', { defaultValue: 'Không thể khôi phục gia hạn!' }),
+    i18n.t('subscription.errors.resumeFailed', { ns: 'common', defaultValue: 'Không thể khôi phục gia hạn!' }),
   )
 }
 
@@ -176,7 +176,7 @@ export async function fetchAdminSubscriptions(params: {
   return requestJson<AdminSubscriptionsOverview>(
     `/admin/subscriptions${suffix}`,
     { method: 'GET' },
-    i18n.t('subscription.errors.loadAdminFailed', { defaultValue: 'Không thể tải danh sách gói người dùng!' }),
+    i18n.t('subscription.errors.loadAdminFailed', { ns: 'common', defaultValue: 'Không thể tải danh sách gói người dùng!' }),
   )
 }
 
@@ -200,6 +200,7 @@ export async function adminUpdateSubscriptionPlan(
       body: JSON.stringify(payload),
     },
     i18n.t('subscription.errors.adminUpdatePlanFailed', {
+      ns: 'common',
       defaultValue: 'Không thể cập nhật cấu hình gói đăng ký!',
     }),
   )
@@ -210,6 +211,7 @@ export async function adminResetSubscriptionPlan(tier: PlanTier) {
     `/admin/subscriptions/plans/${encodeURIComponent(tier)}/reset`,
     { method: 'POST' },
     i18n.t('subscription.errors.adminResetPlanFailed', {
+      ns: 'common',
       defaultValue: 'Không thể khôi phục cấu hình gói mặc định!',
     }),
   )
@@ -240,6 +242,7 @@ export async function fetchAdminPromotions() {
     '/admin/subscriptions/promotions',
     { method: 'GET' },
     i18n.t('subscription.errors.loadPromotionsFailed', {
+      ns: 'common',
       defaultValue: 'Không thể tải danh sách khuyến mãi!',
     }),
   )
@@ -253,6 +256,7 @@ export async function adminCreatePromotion(payload: AdminPromotionPayload) {
       body: JSON.stringify(payload),
     },
     i18n.t('subscription.errors.createPromotionFailed', {
+      ns: 'common',
       defaultValue: 'Không thể tạo chương trình khuyến mãi!',
     }),
   )
@@ -266,6 +270,7 @@ export async function adminUpdatePromotion(promotionId: string, payload: AdminPr
       body: JSON.stringify(payload),
     },
     i18n.t('subscription.errors.updatePromotionFailed', {
+      ns: 'common',
       defaultValue: 'Không thể cập nhật chương trình khuyến mãi!',
     }),
   )
@@ -279,6 +284,7 @@ export async function adminTogglePromotion(promotionId: string, isActive?: boole
       body: JSON.stringify(typeof isActive === 'boolean' ? { isActive } : {}),
     },
     i18n.t('subscription.errors.togglePromotionFailed', {
+      ns: 'common',
       defaultValue: 'Không thể thay đổi trạng thái khuyến mãi!',
     }),
   )
@@ -289,6 +295,7 @@ export async function adminDeletePromotion(promotionId: string) {
     `/admin/subscriptions/promotions/${encodeURIComponent(promotionId)}`,
     { method: 'DELETE' },
     i18n.t('subscription.errors.deletePromotionFailed', {
+      ns: 'common',
       defaultValue: 'Không thể xóa chương trình khuyến mãi!',
     }),
   )
@@ -304,6 +311,6 @@ export async function adminUpdateUserSubscription(
       method: 'PATCH',
       body: JSON.stringify(payload),
     },
-    i18n.t('subscription.errors.adminUpdateFailed', { defaultValue: 'Không thể cập nhật gói đăng ký!' }),
+    i18n.t('subscription.errors.adminUpdateFailed', { ns: 'common', defaultValue: 'Không thể cập nhật gói đăng ký!' }),
   )
 }

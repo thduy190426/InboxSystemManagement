@@ -1,9 +1,12 @@
 const { pool } = require('../../config/db')
+const logger = require('../../utils/logger')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { emitBroadcast, emitToUsers } = require('../../realtime/socket')
 const { logAdminAction } = require('../../services/admin/adminAudit.service')
 const { ROLE_RANK } = require('../../services/admin/adminFormatters.service')
 const { getPublicPlansCatalog } = require('../../services/subscriptions/subscriptionPlans')
+const { sendSubscriptionInvoiceEmail } = require('../../services/mail.service')
+const { getAllowedOrigins } = require('../../utils/allowedOrigins')
 const {
   adminAssignSubscription,
   checkoutSubscription,
@@ -36,6 +39,40 @@ async function getMySubscription(request, response, next) {
   }
 }
 
+function resolveBillingUrl() {
+  const origin = getAllowedOrigins().find((item) => item && item !== '*')
+  return origin ? `${origin.replace(/\/+$/, '')}/billing` : undefined
+}
+
+async function dispatchSubscriptionInvoiceEmail({
+  userId,
+  transaction,
+  subscription,
+  eventType = 'checkout',
+}) {
+  const [rows] = await pool.execute(
+    `SELECT public_id, full_name, display_name, email, phone
+     FROM users
+     WHERE id = ? AND deleted_at IS NULL
+     LIMIT 1`,
+    [userId],
+  )
+  const user = rows[0]
+  if (!user || !user.email) {
+    return { skipped: true }
+  }
+  return sendSubscriptionInvoiceEmail({
+    email: user.email,
+    fullName: user.display_name || user.full_name || user.email,
+    phone: user.phone || null,
+    userPublicId: user.public_id || String(userId),
+    transaction,
+    subscription,
+    eventType,
+    billingUrl: resolveBillingUrl(),
+  })
+}
+
 async function checkout(request, response, next) {
   try {
     const planTier = request.body?.planTier
@@ -58,6 +95,27 @@ async function checkout(request, response, next) {
         subscription: result.subscription,
         reason: 'checkout',
       })
+      const isRenewal = Boolean(result.transaction?.note && /renew|gia hạn/i.test(result.transaction.note))
+      void dispatchSubscriptionInvoiceEmail({
+        userId: request.user.id,
+        transaction: result.transaction,
+        subscription: result.subscription,
+        eventType: isRenewal ? 'renewal' : 'checkout',
+      })
+        .then((mailResult) => {
+          if (mailResult?.failed) {
+            logger.warn('[SUBSCRIPTION][INVOICE_EMAIL_FAILED]', {
+              userId: request.user.id,
+              error: mailResult.error?.message || 'MAIL_SEND_FAILED',
+            })
+          }
+        })
+        .catch((err) => {
+          logger.warn('[SUBSCRIPTION][INVOICE_EMAIL_FAILED]', {
+            userId: request.user.id,
+            error: err?.message,
+          })
+        })
     }
 
     const summary = await getMySubscriptionSummary(request.user.id)
@@ -120,6 +178,29 @@ async function resumeSubscription(request, response, next) {
       reason: 'resumed',
     })
     const summary = await getMySubscriptionSummary(request.user.id)
+    const latestTx = Array.isArray(summary?.transactions) ? summary.transactions[0] : null
+    if (latestTx) {
+      void dispatchSubscriptionInvoiceEmail({
+        userId: request.user.id,
+        transaction: latestTx,
+        subscription,
+        eventType: 'resume',
+      })
+        .then((mailResult) => {
+          if (mailResult?.failed) {
+            logger.warn('[SUBSCRIPTION][RESUME_INVOICE_EMAIL_FAILED]', {
+              userId: request.user.id,
+              error: mailResult.error?.message || 'MAIL_SEND_FAILED',
+            })
+          }
+        })
+        .catch((err) => {
+          logger.warn('[SUBSCRIPTION][RESUME_INVOICE_EMAIL_FAILED]', {
+            userId: request.user.id,
+            error: err?.message,
+          })
+        })
+    }
     response.json({
       message: 'Đã khôi phục gia hạn tự động cho gói hiện tại!',
       subscription: summary,
@@ -136,7 +217,7 @@ async function getAdminSubscriptions(request, response, next) {
       page: request.query.page,
       limit: request.query.limit,
       tier: request.query.tier,
-      search: request.query.search,
+      search: typeof request.query.search === 'string' ? request.query.search.trim().slice(0, 100) : '',
     })
     response.json(overview)
   } catch (error) {
@@ -185,17 +266,21 @@ async function updateAdminUserSubscription(request, response, next) {
       reason: 'admin_updated',
     })
 
-    await logAdminAction(request, {
-      action: 'user_subscription_updated',
-      targetType: 'user',
-      targetId: targetUser.public_id,
-      details: {
+    await logAdminAction(
+      pool,
+      request.user,
+      'user_subscription_updated',
+      'user',
+      targetUser.public_id,
+      {
         previousTier: result.previousTier,
         nextTier: result.planTier,
         billingCycle: result.subscription?.billingCycle || null,
         expiresAt: result.subscription?.currentPeriodEnd || null,
       },
-    }).catch(() => undefined)
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log user_subscription_updated:', err?.message || err)
+    })
 
     const summary = await getMySubscriptionSummary(targetUser.id)
     response.json({
@@ -225,18 +310,21 @@ async function updateAdminSubscriptionPlan(request, response, next) {
       updatedTier: tier,
     })
 
-    await logAdminAction(request, {
-      action: 'subscription_plan_updated',
-      targetType: 'subscription_plan',
-      targetId: tier,
-      details: {
+    await logAdminAction(
+      pool,
+      request.user,
+      'subscription_plan_updated',
+      'subscription_plan',
+      tier,
+      {
         prices: result.plan?.prices || null,
         yearlyDiscountPercent: result.plan?.yearlyDiscountPercent ?? null,
         highlighted: result.plan?.highlighted ?? null,
-        names: result.plan?.names || null,
-        entitlements: result.plan?.entitlements || null,
+        changedFields: Object.keys(request.body || {}).filter((k) => request.body[k] !== undefined),
       },
-    }).catch(() => undefined)
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log subscription_plan_updated:', err?.message || err)
+    })
 
     response.json({
       message: `Đã cập nhật cấu hình gói ${tier.toUpperCase()} thành công!`,
@@ -259,12 +347,16 @@ async function resetAdminSubscriptionPlan(request, response, next) {
       reset: true,
     })
 
-    await logAdminAction(request, {
-      action: 'subscription_plan_reset',
-      targetType: 'subscription_plan',
-      targetId: tier,
-      details: { resetToDefault: true },
-    }).catch(() => undefined)
+    await logAdminAction(
+      pool,
+      request.user,
+      'subscription_plan_reset',
+      'subscription_plan',
+      tier,
+      { resetToDefault: true },
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log subscription_plan_reset:', err?.message || err)
+    })
 
     response.json({
       message: `Đã khôi phục gói ${tier.toUpperCase()} về mặc định!`,
@@ -297,18 +389,22 @@ async function createAdminPromotion(request, response, next) {
       updatedReason: 'promotion_created',
     })
 
-    await logAdminAction(request, {
-      action: 'subscription_promotion_created',
-      targetType: 'subscription_promotion',
-      targetId: result.promotion?.id || null,
-      details: {
+    await logAdminAction(
+      pool,
+      request.user,
+      'subscription_promotion_created',
+      'subscription_promotion',
+      result.promotion?.id || null,
+      {
         promotionName: result.promotion?.nameVi || null,
         occasion: result.promotion?.occasion || null,
         discountType: result.promotion?.discountType || null,
         discountValue: result.promotion?.discountValue ?? null,
         isActive: result.promotion?.isActive ?? null,
       },
-    }).catch(() => undefined)
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log subscription_promotion_created:', err?.message || err)
+    })
 
     response.status(201).json({
       message: `Đã tạo chương trình khuyến mãi "${result.promotion?.nameVi || ''}" thành công!`,
@@ -335,18 +431,22 @@ async function updateAdminPromotion(request, response, next) {
       updatedReason: 'promotion_updated',
     })
 
-    await logAdminAction(request, {
-      action: 'subscription_promotion_updated',
-      targetType: 'subscription_promotion',
-      targetId: promotionId,
-      details: {
+    await logAdminAction(
+      pool,
+      request.user,
+      'subscription_promotion_updated',
+      'subscription_promotion',
+      promotionId,
+      {
         promotionName: result.promotion?.nameVi || null,
         occasion: result.promotion?.occasion || null,
         discountType: result.promotion?.discountType || null,
         discountValue: result.promotion?.discountValue ?? null,
         isActive: result.promotion?.isActive ?? null,
       },
-    }).catch(() => undefined)
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log subscription_promotion_updated:', err?.message || err)
+    })
 
     response.json({
       message: `Đã cập nhật khuyến mãi "${result.promotion?.nameVi || ''}" thành công!`,
@@ -375,15 +475,19 @@ async function toggleAdminPromotion(request, response, next) {
       updatedReason: 'promotion_toggled',
     })
 
-    await logAdminAction(request, {
-      action: 'subscription_promotion_toggled',
-      targetType: 'subscription_promotion',
-      targetId: promotionId,
-      details: {
+    await logAdminAction(
+      pool,
+      request.user,
+      'subscription_promotion_toggled',
+      'subscription_promotion',
+      promotionId,
+      {
         promotionName: result.promotion?.nameVi || null,
         isActive: result.promotion?.isActive ?? null,
       },
-    }).catch(() => undefined)
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log subscription_promotion_toggled:', err?.message || err)
+    })
 
     response.json({
       message: result.promotion?.isActive
@@ -408,14 +512,18 @@ async function deleteAdminPromotion(request, response, next) {
       updatedReason: 'promotion_deleted',
     })
 
-    await logAdminAction(request, {
-      action: 'subscription_promotion_deleted',
-      targetType: 'subscription_promotion',
-      targetId: promotionId,
-      details: {
+    await logAdminAction(
+      pool,
+      request.user,
+      'subscription_promotion_deleted',
+      'subscription_promotion',
+      promotionId,
+      {
         promotionName: result.deleted?.nameVi || null,
       },
-    }).catch(() => undefined)
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log subscription_promotion_deleted:', err?.message || err)
+    })
 
     response.json({
       message: `Đã xóa khuyến mãi "${result.deleted?.nameVi || ''}"!`,

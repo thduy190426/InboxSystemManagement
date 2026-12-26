@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFocusTrap } from '../../hooks/ui/useFocusTrap'
 import { createPortal } from 'react-dom'
 import {
   ArrowLeft,
@@ -30,18 +31,37 @@ import {
   type SubscriptionPlanDefinition,
   type SubscriptionUpgradeDetail,
 } from '../../utils/subscriptionPlans'
-import { checkoutSubscriptionApi, type SubscriptionSummary } from '../../services/api/subscriptionApi'
+import { checkoutSubscriptionApi, type SubscriptionRecord, type SubscriptionSummary } from '../../services/api/subscriptionApi'
 import { ApiRequestError } from '../../services/api/apiClient'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
 type SubscriptionUpgradeModalProps = {
   isOpen: boolean
   onClose: () => void
   currentTier: PlanTier
+  activeSubscription?: SubscriptionRecord | null
   isRoleBypass?: boolean
   plans?: readonly SubscriptionPlanDefinition[]
   initialDetail?: SubscriptionUpgradeDetail | null
   onUpgraded: (summary: SubscriptionSummary) => void
   pushToast?: (message: string, tone?: 'info' | 'error') => void
+}
+
+function formatDateDdMmYyyy(value?: string | null): string | null {
+  if (!value) return null
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return null
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
+
+function getActivePaidTier(sub?: SubscriptionRecord | null): Exclude<PlanTier, 'free'> | null {
+  if (!sub || sub.status !== 'active') return null
+  const tier = normalizePlanTier(sub.planTier)
+  if (tier === 'free') return null
+  if (sub.currentPeriodEnd && new Date(sub.currentPeriodEnd).getTime() <= Date.now()) {
+    return null
+  }
+  return tier
 }
 
 const MODAL_EXIT_MS = 180
@@ -58,6 +78,7 @@ export function SubscriptionUpgradeModal({
   isOpen,
   onClose,
   currentTier,
+  activeSubscription = null,
   isRoleBypass = false,
   plans = SUBSCRIPTION_PLANS,
   initialDetail,
@@ -75,15 +96,24 @@ export function SubscriptionUpgradeModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const idempotencyKeyRef = useRef<string>('')
   const dialogRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(dialogRef, isMounted && !isExiting, {
+    onEscape: () => {
+      if (!isSubmitting) {
+        onClose()
+      }
+    },
+  })
 
   const normalizedCurrent = normalizePlanTier(currentTier)
+  const activePaidTier = getActivePaidTier(activeSubscription)
   const effectiveDefaultTier = useMemo<Exclude<PlanTier, 'free'>>(() => {
     const requested = initialDetail?.requiredTier
     if (requested === 'pro') return 'pro'
-    if (requested === 'plus' && PLAN_RANK[normalizedCurrent] <= PLAN_RANK.plus) return 'plus'
-    if (normalizedCurrent === 'plus') return 'pro'
+    if (requested === 'plus' && PLAN_RANK[activePaidTier ?? normalizedCurrent] <= PLAN_RANK.plus) return 'plus'
+    if ((activePaidTier ?? normalizedCurrent) === 'plus') return 'pro'
+    if (activePaidTier === 'pro') return 'pro'
     return 'plus'
-  }, [initialDetail?.requiredTier, normalizedCurrent])
+  }, [initialDetail?.requiredTier, normalizedCurrent, activePaidTier])
 
   useEffect(() => {
     if (isOpen) {
@@ -128,15 +158,19 @@ export function SubscriptionUpgradeModal({
   const selectedBasePrice = getPlanPriceFromCatalog(selectedPlan, billingCycle)
   const selectedPromo = getActivePlanPromotion(selectedPlan, billingCycle)
   const selectedPrice = selectedPromo ? selectedPromo.finalAmount : selectedBasePrice
-  const isDowngrade = !isRoleBypass && PLAN_RANK[selectedTier] < PLAN_RANK[normalizedCurrent]
-  const isCurrentPaidSame = !isRoleBypass && selectedTier === normalizedCurrent
+  const isDowngrade = activePaidTier
+    ? PLAN_RANK[selectedTier] < PLAN_RANK[activePaidTier]
+    : !isRoleBypass && PLAN_RANK[selectedTier] < PLAN_RANK[normalizedCurrent]
+  const isCurrentActiveSame = activePaidTier === selectedTier
+  const isSelectionBlocked = isDowngrade || isCurrentActiveSame
+  const activePeriodEndLabel = formatDateDdMmYyyy(activeSubscription?.currentPeriodEnd)
 
   const featureLabel = initialDetail?.feature
     ? t(`subscription.features.${initialDetail.feature}`, { defaultValue: '' })
     : ''
 
   async function handleConfirmCheckout() {
-    if (isSubmitting || isDowngrade) return
+    if (isSubmitting || isSelectionBlocked) return
     setIsSubmitting(true)
     setErrorMessage(null)
     try {
@@ -147,7 +181,7 @@ export function SubscriptionUpgradeModal({
       })
       onUpgraded(response.subscription)
       pushToast?.(
-        response.message ||
+        localizeServerMessage(response.message, i18n.language) ||
           t('subscription.toast.upgraded', {
             tier: t(`subscription.tiers.${selectedTier}.name`),
             defaultValue: `Đã kích hoạt gói ${selectedTier.toUpperCase()} thành công!`,
@@ -158,7 +192,7 @@ export function SubscriptionUpgradeModal({
     } catch (error) {
       const message =
         error instanceof ApiRequestError
-          ? error.message
+          ? localizeServerMessage(error.message, i18n.language)
           : t('subscription.errors.checkoutFailed', { defaultValue: 'Không thể nâng cấp gói đăng ký!' })
       setErrorMessage(message)
       pushToast?.(message, 'error')
@@ -265,7 +299,11 @@ export function SubscriptionUpgradeModal({
                   const planName = getLocalizedPlanName(plan, t, i18n.language)
                   const planDesc = getLocalizedPlanDescription(plan, i18n.language)
                   const isSelected = selectedTier === tierId
-                  const disabled = !isRoleBypass && PLAN_RANK[tierId] < PLAN_RANK[normalizedCurrent]
+                  const isCardActiveSame = activePaidTier === tierId
+                  const isCardDowngrade = activePaidTier
+                    ? PLAN_RANK[tierId] < PLAN_RANK[activePaidTier]
+                    : !isRoleBypass && PLAN_RANK[tierId] < PLAN_RANK[normalizedCurrent]
+                  const disabled = isCardDowngrade || isCardActiveSame
                   const Icon = tierId === 'pro' ? Crown : Sparkles
 
                   return (
@@ -273,7 +311,7 @@ export function SubscriptionUpgradeModal({
                       key={tierId}
                       type="button"
                       disabled={disabled}
-                      className={`sub-modal-plan ${isSelected ? 'is-selected' : ''} ${disabled ? 'is-disabled' : ''}`}
+                      className={`sub-modal-plan ${isSelected ? 'is-selected' : ''} ${disabled ? 'is-disabled' : ''} ${isCardActiveSame ? 'is-active-current' : ''}`}
                       onClick={() => {
                         setSelectedTier(tierId)
                         idempotencyKeyRef.current = createIdempotencyKey('sub')
@@ -286,7 +324,11 @@ export function SubscriptionUpgradeModal({
                         <span className="sub-modal-plan__name">
                           {planName}
                         </span>
-                        {plan.highlighted ? (
+                        {isCardActiveSame ? (
+                          <span className="sub-modal-plan__tag is-current">
+                            {t('subscription.current', { defaultValue: 'Hiện tại' })}
+                          </span>
+                        ) : plan.highlighted ? (
                           <span className="sub-modal-plan__tag">
                             {t('subscription.popular', { defaultValue: 'Phổ biến' })}
                           </span>
@@ -420,7 +462,29 @@ export function SubscriptionUpgradeModal({
                 })}
               </div>
 
-              {isRoleBypass ? (
+              {isCurrentActiveSame && activePaidTier ? (
+                <div className="sub-modal-notice">
+                  <ShieldCheck size={16} />
+                  <span>
+                    {!activePeriodEndLabel
+                      ? t('subscription.modal.alreadyActiveLifetimeNotice', {
+                          tier: getLocalizedPlanName(selectedPlan, t, i18n.language),
+                          defaultValue: `Gói ${activePaidTier.toUpperCase()} của bạn đang có hiệu lực vĩnh viễn.`,
+                        })
+                      : activeSubscription?.cancelAtPeriodEnd
+                        ? t('subscription.modal.alreadyActiveCanceledNotice', {
+                            tier: getLocalizedPlanName(selectedPlan, t, i18n.language),
+                            date: activePeriodEndLabel,
+                            defaultValue: `Gói ${activePaidTier.toUpperCase()} đã tắt tự gia hạn và vẫn giữ quyền lợi đến ${activePeriodEndLabel}. Hãy khôi phục gia hạn hoặc chờ hết hạn để đăng ký lại.`,
+                          })
+                        : t('subscription.modal.alreadyActiveNotice', {
+                            tier: getLocalizedPlanName(selectedPlan, t, i18n.language),
+                            date: activePeriodEndLabel,
+                            defaultValue: `Gói ${activePaidTier.toUpperCase()} đang có hiệu lực đến ${activePeriodEndLabel}. Không thể đăng ký trùng khi chưa hết chu kỳ; bạn có thể hủy tự gia hạn trong Cài đặt / Hóa đơn và quyền lợi vẫn giữ đến hết hạn.`,
+                          })}
+                  </span>
+                </div>
+              ) : isRoleBypass ? (
                 <div className="sub-modal-notice">
                   <ShieldCheck size={16} />
                   <span>
@@ -474,13 +538,9 @@ export function SubscriptionUpgradeModal({
                 <strong>{formatPlanPriceVnd(selectedPrice, i18n.language)}</strong>
               </div>
               <p className="sub-confirm-card__hint">
-                {isCurrentPaidSame
-                  ? t('subscription.modal.renewHint', {
-                      defaultValue: 'Thời hạn mới sẽ được cộng dồn vào cuối chu kỳ hiện tại.',
-                    })
-                  : t('subscription.modal.sandboxHint', {
-                      defaultValue: 'Môi trường Sandbox sẽ kích hoạt gói ngay lập tức và ghi vào lịch sử giao dịch.',
-                    })}
+                {t('subscription.modal.sandboxHint', {
+                  defaultValue: 'Môi trường Sandbox sẽ kích hoạt gói ngay lập tức và ghi vào lịch sử giao dịch.',
+                })}
               </p>
             </div>
           )}
@@ -507,18 +567,18 @@ export function SubscriptionUpgradeModal({
               <button
                 type="button"
                 className="sub-btn sub-btn--primary"
-                disabled={isDowngrade}
+                disabled={isSelectionBlocked}
                 onClick={() => {
                   setStepDirection('forward')
                   setStep('confirm')
                 }}
               >
                 <span>
-                  {isCurrentPaidSame
-                    ? t('subscription.modal.continueRenew', { defaultValue: 'Tiếp tục gia hạn' })
+                  {isCurrentActiveSame
+                    ? t('subscription.modal.alreadyActiveBtn', { defaultValue: 'Đang có hiệu lực' })
                     : t('subscription.modal.continue', { defaultValue: 'Tiếp tục' })}
                 </span>
-                <ArrowRight size={15} aria-hidden="true" />
+                {isCurrentActiveSame ? null : <ArrowRight size={15} aria-hidden="true" />}
               </button>
             </>
           ) : (
@@ -538,7 +598,7 @@ export function SubscriptionUpgradeModal({
               <button
                 type="button"
                 className="sub-btn sub-btn--primary"
-                disabled={isSubmitting || isDowngrade}
+                disabled={isSubmitting || isSelectionBlocked}
                 onClick={() => void handleConfirmCheckout()}
               >
                 {isSubmitting ? (
