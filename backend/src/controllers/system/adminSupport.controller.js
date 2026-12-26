@@ -1,11 +1,15 @@
 const { pool } = require('../../config/db')
-const { emitToAdmins } = require('../../realtime/socket')
+const logger = require('../../utils/logger')
+const { emitToAdmins, emitToUsers } = require('../../realtime/socket')
+const { invalidateAdminStatsCache } = require('./admin.controller')
+const { sendSupportTicketStatusEmail } = require('../../services/mail.service')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 const {
   MAX_PAGE_SIZE,
   escapeLike,
   toPositiveInteger,
 } = require('../../services/admin/adminFormatters.service')
+const { normalizeSearchQuery } = require('../../utils/searchNormalization')
 const {
   logAdminAction,
   runAdminTransaction,
@@ -42,6 +46,8 @@ function formatSupportTicketRow(row, emailMatchMap) {
     subject: row.subject,
     message: row.message,
     status: row.status,
+    adminReply: row.admin_reply || null,
+    repliedAt: row.replied_at || null,
     createdAt: row.created_at,
     matchedUser: matched,
   }
@@ -95,7 +101,7 @@ async function getAdminSupportTickets(request, response, next) {
     const offset = (page - 1) * limit
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : ''
     const category = typeof request.query.category === 'string' ? request.query.category.trim() : ''
-    const search = typeof request.query.search === 'string' ? request.query.search.trim() : ''
+    const search = normalizeSearchQuery(request.query.search, 100)
 
     const filters = []
     const params = []
@@ -138,6 +144,8 @@ async function getAdminSupportTickets(request, response, next) {
           st.subject,
           st.message,
           st.status,
+          st.admin_reply,
+          st.replied_at,
           st.created_at,
           u.public_id AS joined_user_public_id,
           u.role AS joined_user_role,
@@ -188,6 +196,8 @@ async function updateAdminSupportTicket(request, response, next) {
 
     const ticketCode = String(request.params.ticketCode || '').trim().toUpperCase()
     const status = String(request.body?.status || '').trim()
+    const hasAdminReplyField = typeof request.body?.adminReply === 'string'
+    const adminReplyText = hasAdminReplyField ? request.body.adminReply.trim() : null
 
     if (!ticketCode) {
       return response.status(400).json({ message: 'Mã phiếu hỗ trợ không hợp lệ!' })
@@ -199,9 +209,15 @@ async function updateAdminSupportTicket(request, response, next) {
       })
     }
 
+    if (adminReplyText !== null && adminReplyText.length > 2000) {
+      return response.status(422).json({
+        message: 'Nội dung phản hồi quản trị tối đa 2000 ký tự!',
+      })
+    }
+
     const txResult = await runAdminTransaction(async (connection) => {
       const [existingRows] = await connection.execute(
-        `SELECT id, ticket_code, status
+        `SELECT id, ticket_code, status, admin_reply
          FROM support_tickets
          WHERE ticket_code = ?
          LIMIT 1
@@ -213,20 +229,43 @@ async function updateAdminSupportTicket(request, response, next) {
         return { notFound: true }
       }
 
-      if (existing.status !== status) {
-        await connection.execute(
-          `UPDATE support_tickets
-           SET status = ?
-           WHERE id = ?`,
-          [status, existing.id],
-        )
+      const previousStatus = existing.status
+      const statusChanged = previousStatus !== status
+      const nextReplyValue = hasAdminReplyField ? (adminReplyText || null) : existing.admin_reply || null
+      const replyChanged = hasAdminReplyField && nextReplyValue !== (existing.admin_reply || null)
+
+      if (statusChanged || replyChanged) {
+        if (replyChanged) {
+          await connection.execute(
+            `UPDATE support_tickets
+             SET status = ?,
+                 admin_reply = ?,
+                 replied_by = ?,
+                 replied_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+            [status, nextReplyValue, nextReplyValue ? request.user.id : null, existing.id],
+          )
+        } else {
+          await connection.execute(
+            `UPDATE support_tickets
+             SET status = ?
+             WHERE id = ?`,
+            [status, existing.id],
+          )
+        }
         await logAdminAction(connection, request.user, 'resolve_support_ticket', 'support_ticket', existing.ticket_code, {
           ticketCode: existing.ticket_code,
           ticketStatus: status,
+          hasAdminReply: Boolean(nextReplyValue),
         })
       }
 
-      return { notFound: false, ticketId: existing.id }
+      return {
+        notFound: false,
+        ticketId: existing.id,
+        statusChanged,
+        replyChanged,
+      }
     })
 
     if (txResult.notFound) {
@@ -244,6 +283,8 @@ async function updateAdminSupportTicket(request, response, next) {
         st.subject,
         st.message,
         st.status,
+        st.admin_reply,
+        st.replied_at,
         st.created_at,
         u.public_id AS joined_user_public_id,
         u.role AS joined_user_role,
@@ -257,13 +298,73 @@ async function updateAdminSupportTicket(request, response, next) {
       [txResult.ticketId],
     )
 
+    const updatedRow = updatedRows[0]
     const emailMatchMap = await resolveEmailMatchMap(updatedRows || [])
+    if (typeof invalidateAdminStatsCache === 'function') {
+      invalidateAdminStatsCache()
+    }
     if (typeof emitToAdmins === 'function') {
       emitToAdmins('admin:alerts-changed', { source: 'support_ticket', ticketCode })
     }
+
+    if ((txResult.statusChanged || txResult.replyChanged) && updatedRow) {
+      const statusLabelMap = {
+        open: 'Mới tiếp nhận',
+        in_progress: 'Đang xử lý',
+        resolved: 'Đã giải quyết',
+      }
+      const statusLabel = statusLabelMap[status] || status
+      const replyPreview = updatedRow.admin_reply
+        ? ` Phản hồi từ hỗ trợ: ${String(updatedRow.admin_reply).slice(0, 180)}`
+        : ''
+
+      if (updatedRow.user_id) {
+        const notifTitle = `Cập nhật phiếu hỗ trợ ${updatedRow.ticket_code}`
+        const notifBody = `Trạng thái yêu cầu "${updatedRow.subject || updatedRow.ticket_code}" đã chuyển sang: ${statusLabel}.${replyPreview}`
+        try {
+          const [notifRes] = await pool.execute(
+            `INSERT INTO notifications (user_id, type, title, body)
+             VALUES (?, 'system', ?, ?)`,
+            [updatedRow.user_id, notifTitle, notifBody],
+          )
+          if (typeof emitToUsers === 'function') {
+            emitToUsers([Number(updatedRow.user_id)], 'notifications:changed', {
+              eventType: 'support_ticket',
+              ticketCode: updatedRow.ticket_code,
+              notificationId: notifRes?.insertId ? String(notifRes.insertId) : undefined,
+            })
+          }
+        } catch (notifErr) {
+          logger.warn('[SUPPORT_TICKET] Không thể tạo thông báo in-app:', notifErr?.message || notifErr)
+        }
+      }
+
+      if (updatedRow.email) {
+        const clientBase = String(process.env.CLIENT_ORIGIN || '').split(',')[0].trim().replace(/\/+$/, '')
+        const supportUrl = clientBase ? `${clientBase}/support/tickets` : undefined
+        void sendSupportTicketStatusEmail({
+          email: updatedRow.email,
+          fullName: updatedRow.name,
+          ticketCode: updatedRow.ticket_code,
+          subject: updatedRow.subject,
+          status,
+          adminReply: updatedRow.admin_reply || undefined,
+          supportUrl,
+        })
+          .then((mailResult) => {
+            if (mailResult?.failed) {
+              logger.warn('[SUPPORT_TICKET] Gửi email cập nhật phiếu hỗ trợ thất bại:', mailResult.error || 'unknown')
+            }
+          })
+          .catch((mailErr) => {
+            logger.warn('[SUPPORT_TICKET] Không thể gửi email cập nhật phiếu hỗ trợ:', mailErr?.message || mailErr)
+          })
+      }
+    }
+
     response.json({
       message: 'Đã cập nhật trạng thái phiếu hỗ trợ!',
-      ticket: formatSupportTicketRow(updatedRows[0], emailMatchMap),
+      ticket: formatSupportTicketRow(updatedRow, emailMatchMap),
     })
   } catch (error) {
     next(error)

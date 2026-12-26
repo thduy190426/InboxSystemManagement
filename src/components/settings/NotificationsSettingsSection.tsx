@@ -5,6 +5,8 @@ import { Card, ToggleRow } from './SettingsPrimitives'
 
 type NotificationsSettingsSectionProps = {
   highlightedSection: string | null
+  isExpanded: boolean
+  onToggleExpand: () => void
   notificationPrefs: NotificationPreferences
   browserPushPermission: BrowserNotificationPermission
   isUpdatingPushPref: boolean
@@ -18,6 +20,8 @@ type NotificationsSettingsSectionProps = {
 
 export function NotificationsSettingsSection({
   highlightedSection,
+  isExpanded,
+  onToggleExpand,
   notificationPrefs,
   browserPushPermission,
   isUpdatingPushPref,
@@ -28,6 +32,7 @@ export function NotificationsSettingsSection({
   handleToggleAutoChatHeads,
   t,
 }: NotificationsSettingsSectionProps) {
+  const itemCount = handleToggleAutoChatHeads ? 5 : 4
   return (
     <Card
       id="notification-settings"
@@ -35,6 +40,13 @@ export function NotificationsSettingsSection({
       icon={notificationPrefs.doNotDisturb ? <BellOff size={16} /> : <Bell size={16} />}
       title={t('notificationSettingsTitle', { defaultValue: 'Thông báo & Âm thanh' })}
       description={t('notificationSettingsDesc', { defaultValue: 'Kiểm soát thông báo đẩy trình duyệt, âm thanh và quyền riêng tư trên màn hình khóa.' })}
+      collapsible
+      isExpanded={isExpanded}
+      onToggleExpand={onToggleExpand}
+      itemCount={itemCount}
+      itemCountLabel={t('itemsCountBadge', { count: itemCount, defaultValue: `${itemCount} mục` })}
+      expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
+      collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
     >
       <div className="sp-toggle-group">
         <ToggleRow

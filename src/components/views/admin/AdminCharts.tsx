@@ -124,8 +124,8 @@ export function DistributionChart({
             data={formattedData}
             cx="50%"
             cy="45%"
-            innerRadius={46}
-            outerRadius={68}
+            innerRadius={52}
+            outerRadius={76}
             paddingAngle={4}
             dataKey="value"
             nameKey="label"

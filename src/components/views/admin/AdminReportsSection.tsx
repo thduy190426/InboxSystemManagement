@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
   ChevronLeft,
@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   MessageSquareOff,
+  MessageSquareWarning,
   Paperclip,
   RefreshCw,
   Search,
@@ -17,6 +18,10 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import {
+  formatMessageReportReason,
+  formatUserReportReason,
+} from '../../../utils/messageReportValidation'
 import {
   fetchMessageReports,
   fetchUserReports,
@@ -30,6 +35,7 @@ import {
   type UserReportAction,
 } from '../../../services/api/adminApi'
 import { exportToCSV } from '../../../utils/exportUtils'
+import { toSafeUrl } from '../../../utils/urlExtract'
 import { ConfirmDialog, type ConfirmDialogState } from '../../ui/ConfirmDialog'
 import { AdminSelect } from './AdminSelect'
 import { formatReportTime, getErrorMessage, getReportStatusLabel } from './AdminUtils'
@@ -90,6 +96,8 @@ export function AdminReportsSection({
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({})
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirmWorking, setIsConfirmWorking] = useState(false)
+  const msgSeqRef = useRef(0)
+  const usrSeqRef = useRef(0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -101,6 +109,7 @@ export function AdminReportsSection({
   }, [searchInput])
 
   const loadMessageReports = useCallback(async () => {
+    const seq = ++msgSeqRef.current
     setIsMsgLoading(true)
     try {
       const response = await fetchMessageReports({
@@ -109,17 +118,22 @@ export function AdminReportsSection({
         status: reportStatus,
         search: debouncedSearch,
       })
+      if (msgSeqRef.current !== seq) return
       setMsgReports(response.reports)
       setMsgPagination(response.pagination)
     } catch (error) {
+      if (msgSeqRef.current !== seq) return
       setMsgReports([])
       pushToast?.(getErrorMessage(error, t('reportsLoadErr')), 'error')
     } finally {
-      setIsMsgLoading(false)
+      if (msgSeqRef.current === seq) {
+        setIsMsgLoading(false)
+      }
     }
   }, [debouncedSearch, msgPage, pushToast, reportStatus, t])
 
   const loadUserReports = useCallback(async () => {
+    const seq = ++usrSeqRef.current
     setIsUsrLoading(true)
     try {
       const response = await fetchUserReports({
@@ -128,13 +142,17 @@ export function AdminReportsSection({
         status: reportStatus,
         search: debouncedSearch,
       })
+      if (usrSeqRef.current !== seq) return
       setUsrReports(response.reports)
       setUsrPagination(response.pagination)
     } catch (error) {
+      if (usrSeqRef.current !== seq) return
       setUsrReports([])
       pushToast?.(getErrorMessage(error, t('userReportsLoadErr', { defaultValue: 'Không thể tải danh sách báo cáo người dùng!' })), 'error')
     } finally {
-      setIsUsrLoading(false)
+      if (usrSeqRef.current === seq) {
+        setIsUsrLoading(false)
+      }
     }
   }, [debouncedSearch, pushToast, reportStatus, t, usrPage])
 
@@ -315,7 +333,7 @@ export function AdminReportsSection({
         `${r.reportedUser.name} (${r.reportedUser.email})`,
         `${r.reporter.name} (${r.reporter.email})`,
         r.messageText.substring(0, 100),
-        r.reason || '',
+        formatMessageReportReason(r.reason, t),
         r.status,
         r.actionTaken || '',
         r.createdAt,
@@ -336,7 +354,7 @@ export function AdminReportsSection({
         r.id,
         `${r.reportedUser.name} (${r.reportedUser.email})`,
         `${r.reporter.name} (${r.reporter.email})`,
-        r.reason,
+        formatUserReportReason(r.reason, t),
         r.notes || '',
         r.status,
         r.actionTaken || '',
@@ -387,6 +405,7 @@ export function AdminReportsSection({
               className={`admin-subtab-btn ${subTab === 'messages' ? 'active' : ''}`}
               onClick={() => setSubTab('messages')}
             >
+              <MessageSquareWarning size={15} aria-hidden="true" />
               <span>{t('messageReportsSection')}</span>
               {pendingMessageReports > 0 ? (
                 <span className="admin-tab-alert-badge">{pendingMessageReports}</span>
@@ -397,6 +416,7 @@ export function AdminReportsSection({
               className={`admin-subtab-btn ${subTab === 'users' ? 'active' : ''}`}
               onClick={() => setSubTab('users')}
             >
+              <UserX size={15} aria-hidden="true" />
               <span>{t('userReportsSection', { defaultValue: 'Báo cáo người dùng' })}</span>
               {pendingUserReports > 0 ? (
                 <span className="admin-tab-alert-badge">{pendingUserReports}</span>
@@ -491,7 +511,7 @@ export function AdminReportsSection({
                       </span>
                       {report.reason ? (
                         <span className="report-reason-pill">
-                          {t('reasonCol')}: {report.reason}
+                          {t('reasonCol')}: {formatMessageReportReason(report.reason, t)}
                         </span>
                       ) : null}
                       {report.messageDeleted ? (
@@ -523,27 +543,30 @@ export function AdminReportsSection({
 
                     <p>{report.messageText || `[${report.messageType}]`}</p>
 
-                    {report.attachment ? (
+                    {report.attachment ? (() => {
+                      const safeAttachmentUrl = toSafeUrl(report.attachment.url, { allowRelativeUploads: true })
+                      return (
                       <div className="report-attachment-preview">
                         {report.attachment.viewOnce ? (
                           <span className="report-action-pill is-muted">
                             <Paperclip size={12} />
                             {t('viewOnceHiddenPreview', { defaultValue: 'Tệp xem một lần (ẩn xem trước)' })}
                           </span>
-                        ) : report.attachment.url && report.attachment.mimeType.startsWith('image/') ? (
-                          <a href={report.attachment.url} target="_blank" rel="noreferrer" className="report-attachment-thumb">
-                            <img src={report.attachment.url} alt={report.attachment.fileName} loading="lazy" decoding="async" />
+                        ) : safeAttachmentUrl && report.attachment.mimeType.startsWith('image/') ? (
+                          <a href={safeAttachmentUrl} target="_blank" rel="noopener noreferrer" className="report-attachment-thumb">
+                            <img src={safeAttachmentUrl} alt={report.attachment.fileName} loading="lazy" decoding="async" />
                             <span>{report.attachment.fileName}</span>
                           </a>
-                        ) : report.attachment.url ? (
-                          <a href={report.attachment.url} target="_blank" rel="noreferrer" className="report-attachment-link">
+                        ) : safeAttachmentUrl ? (
+                          <a href={safeAttachmentUrl} target="_blank" rel="noopener noreferrer" className="report-attachment-link">
                             <Paperclip size={13} />
                             <span>{report.attachment.fileName}</span>
                             <ExternalLink size={12} />
                           </a>
                         ) : null}
                       </div>
-                    ) : null}
+                      )
+                    })() : null}
 
                     <small>
                       {t('reportedBy', { reporter: report.reporter.name, conversation: report.conversationName })}
@@ -632,7 +655,7 @@ export function AdminReportsSection({
                       {getReportStatusLabel(report.status, t)}
                     </span>
                     <span className="report-reason-pill">
-                      {t('reasonCol')}: {report.reason}
+                      {t('reasonCol')}: {formatUserReportReason(report.reason, t)}
                     </span>
                     {renderActionTakenLabel(report.actionTaken)}
                     <small>{formatReportTime(report.createdAt, t)}</small>

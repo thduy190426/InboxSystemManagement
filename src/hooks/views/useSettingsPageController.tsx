@@ -76,7 +76,19 @@ export function useSettingsPageController(props: SettingsPageProps) {
 
   const [activeSection, setActiveSection] = useState<string>('subscription')
   const [highlightedSection, setHighlightedSection] = useState<string | null>(null)
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({})
   const pageRef = useRef<HTMLElement | null>(null)
+
+  function toggleSectionExpanded(id: string) {
+    setExpandedSections((prev) => ({
+      ...prev,
+      [id]: !prev[id],
+    }))
+  }
+
+  function expandSection(id: string) {
+    setExpandedSections((prev) => (prev[id] ? prev : { ...prev, [id]: true }))
+  }
   const navRef = useRef<HTMLElement | null>(null)
   const isProgrammaticScrollRef = useRef(false)
   const scrollReleaseTimerRef = useRef<number | null>(null)
@@ -222,13 +234,14 @@ export function useSettingsPageController(props: SettingsPageProps) {
 
   function scrollToSection(id: string) {
     setActiveSection(id)
+    expandSection(id)
     setHighlightedSection(id)
     if (highlightTimerRef.current) {
       window.clearTimeout(highlightTimerRef.current)
     }
     highlightTimerRef.current = window.setTimeout(() => {
       setHighlightedSection((prev) => (prev === id ? null : prev))
-    }, 1400)
+    }, 1500)
 
     const target = document.getElementById(id)
     if (!target) return
@@ -248,20 +261,28 @@ export function useSettingsPageController(props: SettingsPageProps) {
       scrollReleaseTimerRef.current = null
     }, 950)
 
-    if (container && container.scrollHeight > container.clientHeight + 2) {
-      const containerRect = container.getBoundingClientRect()
-      const targetRect = target.getBoundingClientRect()
-      const stickyOffset = getStickyScrollOffset()
-      const destinationTop = Math.max(
-        0,
-        targetRect.top - containerRect.top + container.scrollTop - stickyOffset,
-      )
-      container.scrollTo({
-        top: destinationTop,
-        behavior: scrollBehavior,
-      })
+    const performScroll = () => {
+      if (container && container.scrollHeight > container.clientHeight + 2) {
+        const containerRect = container.getBoundingClientRect()
+        const targetRect = target.getBoundingClientRect()
+        const stickyOffset = getStickyScrollOffset()
+        const destinationTop = Math.max(
+          0,
+          targetRect.top - containerRect.top + container.scrollTop - stickyOffset,
+        )
+        container.scrollTo({
+          top: destinationTop,
+          behavior: scrollBehavior,
+        })
+      } else {
+        target.scrollIntoView({ behavior: scrollBehavior, block: 'start' })
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(performScroll)
     } else {
-      target.scrollIntoView({ behavior: scrollBehavior, block: 'start' })
+      performScroll()
     }
   }
 
@@ -467,6 +488,9 @@ export function useSettingsPageController(props: SettingsPageProps) {
     deleteCurrentAccount,
     deleteErrors,
     deleteForm,
+    expandSection,
+    expandedSections,
+    toggleSectionExpanded,
     handleConfirmDialog,
     handleDeactivateAccountSubmit,
     handleDeactivateFieldChange,

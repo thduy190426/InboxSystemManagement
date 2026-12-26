@@ -18,6 +18,7 @@ export const SETTINGS_SECTION_IDS = [
   'notification-settings',
   'milestone-settings',
   'privacy-profile',
+  'blocked-users',
   'password',
   'two-factor',
   'login-activity',

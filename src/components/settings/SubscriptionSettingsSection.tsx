@@ -6,6 +6,7 @@ import {
   History,
   Loader2,
   Pin,
+  Receipt,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -30,10 +31,12 @@ import { useSubscription } from '../providers/SubscriptionProvider'
 import { PlanBadge } from '../ui/PlanBadge'
 import { Card } from './SettingsPrimitives'
 import { ApiRequestError } from '../../services/api/apiClient'
+import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
 type SubscriptionSettingsSectionProps = {
   highlightedSection: string | null
   pushToast: (text: string, tone?: 'info' | 'error') => void
+  onOpenBilling?: () => void
 }
 
 function formatDate(value: string | null | undefined, locale?: string): string {
@@ -56,6 +59,7 @@ function computePercent(used: number, max: number | null): number {
 export function SubscriptionSettingsSection({
   highlightedSection,
   pushToast,
+  onOpenBilling,
 }: SubscriptionSettingsSectionProps) {
   const { t, i18n } = useTranslation('common')
   const {
@@ -89,11 +93,11 @@ export function SubscriptionSettingsSection({
       const response =
         action === 'cancel' ? await cancelSubscriptionApi() : await resumeSubscriptionApi()
       applySubscriptionSummary(response.subscription)
-      pushToast(response.message, 'info')
+      pushToast(localizeServerMessage(response.message, i18n.language), 'info')
     } catch (error) {
       pushToast(
         error instanceof ApiRequestError
-          ? error.message
+          ? localizeServerMessage(error.message, i18n.language)
           : t('subscription.errors.renewalUpdateFailed', {
               defaultValue: 'Không thể cập nhật trạng thái gia hạn!',
             }),
@@ -158,6 +162,16 @@ export function SubscriptionSettingsSection({
           </div>
 
           <div className="sub-current-hero__actions">
+            {onOpenBilling ? (
+              <button
+                type="button"
+                className="sub-btn sub-btn--ghost"
+                onClick={onOpenBilling}
+              >
+                <Receipt size={14} />
+                <span>{t('billingPage.openInvoicesBtn', { defaultValue: 'Hóa đơn' })}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className="sub-btn sub-btn--icon"
@@ -518,18 +532,35 @@ export function SubscriptionSettingsSection({
                       <ShieldCheck size={14} />
                       <span>{t('subscription.settings.adminUnlockedBtn', { defaultValue: 'Đang mở khóa (Quản trị)' })}</span>
                     </button>
+                  ) : activeSub && activeSub.status === 'active' && activeSub.planTier === tierId ? (
+                    <button type="button" className="sub-btn sub-btn--ghost sub-btn--full" disabled>
+                      <Check size={14} />
+                      <span>
+                        {!activeSub.currentPeriodEnd
+                          ? t('subscription.settings.activeLifetimeBtn', {
+                              defaultValue: 'Đang dùng (Vĩnh viễn)',
+                            })
+                          : activeSub.cancelAtPeriodEnd
+                            ? t('subscription.settings.canceledUntilBtn', {
+                                date: formatDate(activeSub.currentPeriodEnd, i18n.language),
+                                defaultValue: `Đã hủy · dùng đến ${formatDate(activeSub.currentPeriodEnd, i18n.language)}`,
+                              })
+                            : t('subscription.settings.activeUntilBtn', {
+                                date: formatDate(activeSub.currentPeriodEnd, i18n.language),
+                                defaultValue: `Đang dùng đến ${formatDate(activeSub.currentPeriodEnd, i18n.language)}`,
+                              })}
+                      </span>
+                    </button>
                   ) : (
                     <button
                       type="button"
-                      className={`sub-btn ${isCurrent ? 'sub-btn--ghost' : 'sub-btn--primary'} sub-btn--full`}
+                      className="sub-btn sub-btn--primary sub-btn--full"
                       onClick={() => openUpgradeModal({ requiredTier: tierId })}
                     >
-                      {isCurrent
-                        ? t('subscription.settings.renewPlan', { defaultValue: 'Gia hạn gói' })
-                        : t('subscription.settings.choosePlan', {
-                            tier: t(`subscription.tiers.${tierId}.name`),
-                            defaultValue: `Chọn gói ${tierId.toUpperCase()}`,
-                          })}
+                      {t('subscription.settings.choosePlan', {
+                        tier: t(`subscription.tiers.${tierId}.name`),
+                        defaultValue: `Chọn gói ${tierId.toUpperCase()}`,
+                      })}
                     </button>
                   )}
                 </div>

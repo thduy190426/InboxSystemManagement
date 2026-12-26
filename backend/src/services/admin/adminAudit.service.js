@@ -125,12 +125,41 @@ async function runAdminTransaction(mutate) {
   }
 }
 
+const AUDIT_METADATA_KEYS = [
+  'role',
+  'status',
+  'actionTaken',
+  'sessionId',
+  'revokedCount',
+  'scope',
+  'changedFields',
+  'ticketCode',
+  'ticketStatus',
+  'twoFactorReset',
+  'emailVerified',
+  'previousTier',
+  'nextTier',
+  'billingCycle',
+  'expiresAt',
+  'prices',
+  'yearlyDiscountPercent',
+  'highlighted',
+  'resetToDefault',
+  'promotionName',
+  'occasion',
+  'discountType',
+  'discountValue',
+  'isActive',
+  'recipientCount',
+]
+
 async function logAdminAction(connection, adminUser, action, targetType, targetId, details = {}) {
   const adminId = adminUser?.public_id || String(adminUser?.id || 'admin')
   // Actor/target IDs provide attribution without copying names, email, notes or IPs.
   const metadata = {}
-  for (const key of ['role', 'status', 'actionTaken', 'sessionId', 'revokedCount', 'scope', 'changedFields', 'ticketCode', 'ticketStatus', 'twoFactorReset', 'emailVerified']) {
-    if (details[key] !== undefined) metadata[key] = details[key]
+  const safeDetails = details && typeof details === 'object' ? details : {}
+  for (const key of AUDIT_METADATA_KEYS) {
+    if (safeDetails[key] !== undefined) metadata[key] = safeDetails[key]
   }
   await connection.execute(
     `INSERT INTO admin_audit_logs (admin_id, admin_name, action, target_type, target_id, details, ip_address)

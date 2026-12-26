@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   X,
   Lock,
@@ -84,6 +84,9 @@ export function AdminUserDrawer({
   const [busySessionId, setBusySessionId] = useState<number | 'all' | null>(null)
   const [busySecurityAction, setBusySecurityAction] = useState<'verify-email' | 'reset-2fa' | null>(null)
   const [confirmReset2FA, setConfirmReset2FA] = useState(false)
+  const [renderedUser, setRenderedUser] = useState<AdminUser | null>(user)
+  const [isClosing, setIsClosing] = useState(false)
+  const closeTimerRef = useRef<number | null>(null)
 
   const targetUserId = user?.id
 
@@ -119,18 +122,49 @@ export function AdminUserDrawer({
   }, [targetUserId])
 
   useEffect(() => {
-    if (!isOpen || !user) {
-      setDetails(null)
-      return
+    if (isOpen && user) {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+      setRenderedUser(user)
+      setIsClosing(false)
+      const signal = { cancelled: false }
+      void loadUserDetails(signal)
+      return () => {
+        signal.cancelled = true
+      }
     }
 
-    const signal = { cancelled: false }
-    void loadUserDetails(signal)
-
-    return () => {
-      signal.cancelled = true
+    if (renderedUser) {
+      setIsClosing(true)
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const delayMs = prefersReducedMotion ? 100 : 250
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+      }
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null
+        setRenderedUser(null)
+        setIsClosing(false)
+        setDetails(null)
+      }, delayMs)
     }
+
+    return undefined
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, loadUserDetails, user])
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -143,11 +177,11 @@ export function AdminUserDrawer({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
 
-  if (!isOpen || !user) {
+  if (!renderedUser) {
     return null
   }
 
-  const currentUser = details?.user || user
+  const currentUser = (details?.user?.id === renderedUser.id ? details.user : null) || renderedUser
   const isLocked = !currentUser.isActive
   const twoFactor = details?.twoFactorEnabled ?? false
   const isSelf = Boolean(currentUserId && currentUser.id === currentUserId)
@@ -226,7 +260,12 @@ export function AdminUserDrawer({
   }
 
   return (
-    <div className="admin-drawer-backdrop" onClick={onClose} role="presentation">
+    <div
+      className={`admin-drawer-backdrop${isClosing ? ' is-closing' : ''}`}
+      aria-hidden={isClosing || undefined}
+      onClick={isClosing ? undefined : onClose}
+      role="presentation"
+    >
       <aside
         aria-label={t('drawerTitle')}
         aria-modal="true"

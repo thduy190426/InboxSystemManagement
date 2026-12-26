@@ -1,20 +1,107 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { HardDrive, Plus, ShieldCheck, X } from 'lucide-react'
 import { useModerationSettings } from '../../hooks/useModerationSettings'
+import {
+  BANNED_WORDS_MAX_COUNT,
+  BANNED_WORD_MAX_LENGTH,
+  BANNED_WORD_MIN_LENGTH,
+  BLOCKED_EXT_MAX_COUNT,
+  BLOCKED_EXT_MAX_LENGTH,
+  validateBannedWordsInput,
+  validateBlockedExtensionsInput,
+} from '../../utils/moderationValidation'
 import { AdminSelect } from '../views/admin/AdminSelect'
 
 export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone?: 'info' | 'error') => void }) {
   const { t } = useTranslation('panels')
   const { settings, updateSettings } = useModerationSettings()
+  const fieldId = useId()
   const [bannedWordsInput, setBannedWordsInput] = useState('')
+  const [bannedWordsDirty, setBannedWordsDirty] = useState(false)
   const [blockedFileInput, setBlockedFileInput] = useState('')
+  const [blockedFileDirty, setBlockedFileDirty] = useState(false)
   const [maxSizeInput, setMaxSizeInput] = useState<number>(settings.maxAttachmentSizeMB || 10)
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
     setMaxSizeInput(settings.maxAttachmentSizeMB || 10)
   }, [settings.maxAttachmentSizeMB])
+
+  const bannedValidation = useMemo(
+    () => validateBannedWordsInput(bannedWordsInput, settings.bannedWords),
+    [bannedWordsInput, settings.bannedWords],
+  )
+
+  const blockedValidation = useMemo(
+    () => validateBlockedExtensionsInput(blockedFileInput, settings.blockedFileTypes),
+    [blockedFileInput, settings.blockedFileTypes],
+  )
+
+  const getBannedErrorText = (): string | null => {
+    if (!bannedWordsDirty || bannedValidation.isValid || bannedValidation.reason === 'empty') {
+      return null
+    }
+    switch (bannedValidation.reason) {
+      case 'too_short':
+        return t('keywordMinLengthErr', {
+          min: BANNED_WORD_MIN_LENGTH,
+          defaultValue: `Mỗi từ khóa phải có ít nhất ${BANNED_WORD_MIN_LENGTH} ký tự!`,
+        })
+      case 'too_long':
+        return t('keywordMaxLengthErr', {
+          max: BANNED_WORD_MAX_LENGTH,
+          defaultValue: `Mỗi từ khóa tối đa ${BANNED_WORD_MAX_LENGTH} ký tự!`,
+        })
+      case 'invalid_format':
+        return t('keywordInvalidErr', {
+          defaultValue: 'Từ khóa không hợp lệ (phải chứa chữ cái hoặc chữ số)!',
+        })
+      case 'duplicate':
+        return t('keywordExistsErr')
+      case 'limit_exceeded':
+        return t('keywordLimitErr', {
+          max: BANNED_WORDS_MAX_COUNT,
+          current: settings.bannedWords.length,
+          defaultValue: `Tối đa ${BANNED_WORDS_MAX_COUNT} từ khóa cấm (hiện có ${settings.bannedWords.length}/${BANNED_WORDS_MAX_COUNT})!`,
+        })
+      default:
+        return null
+    }
+  }
+
+  const getBlockedFileErrorText = (): string | null => {
+    if (!blockedFileDirty || blockedValidation.isValid || blockedValidation.reason === 'empty') {
+      return null
+    }
+    switch (blockedValidation.reason) {
+      case 'too_long':
+        return t('formatMaxLengthErr', {
+          max: BLOCKED_EXT_MAX_LENGTH,
+          defaultValue: `Đuôi tệp tối đa ${BLOCKED_EXT_MAX_LENGTH} ký tự!`,
+        })
+      case 'invalid_format':
+        return t('formatInvalidErr', {
+          max: BLOCKED_EXT_MAX_LENGTH,
+          defaultValue: `Định dạng tệp không hợp lệ (chỉ gồm chữ và số, vd: .exe, .bat, tối đa ${BLOCKED_EXT_MAX_LENGTH} ký tự)!`,
+        })
+      case 'duplicate':
+        return t('formatExistsErr')
+      case 'limit_exceeded':
+        return t('formatLimitErr', {
+          max: BLOCKED_EXT_MAX_COUNT,
+          current: settings.blockedFileTypes.length,
+          defaultValue: `Tối đa ${BLOCKED_EXT_MAX_COUNT} định dạng tệp chặn (hiện có ${settings.blockedFileTypes.length}/${BLOCKED_EXT_MAX_COUNT})!`,
+        })
+      default:
+        return null
+    }
+  }
+
+  const bannedErrorText = getBannedErrorText()
+  const blockedFileErrorText = getBlockedFileErrorText()
+  const canAddBannedWord = !isSaving && bannedValidation.isValid
+  const canAddBlockedFile = !isSaving && blockedValidation.isValid
 
   const saveModerationPatch = async (
     patch: Parameters<typeof updateSettings>[0],
@@ -39,24 +126,14 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
   }
 
   const handleAddBannedWord = async () => {
-    const candidates = bannedWordsInput
-      .split(',')
-      .map((item) => item.trim().toLowerCase())
-      .filter(Boolean)
-    if (candidates.length === 0) return
-
-    const uniqueNew = candidates.filter((word, idx) => candidates.indexOf(word) === idx && !settings.bannedWords.includes(word))
-    if (uniqueNew.length === 0) {
-      pushToast?.(t('keywordExistsErr'), 'error')
-      return
-    }
-
+    if (!canAddBannedWord) return
     const ok = await saveModerationPatch(
-      { bannedWords: [...settings.bannedWords, ...uniqueNew] },
+      { bannedWords: [...settings.bannedWords, ...bannedValidation.normalizedItems] },
       t('keywordAdded'),
     )
     if (ok) {
       setBannedWordsInput('')
+      setBannedWordsDirty(false)
     }
   }
 
@@ -68,25 +145,14 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
   }
 
   const handleAddBlockedFile = async () => {
-    const candidates = blockedFileInput
-      .split(',')
-      .map((item) => item.trim().toLowerCase())
-      .filter(Boolean)
-      .map((ext) => (ext.startsWith('.') ? ext : `.${ext}`))
-    if (candidates.length === 0) return
-
-    const uniqueNew = candidates.filter((ext, idx) => candidates.indexOf(ext) === idx && !settings.blockedFileTypes.includes(ext))
-    if (uniqueNew.length === 0) {
-      pushToast?.(t('formatExistsErr'), 'error')
-      return
-    }
-
+    if (!canAddBlockedFile) return
     const ok = await saveModerationPatch(
-      { blockedFileTypes: [...settings.blockedFileTypes, ...uniqueNew] },
+      { blockedFileTypes: [...settings.blockedFileTypes, ...blockedValidation.normalizedItems] },
       t('formatAdded'),
     )
     if (ok) {
       setBlockedFileInput('')
+      setBlockedFileDirty(false)
     }
   }
 
@@ -168,24 +234,53 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
       ) : null}
 
       <div className="moderation-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '20px', padding: '20px 24px 24px', minWidth: 0 }}>
-        <div className="moderation-card" style={{ minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
-          <h3>{t('bannedWordsTitle')}</h3>
-          <p style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '16px' }}>{t('bannedWordsDesc')}</p>
+        <div className="moderation-card">
+          <div className="moderation-card-head">
+            <h3>{t('bannedWordsTitle')}</h3>
+            <span className="moderation-card-count">
+              {settings.bannedWords.length}/{BANNED_WORDS_MAX_COUNT}
+            </span>
+          </div>
+          <p className="moderation-card-desc">{t('bannedWordsDesc')}</p>
 
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-            <input
-              type="text"
-              disabled={isSaving}
-              value={bannedWordsInput}
-              onChange={(e) => setBannedWordsInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void handleAddBannedWord()}
-              placeholder={t('keywordPlaceholder')}
-              style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--surface)', color: 'var(--text)' }}
-            />
-            <button onClick={() => void handleAddBannedWord()} disabled={isSaving} type="button" className="primary-button" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
-              <Plus size={16} aria-hidden="true" />
-              {t('addBtn')}
-            </button>
+          <div className="moderation-input-group">
+            <div className="moderation-input-row">
+              <input
+                type="text"
+                disabled={isSaving}
+                value={bannedWordsInput}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setBannedWordsInput(next)
+                  setBannedWordsDirty(next.length > 0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canAddBannedWord) {
+                    e.preventDefault()
+                    void handleAddBannedWord()
+                  }
+                }}
+                placeholder={t('keywordPlaceholder')}
+                aria-label={t('bannedWordsTitle')}
+                aria-invalid={Boolean(bannedErrorText)}
+                aria-describedby={bannedErrorText ? `${fieldId}-banned-err` : undefined}
+                className={`moderation-text-input${bannedErrorText ? ' is-invalid' : ''}`}
+              />
+              <button
+                onClick={() => void handleAddBannedWord()}
+                disabled={!canAddBannedWord}
+                type="button"
+                className={`moderation-add-btn${canAddBannedWord ? ' is-ready' : ''}`}
+              >
+                <Plus size={16} aria-hidden="true" />
+                <span>{t('addBtn')}</span>
+              </button>
+            </div>
+            {bannedErrorText ? (
+              <span id={`${fieldId}-banned-err`} className="moderation-field-error" role="alert">
+                {bannedErrorText}
+              </span>
+            ) : null}
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -207,24 +302,53 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
           </div>
         </div>
 
-        <div className="moderation-card" style={{ minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', background: 'var(--surface-hover)', padding: '16px', borderRadius: '12px', border: '1px solid var(--line)' }}>
-          <h3>{t('blockedFilesTitle')}</h3>
-          <p style={{ fontSize: '14px', color: 'var(--muted)', marginBottom: '16px' }}>{t('blockedFilesDesc')}</p>
+        <div className="moderation-card">
+          <div className="moderation-card-head">
+            <h3>{t('blockedFilesTitle')}</h3>
+            <span className="moderation-card-count">
+              {settings.blockedFileTypes.length}/{BLOCKED_EXT_MAX_COUNT}
+            </span>
+          </div>
+          <p className="moderation-card-desc">{t('blockedFilesDesc')}</p>
 
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-            <input
-              type="text"
-              disabled={isSaving}
-              value={blockedFileInput}
-              onChange={(e) => setBlockedFileInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void handleAddBlockedFile()}
-              placeholder={t('formatPlaceholder')}
-              style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--surface)', color: 'var(--text)' }}
-            />
-            <button onClick={() => void handleAddBlockedFile()} disabled={isSaving} type="button" className="primary-button" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'var(--accent-color)', color: 'white', border: 'none', cursor: 'pointer', flexShrink: 0, fontWeight: 600 }}>
-              <Plus size={16} aria-hidden="true" />
-              {t('addBtn')}
-            </button>
+          <div className="moderation-input-group">
+            <div className="moderation-input-row">
+              <input
+                type="text"
+                disabled={isSaving}
+                value={blockedFileInput}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setBlockedFileInput(next)
+                  setBlockedFileDirty(next.length > 0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && canAddBlockedFile) {
+                    e.preventDefault()
+                    void handleAddBlockedFile()
+                  }
+                }}
+                placeholder={t('formatPlaceholder')}
+                aria-label={t('blockedFilesTitle')}
+                aria-invalid={Boolean(blockedFileErrorText)}
+                aria-describedby={blockedFileErrorText ? `${fieldId}-blocked-err` : undefined}
+                className={`moderation-text-input${blockedFileErrorText ? ' is-invalid' : ''}`}
+              />
+              <button
+                onClick={() => void handleAddBlockedFile()}
+                disabled={!canAddBlockedFile}
+                type="button"
+                className={`moderation-add-btn${canAddBlockedFile ? ' is-ready' : ''}`}
+              >
+                <Plus size={16} aria-hidden="true" />
+                <span>{t('addBtn')}</span>
+              </button>
+            </div>
+            {blockedFileErrorText ? (
+              <span id={`${fieldId}-blocked-err`} className="moderation-field-error" role="alert">
+                {blockedFileErrorText}
+              </span>
+            ) : null}
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>

@@ -125,9 +125,11 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
     '../../utils/userProfileColumns': { ensureUserProfileColumns: async () => {} },
     '../../middleware/auth.middleware': { invalidateUserSessionCache: effect },
     '../../realtime/socket': { disconnectUserSockets: effect, emitBroadcast: effect, emitToConversation: effect, emitToUsers: effect },
+    './admin.controller': { invalidateAdminStatsCache: () => {} },
     '../../services/platformSettings.service': settingsModule.exports,
     '../../services/admin/adminFormatters.service': formattersModule.exports,
     '../../services/admin/adminAudit.service': auditModule.exports,
+    '../../utils/searchNormalization': require('../src/utils/searchNormalization'),
     '../../utils/logger': { error() {} },
   }
   const combinedExports = {}

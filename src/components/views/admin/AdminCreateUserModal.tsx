@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from 'react'
+import { useRef, type Dispatch, type SetStateAction } from 'react'
+import { useFocusTrap } from '../../../hooks/ui/useFocusTrap'
 import {
   CheckCircle2,
   Eye,
@@ -15,6 +16,7 @@ import {
 import type { AdminUserRole } from '../../../services/api/adminApi'
 import type { AuthUser } from '../../../services/api/authApi'
 import type { CreateUserState } from '../../../hooks/views/useAdminPageController'
+import { AdminSelect } from './AdminSelect'
 
 type AdminCreateUserModalProps = {
   createUser: CreateUserState
@@ -43,6 +45,16 @@ export function AdminCreateUserModal({
   handleCreateUser,
   t,
 }: AdminCreateUserModalProps) {
+  const modalRef = useRef<HTMLElement | null>(null)
+  useFocusTrap(modalRef, !isCreateExiting, {
+    onEscape: () => {
+      if (!isCreatingUser && !isCreateExiting) {
+        setCreateUser(null)
+        setCreateFieldErrors({})
+      }
+    },
+  })
+
   return (
     <div
       className={isCreateExiting ? 'admin-edit-backdrop is-exiting' : 'admin-edit-backdrop'}
@@ -55,6 +67,7 @@ export function AdminCreateUserModal({
       }}
     >
       <section
+        ref={modalRef}
         aria-labelledby="admin-create-title"
         aria-modal="true"
         className="admin-edit-modal"
@@ -64,6 +77,7 @@ export function AdminCreateUserModal({
         <button
           className="admin-edit-close"
           disabled={isCreatingUser || isCreateExiting}
+          aria-label={t('closeBtnTitle')}
           title={t('closeBtnTitle')}
           type="button"
           onClick={() => {
@@ -89,6 +103,8 @@ export function AdminCreateUserModal({
           <label>
             {t('fullNameLabel')}
             <input
+              aria-invalid={Boolean(createFieldErrors.fullName)}
+              aria-describedby={createFieldErrors.fullName ? 'admin-create-fullname-err' : undefined}
               placeholder={t('fullNamePlaceholder', { defaultValue: 'VD: Nguyễn Văn A' })}
               value={createUser.fullName}
               onChange={(event) => {
@@ -98,11 +114,13 @@ export function AdminCreateUserModal({
                 )
               }}
             />
-            {createFieldErrors.fullName ? <span className="admin-field-error">{createFieldErrors.fullName}</span> : null}
+            {createFieldErrors.fullName ? <span id="admin-create-fullname-err" className="admin-field-error" role="alert">{createFieldErrors.fullName}</span> : null}
           </label>
           <label>
             {t('displayNameLabel')}
             <input
+              aria-invalid={Boolean(createFieldErrors.displayName)}
+              aria-describedby={createFieldErrors.displayName ? 'admin-create-displayname-err' : undefined}
               placeholder={t('displayNamePlaceholder')}
               value={createUser.displayName}
               onChange={(event) => {
@@ -112,7 +130,7 @@ export function AdminCreateUserModal({
                 )
               }}
             />
-            {createFieldErrors.displayName ? <span className="admin-field-error">{createFieldErrors.displayName}</span> : null}
+            {createFieldErrors.displayName ? <span id="admin-create-displayname-err" className="admin-field-error" role="alert">{createFieldErrors.displayName}</span> : null}
           </label>
           <label>
             {t('emailLabel')}
@@ -120,6 +138,8 @@ export function AdminCreateUserModal({
               <Mail size={16} />
               <input
                 type="email"
+                aria-invalid={Boolean(createFieldErrors.email)}
+                aria-describedby={createFieldErrors.email ? 'admin-create-email-err' : undefined}
                 placeholder={t('emailPlaceholder', { defaultValue: 'VD: nguyenvana@example.com' })}
                 value={createUser.email}
                 onChange={(event) => {
@@ -130,7 +150,7 @@ export function AdminCreateUserModal({
                 }}
               />
             </span>
-            {createFieldErrors.email ? <span className="admin-field-error">{createFieldErrors.email}</span> : null}
+            {createFieldErrors.email ? <span id="admin-create-email-err" className="admin-field-error" role="alert">{createFieldErrors.email}</span> : null}
           </label>
           <label>
             {t('phoneLabel', { defaultValue: 'Số điện thoại' })}
@@ -138,6 +158,8 @@ export function AdminCreateUserModal({
               <Phone size={16} />
               <input
                 type="tel"
+                aria-invalid={Boolean(createFieldErrors.phone)}
+                aria-describedby={createFieldErrors.phone ? 'admin-create-phone-err' : undefined}
                 placeholder={t('phonePlaceholder', { defaultValue: 'Tùy chọn' })}
                 value={createUser.phone}
                 onChange={(event) => {
@@ -148,7 +170,7 @@ export function AdminCreateUserModal({
                 }}
               />
             </span>
-            {createFieldErrors.phone ? <span className="admin-field-error">{createFieldErrors.phone}</span> : null}
+            {createFieldErrors.phone ? <span id="admin-create-phone-err" className="admin-field-error" role="alert">{createFieldErrors.phone}</span> : null}
           </label>
           <label>
             {t('passwordLabel')}
@@ -178,43 +200,47 @@ export function AdminCreateUserModal({
             </span>
             {createFieldErrors.password ? <span className="admin-field-error">{createFieldErrors.password}</span> : null}
           </label>
-          <label>
-            {t('genderFilterLabel')}
-            <select
+          <div className="admin-edit-field">
+            <span className="admin-edit-field-label">{t('genderFilterLabel')}</span>
+            <AdminSelect
               value={createUser.gender}
-              onChange={(event) =>
+              ariaLabel={t('genderFilterLabel')}
+              className="admin-modal-select-picker"
+              onChange={(nextGender) =>
                 setCreateUser((current) =>
-                  current ? { ...current, gender: event.target.value } : current,
+                  current ? { ...current, gender: nextGender } : current,
                 )
               }
-            >
-              <option value="unknown">{t('genderUnknown')}</option>
-              <option value="male">{t('genderMale')}</option>
-              <option value="female">{t('genderFemale')}</option>
-              <option value="other">{t('genderOther')}</option>
-              <option value="prefer_not_to_say">{t('genderHidden')}</option>
-            </select>
+              options={[
+                { value: 'unknown', label: t('genderUnknown') },
+                { value: 'male', label: t('genderMale') },
+                { value: 'female', label: t('genderFemale') },
+                { value: 'other', label: t('genderOther') },
+                { value: 'prefer_not_to_say', label: t('genderHidden') },
+              ]}
+            />
             {createFieldErrors.gender ? <span className="admin-field-error">{createFieldErrors.gender}</span> : null}
-          </label>
-          <label style={{ gridColumn: '1 / -1' }}>
-            {t('roleLabel')}
-            <span className="admin-input-with-icon">
-              <ShieldCheck size={16} />
-              <select
-                value={createUser.role}
-                onChange={(event) =>
-                  setCreateUser((current) =>
-                    current ? { ...current, role: event.target.value as AdminUserRole } : current,
-                  )
-                }
-              >
-                <option value="user">user</option>
-                <option value="agent">agent</option>
-                {currentUser?.role === 'owner' ? <option value="admin">admin</option> : null}
-              </select>
-            </span>
+          </div>
+          <div className="admin-edit-field">
+            <span className="admin-edit-field-label">{t('roleLabel')}</span>
+            <AdminSelect
+              value={createUser.role}
+              ariaLabel={t('roleLabel')}
+              icon={<ShieldCheck size={16} />}
+              className="admin-modal-select-picker"
+              onChange={(nextRole) =>
+                setCreateUser((current) =>
+                  current ? { ...current, role: nextRole as AdminUserRole } : current,
+                )
+              }
+              options={[
+                { value: 'user', label: 'user' },
+                { value: 'agent', label: 'agent' },
+                ...(currentUser?.role === 'owner' ? [{ value: 'admin', label: 'admin' }] : []),
+              ]}
+            />
             {createFieldErrors.role ? <span className="admin-field-error">{createFieldErrors.role}</span> : null}
-          </label>
+          </div>
         </div>
 
         <div className="admin-edit-note">

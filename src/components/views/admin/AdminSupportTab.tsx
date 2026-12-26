@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
   ChevronLeft,
@@ -76,11 +76,14 @@ export function AdminSupportTab({
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [busyTicketCode, setBusyTicketCode] = useState<string | null>(null)
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
   const { columnWidths, resizingKey, startResize, resetColumnWidth } = useResizableColumns(
     'admin-support',
     SUPPORT_TABLE_COLUMNS,
   )
+  const ticketsSeqRef = useRef(0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -91,6 +94,7 @@ export function AdminSupportTab({
   }, [searchQuery])
 
   const loadTickets = useCallback(async () => {
+    const seq = ++ticketsSeqRef.current
     setIsLoading(true)
     try {
       const data = await fetchAdminSupportTickets({
@@ -100,6 +104,7 @@ export function AdminSupportTab({
         category: categoryFilter,
         search: debouncedSearch,
       })
+      if (ticketsSeqRef.current !== seq) return
       setTickets(data.tickets || [])
       if (data.statusCounts) {
         setStatusCounts(data.statusCounts)
@@ -107,14 +112,17 @@ export function AdminSupportTab({
       if (data.pagination) {
         setPagination(data.pagination)
       }
+      setLoadError(null)
     } catch (error) {
-      pushToast?.(
-        getErrorMessage(error, t('supportTicketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ!' })),
-        'error',
-      )
+      if (ticketsSeqRef.current !== seq) return
+      const errMsg = getErrorMessage(error, t('supportTicketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ!' }))
+      setLoadError(errMsg)
+      pushToast?.(errMsg, 'error')
       setTickets([])
     } finally {
-      setIsLoading(false)
+      if (ticketsSeqRef.current === seq) {
+        setIsLoading(false)
+      }
     }
   }, [categoryFilter, debouncedSearch, page, pushToast, statusFilter, t])
 
@@ -124,8 +132,14 @@ export function AdminSupportTab({
 
   const handleUpdateStatus = async (ticket: AdminSupportTicket, nextStatus: SupportTicketStatus) => {
     setBusyTicketCode(ticket.ticketCode)
+    const draftReply = replyDrafts[ticket.ticketCode]
+    const replyToSend = typeof draftReply === 'string' ? draftReply.trim() : undefined
     try {
-      const res = await updateAdminSupportTicketStatus(ticket.ticketCode, nextStatus)
+      const res = await updateAdminSupportTicketStatus(
+        ticket.ticketCode,
+        nextStatus,
+        replyToSend !== undefined ? replyToSend : undefined,
+      )
       setTickets((prev) => {
         const next = prev.map((item) =>
           item.ticketCode === res.ticket.ticketCode ? res.ticket : item,
@@ -135,6 +149,13 @@ export function AdminSupportTab({
         }
         return next
       })
+      if (typeof draftReply === 'string') {
+        setReplyDrafts((prev) => {
+          const next = { ...prev }
+          delete next[ticket.ticketCode]
+          return next
+        })
+      }
       if (ticket.status !== nextStatus) {
         setStatusCounts((prev) => ({
           ...prev,
@@ -308,6 +329,17 @@ export function AdminSupportTab({
                     </td>
                   </tr>
                 ))
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={6}>
+                    <div className="admin-empty-row" role="alert">
+                      <p>{loadError}</p>
+                      <button type="button" className="btn-secondary" onClick={() => void loadTickets()}>
+                        {t('retryBtn', { defaultValue: 'Thử lại' })}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
               ) : tickets.length === 0 ? (
                 <tr>
                   <td colSpan={6}>
@@ -353,6 +385,32 @@ export function AdminSupportTab({
                         <div className="support-message-cell">
                           <strong>{ticket.subject}</strong>
                           <p>{ticket.message}</p>
+                          {ticket.adminReply ? (
+                            <div className="support-admin-reply-preview">
+                              <small>{t('supportAdminReplyLabel', { defaultValue: 'Phản hồi đã gửi:' })}</small>
+                              <p>{ticket.adminReply}</p>
+                            </div>
+                          ) : null}
+                          <textarea
+                            className="support-reply-input"
+                            rows={2}
+                            maxLength={2000}
+                            disabled={isBusy}
+                            aria-label={t('supportReplyInputLabel', {
+                              defaultValue: 'Nhập phản hồi cho phiếu hỗ trợ {{code}}',
+                              code: ticket.ticketCode,
+                            })}
+                            placeholder={t('supportReplyPlaceholder', {
+                              defaultValue: 'Nhập phản hồi gửi tới người dùng (tùy chọn)...',
+                            })}
+                            value={replyDrafts[ticket.ticketCode] ?? ticket.adminReply ?? ''}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({
+                                ...prev,
+                                [ticket.ticketCode]: e.target.value,
+                              }))
+                            }
+                          />
                         </div>
                       </td>
 

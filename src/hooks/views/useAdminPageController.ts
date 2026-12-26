@@ -475,6 +475,38 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
   }, [pushToast, timeFilter])
 
   useEffect(() => {
+    const handleAlertsSynced = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          alertCount?: number
+          pendingMessageReports?: number
+          pendingUserReports?: number
+          openSupportTickets?: number
+        }>
+      ).detail
+      if (!detail) return
+      setStats((current) => ({
+        ...current,
+        alertCount: typeof detail.alertCount === 'number' ? detail.alertCount : current.alertCount,
+        pendingMessageReports:
+          typeof detail.pendingMessageReports === 'number'
+            ? detail.pendingMessageReports
+            : current.pendingMessageReports,
+        pendingUserReports:
+          typeof detail.pendingUserReports === 'number'
+            ? detail.pendingUserReports
+            : current.pendingUserReports,
+        openSupportTickets:
+          typeof detail.openSupportTickets === 'number'
+            ? detail.openSupportTickets
+            : current.openSupportTickets,
+      }))
+    }
+    window.addEventListener('admin:alerts-synced', handleAlertsSynced)
+    return () => window.removeEventListener('admin:alerts-synced', handleAlertsSynced)
+  }, [])
+
+  useEffect(() => {
     if (activeTab !== 'users') return
     const controller = new AbortController()
     let isMounted = true
@@ -662,7 +694,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
       setCreateUser(null)
       setCreateFieldErrors({})
       setShowCreatePassword(false)
-      pushToast?.(t('createUserSuccess'))
+      pushToast?.(t('createUserSuccess'), 'info')
       void refreshStats()
     } catch (error) {
       if (error instanceof ApiRequestError && error.errors) {
@@ -712,7 +744,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
       updateUserInList(response.user)
       setEditUser(null)
       setEditFieldErrors({})
-      pushToast?.(t('updateUserSuccess'))
+      pushToast?.(t('updateUserSuccess'), 'info')
       void refreshStats()
     } catch (error) {
       if (error instanceof ApiRequestError && error.errors) {
@@ -772,7 +804,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
         if (users.length === 1 && page > 1) {
           setPage(page - 1)
         }
-        pushToast?.(t('deleteAccountSuccess'))
+        pushToast?.(t('deleteAccountSuccess'), 'info')
         void refreshStats()
       },
     })

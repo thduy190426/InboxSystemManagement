@@ -21,6 +21,7 @@ const {
   toAdminUser,
   toPositiveInteger,
 } = require('../../services/admin/adminFormatters.service')
+const { normalizeSearchQuery } = require('../../utils/searchNormalization')
 const {
   ensureAdminAuditLogsTable,
   ensureMessageReportsTable,
@@ -33,7 +34,7 @@ async function getAdminUsers(request, response, next) {
     const page = toPositiveInteger(request.query.page, 1)
     const limit = Math.min(toPositiveInteger(request.query.limit, 20), MAX_PAGE_SIZE)
     const offset = (page - 1) * limit
-    const search = typeof request.query.search === 'string' ? request.query.search.trim() : ''
+    const search = normalizeSearchQuery(request.query.search, 100)
     const role = typeof request.query.role === 'string' ? request.query.role.trim() : ''
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : ''
     const gender = typeof request.query.gender === 'string' ? request.query.gender.trim() : ''
@@ -726,6 +727,13 @@ async function getAdminUserDetails(request, response, next) {
     const user = userRows[0]
     if (!user) {
       return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    }
+
+    const isSelf = Number(user.id) === Number(request.user?.id)
+    if (!isSelf && (ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
+      return response.status(403).json({
+        message: 'Bạn không có quyền xem chi tiết phiên đăng nhập hoặc nhật ký của tài khoản cùng cấp hoặc cao hơn!',
+      })
     }
 
     const internalId = user.id

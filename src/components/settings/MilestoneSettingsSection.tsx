@@ -1,9 +1,12 @@
 import { BellRing, Cake, CalendarHeart, Clock, Globe, ShieldCheck } from 'lucide-react'
 import type { MilestonePreferences } from '../../types'
+import { AdminSelect } from '../views/admin/AdminSelect'
 import { Card, ToggleRow } from './SettingsPrimitives'
 
 type MilestoneSettingsSectionProps = {
   highlightedSection: string | null
+  isExpanded: boolean
+  onToggleExpand: () => void
   preferences: MilestonePreferences
   isLoading: boolean
   isSaving: boolean
@@ -39,6 +42,8 @@ function getBrowserTimeZone(): string {
 
 export function MilestoneSettingsSection({
   highlightedSection,
+  isExpanded,
+  onToggleExpand,
   preferences,
   isLoading,
   isSaving,
@@ -62,6 +67,13 @@ export function MilestoneSettingsSection({
         defaultValue:
           'Tự động nhắc sinh nhật, kỷ niệm ngày kết bạn hàng năm và kiểm soát quyền riêng tư chia sẻ với bạn bè.',
       })}
+      collapsible
+      isExpanded={isExpanded}
+      onToggleExpand={onToggleExpand}
+      itemCount={8}
+      itemCountLabel={t('itemsCountBadge', { count: 8, defaultValue: '8 mục' })}
+      expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
+      collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
     >
       <div className="sp-toggle-group">
         <ToggleRow
@@ -113,28 +125,27 @@ export function MilestoneSettingsSection({
               })}
             </small>
           </div>
-          <select
-            aria-label={t('milestoneDaysBeforeLabel', { defaultValue: 'Nhắc trước ngày diễn ra' })}
-            className="sp-select sp-milestone-select"
+          <AdminSelect
+            ariaLabel={t('milestoneDaysBeforeLabel', { defaultValue: 'Nhắc trước ngày diễn ra' })}
+            className="sp-milestone-select"
             disabled={disabled}
-            value={preferences.daysBefore}
-            onChange={(e) =>
+            value={String(preferences.daysBefore)}
+            onChange={(val) =>
               void onUpdatePreferences({
-                daysBefore: Number(e.target.value) as 0 | 1 | 3 | 7,
+                daysBefore: Number(val) as 0 | 1 | 3 | 7,
               })
             }
-          >
-            {LEAD_DAY_OPTIONS.map((days) => (
-              <option key={days} value={days}>
-                {days === 0
+            options={LEAD_DAY_OPTIONS.map((days) => ({
+              value: String(days),
+              label:
+                days === 0
                   ? t('milestoneDaysBeforeNone', { defaultValue: 'Không nhắc trước' })
                   : t('milestoneDaysBeforeOption', {
                       count: days,
                       defaultValue: `Trước ${days} ngày`,
-                    })}
-              </option>
-            ))}
-          </select>
+                    }),
+            }))}
+          />
         </div>
 
         <div className="sp-toggle-row sp-milestone-select-row">
@@ -151,21 +162,17 @@ export function MilestoneSettingsSection({
               })}
             </small>
           </div>
-          <select
-            aria-label={t('milestoneReminderHourLabel', { defaultValue: 'Khung giờ nhắc trong ngày' })}
-            className="sp-select sp-milestone-select"
+          <AdminSelect
+            ariaLabel={t('milestoneReminderHourLabel', { defaultValue: 'Khung giờ nhắc trong ngày' })}
+            className="sp-milestone-select"
             disabled={disabled}
-            value={preferences.reminderHour}
-            onChange={(e) =>
-              void onUpdatePreferences({ reminderHour: Number(e.target.value) })
-            }
-          >
-            {REMINDER_HOURS.map((hour) => (
-              <option key={hour} value={hour}>
-                {`${String(hour).padStart(2, '0')}:00`}
-              </option>
-            ))}
-          </select>
+            value={String(preferences.reminderHour)}
+            onChange={(val) => void onUpdatePreferences({ reminderHour: Number(val) })}
+            options={REMINDER_HOURS.map((hour) => ({
+              value: String(hour),
+              label: `${String(hour).padStart(2, '0')}:00`,
+            }))}
+          />
         </div>
 
         <div className="sp-toggle-row sp-milestone-select-row">
@@ -183,19 +190,14 @@ export function MilestoneSettingsSection({
             </small>
           </div>
           <div className="sp-milestone-tz-wrap">
-            <select
-              aria-label={t('milestoneTimezoneLabel', { defaultValue: 'Múi giờ nhắc sự kiện' })}
-              className="sp-select sp-milestone-select"
+            <AdminSelect
+              ariaLabel={t('milestoneTimezoneLabel', { defaultValue: 'Múi giờ nhắc sự kiện' })}
+              className="sp-milestone-select"
               disabled={disabled}
               value={preferences.timezone}
-              onChange={(e) => void onUpdatePreferences({ timezone: e.target.value })}
-            >
-              {timezoneOptions.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => void onUpdatePreferences({ timezone: val })}
+              options={timezoneOptions.map((tz) => ({ value: tz, label: tz }))}
+            />
             {browserTz !== preferences.timezone ? (
               <button
                 type="button"

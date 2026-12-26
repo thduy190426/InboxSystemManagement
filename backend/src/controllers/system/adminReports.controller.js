@@ -5,6 +5,7 @@ const {
   emitToAdmins,
   emitToConversation,
 } = require('../../realtime/socket')
+const { invalidateAdminStatsCache } = require('./admin.controller')
 const {
   ALLOWED_REPORT_STATUSES,
   MAX_PAGE_SIZE,
@@ -14,6 +15,7 @@ const {
   toPositiveInteger,
   toUserReport,
 } = require('../../services/admin/adminFormatters.service')
+const { normalizeSearchQuery } = require('../../utils/searchNormalization')
 const {
   ensureAdminAuditLogsTable,
   ensureMessageReportsTable,
@@ -28,7 +30,7 @@ async function getMessageReports(request, response, next) {
     const limit = Math.min(toPositiveInteger(request.query.limit, 20), MAX_PAGE_SIZE)
     const offset = (page - 1) * limit
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : ''
-    const search = typeof request.query.search === 'string' ? request.query.search.trim() : ''
+    const search = normalizeSearchQuery(request.query.search, 100)
     const filters = []
     const params = []
 
@@ -255,6 +257,9 @@ async function updateMessageReport(request, response, next) {
       })
     }
 
+    if (typeof invalidateAdminStatsCache === 'function') {
+      invalidateAdminStatsCache()
+    }
     if (typeof emitToAdmins === 'function') {
       emitToAdmins('admin:alerts-changed', { source: 'message_report' })
     }
@@ -324,7 +329,7 @@ async function getUserReports(request, response, next) {
     const limit = Math.min(toPositiveInteger(request.query.limit, 20), MAX_PAGE_SIZE)
     const offset = (page - 1) * limit
     const status = typeof request.query.status === 'string' ? request.query.status.trim() : ''
-    const search = typeof request.query.search === 'string' ? request.query.search.trim() : ''
+    const search = normalizeSearchQuery(request.query.search, 100)
     const filters = []
     const params = []
 
@@ -504,6 +509,9 @@ async function updateUserReport(request, response, next) {
       })
     }
 
+    if (typeof invalidateAdminStatsCache === 'function') {
+      invalidateAdminStatsCache()
+    }
     if (typeof emitToAdmins === 'function') {
       emitToAdmins('admin:alerts-changed', { source: 'user_report' })
     }

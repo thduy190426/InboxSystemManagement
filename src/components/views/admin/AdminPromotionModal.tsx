@@ -114,12 +114,30 @@ export function AdminPromotionModal({
   const [isClosing, setIsClosing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [touchedFields, setTouchedFields] = useState<Partial<Record<keyof PromoFormState, boolean>>>({})
+  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false)
   const closeTimerRef = useRef<number | null>(null)
+
+  const markTouched = useCallback((...keys: Array<keyof PromoFormState>) => {
+    setTouchedFields((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const key of keys) {
+        if (!next[key]) {
+          next[key] = true
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [])
 
   useEffect(() => {
     const next = buildInitialForm(promotion)
     setInitialForm(next)
     setForm(next)
+    setTouchedFields({})
+    setHasAttemptedSubmit(false)
     setSubmitError(null)
   }, [promotion])
 
@@ -227,6 +245,17 @@ export function AdminPromotionModal({
     return errors
   }, [form, t])
 
+  const visibleFieldErrors = useMemo(() => {
+    const visible: Partial<Record<keyof PromoFormState, string>> = {}
+    ;(Object.keys(fieldErrors) as Array<keyof PromoFormState>).forEach((key) => {
+      const isRelatedDateError = key === 'endsAt' && Boolean(touchedFields.startsAt)
+      if (hasAttemptedSubmit || touchedFields[key] || isRelatedDateError) {
+        visible[key] = fieldErrors[key]
+      }
+    })
+    return visible
+  }, [fieldErrors, hasAttemptedSubmit, touchedFields])
+
   const hasErrors = Object.keys(fieldErrors).length > 0
   const isDirty = useMemo(
     () => JSON.stringify(form) !== JSON.stringify(initialForm),
@@ -274,6 +303,7 @@ export function AdminPromotionModal({
 
   const togglePlan = (tier: PaidTier) => {
     setSubmitError(null)
+    markTouched('targetPlans')
     setForm((prev) => ({
       ...prev,
       targetPlans: prev.targetPlans.includes(tier)
@@ -284,6 +314,7 @@ export function AdminPromotionModal({
 
   const toggleCycle = (cycle: BillingCycle) => {
     setSubmitError(null)
+    markTouched('targetCycles')
     setForm((prev) => ({
       ...prev,
       targetCycles: prev.targetCycles.includes(cycle)
@@ -294,6 +325,7 @@ export function AdminPromotionModal({
 
   const applyPreset = (preset: (typeof PROMOTION_OCCASION_PRESETS)[number]) => {
     setSubmitError(null)
+    markTouched('occasion', 'nameVi', 'nameEn', 'discountType', 'discountValue')
     setForm((prev) => ({
       ...prev,
       occasion: preset.occasion,
@@ -305,6 +337,7 @@ export function AdminPromotionModal({
   }
 
   const handleSave = async () => {
+    setHasAttemptedSubmit(true)
     if (!canSave) return
     setSubmitError(null)
     setIsSaving(true)
@@ -445,17 +478,18 @@ export function AdminPromotionModal({
                   maxLength={120}
                   value={form.nameVi}
                   disabled={isSaving}
-                  aria-invalid={Boolean(fieldErrors.nameVi)}
+                  aria-invalid={Boolean(visibleFieldErrors.nameVi)}
                   onChange={(e) => {
                     setSubmitError(null)
+                    markTouched('nameVi')
                     setForm((prev) => ({ ...prev, nameVi: e.target.value }))
                   }}
                   placeholder={t('subscription.admin.promoNameViPlaceholder', {
                     defaultValue: 'VD: Ưu đãi Tết Nguyên Đán 2027',
                   })}
                 />
-                {fieldErrors.nameVi ? (
-                  <small className="admin-sub-field__error">{fieldErrors.nameVi}</small>
+                {visibleFieldErrors.nameVi ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.nameVi}</small>
                 ) : null}
               </label>
 
@@ -468,17 +502,18 @@ export function AdminPromotionModal({
                   maxLength={120}
                   value={form.nameEn}
                   disabled={isSaving}
-                  aria-invalid={Boolean(fieldErrors.nameEn)}
+                  aria-invalid={Boolean(visibleFieldErrors.nameEn)}
                   onChange={(e) => {
                     setSubmitError(null)
+                    markTouched('nameEn')
                     setForm((prev) => ({ ...prev, nameEn: e.target.value }))
                   }}
                   placeholder={t('subscription.admin.promoNameEnPlaceholder', {
                     defaultValue: 'e.g. Lunar New Year Sale 2027',
                   })}
                 />
-                {fieldErrors.nameEn ? (
-                  <small className="admin-sub-field__error">{fieldErrors.nameEn}</small>
+                {visibleFieldErrors.nameEn ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.nameEn}</small>
                 ) : null}
               </label>
 
@@ -491,17 +526,18 @@ export function AdminPromotionModal({
                   maxLength={80}
                   value={form.occasion}
                   disabled={isSaving}
-                  aria-invalid={Boolean(fieldErrors.occasion)}
+                  aria-invalid={Boolean(visibleFieldErrors.occasion)}
                   onChange={(e) => {
                     setSubmitError(null)
+                    markTouched('occasion')
                     setForm((prev) => ({ ...prev, occasion: e.target.value }))
                   }}
                   placeholder={t('subscription.admin.promoOccasionPlaceholder', {
                     defaultValue: 'VD: Tết Nguyên Đán, Black Friday, Giáng sinh...',
                   })}
                 />
-                {fieldErrors.occasion ? (
-                  <small className="admin-sub-field__error">{fieldErrors.occasion}</small>
+                {visibleFieldErrors.occasion ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.occasion}</small>
                 ) : null}
               </label>
             </div>
@@ -522,6 +558,7 @@ export function AdminPromotionModal({
                     className={`admin-promo-segmented__btn${form.discountType === 'percent' ? ' is-active' : ''}`}
                     onClick={() => {
                       setSubmitError(null)
+                      markTouched('discountType', 'discountValue')
                       setForm((prev) => ({
                         ...prev,
                         discountType: 'percent',
@@ -538,6 +575,7 @@ export function AdminPromotionModal({
                     className={`admin-promo-segmented__btn${form.discountType === 'fixed' ? ' is-active' : ''}`}
                     onClick={() => {
                       setSubmitError(null)
+                      markTouched('discountType', 'discountValue')
                       setForm((prev) => ({
                         ...prev,
                         discountType: 'fixed',
@@ -564,14 +602,15 @@ export function AdminPromotionModal({
                   step={form.discountType === 'percent' ? 1 : 1000}
                   value={form.discountValue}
                   disabled={isSaving}
-                  aria-invalid={Boolean(fieldErrors.discountValue)}
+                  aria-invalid={Boolean(visibleFieldErrors.discountValue)}
                   onChange={(e) => {
                     setSubmitError(null)
+                    markTouched('discountValue')
                     setForm((prev) => ({ ...prev, discountValue: e.target.value }))
                   }}
                 />
-                {fieldErrors.discountValue ? (
-                  <small className="admin-sub-field__error">{fieldErrors.discountValue}</small>
+                {visibleFieldErrors.discountValue ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.discountValue}</small>
                 ) : null}
               </label>
             </div>
@@ -604,8 +643,8 @@ export function AdminPromotionModal({
                     )
                   })}
                 </div>
-                {fieldErrors.targetPlans ? (
-                  <small className="admin-sub-field__error">{fieldErrors.targetPlans}</small>
+                {visibleFieldErrors.targetPlans ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.targetPlans}</small>
                 ) : null}
               </div>
 
@@ -628,8 +667,8 @@ export function AdminPromotionModal({
                     </label>
                   ))}
                 </div>
-                {fieldErrors.targetCycles ? (
-                  <small className="admin-sub-field__error">{fieldErrors.targetCycles}</small>
+                {visibleFieldErrors.targetCycles ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.targetCycles}</small>
                 ) : null}
               </div>
             </div>
@@ -647,14 +686,15 @@ export function AdminPromotionModal({
                   type="datetime-local"
                   value={form.startsAt}
                   disabled={isSaving}
-                  aria-invalid={Boolean(fieldErrors.startsAt)}
+                  aria-invalid={Boolean(visibleFieldErrors.startsAt)}
                   onChange={(e) => {
                     setSubmitError(null)
+                    markTouched('startsAt')
                     setForm((prev) => ({ ...prev, startsAt: e.target.value }))
                   }}
                 />
-                {fieldErrors.startsAt ? (
-                  <small className="admin-sub-field__error">{fieldErrors.startsAt}</small>
+                {visibleFieldErrors.startsAt ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.startsAt}</small>
                 ) : null}
               </label>
 
@@ -664,14 +704,15 @@ export function AdminPromotionModal({
                   type="datetime-local"
                   value={form.endsAt}
                   disabled={isSaving}
-                  aria-invalid={Boolean(fieldErrors.endsAt)}
+                  aria-invalid={Boolean(visibleFieldErrors.endsAt)}
                   onChange={(e) => {
                     setSubmitError(null)
+                    markTouched('endsAt')
                     setForm((prev) => ({ ...prev, endsAt: e.target.value }))
                   }}
                 />
-                {fieldErrors.endsAt ? (
-                  <small className="admin-sub-field__error">{fieldErrors.endsAt}</small>
+                {visibleFieldErrors.endsAt ? (
+                  <small className="admin-sub-field__error" role="alert">{visibleFieldErrors.endsAt}</small>
                 ) : null}
               </label>
             </div>

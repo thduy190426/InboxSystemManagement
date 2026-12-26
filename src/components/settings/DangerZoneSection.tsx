@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import type { DeactivateAccountPayload, DeleteAccountPayload } from '../../services/api/userApi'
+import { AdminSelect } from '../views/admin/AdminSelect'
 import { Card } from './SettingsPrimitives'
 
 type DangerAction = 'deactivate' | 'delete' | null
@@ -181,24 +182,28 @@ export function DangerZoneSection({
 
             <div className="sp-field-group">
               <div className="sp-field">
-                <label htmlFor="deactivate-reason" className="sp-field-label--warning">
+                <span className="sp-field-label--warning">
                   <HelpCircle size={13} />
                   <span>{t('deactivateReason')}</span>
-                </label>
-                <select
-                  id="deactivate-reason"
-                  name="reason"
-                  value={deactivateForm.reason || ''}
-                  onChange={handleDeactivateFieldChange}
-                  className="sp-select"
+                </span>
+                <AdminSelect
+                  ariaLabel={t('deactivateReason')}
+                  className="sp-admin-select-full"
                   disabled={isBusy}
-                >
-                  <option value="">{t('deactivateReasonPlaceholder')}</option>
-                  <option value="break">{t('deactivateReasonBreak')}</option>
-                  <option value="not_needed">{t('deactivateReasonNotNeeded')}</option>
-                  <option value="privacy">{t('deactivateReasonPrivacy')}</option>
-                  <option value="other">{t('deactivateReasonOther')}</option>
-                </select>
+                  value={deactivateForm.reason || ''}
+                  onChange={(val) =>
+                    handleDeactivateFieldChange({
+                      target: { name: 'reason', value: val },
+                    } as ChangeEvent<HTMLSelectElement>)
+                  }
+                  options={[
+                    { value: '', label: t('deactivateReasonPlaceholder') },
+                    { value: 'break', label: t('deactivateReasonBreak') },
+                    { value: 'not_needed', label: t('deactivateReasonNotNeeded') },
+                    { value: 'privacy', label: t('deactivateReasonPrivacy') },
+                    { value: 'other', label: t('deactivateReasonOther') },
+                  ]}
+                />
               </div>
 
               {hasPassword ? (

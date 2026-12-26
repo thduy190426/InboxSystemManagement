@@ -8,6 +8,8 @@ import { Card } from './SettingsPrimitives'
 
 type SecuritySettingsSectionProps = {
   highlightedSection: string | null
+  isPasswordExpanded: boolean
+  onTogglePasswordExpand: () => void
   currentUser: AuthUser | null
   isChangingPassword: boolean
   passwordForm: ChangePasswordPayload
@@ -25,6 +27,8 @@ type SecuritySettingsSectionProps = {
 
 export function SecuritySettingsSection({
   highlightedSection,
+  isPasswordExpanded,
+  onTogglePasswordExpand,
   currentUser,
   isChangingPassword,
   passwordForm,
@@ -39,6 +43,7 @@ export function SecuritySettingsSection({
   pushToast,
   t,
 }: SecuritySettingsSectionProps) {
+  const passwordItemCount = currentUser?.hasPassword !== false ? 3 : 2
   return (
     <>
       <Card
@@ -47,6 +52,13 @@ export function SecuritySettingsSection({
         icon={<KeyRound size={16} />}
         title={currentUser?.hasPassword === false ? t('setInitialPwdTitle', { defaultValue: 'Thiết lập mật khẩu đăng nhập' }) : t('changePwd')}
         description={currentUser?.hasPassword === false ? t('setInitialPwdDesc', { defaultValue: 'Tài khoản liên kết OAuth chưa có mật khẩu. Tạo mật khẩu để có thể đăng nhập bằng Email.' }) : t('changePwdDesc')}
+        collapsible
+        isExpanded={isPasswordExpanded}
+        onToggleExpand={onTogglePasswordExpand}
+        itemCount={passwordItemCount}
+        itemCountLabel={t('itemsCountBadge', { count: passwordItemCount, defaultValue: `${passwordItemCount} mục` })}
+        expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
+        collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
         footer={
           <button
             className="sp-btn sp-btn--primary"
@@ -155,6 +167,34 @@ export function SecuritySettingsSection({
           }}
           pushToast={pushToast}
         />
+      </Card>
+
+      <Card
+        id="e2ee-vault"
+        isHighlighted={highlightedSection === 'e2ee-vault'}
+        icon={<Lock size={16} />}
+        title={t('e2eeVault.title', { defaultValue: 'Kho mã hóa đầu cuối (E2EE Vault)' })}
+        description={t('e2eeVault.description', {
+          defaultValue: 'Mở khóa, sao lưu mã hóa đám mây hoặc khôi phục khóa trò chuyện bí mật ngay từ cài đặt bảo mật.',
+        })}
+        footer={
+          <button
+            type="button"
+            className="sp-btn sp-btn--secondary"
+            onClick={() => {
+              window.dispatchEvent(new Event('vault:open'))
+            }}
+          >
+            <Lock size={14} />
+            <span>{t('e2eeVault.openBtn', { defaultValue: 'Mở quản lý Kho E2EE' })}</span>
+          </button>
+        }
+      >
+        <p className="sp-hint">
+          {t('e2eeVault.hint', {
+            defaultValue: 'Mật khẩu kho được giữ hoàn toàn trên thiết bị của bạn và không bao giờ gửi dưới dạng văn bản gốc lên máy chủ.',
+          })}
+        </p>
       </Card>
 
       <LoginActivitySection

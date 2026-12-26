@@ -24,6 +24,12 @@ import {
   MailCheck,
   LifeBuoy,
   UserX,
+  Crown,
+  RotateCcw,
+  Tag,
+  Power,
+  Megaphone,
+  Eye,
 } from 'lucide-react'
 import {
   type AdminAuditLog,
@@ -36,27 +42,30 @@ import {
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
 import { AdminSelect } from './AdminSelect'
+import { AdminBroadcastPanel } from './AdminBroadcastPanel'
 import {
   AdminSystemConfigPanel,
   DEFAULT_ADMIN_SYSTEM_SETTINGS,
 } from './AdminSystemConfigPanel'
 
 const AUDIT_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
-  { key: 'admin', defaultWidth: 210, minWidth: 150, maxWidth: 360 },
-  { key: 'action', defaultWidth: 175, minWidth: 130, maxWidth: 320 },
-  { key: 'target', defaultWidth: 175, minWidth: 120, maxWidth: 340 },
-  { key: 'details', defaultWidth: 280, minWidth: 180, maxWidth: 560 },
-  { key: 'ip', defaultWidth: 135, minWidth: 105, maxWidth: 240 },
-  { key: 'time', defaultWidth: 165, minWidth: 120, maxWidth: 260 },
+  { key: 'admin', defaultWidth: 195, minWidth: 150, maxWidth: 320 },
+  { key: 'action', defaultWidth: 185, minWidth: 135, maxWidth: 300 },
+  { key: 'target', defaultWidth: 165, minWidth: 120, maxWidth: 300 },
+  { key: 'details', defaultWidth: 310, minWidth: 200, maxWidth: 520 },
+  { key: 'ip', defaultWidth: 125, minWidth: 100, maxWidth: 220 },
+  { key: 'time', defaultWidth: 160, minWidth: 120, maxWidth: 240 },
 ]
 import { exportToCSV, exportToExcel } from '../../../utils/exportUtils'
 import {
   formatAuditDetailsText,
   formatLastLogin,
   formatNumber,
-  getAuditDetailEntries,
+  formatShortAuditId,
+  getAuditSummary,
   getErrorMessage,
 } from './AdminUtils'
+import { AdminAuditLogDetailDrawer } from './AdminAuditLogDetailDrawer'
 import { useTranslation } from 'react-i18next'
 
 type AdminAuditLogsTabProps = {
@@ -76,6 +85,8 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     totalPages: 1,
   })
   const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [selectedLog, setSelectedLog] = useState<AdminAuditLog | null>(null)
   const [isExporting, setIsExporting] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -92,6 +103,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
 
   const settingsRef = useRef(systemSettings)
   settingsRef.current = systemSettings
+  const logsSeqRef = useRef(0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -102,6 +114,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
   }, [searchQuery])
 
   const loadLogs = useCallback(async () => {
+    const seq = ++logsSeqRef.current
     setIsLoading(true)
     try {
       const data = await fetchAdminAuditLogs({
@@ -110,15 +123,22 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         action: actionFilter,
         search: debouncedSearch,
       })
+      if (logsSeqRef.current !== seq) return
       setLogs(data.logs || [])
       if (data.pagination) {
         setPagination(data.pagination)
       }
+      setLoadError(null)
     } catch (err) {
-      pushToast?.(getErrorMessage(err, t('auditLoadErr', { defaultValue: 'Không thể tải nhật ký hoạt động!' })), 'error')
+      if (logsSeqRef.current !== seq) return
+      const errMsg = getErrorMessage(err, t('auditLoadErr', { defaultValue: 'Không thể tải nhật ký hoạt động!' }))
+      setLoadError(errMsg)
+      pushToast?.(errMsg, 'error')
       setLogs([])
     } finally {
-      setIsLoading(false)
+      if (logsSeqRef.current === seq) {
+        setIsLoading(false)
+      }
     }
   }, [actionFilter, debouncedSearch, page, pushToast, t])
 
@@ -181,8 +201,10 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     }
   }
 
-  const handleSaveAdvancedSettings = async (partial: Partial<AdminPlatformSystemSettings>) => {
-    if (isSavingSetting) return
+  const handleSaveAdvancedSettings = async (
+    partial: Partial<AdminPlatformSystemSettings>,
+  ): Promise<boolean> => {
+    if (isSavingSetting) return false
     const currentSettings = settingsRef.current
     const nextSettings: AdminPlatformSystemSettings = {
       ...currentSettings,
@@ -201,11 +223,13 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         'info',
       )
       void loadLogs()
+      return true
     } catch (error) {
       pushToast?.(
         getErrorMessage(error, t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống!' })),
         'error',
       )
+      return false
     } finally {
       setIsSavingSetting(false)
     }
@@ -239,15 +263,48 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         return t('auditActionReset2FA', { defaultValue: 'Gỡ 2FA khẩn cấp' })
       case 'resolve_support_ticket':
         return t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' })
+      case 'user_subscription_updated':
+        return t('auditActionUserSubscriptionUpdated', { defaultValue: 'Cập nhật gói user' })
+      case 'subscription_plan_updated':
+        return t('auditActionSubscriptionPlanUpdated', { defaultValue: 'Chỉnh sửa gói đăng ký' })
+      case 'subscription_plan_reset':
+        return t('auditActionSubscriptionPlanReset', { defaultValue: 'Khôi phục gói mặc định' })
+      case 'subscription_promotion_created':
+        return t('auditActionPromotionCreated', { defaultValue: 'Tạo khuyến mãi' })
+      case 'subscription_promotion_updated':
+        return t('auditActionPromotionUpdated', { defaultValue: 'Cập nhật khuyến mãi' })
+      case 'subscription_promotion_toggled':
+        return t('auditActionPromotionToggled', { defaultValue: 'Bật/tắt khuyến mãi' })
+      case 'subscription_promotion_deleted':
+        return t('auditActionPromotionDeleted', { defaultValue: 'Xóa khuyến mãi' })
+      case 'send_announcement':
+        return t('auditActionSendAnnouncement', { defaultValue: 'Thông báo hệ thống' })
       default:
         return action
     }
   }
 
-  const handleExportAuditLogs = (format: 'csv' | 'xlsx') => {
+  const handleExportAuditLogs = async (format: 'csv' | 'xlsx') => {
     if (isExporting || logs.length === 0) return
     setIsExporting(true)
     try {
+      const exportRows: AdminAuditLog[] = []
+      const maxPages = 10
+      const batchLimit = 100
+      for (let p = 1; p <= maxPages; p += 1) {
+        const res = await fetchAdminAuditLogs({
+          page: p,
+          limit: batchLimit,
+          action: actionFilter,
+          search: debouncedSearch,
+        })
+        const chunk = Array.isArray(res.logs) ? res.logs : []
+        exportRows.push(...chunk)
+        if (!res.pagination || p >= res.pagination.totalPages || chunk.length < batchLimit) {
+          break
+        }
+      }
+      const rowsToExport = exportRows.length > 0 ? exportRows : logs
       const headers = [
         'ID',
         t('colAdmin'),
@@ -258,7 +315,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         t('colIpAddress', { defaultValue: 'Địa chỉ IP' }),
         t('colTime'),
       ]
-      const data = logs.map((l) => [
+      const data = rowsToExport.map((l) => [
         l.id,
         l.adminName,
         l.adminId,
@@ -275,8 +332,8 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         })
         pushToast?.(
           t('exportAuditExcelSuccess', {
-            count: logs.length,
-            defaultValue: `Đã xuất ${logs.length} dòng nhật ký ra file Excel!`,
+            count: rowsToExport.length,
+            defaultValue: `Đã xuất ${rowsToExport.length} dòng nhật ký ra file Excel!`,
           }),
           'info',
         )
@@ -284,6 +341,11 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         exportToCSV(`admin_audit_logs_${dateStamp}.csv`, headers, data)
         pushToast?.(t('exportAuditCSV'), 'info')
       }
+    } catch (err) {
+      pushToast?.(
+        getErrorMessage(err, t('auditLoadErr', { defaultValue: 'Không thể xuất nhật ký hoạt động!' })),
+        'error',
+      )
     } finally {
       window.setTimeout(() => setIsExporting(false), 250)
     }
@@ -382,6 +444,62 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
             {t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' })}
           </span>
         )
+      case 'user_subscription_updated':
+        return (
+          <span className="audit-action-badge update">
+            <Crown size={12} />
+            {t('auditActionUserSubscriptionUpdated', { defaultValue: 'Cập nhật gói user' })}
+          </span>
+        )
+      case 'subscription_plan_updated':
+        return (
+          <span className="audit-action-badge update">
+            <Crown size={12} />
+            {t('auditActionSubscriptionPlanUpdated', { defaultValue: 'Chỉnh sửa gói đăng ký' })}
+          </span>
+        )
+      case 'subscription_plan_reset':
+        return (
+          <span className="audit-action-badge generic">
+            <RotateCcw size={12} />
+            {t('auditActionSubscriptionPlanReset', { defaultValue: 'Khôi phục gói mặc định' })}
+          </span>
+        )
+      case 'subscription_promotion_created':
+        return (
+          <span className="audit-action-badge unlock">
+            <Tag size={12} />
+            {t('auditActionPromotionCreated', { defaultValue: 'Tạo khuyến mãi' })}
+          </span>
+        )
+      case 'subscription_promotion_updated':
+        return (
+          <span className="audit-action-badge update">
+            <Tag size={12} />
+            {t('auditActionPromotionUpdated', { defaultValue: 'Cập nhật khuyến mãi' })}
+          </span>
+        )
+      case 'subscription_promotion_toggled':
+        return (
+          <span className="audit-action-badge report">
+            <Power size={12} />
+            {t('auditActionPromotionToggled', { defaultValue: 'Bật/tắt khuyến mãi' })}
+          </span>
+        )
+      case 'subscription_promotion_deleted':
+        return (
+          <span className="audit-action-badge delete">
+            <Trash2 size={12} />
+            {t('auditActionPromotionDeleted', { defaultValue: 'Xóa khuyến mãi' })}
+          </span>
+        )
+      case 'send_announcement':
+        return (
+          <span className="audit-action-badge report">
+            <Megaphone size={12} />
+            {t('auditActionSendAnnouncement', { defaultValue: 'Thông báo hệ thống' })}
+          </span>
+        )
       default:
         return (
           <span className="audit-action-badge generic">
@@ -455,6 +573,8 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
           onSave={handleSaveAdvancedSettings}
           onNotify={pushToast}
         />
+
+        <AdminBroadcastPanel pushToast={pushToast} onSent={() => void loadLogs()} />
       </div>
 
       <div className="admin-content-section admin-audit-section">
@@ -503,6 +623,14 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                 { value: 'verify_user_email', label: t('auditActionVerifyEmail', { defaultValue: 'Xác minh email' }) },
                 { value: 'reset_2fa', label: t('auditActionReset2FA', { defaultValue: 'Gỡ 2FA khẩn cấp' }) },
                 { value: 'resolve_support_ticket', label: t('auditActionResolveSupportTicket', { defaultValue: 'Xử lý phiếu hỗ trợ' }) },
+                { value: 'user_subscription_updated', label: t('auditActionUserSubscriptionUpdated', { defaultValue: 'Cập nhật gói user' }) },
+                { value: 'subscription_plan_updated', label: t('auditActionSubscriptionPlanUpdated', { defaultValue: 'Chỉnh sửa gói đăng ký' }) },
+                { value: 'subscription_plan_reset', label: t('auditActionSubscriptionPlanReset', { defaultValue: 'Khôi phục gói mặc định' }) },
+                { value: 'subscription_promotion_created', label: t('auditActionPromotionCreated', { defaultValue: 'Tạo khuyến mãi' }) },
+                { value: 'subscription_promotion_updated', label: t('auditActionPromotionUpdated', { defaultValue: 'Cập nhật khuyến mãi' }) },
+                { value: 'subscription_promotion_toggled', label: t('auditActionPromotionToggled', { defaultValue: 'Bật/tắt khuyến mãi' }) },
+                { value: 'subscription_promotion_deleted', label: t('auditActionPromotionDeleted', { defaultValue: 'Xóa khuyến mãi' }) },
+                { value: 'send_announcement', label: t('auditActionSendAnnouncement', { defaultValue: 'Thông báo hệ thống' }) },
               ]}
             />
 
@@ -585,6 +713,18 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                     <td><div className="skeleton skeleton-text" style={{ width: '100px', height: '16px' }} /></td>
                   </tr>
                 ))
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={6}>
+                    <div className="admin-empty-row" role="alert">
+                      <FileText size={32} />
+                      <p>{loadError}</p>
+                      <button type="button" className="btn-secondary" onClick={() => void loadLogs()}>
+                        {t('retryBtn', { defaultValue: 'Thử lại' })}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
               ) : logs.length === 0 ? (
                 <tr>
                   <td colSpan={6}>
@@ -596,41 +736,68 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                 </tr>
               ) : (
                 logs.map((log) => {
-                  const detailEntries = getAuditDetailEntries(log.details, t)
+                  const summary = getAuditSummary(log.details, t)
                   return (
-                    <tr key={log.id}>
+                    <tr
+                      key={log.id}
+                      className="audit-log-row"
+                      onClick={() => setSelectedLog(log)}
+                    >
                       <td data-label={t('colAdmin')}>
                         <div className="audit-admin-cell">
                           <div className="admin-badge-circle">
                             <CheckCircle size={14} />
                           </div>
-                          <div>
+                          <div className="audit-admin-meta">
                             <strong>{log.adminName}</strong>
-                            <span className="text-muted">ID: {log.adminId}</span>
+                            <span className="audit-admin-id-short text-muted" title={`ID: ${log.adminId}`}>
+                              ID: {formatShortAuditId(log.adminId)}
+                            </span>
                           </div>
                         </div>
                       </td>
                       <td data-label={t('colAction')}>{renderActionBadge(log.action)}</td>
                       <td data-label={t('colTarget')}>
-                        <span className="audit-target-pill">
-                          {log.targetType} {log.targetId ? `#${log.targetId}` : ''}
+                        <span
+                          className="audit-target-pill"
+                          title={`${log.targetType}${log.targetId ? ` #${log.targetId}` : ''}`}
+                        >
+                          {log.targetType} {log.targetId ? `#${formatShortAuditId(log.targetId)}` : ''}
                         </span>
                       </td>
                       <td className="audit-details-cell" data-label={t('colDetails')}>
-                        {detailEntries && detailEntries.length > 0 ? (
-                          <div className="audit-detail-chips">
-                            {detailEntries.map((entry) => (
-                              <span
-                                key={entry.key}
-                                className={`audit-detail-chip tone-${entry.tone || 'neutral'}`}
-                              >
-                                <strong>{entry.label}:</strong> {entry.value}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="audit-details-text">{log.details || '—'}</span>
-                        )}
+                        <div className="audit-summary-cell">
+                          <span
+                            className={`audit-summary-pill tone-${summary.tone}`}
+                            title={formatAuditDetailsText(log.details, t)}
+                          >
+                            {summary.primaryLabel ? (
+                              <strong className="audit-summary-label">{summary.primaryLabel}:</strong>
+                            ) : null}
+                            <span className="audit-summary-value">{summary.primaryValue}</span>
+                          </span>
+                          {summary.extraCount > 0 ? (
+                            <span className="audit-summary-more-badge" aria-hidden="true">
+                              +{summary.extraCount}
+                            </span>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="audit-view-detail-btn"
+                            aria-label={t('viewAuditDetailAria', {
+                              id: log.id,
+                              defaultValue: `Xem chi tiết nhật ký #${log.id}`,
+                            })}
+                            title={t('viewAuditDetailTitle', { defaultValue: 'Xem chi tiết đầy đủ' })}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedLog(log)
+                            }}
+                          >
+                            <Eye size={13} aria-hidden="true" />
+                            <span>{t('auditViewBtn', { defaultValue: 'Chi tiết' })}</span>
+                          </button>
+                        </div>
                       </td>
                       <td
                         className="audit-ip-cell text-muted"
@@ -681,6 +848,12 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
           </div>
         </div>
       </div>
+      <AdminAuditLogDetailDrawer
+        log={selectedLog}
+        actionBadge={selectedLog ? renderActionBadge(selectedLog.action) : null}
+        onClose={() => setSelectedLog(null)}
+        pushToast={pushToast}
+      />
     </div>
   )
 }

@@ -110,6 +110,13 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
   } = useAdminPageController({ currentUser, pushToast })
 
   useAutoTour('admin', true, currentUser?.id)
+  const [hasOpenedDrawer, setHasOpenedDrawer] = useState(isDrawerOpen)
+
+  useEffect(() => {
+    if (isDrawerOpen) {
+      setHasOpenedDrawer(true)
+    }
+  }, [isDrawerOpen])
 
   return (
     <div className="admin-page-container">
@@ -145,11 +152,25 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
         </div>
       </header>
 
-      {pageError ? <div className="admin-error-message">{pageError}</div> : null}
+      {pageError ? (
+        <div className="admin-error-message" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+          <span>{pageError}</span>
+          <button type="button" className="btn-secondary" onClick={() => void refreshStats()}>
+            {t('retryBtn', { defaultValue: 'Thử lại' })}
+          </button>
+        </div>
+      ) : null}
 
-      <nav className="admin-nav-tabs" data-tour="admin-nav-tabs" aria-label="Admin Navigation Tabs">
+      <nav
+        className="admin-nav-tabs"
+        data-tour="admin-nav-tabs"
+        role="tablist"
+        aria-label={t('navTabsAria', { defaultValue: 'Điều hướng khu vực quản trị' })}
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'dashboard'}
           className={`admin-nav-tab ${activeTab === 'dashboard' ? 'active' : ''}`}
           onClick={() => setActiveTab('dashboard')}
         >
@@ -159,18 +180,19 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'users'}
           className={`admin-nav-tab ${activeTab === 'users' ? 'active' : ''}`}
           onClick={() => setActiveTab('users')}
         >
           <Users size={17} />
           <span>{t('tabUsers')}</span>
-          {stats.totalUsers > 0 && (
-            <span className="admin-tab-count-badge">{formatNumber(stats.totalUsers)}</span>
-          )}
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'subscriptions'}
           className={`admin-nav-tab ${activeTab === 'subscriptions' ? 'active' : ''}`}
           onClick={() => setActiveTab('subscriptions')}
         >
@@ -180,6 +202,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'moderation'}
           className={`admin-nav-tab ${activeTab === 'moderation' ? 'active' : ''}`}
           onClick={() => setActiveTab('moderation')}
         >
@@ -192,6 +216,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'support'}
           className={`admin-nav-tab ${activeTab === 'support' ? 'active' : ''}`}
           onClick={() => setActiveTab('support')}
         >
@@ -204,6 +230,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'audit'}
           className={`admin-nav-tab ${activeTab === 'audit' ? 'active' : ''}`}
           onClick={() => setActiveTab('audit')}
         >
@@ -330,7 +358,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       )}
       </div>
 
-      {isDrawerOpen && (
+      {(hasOpenedDrawer || isDrawerOpen) && (
         <Suspense fallback={null}>
           <AdminUserDrawer
             isOpen={isDrawerOpen}

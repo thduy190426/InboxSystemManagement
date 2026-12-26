@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { CornerDownLeft, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { foldVietnamese } from '../../utils/searchUtils'
 
 export type SettingsSearchItem = {
   id: string
@@ -17,16 +18,6 @@ type SettingsSearchBarProps = {
   onSelect: (sectionId: string) => void
 }
 
-function normalizeText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, 'd')
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, ' ')
-}
-
 export function SettingsSearchBar({ items, onSelect }: SettingsSearchBarProps) {
   const { t } = useTranslation('settings')
   const [query, setQuery] = useState('')
@@ -35,30 +26,39 @@ export function SettingsSearchBar({ items, onSelect }: SettingsSearchBarProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const normalizedQuery = normalizeText(query)
+  const indexedItems = useMemo(
+    () =>
+      items.map((item) => ({
+        item,
+        label: foldVietnamese(item.label),
+        parent: foldVietnamese(item.parentLabel || ''),
+        desc: foldVietnamese(item.description || ''),
+        haystack: foldVietnamese(
+          [item.label, item.parentLabel || '', item.description || '', ...item.keywords].join(' '),
+        ),
+      })),
+    [items],
+  )
+
+  const normalizedQuery = useMemo(() => foldVietnamese(query), [query])
 
   const filteredItems = useMemo(() => {
     if (!normalizedQuery) return items
     const scored: Array<{ item: SettingsSearchItem; score: number }> = []
-    for (const item of items) {
-      const normalizedLabel = normalizeText(item.label)
-      const normalizedParent = normalizeText(item.parentLabel || '')
-      const normalizedDesc = normalizeText(item.description || '')
-      const haystack = normalizeText(
-        [item.label, item.parentLabel || '', item.description || '', ...item.keywords].join(' '),
-      )
-      if (!haystack.includes(normalizedQuery)) continue
-      let score = item.parentLabel ? 20 : 10
-      if (normalizedLabel === normalizedQuery) score -= 9
-      else if (normalizedLabel.startsWith(normalizedQuery)) score -= 6
-      else if (normalizedLabel.includes(normalizedQuery)) score -= 4
-      else if (normalizedParent.includes(normalizedQuery)) score -= 2
-      else if (normalizedDesc.includes(normalizedQuery)) score -= 1
-      scored.push({ item, score })
+    for (let i = 0; i < indexedItems.length; i += 1) {
+      const entry = indexedItems[i]
+      if (!entry.haystack.includes(normalizedQuery)) continue
+      let score = entry.item.parentLabel ? 20 : 10
+      if (entry.label === normalizedQuery) score -= 9
+      else if (entry.label.startsWith(normalizedQuery)) score -= 6
+      else if (entry.label.includes(normalizedQuery)) score -= 4
+      else if (entry.parent.includes(normalizedQuery)) score -= 2
+      else if (entry.desc.includes(normalizedQuery)) score -= 1
+      scored.push({ item: entry.item, score })
     }
     scored.sort((a, b) => a.score - b.score)
     return scored.map((entry) => entry.item)
-  }, [items, normalizedQuery])
+  }, [indexedItems, items, normalizedQuery])
 
   useEffect(() => {
     setActiveIndex(0)

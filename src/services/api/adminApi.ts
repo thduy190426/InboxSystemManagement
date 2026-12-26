@@ -13,6 +13,12 @@ export type AdminStats = {
   pendingUserReports?: number
   openSupportTickets?: number
   alertCount: number
+  subscriptionStats?: {
+    planDistribution: AdminChartPoint[]
+    activePaidSubscriptions: number
+    activePromotions: number
+    totalRevenueVnd: number
+  }
   userGrowth: AdminChartPoint[]
   messageVolume: AdminChartPoint[]
   roleDistribution: AdminChartPoint[]
@@ -178,10 +184,16 @@ export type DeleteAdminUserResponse = {
   deletedUserId: string
 }
 
-export async function fetchAdminStats(timeFilter?: string, options?: { signal?: AbortSignal }) {
+export async function fetchAdminStats(
+  timeFilter?: string,
+  options?: { signal?: AbortSignal; refresh?: boolean },
+) {
   const query = new URLSearchParams()
   if (timeFilter) {
     query.set('timeFilter', timeFilter)
+  }
+  if (options?.refresh) {
+    query.set('refresh', '1')
   }
   const queryString = query.toString() ? '?' + query.toString() : ''
   const response = await requestJson<{ stats: AdminStats }>(
@@ -574,6 +586,8 @@ export type AdminSupportTicket = {
   subject: string
   message: string
   status: SupportTicketStatus
+  adminReply?: string | null
+  repliedAt?: string | null
   createdAt: string
   matchedUser: {
     publicId: string
@@ -617,12 +631,17 @@ export function fetchAdminSupportTickets(
 export function updateAdminSupportTicketStatus(
   ticketCode: string,
   status: SupportTicketStatus,
+  adminReply?: string,
 ) {
+  const payload: { status: SupportTicketStatus; adminReply?: string } = { status }
+  if (typeof adminReply === 'string') {
+    payload.adminReply = adminReply
+  }
   return requestJson<{ message: string; ticket: AdminSupportTicket }>(
     `/admin/support-tickets/${encodeURIComponent(ticketCode)}`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(payload),
     },
     i18n.t('api.error', { defaultValue: 'Không thể cập nhật trạng thái phiếu hỗ trợ!' }),
   )
@@ -641,5 +660,20 @@ export function resetAdminUserTwoFactor(userId: string) {
     `/admin/users/${encodeURIComponent(userId)}/reset-2fa`,
     { method: 'POST' },
     i18n.t('api.error', { defaultValue: 'Không thể gỡ 2FA cho người dùng!' }),
+  )
+}
+
+export function sendAdminAnnouncement(payload: {
+  title: string
+  body: string
+  audience: 'all' | 'online'
+}) {
+  return requestJson<{ message: string; recipientCount: number }>(
+    '/admin/announcements',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('api.error', { defaultValue: 'Không thể gửi thông báo hệ thống!' }),
   )
 }

@@ -218,7 +218,11 @@ describe('Admin operations (Support Tickets, Recovery, RBAC, Report Locks)', () 
     assert.equal(okRes.body.ticket.status, 'resolved')
     assert.equal(auditLogs.length, 1)
     assert.equal(auditLogs[0].action, 'resolve_support_ticket')
-    assert.deepEqual(auditLogs[0].details, { ticketCode: 'SUP-AAA111', ticketStatus: 'resolved' })
+    assert.deepEqual(auditLogs[0].details, {
+      ticketCode: 'SUP-AAA111',
+      ticketStatus: 'resolved',
+      hasAdminReply: false,
+    })
   })
 
   it('enforces RBAC on email verification and emergency 2FA reset, revokes sessions, and disconnects sockets', async () => {
@@ -732,6 +736,7 @@ describe('Admin operations (Support Tickets, Recovery, RBAC, Report Locks)', () 
 
   it('includes users.role in authenticateSocket so admins auto-join admin:alerts', async () => {
     const authQueries = []
+    const accessTokenService = require('../src/services/auth/accessToken.service')
     const socketAuthPath = path.join(__dirname, '../src/realtime/socketAuth.js')
     const socketAuth = loadModule(socketAuthPath, {
       '../config/db': {
@@ -744,9 +749,11 @@ describe('Admin operations (Support Tickets, Recovery, RBAC, Report Locks)', () 
       },
       '../utils/logger': { debug() {}, info() {}, warn() {}, error() {}, isDebugEnabled: () => false },
       './socketEmitters': { getConversationRoom: (id) => `conversation:${id}` },
+      '../services/auth/accessToken.service': accessTokenService,
     })
 
-    const socketMock = { handshake: { auth: { token: 'sample-token' } }, data: {} }
+    const { accessToken } = accessTokenService.issueAccessToken({ sessionId: 99, userId: 2 })
+    const socketMock = { handshake: { auth: { token: accessToken } }, data: {} }
     await new Promise((resolve, reject) => {
       socketAuth.authenticateSocket(socketMock, (err) => (err ? reject(err) : resolve()))
     })

@@ -1,4 +1,5 @@
 import {
+  Ban,
   Bell,
   Cake,
   Camera,
@@ -63,6 +64,8 @@ export function SettingsPage(props: SettingsPageProps) {
     expandedSessionHeight,
     expandedSessionItems,
     expandedSessionsRef,
+    expandedSections,
+    toggleSectionExpanded,
     handleAllowCameraChange,
     handleAllowMicrophoneChange,
     handleConfirmDialog,
@@ -329,6 +332,13 @@ export function SettingsPage(props: SettingsPageProps) {
       icon: <IdCard size={15} />,
     },
     {
+      id: 'blocked-users',
+      label: t('blockedUsersTitle', { defaultValue: 'Danh sách đã chặn' }),
+      description: t('blockedUsersDesc', { defaultValue: 'Quản lý các tài khoản bạn đã chặn nhắn tin và xem hồ sơ.' }),
+      keywords: ['block', 'blocked', 'chan', 'da chan', 'bo chan', 'unblock', 'privacy'],
+      icon: <Ban size={15} />,
+    },
+    {
       id: 'sub:profile-phone',
       sectionId: 'privacy-profile',
       parentLabel: t('navProfile'),
@@ -554,6 +564,15 @@ export function SettingsPage(props: SettingsPageProps) {
             <IdCard size={16} /> <span>{t('navProfile')}</span>
           </button>
           <button
+            data-section-id="blocked-users"
+            aria-current={activeSection === 'blocked-users' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'blocked-users' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('blocked-users')}
+          >
+            <Ban size={16} /> <span>{t('navBlockedUsers', { defaultValue: 'Danh sách đã chặn' })}</span>
+          </button>
+          <button
             data-section-id="password"
             aria-current={activeSection === 'password' ? 'location' : undefined}
             className={`sp-nav-item${activeSection === 'password' ? ' sp-nav-item--active' : ''}`}
@@ -635,11 +654,14 @@ export function SettingsPage(props: SettingsPageProps) {
         <div className="sp-main">
           <SubscriptionSettingsSection
             highlightedSection={highlightedSection}
+            onOpenBilling={() => props.onChangeView?.('billing')}
             pushToast={pushToast}
           />
 
           <PrivacySettingsSection
             highlightedSection={highlightedSection}
+            expandedSections={expandedSections}
+            onToggleSection={toggleSectionExpanded}
             showActivityStatus={showActivityStatus}
             showTypingIndicator={showTypingIndicator}
             showReadReceipts={showReadReceipts}
@@ -658,11 +680,14 @@ export function SettingsPage(props: SettingsPageProps) {
             showGender={showGender}
             showBirthDate={showBirthDate}
             showBio={showBio}
+            pushToast={pushToast}
             t={t}
           />
 
           <NotificationsSettingsSection
             highlightedSection={highlightedSection}
+            isExpanded={Boolean(expandedSections['notification-settings'])}
+            onToggleExpand={() => toggleSectionExpanded('notification-settings')}
             notificationPrefs={notificationPrefs}
             browserPushPermission={browserPushPermission}
             isUpdatingPushPref={isUpdatingPushPref}
@@ -676,6 +701,8 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <MilestoneSettingsSection
             highlightedSection={highlightedSection}
+            isExpanded={Boolean(expandedSections['milestone-settings'])}
+            onToggleExpand={() => toggleSectionExpanded('milestone-settings')}
             preferences={milestonePrefs}
             isLoading={isLoadingMilestonePrefs}
             isSaving={isSavingMilestonePrefs}
@@ -686,6 +713,8 @@ export function SettingsPage(props: SettingsPageProps) {
 
           <SecuritySettingsSection
             highlightedSection={highlightedSection}
+            isPasswordExpanded={Boolean(expandedSections.password)}
+            onTogglePasswordExpand={() => toggleSectionExpanded('password')}
             currentUser={currentUser}
             isChangingPassword={isChangingPassword}
             passwordForm={passwordForm}

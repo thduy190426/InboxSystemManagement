@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,6 +21,7 @@ type AdminSelectProps = {
   icon?: ReactNode
   disabled?: boolean
   align?: 'left' | 'right'
+  placement?: 'auto' | 'top' | 'bottom'
   className?: string
   triggerClassName?: string
   menuClassName?: string
@@ -33,19 +35,56 @@ export function AdminSelect({
   icon,
   disabled = false,
   align = 'left',
+  placement = 'auto',
   className = '',
   triggerClassName = '',
   menuClassName = '',
 }: AdminSelectProps) {
   const [open, setOpen] = useState(false)
+  const [openUp, setOpenUp] = useState(placement === 'top')
+  const [menuMaxHeight, setMenuMaxHeight] = useState<number | undefined>(undefined)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
   const currentIndex = Math.max(
     0,
     options.findIndex((item) => item.value === value),
   )
   const selected = options[currentIndex] ?? options[0]
+
+  useLayoutEffect(() => {
+    if (!open || typeof window === 'undefined' || !triggerRef.current) return undefined
+
+    const updatePlacement = () => {
+      if (!triggerRef.current) return
+      const rect = triggerRef.current.getBoundingClientRect()
+      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0
+      const margin = 12
+      const spaceBelow = Math.max(0, viewportHeight - rect.bottom - margin)
+      const spaceAbove = Math.max(0, rect.top - margin)
+      const estimatedHeight = Math.min(320, options.length * 40 + 16)
+
+      const shouldOpenUp =
+        placement === 'top'
+          ? true
+          : placement === 'bottom'
+            ? false
+            : spaceBelow < estimatedHeight && spaceAbove > spaceBelow
+
+      setOpenUp(shouldOpenUp)
+      const availableSpace = shouldOpenUp ? spaceAbove : spaceBelow
+      setMenuMaxHeight(Math.max(120, Math.min(320, Math.floor(availableSpace))))
+    }
+
+    updatePlacement()
+    window.addEventListener('resize', updatePlacement)
+    window.addEventListener('scroll', updatePlacement, true)
+    return () => {
+      window.removeEventListener('resize', updatePlacement)
+      window.removeEventListener('scroll', updatePlacement, true)
+    }
+  }, [open, options.length, placement])
 
   useEffect(() => {
     if (!open) return undefined
@@ -113,9 +152,11 @@ export function AdminSelect({
 
       {open ? (
         <div
+          ref={menuRef}
           aria-label={ariaLabel}
-          className={`composer-privacy-menu admin-toolbar-select-menu${alignClass}${menuClassName ? ` ${menuClassName}` : ''}`}
+          className={`composer-privacy-menu admin-toolbar-select-menu${alignClass}${openUp ? ' is-open-up' : ''}${menuClassName ? ` ${menuClassName}` : ''}`}
           role="listbox"
+          style={menuMaxHeight ? { maxHeight: `${menuMaxHeight}px` } : undefined}
         >
           {options.map((option) => {
             const isSelected = option.value === selected?.value

@@ -13,6 +13,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Crown,
+  Headset,
+  ShieldCheck,
+  User,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
@@ -23,7 +27,6 @@ import {
   getUserStatusFilterLabel,
   getGenderFilterLabel,
   getStatusLabel,
-  getGenderLabel,
   formatLastLogin,
   USER_GENDERS,
   USER_ROLES,
@@ -40,12 +43,11 @@ import { AdminSelect } from './AdminSelect';
 const USERS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'select', defaultWidth: 48, minWidth: 44, maxWidth: 64, resizable: false },
   { key: 'user', defaultWidth: 290, minWidth: 210, maxWidth: 480 },
-  { key: 'role', defaultWidth: 140, minWidth: 100, maxWidth: 260 },
-  { key: 'account', defaultWidth: 170, minWidth: 120, maxWidth: 300 },
-  { key: 'gender', defaultWidth: 110, minWidth: 85, maxWidth: 200 },
-  { key: 'createdAt', defaultWidth: 150, minWidth: 115, maxWidth: 260 },
-  { key: 'lastLogin', defaultWidth: 155, minWidth: 120, maxWidth: 260 },
-  { key: 'actions', defaultWidth: 150, minWidth: 120, maxWidth: 260 },
+  { key: 'role', defaultWidth: 165, minWidth: 145, maxWidth: 260 },
+  { key: 'account', defaultWidth: 145, minWidth: 110, maxWidth: 240 },
+  { key: 'createdAt', defaultWidth: 195, minWidth: 175, maxWidth: 280 },
+  { key: 'lastLogin', defaultWidth: 195, minWidth: 175, maxWidth: 280 },
+  { key: 'actions', defaultWidth: 145, minWidth: 120, maxWidth: 220 },
 ];
 
 export type UserSortField = 'createdAt' | 'lastLogin' | 'name' | 'role';
@@ -163,8 +165,7 @@ export function AdminUsersTab({
           </td>
           <td data-label={t('colRole')}><div className="skeleton skeleton-text" style={{ width: '80px', height: '24px', borderRadius: '12px' }} /></td>
           <td data-label={t('colAccount')}><div className="skeleton skeleton-text" style={{ width: '100px', height: '24px', borderRadius: '12px' }} /></td>
-          <td data-label={t('colGender')}><div className="skeleton skeleton-text" style={{ width: '60px', height: '16px' }} /></td>
-          <td data-label={t('colCreatedAt')}><div className="skeleton skeleton-text" style={{ width: '120px', height: '16px' }} /></td>
+          <td data-label={t('colCreatedAt')}><div className="skeleton skeleton-text" style={{ width: '140px', height: '16px' }} /></td>
           <td data-label={t('colLastLogin')}><div className="skeleton skeleton-text" style={{ width: '140px', height: '16px' }} /></td>
           <td data-label={t('colActions')} onClick={(e) => e.stopPropagation()}>
             <div className="action-buttons">
@@ -180,7 +181,7 @@ export function AdminUsersTab({
     if (users.length === 0) {
       return (
         <tr>
-          <td colSpan={8}>
+          <td colSpan={7}>
             <div className="admin-empty-row">
               {debouncedSearch ? t('noMatchingUsers') : t('noUsers')}
             </div>
@@ -221,7 +222,16 @@ export function AdminUsersTab({
           </td>
           <td data-label={t('colRole')}>
             <span className={`role-badge role-${user.role}`}>
-              {getRoleLabel(user.role, t)}
+              {user.role === 'owner' ? (
+                <Crown size={12} aria-hidden="true" />
+              ) : user.role === 'admin' ? (
+                <ShieldCheck size={12} aria-hidden="true" />
+              ) : user.role === 'agent' ? (
+                <Headset size={12} aria-hidden="true" />
+              ) : (
+                <User size={12} aria-hidden="true" />
+              )}
+              <span>{getRoleLabel(user.role, t)}</span>
             </span>
           </td>
           <td data-label={t('colAccount')}>
@@ -230,9 +240,8 @@ export function AdminUsersTab({
               {getStatusLabel(user.status, t)}
             </span>
           </td>
-          <td data-label={t('colGender')}>{getGenderLabel(user.gender, t)}</td>
-          <td className="text-muted" data-label={t('colCreatedAt')}>{user.createdAt ? formatLastLogin(user.createdAt, t) : t('na')}</td>
-          <td className="text-muted" data-label={t('colLastLogin')}>{formatLastLogin(user.lastLogin, t)}</td>
+          <td className="text-muted admin-date-cell" data-label={t('colCreatedAt')}>{user.createdAt ? formatLastLogin(user.createdAt, t) : t('na')}</td>
+          <td className="text-muted admin-date-cell" data-label={t('colLastLogin')}>{formatLastLogin(user.lastLogin, t)}</td>
           <td data-label={t('colActions')} onClick={(e) => e.stopPropagation()}>
             <div className="action-buttons">
               <button
@@ -409,10 +418,6 @@ export function AdminUsersTab({
               <th className="admin-th-resizable">
                 <span>{t('colAccount')}</span>
                 <AdminColResizer columnKey="account" isResizing={resizingKey === 'account'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-              </th>
-              <th className="admin-th-resizable">
-                <span>{t('colGender')}</span>
-                <AdminColResizer columnKey="gender" isResizing={resizingKey === 'gender'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
               </th>
               <th className="admin-th-resizable">
                 <button type="button" className="admin-sort-btn" onClick={() => onSortChange('createdAt')}>

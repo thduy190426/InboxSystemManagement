@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react'
-import { AlertCircle, BarChart3, CheckCircle2, MessageSquare, PieChart, Radio, Users } from 'lucide-react'
+import { AlertCircle, BarChart3, CheckCircle2, Crown, Gift, MessageSquare, PieChart, Radio, Users, Wallet } from 'lucide-react'
 import type { AdminStats } from '../../../services/api/adminApi'
 import { formatNumber } from './AdminUtils'
 
@@ -106,7 +106,7 @@ export function AdminDashboardTab({ stats, isStatsLoading, timeFilter, t }: Admi
       </div>
 
       <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
-        <div className="admin-chart-grid">
+        <div className="admin-chart-grid admin-chart-grid--trends">
           <section className="admin-chart-panel admin-chart-panel-wide">
             <div className="admin-chart-header">
               <div>
@@ -134,7 +134,13 @@ export function AdminDashboardTab({ stats, isStatsLoading, timeFilter, t }: Admi
             </div>
             <TrendLineChart t={t} data={stats.messageVolume} isLoading={isStatsLoading} tone="blue" />
           </section>
+        </div>
 
+        <div
+          className={`admin-chart-grid admin-chart-grid--distributions ${
+            stats.subscriptionStats ? 'is-four-up' : 'is-three-up'
+          }`}
+        >
           <section className="admin-chart-panel">
             <div className="admin-chart-header">
               <div>
@@ -173,8 +179,58 @@ export function AdminDashboardTab({ stats, isStatsLoading, timeFilter, t }: Admi
             </div>
             <DistributionChart t={t} data={stats.conversationDistribution} isLoading={isStatsLoading} tone="blue" />
           </section>
+
+          {stats.subscriptionStats ? (
+            <section className="admin-chart-panel">
+              <div className="admin-chart-header">
+                <div>
+                  <h2>
+                    <Crown size={18} />
+                    {t('planDistributionTitle', { defaultValue: 'Phân bổ gói đăng ký' })}
+                  </h2>
+                  <p>{t('planDistributionSubtitle', { defaultValue: 'Tỷ lệ Free / Plus / Pro' })}</p>
+                </div>
+              </div>
+              <DistributionChart t={t} data={stats.subscriptionStats.planDistribution} isLoading={isStatsLoading} tone="primary" />
+            </section>
+          ) : null}
         </div>
       </Suspense>
+
+      {stats.subscriptionStats ? (
+        <div className="admin-dashboard-cards admin-dashboard-sub-kpis">
+          <div className="stat-card">
+            <div className="stat-icon active-icon"><Crown size={22} /></div>
+            <div className="stat-info">
+              <h3>{t('activePaidSubsTitle', { defaultValue: 'Gói trả phí đang chạy' })}</h3>
+              <div className="stat-value">
+                {formatNumber(stats.subscriptionStats.activePaidSubscriptions)}
+              </div>
+              <span className="stat-trend positive">Plus / Pro</span>
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-icon users-icon"><Gift size={22} /></div>
+            <div className="stat-info">
+              <h3>{t('activePromosTitle', { defaultValue: 'Khuyến mãi đang bật' })}</h3>
+              <div className="stat-value">
+                {formatNumber(stats.subscriptionStats.activePromotions)}
+              </div>
+              <span className="stat-trend positive">{t('activePromosSubtitle', { defaultValue: 'Đang áp dụng' })}</span>
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-icon online-icon"><Wallet size={22} /></div>
+            <div className="stat-info">
+              <h3>{t('totalRevenueTitle', { defaultValue: 'Tổng doanh thu ghi nhận' })}</h3>
+              <div className="stat-value">
+                {formatNumber(stats.subscriptionStats.totalRevenueVnd)}₫
+              </div>
+              <span className="stat-trend positive">{t('succeededTxLabel', { defaultValue: 'Giao dịch thành công' })}</span>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

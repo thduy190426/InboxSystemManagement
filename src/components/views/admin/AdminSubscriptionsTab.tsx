@@ -160,8 +160,10 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
 
   const subColumns = useResizableColumns('admin-subscriptions', SUBSCRIBERS_TABLE_COLUMNS)
   const txColumns = useResizableColumns('admin-subscription-transactions', TRANSACTIONS_TABLE_COLUMNS)
+  const loadSeqRef = useRef(0)
 
   const loadData = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     setIsLoading(true)
     try {
       const response = await fetchAdminSubscriptions({
@@ -170,9 +172,11 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
         tier: tierFilter,
         search,
       })
+      if (loadSeqRef.current !== seq) return
       setData(response)
       setTxPage(1)
     } catch (error) {
+      if (loadSeqRef.current !== seq) return
       pushToast?.(
         error instanceof ApiRequestError
           ? error.message
@@ -182,7 +186,9 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
         'error',
       )
     } finally {
-      setIsLoading(false)
+      if (loadSeqRef.current === seq) {
+        setIsLoading(false)
+      }
     }
   }, [page, pageSize, tierFilter, search, pushToast, t])
 
@@ -1015,21 +1021,23 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
                     defaultValue: `${formatNumber(pagination.total)} người dùng`,
                   })}
             </span>
-            <label className="admin-sub-page-size">
+            <div className="admin-sub-page-size">
               <span>{t('subscription.admin.rowsPerPage', { defaultValue: 'Hiển thị' })}</span>
-              <select
-                value={pageSize}
+              <AdminSelect
+                value={String(pageSize)}
+                ariaLabel={t('subscription.admin.rowsPerPage', { defaultValue: 'Hiển thị' })}
                 disabled={isLoading}
-                onChange={(event) => {
-                  setPageSize(Number(event.target.value))
+                className="admin-sub-pagesize-picker"
+                onChange={(nextValue) => {
+                  setPageSize(Number(nextValue))
                   setPage(1)
                 }}
-              >
-                {SUB_PAGE_SIZE_OPTIONS.map((size) => (
-                  <option key={size} value={size}>{size}</option>
-                ))}
-              </select>
-            </label>
+                options={SUB_PAGE_SIZE_OPTIONS.map((size) => ({
+                  value: String(size),
+                  label: String(size),
+                }))}
+              />
+            </div>
           </div>
           <div className="admin-pagination-actions">
             <button
@@ -1162,20 +1170,22 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
                 defaultValue: `${formatNumber(txTotal)} giao dịch`,
               })}
             </span>
-            <label className="admin-sub-page-size">
+            <div className="admin-sub-page-size">
               <span>{t('subscription.admin.rowsPerPage', { defaultValue: 'Hiển thị' })}</span>
-              <select
-                value={txPageSize}
-                onChange={(event) => {
-                  setTxPageSize(Number(event.target.value))
+              <AdminSelect
+                value={String(txPageSize)}
+                ariaLabel={t('subscription.admin.rowsPerPage', { defaultValue: 'Hiển thị' })}
+                className="admin-sub-pagesize-picker"
+                onChange={(nextValue) => {
+                  setTxPageSize(Number(nextValue))
                   setTxPage(1)
                 }}
-              >
-                {TX_PAGE_SIZE_OPTIONS.map((size) => (
-                  <option key={size} value={size}>{size}</option>
-                ))}
-              </select>
-            </label>
+                options={TX_PAGE_SIZE_OPTIONS.map((size) => ({
+                  value: String(size),
+                  label: String(size),
+                }))}
+              />
+            </div>
           </div>
           <div className="admin-pagination-actions">
             <button
