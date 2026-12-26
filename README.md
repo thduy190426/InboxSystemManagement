@@ -70,8 +70,6 @@
 
 ## Interface Showcase
 
-> All screenshots below were captured live from the running application at `1440×900` desktop viewport via **Chrome DevTools MCP**.
-
 <table>
   <tr>
     <td width="50%" align="center">
@@ -199,7 +197,7 @@ InboxSystemManagement/
 ├── .agents/                        # Workspace Graphify rules & WMI-safe update workflow
 ├── .github/workflows/ci.yml        # Frontend, backend & isolated MySQL migration/restore CI
 ├── deploy/nginx/                   # Hardened SPA CSP & security headers config
-├── docs/screenshots/               # Live UI screenshots captured via Chrome DevTools MCP
+├── docs/screenshots/               # Live UI screenshots of core modules
 ├── database/
 │   ├── schema.sql                  # Base MySQL schema
 │   └── migrations/                 # Versioned SQL migrations (001–015) & contract.json
