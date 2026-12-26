@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Skeleton } from './Skeleton'
 
 function SkeletonBlock({
@@ -45,8 +46,9 @@ function SkeletonCircle({
 }
 
 export function ContactsSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-page-skeleton lazy-contacts-skeleton" role="status" aria-busy="true" aria-label="Đang tải danh bạ">
+    <div className="lazy-page-skeleton lazy-contacts-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.contacts', { defaultValue: 'Đang tải danh bạ' })}>
       <div className="lazy-shell">
         <div className="lazy-card lazy-hero-card">
           <div className="lazy-hero-row">
@@ -100,8 +102,9 @@ export function ContactsSkeleton() {
 }
 
 export function ProfileSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-page-skeleton lazy-profile-skeleton" role="status" aria-busy="true" aria-label="Đang tải trang cá nhân">
+    <div className="lazy-page-skeleton lazy-profile-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.profile', { defaultValue: 'Đang tải trang cá nhân' })}>
       <div className="lazy-shell lazy-shell--narrow">
         <div className="lazy-card lazy-profile-card">
           <SkeletonBlock height={210} radius={0} className="lazy-cover-block" />
@@ -154,8 +157,9 @@ export function ProfileSkeleton() {
 }
 
 export function ProfileTabSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-tab-skeleton" role="status" aria-busy="true" aria-label="Đang tải nội dung">
+    <div className="lazy-tab-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.content', { defaultValue: 'Đang tải nội dung' })}>
       <div className="lazy-card lazy-col-gap">
         <SkeletonText width="36%" height={18} />
         <div className="lazy-section-grid">
@@ -177,8 +181,9 @@ export function ProfileTabSkeleton() {
 }
 
 export function SettingsSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-page-skeleton lazy-settings-skeleton" role="status" aria-busy="true" aria-label="Đang tải cài đặt">
+    <div className="lazy-page-skeleton lazy-settings-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.settings', { defaultValue: 'Đang tải cài đặt' })}>
       <div className="lazy-shell">
         <div className="lazy-card lazy-hero-card">
           <div className="lazy-col-gap-sm">
@@ -217,8 +222,9 @@ export function SettingsSkeleton() {
 }
 
 export function AdminSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-page-skeleton lazy-admin-skeleton" role="status" aria-busy="true" aria-label="Đang tải trang quản trị">
+    <div className="lazy-page-skeleton lazy-admin-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.admin', { defaultValue: 'Đang tải trang quản trị' })}>
       <div className="lazy-shell lazy-shell--wide">
         <div className="lazy-hero-row">
           <div className="lazy-col-gap-sm">
@@ -251,8 +257,9 @@ export function AdminSkeleton() {
 }
 
 export function AdminTabSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-card lazy-admin-tab-skeleton" role="status" aria-busy="true" aria-label="Đang tải dữ liệu quản trị">
+    <div className="lazy-card lazy-admin-tab-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.adminData', { defaultValue: 'Đang tải dữ liệu quản trị' })}>
       <div className="lazy-hero-row">
         <div className="lazy-col-gap-sm">
           <SkeletonText width={200} height={18} />
@@ -281,8 +288,9 @@ export function AdminTabSkeleton() {
 }
 
 export function SearchSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-page-skeleton lazy-search-skeleton" role="status" aria-busy="true" aria-label="Đang tải tìm kiếm">
+    <div className="lazy-page-skeleton lazy-search-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.search', { defaultValue: 'Đang tải tìm kiếm' })}>
       <div className="lazy-shell lazy-shell--narrow">
         <div className="lazy-card lazy-col-gap">
           <SkeletonBlock height={44} radius={14} />
@@ -318,9 +326,54 @@ export function SearchSkeleton() {
   )
 }
 
-export function NotificationsSkeleton() {
+export function CallsSkeleton() {
+  const { t } = useTranslation('common')
   return (
-    <div className="lazy-page-skeleton lazy-notifications-skeleton" role="status" aria-busy="true" aria-label="Đang tải thông báo">
+    <div className="lazy-page-skeleton lazy-calls-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.calls', { defaultValue: 'Đang tải lịch sử cuộc gọi' })}>
+      <div className="lazy-shell lazy-shell--narrow">
+        <div className="lazy-card lazy-col-gap">
+          <div className="lazy-hero-row">
+            <div className="lazy-row-gap-center">
+              <SkeletonBlock width={44} height={44} radius={13} />
+              <div className="lazy-col-gap-sm">
+                <SkeletonText width={180} height={22} />
+                <SkeletonText width={240} height={13} />
+              </div>
+            </div>
+            <SkeletonBlock width={96} height={38} radius={10} />
+          </div>
+          <SkeletonBlock height={40} radius={10} />
+          <div className="lazy-tabs-row-compact">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <SkeletonBlock key={i} width={88} height={34} radius={999} />
+            ))}
+          </div>
+        </div>
+
+        <div className="lazy-card lazy-col-gap">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="lazy-row-gap-center">
+              <SkeletonCircle size={44} />
+              <div className="lazy-flex-1 lazy-col-gap-sm">
+                <SkeletonText width={i % 2 === 0 ? '48%' : '36%'} height={14} />
+                <SkeletonText width="32%" height={12} />
+              </div>
+              <div className="lazy-row-gap">
+                <SkeletonBlock width={36} height={36} radius={10} />
+                <SkeletonBlock width={36} height={36} radius={10} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function NotificationsSkeleton() {
+  const { t } = useTranslation('common')
+  return (
+    <div className="lazy-page-skeleton lazy-notifications-skeleton" role="status" aria-busy="true" aria-label={t('skeleton.notifications', { defaultValue: 'Đang tải thông báo' })}>
       <div className="lazy-shell lazy-shell--narrow">
         <div className="lazy-card lazy-hero-card">
           <div className="lazy-hero-row">

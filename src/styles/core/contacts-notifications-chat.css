@@ -1740,6 +1740,12 @@ html.dark .profile-field select {
 .thread-virtuoso [data-testid='virtuoso-scroller'] {
   scrollbar-width: none;
   -ms-overflow-style: none;
+  overflow-anchor: none;
+}
+
+.thread-virtuoso,
+.thread-virtuoso [data-testid='virtuoso-scroller'] {
+  will-change: scroll-position;
 }
 
 .thread::-webkit-scrollbar,
@@ -2438,11 +2444,15 @@ html.dark .chat-pinned-cycle:hover {
   padding: 0;
 }
 
-.pinned-modal-search input:focus,
-.pinned-modal-search input:focus-visible {
+.pinned-modal-search input:focus:not(:focus-visible) {
   border: 0 !important;
   outline: none !important;
   box-shadow: none !important;
+}
+
+.pinned-modal-search:has(:focus-visible) {
+  outline: 2px solid var(--chat-theme-color, var(--primary, #14b8a6));
+  outline-offset: 2px;
 }
 
 .pinned-modal-search-clear {
@@ -3185,6 +3195,7 @@ html.dark .pinned-modal-btn--unpin:hover {
   display: grid;
   width: min(420px, 100%);
   max-height: min(620px, calc(100vh - 36px));
+  max-height: min(620px, calc(100dvh - 36px));
   overflow: hidden;
   border: 1px solid rgba(203, 213, 220, 0.92);
   border-radius: 8px;

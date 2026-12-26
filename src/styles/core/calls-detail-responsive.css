@@ -1936,11 +1936,11 @@ html.dark .group-leave-button:hover:not(:disabled) {
 
 @media (max-width: 1180px) {
   .app-shell {
-    --content-columns: var(--inbox-width, minmax(400px, 450px)) minmax(0, 1fr);
+    --content-columns: var(--inbox-width, minmax(290px, 340px)) minmax(0, 1fr);
   }
 
   .app-shell.is-detail-open {
-    --content-columns: var(--inbox-width, minmax(400px, 450px)) minmax(0, 1fr);
+    --content-columns: var(--inbox-width, minmax(290px, 340px)) minmax(0, 1fr);
   }
   .detail-panel {
     position: fixed;
@@ -1948,7 +1948,7 @@ html.dark .group-leave-button:hover:not(:disabled) {
     right: 0;
     bottom: 0;
     z-index: 62;
-    width: min(420px, 100vw);
+    width: min(420px, 100%);
     background: var(--surface);
     border-left: 1px solid var(--line);
     box-shadow: -4px 0 24px rgba(0, 0, 0, 0.1);
@@ -1986,11 +1986,11 @@ html.dark .group-leave-button:hover:not(:disabled) {
 @media (max-width: 1024px) {
 
   .app-shell {
-    --sidebar-width: 76px;
+    --sidebar-width: 68px;
   }
 
   .app-shell.is-sidebar-open {
-    --sidebar-width: 220px;
+    --sidebar-width: 68px;
   }
 
   .nav-rail {
@@ -2304,6 +2304,9 @@ html.dark .group-leave-button:hover:not(:disabled) {
   .np-page,
   .sp-page,
   .public-profile-viewport,
+  .feed-page-viewport,
+  .calls-page-viewport,
+  .billing-page-viewport,
   .notifications-panel,
   .profile-page,
   .admin-page-container {

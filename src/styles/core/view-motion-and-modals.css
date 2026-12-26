@@ -926,6 +926,7 @@ html.dark .group-join-avatar-fallback {
 .err-state-panel {
   width: 100%;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;

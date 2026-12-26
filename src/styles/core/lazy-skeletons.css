@@ -42,6 +42,178 @@ html.dark .lazy-shimmer::after,
   );
 }
 
+/* Shared shimmer class used by Profile, Feed, PostDetail, CallsHistory & GroupJoin */
+.skeleton-loader {
+  position: relative;
+  overflow: hidden;
+  background: rgba(226, 232, 240, 0.85);
+}
+
+html.dark .skeleton-loader,
+.dark .skeleton-loader {
+  background: rgba(30, 41, 59, 0.72);
+}
+
+.skeleton-loader::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  animation: lazyShimmerSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+html.dark .skeleton-loader::after,
+.dark .skeleton-loader::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(148, 163, 184, 0.16) 50%,
+    transparent 100%
+  );
+}
+
+/* Targeted inline skeletons */
+.billing-skeleton-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.billing-skeleton-row {
+  display: grid;
+  grid-template-columns: 1.1fr 0.8fr 0.8fr 1fr 0.9fr 0.7fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line, rgba(148, 163, 184, 0.14));
+}
+
+.billing-skeleton-cell {
+  display: block;
+  height: 14px;
+  border-radius: 6px;
+}
+
+.billing-skeleton-cell.is-pill {
+  height: 22px;
+  width: 72%;
+  border-radius: 999px;
+}
+
+.ticket-card-skeleton {
+  min-height: 118px;
+}
+
+.ticket-skeleton-line {
+  display: block;
+  height: 13px;
+  border-radius: 6px;
+  width: 100%;
+}
+
+.ticket-skeleton-line.is-code {
+  width: 96px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.ticket-skeleton-line.is-badge {
+  width: 84px;
+  height: 20px;
+  border-radius: 999px;
+}
+
+.ticket-skeleton-line.is-title {
+  width: 76%;
+  height: 15px;
+}
+
+.ticket-skeleton-line.is-short {
+  width: 52%;
+  height: 12px;
+}
+
+.media-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.media-skeleton-tile {
+  display: block;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  border-radius: 12px;
+}
+
+.sp-blocked-skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sp-blocked-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--sp-border, rgba(148, 163, 184, 0.18));
+}
+
+.sp-blocked-skeleton-avatar {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.sp-blocked-skeleton-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sp-blocked-skeleton-line {
+  display: block;
+  height: 13px;
+  width: 46%;
+  border-radius: 6px;
+}
+
+.sp-blocked-skeleton-line.is-short {
+  height: 11px;
+  width: 32%;
+}
+
+.sp-blocked-skeleton-btn {
+  display: block;
+  width: 74px;
+  height: 30px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 760px) {
+  .billing-skeleton-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .media-skeleton-grid {
+    gap: 6px;
+  }
+}
+
 @keyframes lazyShimmerSweep {
   100% {
     transform: translateX(100%);
@@ -362,7 +534,8 @@ html:not(.dark) .lazy-notif-row {
 @media (prefers-reduced-motion: reduce) {
   .lazy-page-skeleton,
   .lazy-tab-skeleton,
-  .lazy-shimmer::after {
+  .lazy-shimmer::after,
+  .skeleton-loader::after {
     animation: none !important;
   }
 }

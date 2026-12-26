@@ -35,7 +35,7 @@ export function VerifiedBadge({
   }
 
   const label =
-    title || t('verifiedBadge.label', { defaultValue: 'Tài khoản đã xác minh' })
+    title || t('translation:verifiedBadge.label', { defaultValue: 'Tài khoản đã xác minh' })
 
   return (
     <span

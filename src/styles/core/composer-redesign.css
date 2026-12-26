@@ -223,9 +223,14 @@ html:not(.dark) .chat-panel.has-custom-bg .composer-dock:focus-within {
 }
 
 .composer-dock .composer-input:focus-within,
+.composer-dock .composer-input:has(:focus-visible),
 .chat-panel .composer-dock .composer-input:focus-within,
-.chat-panel.has-custom-theme .composer-dock .composer-input:focus-within {
+.chat-panel .composer-dock .composer-input:has(:focus-visible),
+.chat-panel.has-custom-theme .composer-dock .composer-input:focus-within,
+.chat-panel.has-custom-theme .composer-dock .composer-input:has(:focus-visible) {
   border: 0 !important;
+  outline: none !important;
+  outline-offset: 0 !important;
   box-shadow: none !important;
 }
 
@@ -651,13 +656,17 @@ html.dark .composer-tail-counter {
 
   .composer-dock .attachment-picker,
   .composer-dock .composer-extra {
-    width: 32px;
-    height: 32px;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
   }
 
   .composer-cta-btn {
-    width: 40px;
-    height: 40px;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
   }
 }
 

@@ -336,23 +336,20 @@ html.dark, [data-theme='dark'] {
 }
 
 .message-bubble {
-  border-radius: 20px !important;
-  border-bottom-left-radius: 4px !important;
+  border-radius: 16px !important;
 }
 
 .message-row.is-grouped-with-previous .message-bubble {
-  border-top-left-radius: 4px !important;
+  border-radius: 16px !important;
 }
 
 .outgoing .message-bubble {
-  border-bottom-left-radius: 20px !important;
-  border-bottom-right-radius: 4px !important;
+  border-radius: 16px !important;
   transform-origin: right bottom;
 }
 
 .message-row.outgoing.is-grouped-with-previous .message-bubble {
-  border-top-right-radius: 4px !important;
-  border-top-left-radius: 20px !important;
+  border-radius: 16px !important;
 }
 
 .inbox-close-btn {

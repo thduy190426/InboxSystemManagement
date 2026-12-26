@@ -49,6 +49,7 @@
   min-height: 0;
   min-width: 0;
   max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   overflow-y: auto;
   gap: 4px;
   padding: 8px;
@@ -3912,6 +3913,7 @@ img.avatar-fallback {
 @media (max-width: 760px) {
   .story-creator-modal {
     max-height: 90vh;
+    max-height: 90dvh;
   }
   .story-creator-body {
     overflow-y: auto;
@@ -3921,6 +3923,7 @@ img.avatar-fallback {
   }
   .story-viewer-content {
     max-height: 100vh;
+    max-height: 100dvh;
     border-radius: 0;
   }
 }

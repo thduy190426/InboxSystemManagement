@@ -17,6 +17,7 @@ async function loadLocaleData(language: string): Promise<Record<string, any>> {
 
 const ALL_NAMESPACES = [
   'translation',
+  'common',
   'app',
   'api',
   'auth',

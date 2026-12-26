@@ -2,7 +2,7 @@ import { Skeleton } from './Skeleton'
 
 export function GlobalLoader() {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', width: '100vw', background: 'var(--bg-default, #111b21)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', minHeight: '100vh', width: '100%', background: 'var(--bg-default, #111b21)' }}>
       <div className="global-spinner" />
     </div>
   )

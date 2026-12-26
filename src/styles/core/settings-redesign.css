@@ -229,6 +229,7 @@ html:not(.dark) .sp-status-chip.is-warning {
   border: 1px solid var(--sp-border) !important;
   box-shadow: var(--sp-shadow-card);
   max-height: calc(100vh - 44px);
+  max-height: calc(100dvh - 44px);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -424,6 +425,160 @@ html:not(.dark) .sp-page .sp-card-icon--danger {
   border-top: 1px solid var(--sp-border-subtle) !important;
 }
 
+.sp-page #e2ee-vault .sp-card-footer {
+  justify-content: flex-start;
+}
+
+/* Collapsible Settings Cards (Smooth Grid 0fr -> 1fr Accordion) */
+.sp-page .sp-card--collapsible .sp-card-header {
+  border-bottom-color: var(--sp-border-subtle) !important;
+  transition: background-color 180ms ease, border-color 240ms ease;
+}
+
+.sp-page .sp-card--collapsible.is-collapsed .sp-card-header {
+  border-bottom-color: transparent !important;
+}
+
+.sp-page .sp-card-header--interactive {
+  cursor: pointer;
+  user-select: none;
+  align-items: center;
+}
+
+.sp-page .sp-card-header--interactive:hover {
+  background: color-mix(in srgb, var(--sp-accent) 7%, transparent);
+}
+
+.sp-page .sp-card-collapse-trigger {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.sp-page .sp-card-collapse-trigger:focus-visible {
+  outline: 2px solid var(--sp-accent);
+  outline-offset: 4px;
+}
+
+.sp-page .sp-card-collapse-aside {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-inline-start: 4px;
+}
+
+.sp-page .sp-card-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  color: var(--sp-text-muted);
+  background: var(--sp-surface-subtle);
+  border: 1px solid var(--sp-border-subtle);
+  white-space: nowrap;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.sp-page .sp-card--collapsible.is-expanded .sp-card-count-badge {
+  background: var(--sp-accent-soft);
+  border-color: var(--sp-accent-border);
+  color: var(--sp-accent);
+}
+
+.sp-page .sp-card-chevron {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sp-text-muted);
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-border);
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+.sp-page .sp-card-header--interactive:hover .sp-card-chevron,
+.sp-page .sp-card-chevron.is-expanded {
+  color: var(--sp-accent);
+  border-color: var(--sp-accent-border);
+  background: var(--sp-accent-soft);
+}
+
+.sp-page .sp-card-chevron.is-expanded {
+  transform: rotate(180deg);
+}
+
+.sp-page .sp-card-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-page .sp-card-collapse.is-expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.sp-page .sp-card-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  transform: translateY(-6px);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sp-page .sp-card-collapse.is-expanded > .sp-card-collapse-inner {
+  transform: translateY(0);
+  animation: spCollapseAllowOverflow 0s 320ms forwards;
+}
+
+@keyframes spCollapseAllowOverflow {
+  to {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 520px) {
+  .sp-page .sp-card-count-badge {
+    display: none;
+  }
+
+  .sp-page .sp-card-chevron {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+@media (pointer: coarse) {
+  .sp-page .sp-card-chevron {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 /* Toggle Rows & Switches (Responsive Grid + Full Theme Sync) */
 .sp-page .sp-toggle-group {
   display: grid;
@@ -572,7 +727,19 @@ html:not(.dark) .sp-page .sp-toggle-track {
   border-radius: 11px !important;
   font-size: 13px !important;
   font-weight: 600 !important;
-  transition: background-color 160ms ease, border-color 160ms ease, transform 140ms ease, filter 160ms ease;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 140ms ease, filter 160ms ease;
+}
+
+.sp-page .sp-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.sp-page .sp-btn:focus-visible {
+  outline: 2px solid var(--sp-accent) !important;
+  outline-offset: 2px;
 }
 
 .sp-page .sp-btn--sm {
@@ -592,6 +759,39 @@ html:not(.dark) .sp-page .sp-toggle-track {
 .sp-page .sp-btn--primary:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.06);
+}
+
+:is(.app-shell, .app-shell.has-custom-theme) .sp-page .sp-btn--secondary,
+.sp-page .sp-btn--secondary {
+  background: color-mix(in srgb, var(--sp-accent) 13%, var(--sp-surface-subtle)) !important;
+  border: 1px solid color-mix(in srgb, var(--sp-accent) 34%, var(--sp-border)) !important;
+  color: color-mix(in srgb, var(--sp-accent) 84%, var(--sp-text)) !important;
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--sp-accent) 12%, transparent);
+}
+
+.sp-page .sp-btn--secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sp-accent) 21%, var(--sp-surface-subtle)) !important;
+  border-color: color-mix(in srgb, var(--sp-accent) 56%, var(--sp-border)) !important;
+  color: color-mix(in srgb, var(--sp-accent) 92%, var(--sp-text)) !important;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--sp-accent) 22%, transparent);
+  transform: translateY(-1px);
+}
+
+.sp-page .sp-btn--secondary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+html:not(.dark) .sp-page .sp-btn--secondary {
+  background: color-mix(in srgb, var(--sp-accent) 10%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--sp-accent) 30%, #cbd5e1) !important;
+  color: color-mix(in srgb, var(--sp-accent-deep) 88%, #0f172a) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px color-mix(in srgb, var(--sp-accent) 10%, transparent);
+}
+
+html:not(.dark) .sp-page .sp-btn--secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sp-accent) 16%, #ffffff) !important;
+  border-color: color-mix(in srgb, var(--sp-accent) 52%, #94a3b8) !important;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--sp-accent) 18%, transparent);
 }
 
 .sp-page .sp-btn--ghost {
@@ -1608,12 +1808,22 @@ html:not(.dark) .sp-btn--danger-outline {
   .sp-page-head,
   .sp-lifecycle-panel,
   .sp-card--flash,
-  .sp-tfa-setup-card {
+  .sp-tfa-setup-card,
+  .sp-card-collapse.is-expanded > .sp-card-collapse-inner {
     animation: none !important;
+  }
+
+  .sp-card-collapse.is-expanded > .sp-card-collapse-inner {
+    overflow: visible;
   }
 
   .sp-page button,
   .sp-page .sp-card,
+  .sp-page .sp-card--collapsible .sp-card-header,
+  .sp-page .sp-card-collapse,
+  .sp-page .sp-card-collapse-inner,
+  .sp-page .sp-card-chevron,
+  .sp-page .sp-card-count-badge,
   .sp-page .sp-toggle-row,
   .sp-page .sp-nav-item,
   .sp-lifecycle-option,
@@ -2892,4 +3102,74 @@ html.dark .sp-la-modal-cancel-btn:hover:not(:disabled),
   .sp-la-input-wrap {
     transition: none !important;
   }
+}
+
+/* Blocked users & Data Export cards */
+.sp-blocked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sp-blocked-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--sp-border, rgba(148, 163, 184, 0.22));
+  background: var(--sp-surface-soft, rgba(255, 255, 255, 0.03));
+}
+
+.sp-blocked-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.sp-blocked-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sp-blocked-meta strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--sp-text, #f1f5f9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-blocked-meta small {
+  font-size: 12px;
+  color: var(--sp-text-dim, #94a3b8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-blocked-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--sp-border, rgba(148, 163, 184, 0.26));
+  color: var(--sp-text-dim, #94a3b8);
+  font-size: 13px;
+}
+
+html:not(.dark) .sp-blocked-row {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+html:not(.dark) .sp-blocked-meta strong {
+  color: #0f172a;
 }

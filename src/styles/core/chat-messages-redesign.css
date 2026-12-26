@@ -14,27 +14,44 @@
 }
 
 .chat-panel .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
-  padding: 9px 14px 8px;
-  border-radius: 18px !important;
-  border-bottom-left-radius: 6px !important;
+  padding: 10px 14px 9px;
+  border-radius: 16px !important;
   max-width: min(560px, 74vw);
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
   transition: box-shadow 160ms ease, transform 160ms ease;
 }
 
 .chat-panel .message-row.is-grouped-with-previous .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
-  border-top-left-radius: 6px !important;
+  border-radius: 16px !important;
+}
+
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing):not(.is-search-match):not(.is-focused-message) .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing):not(.is-search-active):not(.is-focused-message):not(.has-active-comments) .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08) !important;
+}
+
+html.dark .chat-panel .message-row:not(.outgoing):not(.is-search-match):not(.is-focused-message) .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji),
+.chat-panel.has-custom-bg .message-row:not(.outgoing):not(.is-search-match):not(.is-focused-message) .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
+  background: rgba(24, 32, 46, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html.dark .chat-panel .message-row:not(.outgoing):not(.is-search-active):not(.is-focused-message):not(.has-active-comments) .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji),
+.chat-panel.has-custom-bg .message-row:not(.outgoing):not(.is-search-active):not(.is-focused-message):not(.has-active-comments) .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28) !important;
 }
 
 .chat-panel .message-row.outgoing .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
-  border-bottom-left-radius: 18px !important;
-  border-bottom-right-radius: 6px !important;
+  border-radius: 16px !important;
   box-shadow: 0 4px 14px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 22%, transparent);
 }
 
 .chat-panel .message-row.outgoing.is-grouped-with-previous .message-bubble:not(.media-only):not(.call-only):not(.poll-only):not(.is-jumbo-emoji) {
-  border-top-right-radius: 6px !important;
-  border-top-left-radius: 18px !important;
+  border-radius: 16px !important;
 }
 
 .chat-panel .message-bubble p {

@@ -333,35 +333,40 @@ html.dark .app-shell.has-custom-theme .inbox-panel .inbox-brand-title {
   color: var(--primary-strong) !important;
 }
 
-.search-field input:focus-visible,
-.message-search-field input:focus-visible,
-.cp-search input:focus,
-.cp-search input:focus-visible,
-.cp-search-input:focus,
-.cp-search-input:focus-visible,
-.admin-search input:focus-visible,
-.forward-search input:focus-visible,
-.share-post-search input:focus,
-.share-post-search input:focus-visible,
-.share-post-note-box input:focus,
-.share-post-note-box input:focus-visible,
-.auth-input-row input:focus,
-.auth-input-row input:focus-visible,
-.auth-input-row select:focus,
-.auth-input-row select:focus-visible,
-.pp-input-prefix input:focus,
-.pp-input-prefix input:focus-visible,
-.composer-input input:focus-visible,
-.composer-input textarea:focus,
-.composer-input textarea:focus-visible,
-.mc-composer-pill textarea:focus,
-.mc-composer-pill textarea:focus-visible,
-.audit-filter-wrap select:focus,
-.audit-filter-wrap select:focus-visible,
-.admin-plan-input-group input:focus,
-.admin-plan-input-group input:focus-visible {
+.search-field input:focus:not(:focus-visible),
+.message-search-field input:focus:not(:focus-visible),
+.cp-search input:focus:not(:focus-visible),
+.cp-search-input:focus:not(:focus-visible),
+.forward-search input:focus:not(:focus-visible),
+.share-post-search input:focus:not(:focus-visible),
+.share-post-note-box input:focus:not(:focus-visible),
+.auth-input-row input:focus:not(:focus-visible),
+.auth-input-row select:focus:not(:focus-visible),
+.pp-input-prefix input:focus:not(:focus-visible),
+.composer-input input:focus:not(:focus-visible),
+.composer-input textarea:focus:not(:focus-visible),
+.mc-composer-pill textarea:focus:not(:focus-visible),
+.audit-filter-wrap select:focus:not(:focus-visible),
+.admin-plan-input-group input:focus:not(:focus-visible),
+.calls-search-box input:focus:not(:focus-visible) {
   outline: none !important;
   box-shadow: none !important;
+}
+
+.search-field:has(:focus-visible),
+.cp-search:has(:focus-visible),
+.forward-search:has(:focus-visible),
+.share-post-search:has(:focus-visible),
+.share-post-note-box:has(:focus-visible),
+.auth-input-row:has(:focus-visible),
+.pp-input-prefix:has(:focus-visible),
+.composer-input:has(:focus-visible),
+.mc-composer-pill:has(:focus-visible),
+.audit-filter-wrap:has(:focus-visible),
+.admin-plan-input-group:has(:focus-visible),
+.calls-search-box:has(:focus-visible) {
+  outline: 2px solid var(--chat-theme-color, var(--primary, #14b8a6)) !important;
+  outline-offset: 2px !important;
 }
 
 html.dark .app-shell.has-custom-theme .message-search-field:focus-within,

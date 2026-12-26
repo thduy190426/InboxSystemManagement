@@ -4,6 +4,7 @@ import { X, Search, Users, MessageCircle, IdCard, Loader2, AlertCircle, RotateCw
 import { fetchMutualFriends } from '../../services/api/contactApi'
 import type { ContactUser, MutualFriendDetail } from '../../types'
 import { AvatarFallback } from './AvatarFallback'
+import { foldVietnamese } from '../../utils/searchUtils'
 
 type MutualFriendsModalProps = {
   targetUserId: string | null
@@ -100,12 +101,12 @@ export function MutualFriendsModal({
   }, [isOpen, onClose])
 
   const filteredFriends = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = foldVietnamese(query)
     if (!q) return friends
     return friends.filter(
       (f) =>
-        f.fullName.toLowerCase().includes(q) ||
-        (f.handle && f.handle.toLowerCase().includes(q)),
+        foldVietnamese(f.fullName).includes(q) ||
+        (f.handle && foldVietnamese(f.handle).includes(q)),
     )
   }, [friends, query])
 

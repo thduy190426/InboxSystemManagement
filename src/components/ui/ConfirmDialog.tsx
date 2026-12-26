@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, CheckCircle2, Loader2, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useFocusTrap } from '../../hooks/ui/useFocusTrap'
 
 export type ConfirmDialogTone = 'default' | 'danger'
 
@@ -31,8 +32,17 @@ export function ConfirmDialog({
   const { t } = useTranslation()
   const [visibleDialog, setVisibleDialog] = useState(dialog)
   const [isExiting, setIsExiting] = useState(false)
+  const dialogRef = useRef<HTMLElement | null>(null)
   const visibleDialogRef = useRef<ConfirmDialogState | null>(dialog)
   visibleDialogRef.current = visibleDialog
+
+  useFocusTrap(dialogRef, Boolean(visibleDialog) && !isExiting, {
+    onEscape: () => {
+      if (!isWorking && !isExiting) {
+        onCancel()
+      }
+    },
+  })
 
   useEffect(() => {
     if (dialog) {
@@ -85,6 +95,7 @@ export function ConfirmDialog({
       role="presentation"
     >
       <section
+        ref={dialogRef}
         aria-labelledby="confirm-dialog-title"
         aria-modal="true"
         className={isDanger ? 'confirm-dialog is-danger' : 'confirm-dialog'}

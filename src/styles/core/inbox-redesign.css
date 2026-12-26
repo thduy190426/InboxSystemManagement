@@ -565,9 +565,11 @@ html.dark .inbox-panel .conversation-row.is-active .conversation-preview {
   }
 
   .inbox-panel .panel-header-actions .icon-button {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
   }
 
   .inbox-panel .story-feed {

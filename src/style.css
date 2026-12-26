@@ -25,9 +25,6 @@
 @import './styles/core/subscriptions-redesign.css';
 @import './styles/core/search-redesign.css';
 @import './styles/core/message-comments.css';
-@import './styles/core/post-comments-threaded.css';
 @import './styles/core/lazy-skeletons.css';
-@import './styles/core/legal-redesign.css';
 @import './styles/core/dropdowns-unified.css';
 @import './styles/core/chat-messages-redesign.css';
-@import './styles/core/forward-modal-redesign.css';

@@ -9,6 +9,25 @@ type OnlineDurationBadgeProps = {
   compact?: boolean
 }
 
+const minuteListeners = new Set<() => void>()
+let sharedMinuteTimer: number | null = null
+
+function subscribeMinuteTick(listener: () => void): () => void {
+  minuteListeners.add(listener)
+  if (sharedMinuteTimer === null && typeof window !== 'undefined') {
+    sharedMinuteTimer = window.setInterval(() => {
+      minuteListeners.forEach((cb) => cb())
+    }, 60_000)
+  }
+  return () => {
+    minuteListeners.delete(listener)
+    if (minuteListeners.size === 0 && sharedMinuteTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(sharedMinuteTimer)
+      sharedMinuteTimer = null
+    }
+  }
+}
+
 export function OnlineDurationBadge({
   onlineSince,
   lastSeenAt,
@@ -54,8 +73,7 @@ export function OnlineDurationBadge({
     }
     
     updateTime()
-    const interval = setInterval(updateTime, 60000)
-    return () => clearInterval(interval)
+    return subscribeMinuteTick(updateTime)
   }, [onlineSince, lastSeenAt, status, presence])
 
   if (presence === 'online' || diffMinutes < 1 || diffMinutes > 10080) {

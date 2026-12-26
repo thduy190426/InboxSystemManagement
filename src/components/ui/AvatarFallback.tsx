@@ -21,7 +21,18 @@ export function getLastNameInitial(name: string) {
 
 export function AvatarFallback({ className = '', name, src, style }: AvatarFallbackProps) {
   if (src) {
-    return <img alt="" className={['avatar-fallback', className].filter(Boolean).join(' ')} decoding="async" loading="lazy" src={src} style={style} />
+    return (
+      <img
+        alt=""
+        className={['avatar-fallback', className].filter(Boolean).join(' ')}
+        decoding="async"
+        height={40}
+        loading="lazy"
+        src={src}
+        style={style}
+        width={40}
+      />
+    )
   }
 
   return (

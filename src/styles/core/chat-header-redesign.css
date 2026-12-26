@@ -256,8 +256,7 @@ html.dark .chat-header .chat-secret-subtitle {
 .message-search-capsule:focus-within {
   width: clamp(230px, 27vw, 340px);
   background: #ffffff;
-  border-color: var(--chat-theme-color, #0f9f8e) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 18%, transparent) !important;
+  box-shadow: none !important;
 }
 
 html.dark .message-search-capsule {
@@ -272,8 +271,7 @@ html.dark .message-search-capsule:hover:not(:focus-within) {
 
 html.dark .message-search-capsule:focus-within {
   background: rgba(255, 255, 255, 0.09);
-  border-color: var(--chat-theme-color, #2dd4bf) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 22%, transparent) !important;
+  box-shadow: none !important;
 }
 
 html.dark .chat-panel.has-custom-bg .message-search-capsule {
@@ -283,8 +281,7 @@ html.dark .chat-panel.has-custom-bg .message-search-capsule {
 
 html.dark .chat-panel.has-custom-bg .message-search-capsule:focus-within {
   background: rgba(255, 255, 255, 0.14);
-  border-color: var(--chat-theme-color, #2dd4bf) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 26%, transparent) !important;
+  box-shadow: none !important;
 }
 
 html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule {
@@ -299,8 +296,7 @@ html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule:hover:not(:foc
 
 html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule:focus-within {
   background: #ffffff;
-  border-color: var(--chat-theme-color, #0f9f8e) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 18%, transparent) !important;
+  box-shadow: none !important;
 }
 
 /* Strip Legacy Box & Double Focus Lines Inside Search Capsule */
@@ -365,10 +361,14 @@ html.dark .message-search-capsule .message-search-field input::placeholder {
   color: #94a3b8 !important;
 }
 
-.message-search-capsule .message-search-field input:focus,
-.message-search-capsule .message-search-field input:focus-visible {
+.message-search-capsule .message-search-field input:focus:not(:focus-visible) {
   outline: none !important;
   box-shadow: none !important;
+}
+
+.message-search-capsule:has(:focus-visible) {
+  outline: 2px solid var(--chat-theme-color, var(--primary, #14b8a6));
+  outline-offset: 2px;
 }
 
 /* Inline Filter & Search Buttons Inside Capsule */
@@ -921,9 +921,11 @@ html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-but
   }
 
   .chat-header .mobile-menu {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
   }
 
   .chat-header .chat-profile-trigger {
@@ -952,9 +954,11 @@ html:not(.dark) .chat-panel.has-custom-bg .chat-header .header-actions .icon-but
   }
 
   .chat-header .header-actions .icon-button {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
   }
 
   /* Keep filter popover cleanly inside mobile screen width */
