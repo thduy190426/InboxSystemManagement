@@ -1380,11 +1380,11 @@ html.dark .sub-modal-plan__tag.is-current {
   color: var(--muted);
 }
 
-.admin-sub-page .admin-pagination-info {
+.admin-pagination-info {
   flex-wrap: wrap;
 }
 
-.admin-sub-page .admin-pagination-info > span {
+.admin-pagination-info > span {
   white-space: nowrap;
 }
 

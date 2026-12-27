@@ -153,9 +153,13 @@ const AUDIT_METADATA_KEYS = [
   'recipientCount',
 ]
 
-async function logAdminAction(connection, adminUser, action, targetType, targetId, details = {}) {
+async function logAdminAction(connection, adminUser, action, targetType, targetId, details = {}, options = {}) {
   const adminId = adminUser?.public_id || String(adminUser?.id || 'admin')
-  // Actor/target IDs provide attribution without copying names, email, notes or IPs.
+  const rawAdminName = adminUser?.display_name || adminUser?.full_name || adminUser?.name || ''
+  const adminName = String(rawAdminName).trim().slice(0, 255) || 'Admin'
+  const rawIp = options?.ipAddress || options?.ip || adminUser?._requestIp || null
+  const ipAddress = rawIp ? String(rawIp).replace(/^::ffff:/, '').trim().slice(0, 45) : null
+  // Actor/target IDs provide attribution without copying arbitrary PII into details JSON.
   const metadata = {}
   const safeDetails = details && typeof details === 'object' ? details : {}
   for (const key of AUDIT_METADATA_KEYS) {
@@ -164,7 +168,7 @@ async function logAdminAction(connection, adminUser, action, targetType, targetI
   await connection.execute(
     `INSERT INTO admin_audit_logs (admin_id, admin_name, action, target_type, target_id, details, ip_address)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [adminId, 'Admin', action, targetType, targetId ? String(targetId) : null, JSON.stringify(metadata), null],
+    [adminId, adminName, action, targetType, targetId ? String(targetId) : null, JSON.stringify(metadata), ipAddress],
   )
 }
 

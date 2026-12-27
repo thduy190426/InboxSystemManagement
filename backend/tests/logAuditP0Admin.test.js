@@ -130,6 +130,11 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
     '../../services/admin/adminFormatters.service': formattersModule.exports,
     '../../services/admin/adminAudit.service': auditModule.exports,
     '../../utils/searchNormalization': require('../src/utils/searchNormalization'),
+    '../../utils/csvExport': require('../src/utils/csvExport'),
+    './contentReports.controller': {
+      insertModerationAction: async () => null,
+      notifyUserSafe: async () => undefined,
+    },
     '../../utils/logger': { error() {} },
   }
   const combinedExports = {}
@@ -257,10 +262,14 @@ describe('P0 admin mutations and audit share a transaction', () => {
       assert.ok(events.indexOf('response') > events.indexOf('commit'))
       assert.equal(durable.filter((row) => row.kind === 'audit').length, 1)
       assert.ok(durable.some((row) => row.kind === 'mutation'))
-      const audit = JSON.stringify(durable.find((row) => row.kind === 'audit').params)
+      const auditParams = durable.find((row) => row.kind === 'audit').params
+      assert.equal(auditParams[1], 'Synthetic Actor')
+      const auditDetails = String(auditParams[5] || '')
       for (const forbidden of ['@', 'Synthetic', 'private note', 'synthetic-password']) {
-        assert.ok(!audit.includes(forbidden), `audit must not copy ${forbidden}`)
+        assert.ok(!auditDetails.includes(forbidden), `audit details must not copy ${forbidden}`)
       }
+      assert.ok(!JSON.stringify(auditParams).includes('Synthetic Target'), 'audit must not copy target name')
+      assert.ok(!JSON.stringify(auditParams).includes('@'), 'audit must not copy email')
       assert.ok(events.includes('release'))
     })
 

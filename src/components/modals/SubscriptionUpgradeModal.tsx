@@ -31,7 +31,14 @@ import {
   type SubscriptionPlanDefinition,
   type SubscriptionUpgradeDetail,
 } from '../../utils/subscriptionPlans'
-import { checkoutSubscriptionApi, type SubscriptionRecord, type SubscriptionSummary } from '../../services/api/subscriptionApi'
+import {
+  checkoutSubscriptionApi,
+  quoteSubscriptionCheckoutApi,
+  type CheckoutQuoteResponse,
+  type PaymentProviderId,
+  type SubscriptionRecord,
+  type SubscriptionSummary,
+} from '../../services/api/subscriptionApi'
 import { ApiRequestError } from '../../services/api/apiClient'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
@@ -92,6 +99,11 @@ export function SubscriptionUpgradeModal({
   const [stepDirection, setStepDirection] = useState<'forward' | 'backward'>('forward')
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly')
   const [selectedTier, setSelectedTier] = useState<Exclude<PlanTier, 'free'>>('plus')
+  const [selectedProvider, setSelectedProvider] = useState<PaymentProviderId>('sandbox')
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCouponCode, setAppliedCouponCode] = useState('')
+  const [quote, setQuote] = useState<CheckoutQuoteResponse | null>(null)
+  const [isQuoting, setIsQuoting] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const idempotencyKeyRef = useRef<string>('')
@@ -122,6 +134,10 @@ export function SubscriptionUpgradeModal({
       setStep('select')
       setStepDirection('forward')
       setSelectedTier(effectiveDefaultTier)
+      setCouponInput('')
+      setAppliedCouponCode('')
+      setQuote(null)
+      setSelectedProvider('sandbox')
       setErrorMessage(null)
       setIsSubmitting(false)
       idempotencyKeyRef.current = createIdempotencyKey('sub')
@@ -152,12 +168,41 @@ export function SubscriptionUpgradeModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, isSubmitting, onClose])
 
+  useEffect(() => {
+    if (!isOpen || step !== 'confirm') return
+    let cancelled = false
+    setIsQuoting(true)
+    void quoteSubscriptionCheckoutApi({
+      planTier: selectedTier,
+      billingCycle,
+      ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
+    })
+      .then((res) => {
+        if (cancelled) return
+        setQuote(res)
+        if (res.providers.length > 0 && !res.providers.some((p) => p.id === selectedProvider)) {
+          setSelectedProvider(res.providers[0].id)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setQuote(null)
+      })
+      .finally(() => {
+        if (!cancelled) setIsQuoting(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, step, selectedTier, billingCycle, appliedCouponCode, selectedProvider])
+
   if (!isMounted || typeof document === 'undefined') return null
 
   const selectedPlan = plans.find((plan) => plan.id === selectedTier) ?? plans[1] ?? SUBSCRIPTION_PLANS[1]
   const selectedBasePrice = getPlanPriceFromCatalog(selectedPlan, billingCycle)
   const selectedPromo = getActivePlanPromotion(selectedPlan, billingCycle)
-  const selectedPrice = selectedPromo ? selectedPromo.finalAmount : selectedBasePrice
+  const fallbackPrice = selectedPromo ? selectedPromo.finalAmount : selectedBasePrice
+  const selectedPrice = quote ? quote.finalAmount : fallbackPrice
+  const availableProviders = quote?.providers?.length ? quote.providers : [{ id: 'sandbox' as PaymentProviderId, label: 'Sandbox', mode: 'instant' as const, configured: true }]
   const isDowngrade = activePaidTier
     ? PLAN_RANK[selectedTier] < PLAN_RANK[activePaidTier]
     : !isRoleBypass && PLAN_RANK[selectedTier] < PLAN_RANK[normalizedCurrent]
@@ -177,9 +222,16 @@ export function SubscriptionUpgradeModal({
       const response = await checkoutSubscriptionApi({
         planTier: selectedTier,
         billingCycle,
+        provider: selectedProvider,
+        ...(quote?.couponCode ? { couponCode: quote.couponCode } : {}),
         idempotencyKey: idempotencyKeyRef.current || createIdempotencyKey('sub'),
       })
       onUpgraded(response.subscription)
+      if (response.pending && response.checkoutUrl) {
+        pushToast?.(localizeServerMessage(response.message, i18n.language), 'info')
+        window.location.assign(response.checkoutUrl)
+        return
+      }
       pushToast?.(
         localizeServerMessage(response.message, i18n.language) ||
           t('subscription.toast.upgraded', {
@@ -532,15 +584,79 @@ export function SubscriptionUpgradeModal({
                   </div>
                 </>
               ) : null}
+              {quote && quote.couponDiscount > 0 && quote.couponCode ? (
+                <div className="sub-confirm-card__row sub-confirm-card__row--discount">
+                  <span className="sub-confirm-promo-label">
+                    <Sparkles size={13} />
+                    <span>{t('subscription.coupon.appliedLabel', { code: quote.couponCode, defaultValue: `Mã giảm giá: ${quote.couponCode}` })}</span>
+                  </span>
+                  <strong className="sub-confirm-promo-value">
+                    -{formatPlanPriceVnd(quote.couponDiscount, i18n.language)}
+                  </strong>
+                </div>
+              ) : null}
+              {quote && quote.prorationCredit > 0 ? (
+                <div className="sub-confirm-card__row sub-confirm-card__row--discount">
+                  <span>
+                    {t('subscription.proration.creditLabel', {
+                      days: quote.prorationRemainingDays,
+                      defaultValue: `Khấu trừ ${quote.prorationRemainingDays} ngày chưa dùng`,
+                    })}
+                  </span>
+                  <strong className="sub-confirm-promo-value">
+                    -{formatPlanPriceVnd(quote.prorationCredit, i18n.language)}
+                  </strong>
+                </div>
+              ) : null}
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder={t('subscription.coupon.placeholder', { defaultValue: 'Nhập mã giảm giá (nếu có)...' })}
+                  style={{ flex: 1, minHeight: 36, padding: '0 10px', borderRadius: 8, border: '1px solid var(--border, rgba(148,163,184,0.35))', background: 'transparent', color: 'inherit', fontSize: 13 }}
+                />
+                <button
+                  type="button"
+                  className="sub-btn sub-btn--ghost"
+                  disabled={isQuoting}
+                  onClick={() => setAppliedCouponCode(couponInput.trim().toUpperCase())}
+                >
+                  {isQuoting ? '...' : t('subscription.coupon.applyBtn', { defaultValue: 'Áp dụng' })}
+                </button>
+              </div>
+              {quote?.couponError ? (
+                <p style={{ margin: '6px 0 0', fontSize: 12, color: '#ef4444' }}>{quote.couponError}</p>
+              ) : null}
+              {availableProviders.length > 1 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                  {availableProviders.map((prov) => (
+                    <button
+                      key={prov.id}
+                      type="button"
+                      className={`sub-btn ${selectedProvider === prov.id ? 'sub-btn--primary' : 'sub-btn--ghost'}`}
+                      style={{ minHeight: 32, padding: '0 12px', fontSize: 12.5 }}
+                      onClick={() => setSelectedProvider(prov.id)}
+                    >
+                      {prov.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="sub-confirm-card__divider" />
               <div className="sub-confirm-card__row sub-confirm-card__row--total">
                 <span>{t('subscription.modal.total', { defaultValue: 'Tổng thanh toán' })}</span>
                 <strong>{formatPlanPriceVnd(selectedPrice, i18n.language)}</strong>
               </div>
               <p className="sub-confirm-card__hint">
-                {t('subscription.modal.sandboxHint', {
-                  defaultValue: 'Môi trường Sandbox sẽ kích hoạt gói ngay lập tức và ghi vào lịch sử giao dịch.',
-                })}
+                {selectedProvider === 'sandbox'
+                  ? t('subscription.modal.sandboxHint', {
+                      defaultValue: 'Môi trường Sandbox sẽ kích hoạt gói ngay lập tức và ghi vào lịch sử giao dịch.',
+                    })
+                  : t('subscription.modal.gatewayHint', {
+                      provider: selectedProvider.toUpperCase(),
+                      defaultValue: `Bạn sẽ được chuyển sang cổng thanh toán ${selectedProvider.toUpperCase()} để hoàn tất giao dịch an toàn.`,
+                    })}
               </p>
             </div>
           )}

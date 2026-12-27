@@ -199,6 +199,7 @@ export function isOutsideDialog(event: PointerEvent, dialog: HTMLDialogElement):
 type AdminSystemConfigPanelProps = {
   settings: AdminPlatformSystemSettings
   isSaving: boolean
+  isOwner?: boolean
   onSave: (partial: Partial<AdminPlatformSystemSettings>) => Promise<boolean | void>
   onNotify?: (text: string, tone?: 'info' | 'error') => void
 }
@@ -206,6 +207,7 @@ type AdminSystemConfigPanelProps = {
 export function AdminSystemConfigPanel({
   settings,
   isSaving,
+  isOwner = true,
   onSave,
   onNotify,
 }: AdminSystemConfigPanelProps) {
@@ -817,6 +819,8 @@ export function AdminSystemConfigPanel({
         <button
           type="button"
           className="admin-config-launcher admin-config-launcher--platform"
+          disabled={!isOwner}
+          title={!isOwner ? t('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thay đổi cấu hình hệ thống' }) : undefined}
           onClick={() => openModal('platform')}
         >
           <div className="admin-config-launcher__top">
@@ -885,6 +889,8 @@ export function AdminSystemConfigPanel({
         <button
           type="button"
           className="admin-config-launcher admin-config-launcher--security"
+          disabled={!isOwner}
+          title={!isOwner ? t('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thay đổi cấu hình bảo mật' }) : undefined}
           onClick={() => openModal('security')}
         >
           <div className="admin-config-launcher__top">

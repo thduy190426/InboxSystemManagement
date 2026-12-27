@@ -21,6 +21,7 @@ import { AdminSelect } from './AdminSelect'
 import { isOutsideDialog, supportsTopLayerExit } from './AdminSystemConfigPanel'
 
 type AdminBroadcastPanelProps = {
+  isOwner?: boolean
   pushToast?: (message: string, type?: 'info' | 'error') => void
   onSent?: () => void
 }
@@ -28,7 +29,7 @@ type AdminBroadcastPanelProps = {
 const TITLE_MAX = 140
 const BODY_MAX = 1500
 
-export function AdminBroadcastPanel({ pushToast, onSent }: AdminBroadcastPanelProps) {
+export function AdminBroadcastPanel({ isOwner = true, pushToast, onSent }: AdminBroadcastPanelProps) {
   const { t } = useTranslation('admin')
   const idPrefix = useId()
 
@@ -218,6 +219,8 @@ export function AdminBroadcastPanel({ pushToast, onSent }: AdminBroadcastPanelPr
       <button
         type="button"
         className="admin-config-launcher admin-config-launcher--broadcast"
+        disabled={!isOwner}
+        title={!isOwner ? t('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này' }) : undefined}
         onClick={openModal}
       >
         <div className="admin-broadcast-launcher__row">

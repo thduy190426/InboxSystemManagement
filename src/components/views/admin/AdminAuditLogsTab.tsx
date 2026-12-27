@@ -42,6 +42,8 @@ import {
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
 import { AdminSelect } from './AdminSelect'
+import { AdminColumnVisibilityMenu } from './AdminColumnVisibilityMenu'
+import { useVisibleColumns } from '../../../hooks/ui/useVisibleColumns'
 import { AdminBroadcastPanel } from './AdminBroadcastPanel'
 import {
   AdminSystemConfigPanel,
@@ -69,15 +71,20 @@ import { AdminAuditLogDetailDrawer } from './AdminAuditLogDetailDrawer'
 import { useTranslation } from 'react-i18next'
 
 type AdminAuditLogsTabProps = {
+  currentUserRole?: string
   pushToast?: (text: string, tone?: 'info' | 'error') => void
 }
 
+const AUDIT_TABLE_LOCKED_COLUMNS = ['action'] as const
 const AUDIT_PAGE_SIZE = 25
+const AUDIT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
 
-export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
+export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogsTabProps) {
+  const isOwner = currentUserRole === 'owner'
   const { t } = useTranslation('admin')
   const [logs, setLogs] = useState<AdminAuditLog[]>([])
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(AUDIT_PAGE_SIZE)
   const [pagination, setPagination] = useState<AdminUsersPagination>({
     page: 1,
     limit: AUDIT_PAGE_SIZE,
@@ -100,6 +107,15 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     'admin-audit',
     AUDIT_TABLE_COLUMNS,
   )
+  const colVis = useVisibleColumns('admin-audit', AUDIT_TABLE_COLUMNS, AUDIT_TABLE_LOCKED_COLUMNS)
+  const columnDefs = [
+    { key: 'admin', label: t('colAdmin') },
+    { key: 'action', label: t('colAction'), locked: true },
+    { key: 'target', label: t('colTarget') },
+    { key: 'details', label: t('colDetails') },
+    { key: 'ip', label: t('colIpAddress', { defaultValue: 'Địa chỉ IP' }) },
+    { key: 'time', label: t('colTime') },
+  ]
 
   const settingsRef = useRef(systemSettings)
   settingsRef.current = systemSettings
@@ -119,7 +135,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
     try {
       const data = await fetchAdminAuditLogs({
         page,
-        limit: AUDIT_PAGE_SIZE,
+        limit: pageSize,
         action: actionFilter,
         search: debouncedSearch,
       })
@@ -140,7 +156,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         setIsLoading(false)
       }
     }
-  }, [actionFilter, debouncedSearch, page, pushToast, t])
+  }, [actionFilter, debouncedSearch, page, pageSize, pushToast, t])
 
   useEffect(() => {
     void loadLogs()
@@ -570,11 +586,12 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         <AdminSystemConfigPanel
           settings={systemSettings}
           isSaving={isSavingSetting}
+          isOwner={isOwner}
           onSave={handleSaveAdvancedSettings}
           onNotify={pushToast}
         />
 
-        <AdminBroadcastPanel pushToast={pushToast} onSent={() => void loadLogs()} />
+        <AdminBroadcastPanel isOwner={isOwner} pushToast={pushToast} onSent={() => void loadLogs()} />
       </div>
 
       <div className="admin-content-section admin-audit-section">
@@ -654,6 +671,16 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
               {t('exportExcelBtn', { defaultValue: 'Xuất Excel' })}
             </button>
 
+            <AdminColumnVisibilityMenu
+              columns={columnDefs}
+              isVisible={colVis.isVisible}
+              onToggle={colVis.toggleColumn}
+              onShowAll={colVis.showAllColumns}
+              visibleCount={colVis.visibleCount}
+              totalCount={colVis.totalCount}
+              hasHiddenColumns={colVis.hasHiddenColumns}
+            />
+
             <button
               type="button"
               className="btn-secondary audit-btn"
@@ -672,50 +699,62 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
 
         <div className="admin-table-wrapper">
           <table className="admin-table admin-table--resizable audit-table">
-            <AdminColGroup columns={AUDIT_TABLE_COLUMNS} columnWidths={columnWidths} />
+            <AdminColGroup columns={colVis.visibleColumns} columnWidths={columnWidths} />
             <thead>
               <tr>
-                <th className="admin-th-resizable">
-                  <span>{t('colAdmin')}</span>
-                  <AdminColResizer columnKey="admin" isResizing={resizingKey === 'admin'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('colAction')}</span>
-                  <AdminColResizer columnKey="action" isResizing={resizingKey === 'action'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('colTarget')}</span>
-                  <AdminColResizer columnKey="target" isResizing={resizingKey === 'target'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('colDetails')}</span>
-                  <AdminColResizer columnKey="details" isResizing={resizingKey === 'details'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}</span>
-                  <AdminColResizer columnKey="ip" isResizing={resizingKey === 'ip'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('colTime')}</span>
-                  <AdminColResizer columnKey="time" isResizing={resizingKey === 'time'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
+                {colVis.isVisible('admin') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colAdmin')}</span>
+                    <AdminColResizer columnKey="admin" isResizing={resizingKey === 'admin'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('action') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colAction')}</span>
+                    <AdminColResizer columnKey="action" isResizing={resizingKey === 'action'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('target') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colTarget')}</span>
+                    <AdminColResizer columnKey="target" isResizing={resizingKey === 'target'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('details') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colDetails')}</span>
+                    <AdminColResizer columnKey="details" isResizing={resizingKey === 'details'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('ip') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}</span>
+                    <AdminColResizer columnKey="ip" isResizing={resizingKey === 'ip'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('time') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colTime')}</span>
+                    <AdminColResizer columnKey="time" isResizing={resizingKey === 'time'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="skeleton-row">
-                    <td><div className="skeleton skeleton-text" style={{ width: '120px', height: '16px' }} /></td>
-                    <td><div className="skeleton skeleton-text" style={{ width: '90px', height: '24px', borderRadius: '12px' }} /></td>
-                    <td><div className="skeleton skeleton-text" style={{ width: '80px', height: '16px' }} /></td>
-                    <td><div className="skeleton skeleton-text" style={{ width: '220px', height: '16px' }} /></td>
-                    <td><div className="skeleton skeleton-text" style={{ width: '80px', height: '16px' }} /></td>
-                    <td><div className="skeleton skeleton-text" style={{ width: '100px', height: '16px' }} /></td>
+                    {colVis.isVisible('admin') ? <td><div className="skeleton skeleton-text" style={{ width: '120px', height: '16px' }} /></td> : null}
+                    {colVis.isVisible('action') ? <td><div className="skeleton skeleton-text" style={{ width: '90px', height: '24px', borderRadius: '12px' }} /></td> : null}
+                    {colVis.isVisible('target') ? <td><div className="skeleton skeleton-text" style={{ width: '80px', height: '16px' }} /></td> : null}
+                    {colVis.isVisible('details') ? <td><div className="skeleton skeleton-text" style={{ width: '220px', height: '16px' }} /></td> : null}
+                    {colVis.isVisible('ip') ? <td><div className="skeleton skeleton-text" style={{ width: '80px', height: '16px' }} /></td> : null}
+                    {colVis.isVisible('time') ? <td><div className="skeleton skeleton-text" style={{ width: '100px', height: '16px' }} /></td> : null}
                   </tr>
                 ))
               ) : loadError ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={colVis.visibleCount}>
                     <div className="admin-empty-row" role="alert">
                       <FileText size={32} />
                       <p>{loadError}</p>
@@ -727,7 +766,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={colVis.visibleCount}>
                     <div className="admin-empty-row">
                       <FileText size={32} />
                       <p>{t('noAuditLogs')}</p>
@@ -743,71 +782,83 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
                       className="audit-log-row"
                       onClick={() => setSelectedLog(log)}
                     >
-                      <td data-label={t('colAdmin')}>
-                        <div className="audit-admin-cell">
-                          <div className="admin-badge-circle">
-                            <CheckCircle size={14} />
+                      {colVis.isVisible('admin') ? (
+                        <td data-label={t('colAdmin')}>
+                          <div className="audit-admin-cell">
+                            <div className="admin-badge-circle">
+                              <CheckCircle size={14} />
+                            </div>
+                            <div className="audit-admin-meta">
+                              <strong>{log.adminName}</strong>
+                              <span className="audit-admin-id-short text-muted" title={`ID: ${log.adminId}`}>
+                                ID: {formatShortAuditId(log.adminId)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="audit-admin-meta">
-                            <strong>{log.adminName}</strong>
-                            <span className="audit-admin-id-short text-muted" title={`ID: ${log.adminId}`}>
-                              ID: {formatShortAuditId(log.adminId)}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td data-label={t('colAction')}>{renderActionBadge(log.action)}</td>
-                      <td data-label={t('colTarget')}>
-                        <span
-                          className="audit-target-pill"
-                          title={`${log.targetType}${log.targetId ? ` #${log.targetId}` : ''}`}
-                        >
-                          {log.targetType} {log.targetId ? `#${formatShortAuditId(log.targetId)}` : ''}
-                        </span>
-                      </td>
-                      <td className="audit-details-cell" data-label={t('colDetails')}>
-                        <div className="audit-summary-cell">
+                        </td>
+                      ) : null}
+                      {colVis.isVisible('action') ? (
+                        <td data-label={t('colAction')}>{renderActionBadge(log.action)}</td>
+                      ) : null}
+                      {colVis.isVisible('target') ? (
+                        <td data-label={t('colTarget')}>
                           <span
-                            className={`audit-summary-pill tone-${summary.tone}`}
-                            title={formatAuditDetailsText(log.details, t)}
+                            className="audit-target-pill"
+                            title={`${log.targetType}${log.targetId ? ` #${log.targetId}` : ''}`}
                           >
-                            {summary.primaryLabel ? (
-                              <strong className="audit-summary-label">{summary.primaryLabel}:</strong>
-                            ) : null}
-                            <span className="audit-summary-value">{summary.primaryValue}</span>
+                            {log.targetType} {log.targetId ? `#${formatShortAuditId(log.targetId)}` : ''}
                           </span>
-                          {summary.extraCount > 0 ? (
-                            <span className="audit-summary-more-badge" aria-hidden="true">
-                              +{summary.extraCount}
+                        </td>
+                      ) : null}
+                      {colVis.isVisible('details') ? (
+                        <td className="audit-details-cell" data-label={t('colDetails')}>
+                          <div className="audit-summary-cell">
+                            <span
+                              className={`audit-summary-pill tone-${summary.tone}`}
+                              title={formatAuditDetailsText(log.details, t)}
+                            >
+                              {summary.primaryLabel ? (
+                                <strong className="audit-summary-label">{summary.primaryLabel}:</strong>
+                              ) : null}
+                              <span className="audit-summary-value">{summary.primaryValue}</span>
                             </span>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="audit-view-detail-btn"
-                            aria-label={t('viewAuditDetailAria', {
-                              id: log.id,
-                              defaultValue: `Xem chi tiết nhật ký #${log.id}`,
-                            })}
-                            title={t('viewAuditDetailTitle', { defaultValue: 'Xem chi tiết đầy đủ' })}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setSelectedLog(log)
-                            }}
-                          >
-                            <Eye size={13} aria-hidden="true" />
-                            <span>{t('auditViewBtn', { defaultValue: 'Chi tiết' })}</span>
-                          </button>
-                        </div>
-                      </td>
-                      <td
-                        className="audit-ip-cell text-muted"
-                        data-label={t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}
-                      >
-                        <code>{log.ipAddress || '—'}</code>
-                      </td>
-                      <td className="audit-time-cell text-muted" data-label={t('colTime')}>
-                        {log.createdAt ? formatLastLogin(log.createdAt, t) : '—'}
-                      </td>
+                            {summary.extraCount > 0 ? (
+                              <span className="audit-summary-more-badge" aria-hidden="true">
+                                +{summary.extraCount}
+                              </span>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="audit-view-detail-btn"
+                              aria-label={t('viewAuditDetailAria', {
+                                id: log.id,
+                                defaultValue: `Xem chi tiết nhật ký #${log.id}`,
+                              })}
+                              title={t('viewAuditDetailTitle', { defaultValue: 'Xem chi tiết đầy đủ' })}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedLog(log)
+                              }}
+                            >
+                              <Eye size={13} aria-hidden="true" />
+                              <span>{t('auditViewBtn', { defaultValue: 'Chi tiết' })}</span>
+                            </button>
+                          </div>
+                        </td>
+                      ) : null}
+                      {colVis.isVisible('ip') ? (
+                        <td
+                          className="audit-ip-cell text-muted"
+                          data-label={t('colIpAddress', { defaultValue: 'Địa chỉ IP' })}
+                        >
+                          <code>{log.ipAddress || '—'}</code>
+                        </td>
+                      ) : null}
+                      {colVis.isVisible('time') ? (
+                        <td className="audit-time-cell text-muted" data-label={t('colTime')}>
+                          {log.createdAt ? formatLastLogin(log.createdAt, t) : '—'}
+                        </td>
+                      ) : null}
                     </tr>
                   )
                 })
@@ -817,15 +868,34 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
         </div>
 
         <div className="admin-pagination">
-          <span>
-            {isLoading
-              ? t('loadingTxt')
-              : t('auditLogsCount', {
-                  defaultValue: '{{count}} bản ghi',
-                  count: formatNumber(pagination.total) as unknown as number,
-                })}
-          </span>
-          <div>
+          <div className="admin-pagination-info">
+            <span>
+              {isLoading
+                ? t('loadingTxt')
+                : t('auditLogsCount', {
+                    defaultValue: '{{count}} bản ghi',
+                    count: formatNumber(pagination.total) as unknown as number,
+                  })}
+            </span>
+            <div className="admin-sub-page-size">
+              <span>{t('rowsPerPage', { defaultValue: 'Hiển thị' })}</span>
+              <AdminSelect
+                value={String(pageSize)}
+                ariaLabel={t('rowsPerPage', { defaultValue: 'Hiển thị' })}
+                disabled={isLoading}
+                className="admin-sub-pagesize-picker"
+                onChange={(nextValue) => {
+                  setPageSize(Number(nextValue))
+                  setPage(1)
+                }}
+                options={AUDIT_PAGE_SIZE_OPTIONS.map((size) => ({
+                  value: String(size),
+                  label: String(size),
+                }))}
+              />
+            </div>
+          </div>
+          <div className="admin-pagination-actions">
             <button
               disabled={isLoading || page <= 1}
               type="button"
@@ -834,7 +904,7 @@ export function AdminAuditLogsTab({ pushToast }: AdminAuditLogsTabProps) {
               <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
               <span>{t('prevBtn')}</span>
             </button>
-            <span>
+            <span className="admin-page-indicator">
               {t('pageIndicator', { page: pagination.page, totalPages: pagination.totalPages })}
             </span>
             <button

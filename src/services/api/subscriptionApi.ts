@@ -1,4 +1,4 @@
-import { requestJson } from './apiClient'
+import { apiFetch, requestJson } from './apiClient'
 import i18n from '../../i18n'
 import type {
   AdminBillingCycle,
@@ -26,6 +26,59 @@ export type SubscriptionRecord = {
   updatedAt?: string | null
 }
 
+export type PaymentProviderId = 'sandbox' | 'vnpay' | 'momo' | 'stripe'
+
+export type PaymentProviderInfo = {
+  id: PaymentProviderId
+  label: string
+  mode: 'instant' | 'redirect'
+  configured: boolean
+}
+
+export type PaymentIntentRecord = {
+  id: string
+  planTier: Exclude<PlanTier, 'free'>
+  billingCycle: BillingCycle
+  provider: PaymentProviderId
+  status: 'pending' | 'succeeded' | 'failed' | 'canceled' | 'expired' | 'refunded'
+  amount: number
+  originalAmount: number
+  discountAmount: number
+  prorationCredit: number
+  promotionName: string | null
+  couponCode: string | null
+  currency: string
+  checkoutUrl: string | null
+  externalTxId: string | null
+  failureReason: string | null
+  expiresAt: string | null
+  completedAt: string | null
+  createdAt: string | null
+}
+
+export type SubscriptionCoupon = {
+  id: string
+  code: string
+  descriptionVi: string | null
+  descriptionEn: string | null
+  discountType: PromotionDiscountType
+  discountValue: number
+  maxDiscountAmount: number | null
+  minOrderAmount: number
+  targetPlans: Array<Exclude<PlanTier, 'free'>>
+  targetCycles: BillingCycle[]
+  stackable: boolean
+  maxUses: number | null
+  usesCount: number
+  perUserLimit: number
+  startsAt: string | null
+  endsAt: string | null
+  isActive: boolean
+  runtimeStatus: 'active' | 'disabled' | 'expired' | 'scheduled' | 'exhausted'
+  createdAt: string | null
+  updatedAt: string | null
+}
+
 export type SubscriptionTransaction = {
   id: string
   userId?: string
@@ -36,11 +89,16 @@ export type SubscriptionTransaction = {
   amount: number
   originalAmount?: number | null
   discountAmount?: number
+  prorationCredit?: number
   promotionName?: string | null
+  couponCode?: string | null
   currency: string
-  status: 'succeeded' | 'failed' | 'refunded'
+  status: 'pending' | 'succeeded' | 'failed' | 'refunded'
   provider: string
+  externalTxId?: string | null
   note: string | null
+  refundedAt?: string | null
+  refundReason?: string | null
   createdAt: string | null
 }
 
@@ -57,18 +115,42 @@ export type SubscriptionSummary = {
   subscription: SubscriptionRecord | null
   usage: SubscriptionUsage
   transactions: SubscriptionTransaction[]
+  pendingIntents?: PaymentIntentRecord[]
+  providers?: PaymentProviderInfo[]
   plans?: SubscriptionPlanDefinition[]
+}
+
+export type CheckoutQuoteResponse = {
+  planTier: Exclude<PlanTier, 'free'>
+  billingCycle: BillingCycle
+  currency: string
+  originalAmount: number
+  promotionName: string | null
+  promotionDiscount: number
+  couponCode: string | null
+  couponDiscount: number
+  couponError: string | null
+  couponErrorCode: string | null
+  prorationCredit: number
+  prorationRemainingDays: number
+  finalAmount: number
+  providers: PaymentProviderInfo[]
 }
 
 export type CheckoutSubscriptionPayload = {
   planTier: Exclude<PlanTier, 'free'>
   billingCycle: BillingCycle
+  provider?: PaymentProviderId
+  couponCode?: string
   idempotencyKey: string
 }
 
 export type CheckoutSubscriptionResponse = {
   message: string
+  pending?: boolean
   replayed?: boolean
+  checkoutUrl?: string | null
+  intent?: PaymentIntentRecord | null
   subscription: SubscriptionSummary
   activeRecord?: SubscriptionRecord | null
   transaction?: SubscriptionTransaction | null
@@ -103,6 +185,7 @@ export type AdminSubscriptionsOverview = {
   recentTransactions: SubscriptionTransaction[]
   plans?: SubscriptionPlanDefinition[]
   promotions?: SubscriptionPromotion[]
+  coupons?: SubscriptionCoupon[]
   pagination: {
     page: number
     limit: number
@@ -118,20 +201,46 @@ export type AdminUpdateSubscriptionPayload = {
   note?: string | null
 }
 
-export async function fetchSubscriptionPlans() {
-  return requestJson<{ plans: SubscriptionPlanDefinition[] }>(
-    '/subscriptions/plans',
-    { method: 'GET', auth: false },
-    i18n.t('subscription.errors.loadPlansFailed', { ns: 'common', defaultValue: 'Không thể tải danh sách gói đăng ký!' }),
-  )
-}
-
 export async function fetchMySubscription() {
   return requestJson<SubscriptionSummary>(
     '/subscriptions/me',
     { method: 'GET' },
     i18n.t('subscription.errors.loadSummaryFailed', { ns: 'common', defaultValue: 'Không thể tải thông tin gói đăng ký!' }),
   )
+}
+
+export async function quoteSubscriptionCheckoutApi(payload: {
+  planTier: Exclude<PlanTier, 'free'>
+  billingCycle: BillingCycle
+  couponCode?: string
+}) {
+  return requestJson<CheckoutQuoteResponse>(
+    '/subscriptions/quote',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('subscription.errors.quoteFailed', { ns: 'common', defaultValue: 'Không thể tính toán chi phí!' }),
+  )
+}
+
+export async function downloadTransactionInvoicePdfApi(transactionId: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await apiFetch(
+    `/subscriptions/transactions/${encodeURIComponent(transactionId)}/invoice`,
+    { method: 'GET' },
+  )
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new Error(
+      body?.message ||
+        i18n.t('billingPage.downloadPdfError', { ns: 'common', defaultValue: 'Không thể tải hóa đơn PDF!' }),
+    )
+  }
+  const disposition = response.headers.get('content-disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const filename = match?.[1] || `TDuyyMessage-Invoice-${transactionId}.pdf`
+  const blob = await response.blob()
+  return { blob, filename }
 }
 
 export async function checkoutSubscriptionApi(payload: CheckoutSubscriptionPayload) {
@@ -312,5 +421,77 @@ export async function adminUpdateUserSubscription(
       body: JSON.stringify(payload),
     },
     i18n.t('subscription.errors.adminUpdateFailed', { ns: 'common', defaultValue: 'Không thể cập nhật gói đăng ký!' }),
+  )
+}
+
+export async function adminRefundTransaction(
+  transactionId: string,
+  payload: { reason?: string; downgradeToFree?: boolean } = {},
+) {
+  return requestJson<{ message: string; transaction: SubscriptionTransaction; nextPlanTier: PlanTier | null }>(
+    `/admin/subscriptions/transactions/${encodeURIComponent(transactionId)}/refund`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('subscription.errors.refundFailed', { ns: 'common', defaultValue: 'Không thể hoàn tiền giao dịch!' }),
+  )
+}
+
+export type AdminCouponPayload = {
+  code: string
+  descriptionVi?: string | null
+  descriptionEn?: string | null
+  discountType: PromotionDiscountType
+  discountValue: number
+  maxDiscountAmount?: number | null
+  minOrderAmount?: number
+  targetPlans: Array<Exclude<PlanTier, 'free'>>
+  targetCycles: BillingCycle[]
+  stackable?: boolean
+  maxUses?: number | null
+  perUserLimit?: number
+  startsAt?: string | null
+  endsAt?: string | null
+  isActive?: boolean
+}
+
+export async function fetchAdminCoupons() {
+  return requestJson<{ coupons: SubscriptionCoupon[] }>(
+    '/admin/subscriptions/coupons',
+    { method: 'GET' },
+    i18n.t('subscription.errors.loadCouponsFailed', { ns: 'common', defaultValue: 'Không thể tải danh sách mã giảm giá!' }),
+  )
+}
+
+export async function adminCreateCoupon(payload: AdminCouponPayload) {
+  return requestJson<{ message: string; coupon: SubscriptionCoupon; coupons: SubscriptionCoupon[] }>(
+    '/admin/subscriptions/coupons',
+    { method: 'POST', body: JSON.stringify(payload) },
+    i18n.t('subscription.errors.createCouponFailed', { ns: 'common', defaultValue: 'Không thể tạo mã giảm giá!' }),
+  )
+}
+
+export async function adminUpdateCoupon(couponId: string, payload: AdminCouponPayload) {
+  return requestJson<{ message: string; coupon: SubscriptionCoupon; coupons: SubscriptionCoupon[] }>(
+    `/admin/subscriptions/coupons/${encodeURIComponent(couponId)}`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+    i18n.t('subscription.errors.updateCouponFailed', { ns: 'common', defaultValue: 'Không thể cập nhật mã giảm giá!' }),
+  )
+}
+
+export async function adminToggleCoupon(couponId: string, isActive?: boolean) {
+  return requestJson<{ message: string; coupon: SubscriptionCoupon; coupons: SubscriptionCoupon[] }>(
+    `/admin/subscriptions/coupons/${encodeURIComponent(couponId)}/toggle`,
+    { method: 'PATCH', body: JSON.stringify(typeof isActive === 'boolean' ? { isActive } : {}) },
+    i18n.t('subscription.errors.toggleCouponFailed', { ns: 'common', defaultValue: 'Không thể thay đổi trạng thái mã giảm giá!' }),
+  )
+}
+
+export async function adminDeleteCoupon(couponId: string) {
+  return requestJson<{ message: string; coupons: SubscriptionCoupon[] }>(
+    `/admin/subscriptions/coupons/${encodeURIComponent(couponId)}`,
+    { method: 'DELETE' },
+    i18n.t('subscription.errors.deleteCouponFailed', { ns: 'common', defaultValue: 'Không thể xóa mã giảm giá!' }),
   )
 }

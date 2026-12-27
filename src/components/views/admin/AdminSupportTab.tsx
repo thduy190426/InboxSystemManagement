@@ -23,8 +23,12 @@ import {
 } from '../../../services/api/adminApi'
 import { formatLastLogin, formatNumber, getErrorMessage } from './AdminUtils'
 import { AdminSelect } from './AdminSelect'
+import { AdminColumnVisibilityMenu } from './AdminColumnVisibilityMenu'
+import { useVisibleColumns } from '../../../hooks/ui/useVisibleColumns'
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
+
+const SUPPORT_TABLE_LOCKED_COLUMNS = ['ticket', 'actions'] as const
 
 const SUPPORT_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'ticket', defaultWidth: 125, minWidth: 95, maxWidth: 240 },
@@ -42,6 +46,7 @@ type AdminSupportTabProps = {
 }
 
 const SUPPORT_PAGE_SIZE = 20
+const SUPPORT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 
 const CATEGORY_OPTIONS: Array<SupportTicketCategory | 'all'> = [
   'all',
@@ -49,6 +54,7 @@ const CATEGORY_OPTIONS: Array<SupportTicketCategory | 'all'> = [
   'e2ee_verify',
   'account_appeal',
   'bug_report',
+  'billing',
   'other',
 ]
 
@@ -63,6 +69,7 @@ export function AdminSupportTab({
     open: 0,
     in_progress: 0,
     resolved: 0,
+    closed: 0,
   })
   const [pagination, setPagination] = useState<AdminUsersPagination>({
     page: 1,
@@ -71,6 +78,7 @@ export function AdminSupportTab({
     totalPages: 1,
   })
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(SUPPORT_PAGE_SIZE)
   const [statusFilter, setStatusFilter] = useState<SupportTicketStatus | 'all'>('all')
   const [categoryFilter, setCategoryFilter] = useState<SupportTicketCategory | 'all'>('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -83,6 +91,15 @@ export function AdminSupportTab({
     'admin-support',
     SUPPORT_TABLE_COLUMNS,
   )
+  const colVis = useVisibleColumns('admin-support', SUPPORT_TABLE_COLUMNS, SUPPORT_TABLE_LOCKED_COLUMNS)
+  const columnDefs = [
+    { key: 'ticket', label: t('supportColTicket', { defaultValue: 'Mã phiếu' }), locked: true },
+    { key: 'requester', label: t('supportColRequester', { defaultValue: 'Người gửi' }) },
+    { key: 'content', label: t('supportColContent', { defaultValue: 'Nội dung yêu cầu' }) },
+    { key: 'status', label: t('supportColStatus', { defaultValue: 'Trạng thái' }) },
+    { key: 'time', label: t('colTime') },
+    { key: 'actions', label: t('colActions'), locked: true },
+  ]
   const ticketsSeqRef = useRef(0)
 
   useEffect(() => {
@@ -99,7 +116,7 @@ export function AdminSupportTab({
     try {
       const data = await fetchAdminSupportTickets({
         page,
-        limit: SUPPORT_PAGE_SIZE,
+        limit: pageSize,
         status: statusFilter,
         category: categoryFilter,
         search: debouncedSearch,
@@ -124,7 +141,7 @@ export function AdminSupportTab({
         setIsLoading(false)
       }
     }
-  }, [categoryFilter, debouncedSearch, page, pushToast, statusFilter, t])
+  }, [categoryFilter, debouncedSearch, page, pageSize, pushToast, statusFilter, t])
 
   useEffect(() => {
     void loadTickets()
@@ -185,6 +202,8 @@ export function AdminSupportTab({
         return t('supportCategoryAppeal', { defaultValue: 'Khiếu nại khóa tài khoản' })
       case 'bug_report':
         return t('supportCategoryBug', { defaultValue: 'Báo lỗi hệ thống' })
+      case 'billing':
+        return t('supportCategoryBilling', { defaultValue: 'Thanh toán & Gói cước' })
       default:
         return t('supportCategoryOther', { defaultValue: 'Khác' })
     }
@@ -198,11 +217,16 @@ export function AdminSupportTab({
         return t('supportStatusInProgress', { defaultValue: 'Đang xử lý' })
       case 'resolved':
         return t('supportStatusResolved', { defaultValue: 'Đã giải quyết' })
+      case 'closed':
+        return t('supportStatusClosed', { defaultValue: 'Đã đóng' })
     }
   }
 
   const totalAllTickets =
-    (statusCounts.open || 0) + (statusCounts.in_progress || 0) + (statusCounts.resolved || 0)
+    (statusCounts.open || 0) +
+    (statusCounts.in_progress || 0) +
+    (statusCounts.resolved || 0) +
+    (statusCounts.closed || 0)
 
   return (
     <div className="admin-support-container">
@@ -251,6 +275,16 @@ export function AdminSupportTab({
               }))}
             />
 
+            <AdminColumnVisibilityMenu
+              columns={columnDefs}
+              isVisible={colVis.isVisible}
+              onToggle={colVis.toggleColumn}
+              onShowAll={colVis.showAllColumns}
+              visibleCount={colVis.visibleCount}
+              totalCount={colVis.totalCount}
+              hasHiddenColumns={colVis.hasHiddenColumns}
+            />
+
             <button
               type="button"
               className="btn-secondary audit-btn"
@@ -270,6 +304,7 @@ export function AdminSupportTab({
               { id: 'open', label: getTicketStatusLabel('open'), count: statusCounts.open || 0 },
               { id: 'in_progress', label: getTicketStatusLabel('in_progress'), count: statusCounts.in_progress || 0 },
               { id: 'resolved', label: getTicketStatusLabel('resolved'), count: statusCounts.resolved || 0 },
+              { id: 'closed', label: getTicketStatusLabel('closed'), count: statusCounts.closed || 0 },
             ] as const
           ).map((pill) => (
             <button
@@ -291,47 +326,59 @@ export function AdminSupportTab({
 
         <div className="admin-table-wrapper admin-support-table-container">
           <table className="admin-table admin-table--resizable">
-            <AdminColGroup columns={SUPPORT_TABLE_COLUMNS} columnWidths={columnWidths} />
+            <AdminColGroup columns={colVis.visibleColumns} columnWidths={columnWidths} />
             <thead>
               <tr>
-                <th className="admin-th-resizable">
-                  <span>{t('supportColTicket', { defaultValue: 'Mã phiếu' })}</span>
-                  <AdminColResizer columnKey="ticket" isResizing={resizingKey === 'ticket'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('supportColRequester', { defaultValue: 'Người gửi' })}</span>
-                  <AdminColResizer columnKey="requester" isResizing={resizingKey === 'requester'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('supportColContent', { defaultValue: 'Nội dung yêu cầu' })}</span>
-                  <AdminColResizer columnKey="content" isResizing={resizingKey === 'content'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('supportColStatus', { defaultValue: 'Trạng thái' })}</span>
-                  <AdminColResizer columnKey="status" isResizing={resizingKey === 'status'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('colTime')}</span>
-                  <AdminColResizer columnKey="time" isResizing={resizingKey === 'time'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('colActions')}</span>
-                  <AdminColResizer columnKey="actions" isResizing={resizingKey === 'actions'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
-                </th>
+                {colVis.isVisible('ticket') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('supportColTicket', { defaultValue: 'Mã phiếu' })}</span>
+                    <AdminColResizer columnKey="ticket" isResizing={resizingKey === 'ticket'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('requester') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('supportColRequester', { defaultValue: 'Người gửi' })}</span>
+                    <AdminColResizer columnKey="requester" isResizing={resizingKey === 'requester'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('content') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('supportColContent', { defaultValue: 'Nội dung yêu cầu' })}</span>
+                    <AdminColResizer columnKey="content" isResizing={resizingKey === 'content'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('status') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('supportColStatus', { defaultValue: 'Trạng thái' })}</span>
+                    <AdminColResizer columnKey="status" isResizing={resizingKey === 'status'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('time') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colTime')}</span>
+                    <AdminColResizer columnKey="time" isResizing={resizingKey === 'time'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
+                {colVis.isVisible('actions') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('colActions')}</span>
+                    <AdminColResizer columnKey="actions" isResizing={resizingKey === 'actions'} onStartResize={startResize} onResetWidth={resetColumnWidth} />
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 Array.from({ length: 4 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={6}>
+                    <td colSpan={colVis.visibleCount}>
                       <div className="skeleton skeleton-text" style={{ height: '38px', margin: '4px 0' }} />
                     </td>
                   </tr>
                 ))
               ) : loadError ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={colVis.visibleCount}>
                     <div className="admin-empty-row" role="alert">
                       <p>{loadError}</p>
                       <button type="button" className="btn-secondary" onClick={() => void loadTickets()}>
@@ -342,7 +389,7 @@ export function AdminSupportTab({
                 </tr>
               ) : tickets.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={colVis.visibleCount}>
                     <div className="admin-empty-row">
                       <LifeBuoy size={36} />
                       <p>{t('noSupportTickets', { defaultValue: 'Không có phiếu hỗ trợ nào phù hợp' })}</p>
@@ -354,77 +401,95 @@ export function AdminSupportTab({
                   const isBusy = busyTicketCode === ticket.ticketCode
                   return (
                     <tr key={ticket.ticketCode}>
-                      <td data-label={t('supportColTicket', { defaultValue: 'Mã phiếu' })}>
-                        <div className="support-ticket-code-col">
-                          <code className="support-ticket-code">{ticket.ticketCode}</code>
-                          <span className={`support-category-badge cat-${ticket.category}`}>
-                            {getCategoryLabel(ticket.category)}
-                          </span>
-                        </div>
-                      </td>
+                      {colVis.isVisible('ticket') ? (
+                        <td data-label={t('supportColTicket', { defaultValue: 'Mã phiếu' })}>
+                          <div className="support-ticket-code-col">
+                            <code className="support-ticket-code">{ticket.ticketCode}</code>
+                            <span className={`support-category-badge cat-${ticket.category}`}>
+                              {getCategoryLabel(ticket.category)}
+                            </span>
+                          </div>
+                        </td>
+                      ) : null}
 
-                      <td data-label={t('supportColRequester', { defaultValue: 'Người gửi' })}>
-                        <div className="support-requester-cell">
-                          <strong>{ticket.name}</strong>
-                          <span>{ticket.email}</span>
-                          {ticket.matchedUser?.publicId ? (
-                            <button
-                              type="button"
-                              className="support-user-link-btn"
-                              onClick={() => onOpenUserById?.(ticket.matchedUser!.publicId)}
-                              title={t('supportInspectAccountBtn', { defaultValue: 'Mở hồ sơ tài khoản để kiểm tra & khôi phục' })}
-                            >
-                              <ExternalLink size={12} />
-                              <span>{t('supportInspectAccountBtn', { defaultValue: 'Kiểm tra tài khoản' })}</span>
-                            </button>
-                          ) : null}
-                        </div>
-                      </td>
+                      {colVis.isVisible('requester') ? (
+                        <td data-label={t('supportColRequester', { defaultValue: 'Người gửi' })}>
+                          <div className="support-requester-cell">
+                            <strong>{ticket.name}</strong>
+                            <span>{ticket.email}</span>
+                            {ticket.matchedUser?.publicId ? (
+                              <button
+                                type="button"
+                                className="support-user-link-btn"
+                                onClick={() => onOpenUserById?.(ticket.matchedUser!.publicId)}
+                                title={t('supportInspectAccountBtn', { defaultValue: 'Mở hồ sơ tài khoản để kiểm tra & khôi phục' })}
+                              >
+                                <ExternalLink size={12} />
+                                <span>{t('supportInspectAccountBtn', { defaultValue: 'Kiểm tra tài khoản' })}</span>
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      ) : null}
 
-                      <td className="support-content-cell" data-label={t('supportColContent', { defaultValue: 'Nội dung yêu cầu' })}>
-                        <div className="support-message-cell">
-                          <strong>{ticket.subject}</strong>
-                          <p>{ticket.message}</p>
-                          {ticket.adminReply ? (
-                            <div className="support-admin-reply-preview">
-                              <small>{t('supportAdminReplyLabel', { defaultValue: 'Phản hồi đã gửi:' })}</small>
-                              <p>{ticket.adminReply}</p>
-                            </div>
-                          ) : null}
-                          <textarea
-                            className="support-reply-input"
-                            rows={2}
-                            maxLength={2000}
-                            disabled={isBusy}
-                            aria-label={t('supportReplyInputLabel', {
-                              defaultValue: 'Nhập phản hồi cho phiếu hỗ trợ {{code}}',
-                              code: ticket.ticketCode,
-                            })}
-                            placeholder={t('supportReplyPlaceholder', {
-                              defaultValue: 'Nhập phản hồi gửi tới người dùng (tùy chọn)...',
-                            })}
-                            value={replyDrafts[ticket.ticketCode] ?? ticket.adminReply ?? ''}
-                            onChange={(e) =>
-                              setReplyDrafts((prev) => ({
-                                ...prev,
-                                [ticket.ticketCode]: e.target.value,
-                              }))
-                            }
-                          />
-                        </div>
-                      </td>
+                      {colVis.isVisible('content') ? (
+                        <td className="support-content-cell" data-label={t('supportColContent', { defaultValue: 'Nội dung yêu cầu' })}>
+                          <div className="support-message-cell">
+                            <strong>{ticket.subject}</strong>
+                            <p>{ticket.message}</p>
+                            {ticket.adminReply ? (
+                              <div className="support-admin-reply-preview">
+                                <small>{t('supportAdminReplyLabel', { defaultValue: 'Phản hồi đã gửi:' })}</small>
+                                <p>{ticket.adminReply}</p>
+                              </div>
+                            ) : null}
+                            <textarea
+                              className="support-reply-input"
+                              rows={2}
+                              maxLength={2000}
+                              disabled={isBusy}
+                              aria-label={t('supportReplyInputLabel', {
+                                defaultValue: 'Nhập phản hồi cho phiếu hỗ trợ {{code}}',
+                                code: ticket.ticketCode,
+                              })}
+                              placeholder={t('supportReplyPlaceholder', {
+                                defaultValue: 'Nhập phản hồi gửi tới người dùng (tùy chọn)...',
+                              })}
+                              value={replyDrafts[ticket.ticketCode] ?? ticket.adminReply ?? ''}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [ticket.ticketCode]: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                        </td>
+                      ) : null}
 
-                      <td data-label={t('supportColStatus', { defaultValue: 'Trạng thái' })}>
-                        <span className={`support-status-badge status-${ticket.status}`}>
-                          {getTicketStatusLabel(ticket.status)}
-                        </span>
-                      </td>
+                      {colVis.isVisible('status') ? (
+                        <td data-label={t('supportColStatus', { defaultValue: 'Trạng thái' })}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                            <span className={`support-status-badge status-${ticket.status}`}>
+                              {getTicketStatusLabel(ticket.status)}
+                            </span>
+                            {ticket.priority === 'high' ? (
+                              <span className="report-action-pill is-warning" style={{ fontSize: '11px' }}>
+                                {t('supportPriorityHigh', { defaultValue: 'Ưu tiên Pro' })}
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                      ) : null}
 
-                      <td className="text-muted" data-label={t('colTime')}>
-                        {formatLastLogin(ticket.createdAt, t)}
-                      </td>
+                      {colVis.isVisible('time') ? (
+                        <td className="text-muted" data-label={t('colTime')}>
+                          {formatLastLogin(ticket.createdAt, t)}
+                        </td>
+                      ) : null}
 
-                      <td data-label={t('colActions')}>
+                      {colVis.isVisible('actions') ? (
+                        <td data-label={t('colActions')}>
                         <div className="support-row-actions">
                           {ticket.status !== 'in_progress' && ticket.status !== 'resolved' ? (
                             <button
@@ -438,7 +503,7 @@ export function AdminSupportTab({
                             </button>
                           ) : null}
 
-                          {ticket.status !== 'resolved' ? (
+                          {ticket.status !== 'resolved' && ticket.status !== 'closed' ? (
                             <button
                               type="button"
                               className="support-action-btn resolve"
@@ -447,6 +512,16 @@ export function AdminSupportTab({
                             >
                               {isBusy ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
                               <span>{t('supportMarkResolvedBtn', { defaultValue: 'Giải quyết' })}</span>
+                            </button>
+                          ) : null}
+                          {ticket.status !== 'closed' ? (
+                            <button
+                              type="button"
+                              className="support-action-btn"
+                              disabled={isBusy}
+                              onClick={() => void handleUpdateStatus(ticket, 'closed')}
+                            >
+                              <span>{t('supportCloseBtn', { defaultValue: 'Đóng' })}</span>
                             </button>
                           ) : (
                             <button
@@ -461,6 +536,7 @@ export function AdminSupportTab({
                           )}
                         </div>
                       </td>
+                      ) : null}
                     </tr>
                   )
                 })
@@ -472,6 +548,23 @@ export function AdminSupportTab({
         <div className="admin-pagination">
           <div className="admin-pagination-info">
             <span>{t('supportTicketsCount', { defaultValue: '{{count}} phiếu hỗ trợ', count: pagination.total })}</span>
+            <div className="admin-sub-page-size">
+              <span>{t('rowsPerPage', { defaultValue: 'Hiển thị' })}</span>
+              <AdminSelect
+                value={String(pageSize)}
+                ariaLabel={t('rowsPerPage', { defaultValue: 'Hiển thị' })}
+                disabled={isLoading}
+                className="admin-sub-pagesize-picker"
+                onChange={(nextValue) => {
+                  setPageSize(Number(nextValue))
+                  setPage(1)
+                }}
+                options={SUPPORT_PAGE_SIZE_OPTIONS.map((size) => ({
+                  value: String(size),
+                  label: String(size),
+                }))}
+              />
+            </div>
           </div>
           {pagination.totalPages > 1 ? (
             <div className="admin-pagination-actions">

@@ -17,7 +17,7 @@ import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher
 import { apiFetch } from '../../services/api/apiClient'
 import type { AuthUser } from '../../services/api/authApi'
 
-type TicketStatus = 'open' | 'in_progress' | 'resolved'
+type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed'
 
 type TicketRecord = {
   ticketCode: string
@@ -25,8 +25,10 @@ type TicketRecord = {
   subject: string
   message?: string
   status: TicketStatus
+  priority?: 'normal' | 'high'
   adminReply?: string | null
   repliedAt?: string | null
+  closedAt?: string | null
   createdAt: string
 }
 
@@ -110,6 +112,7 @@ export function SupportTicketsPage({
   }
 
   function getStatusLabel(status: TicketStatus) {
+    if (status === 'closed') return t('help:statusClosed', { defaultValue: 'Đã đóng' })
     if (status === 'resolved') return t('help:statusResolved', { defaultValue: 'Đã giải quyết' })
     if (status === 'in_progress') return t('help:statusInProgress', { defaultValue: 'Đang xử lý' })
     return t('help:statusOpen', { defaultValue: 'Mới tiếp nhận' })
@@ -125,6 +128,8 @@ export function SupportTicketsPage({
         return t('help:catAppeal')
       case 'bug_report':
         return t('help:catBug')
+      case 'billing':
+        return t('help:catBilling', { defaultValue: 'Thanh toán & Gói cước' })
       default:
         return t('help:catOther')
     }

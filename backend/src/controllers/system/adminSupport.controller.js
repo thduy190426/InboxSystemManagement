@@ -15,12 +15,13 @@ const {
   runAdminTransaction,
 } = require('../../services/admin/adminAudit.service')
 
-const ALLOWED_TICKET_STATUSES = new Set(['open', 'in_progress', 'resolved'])
+const ALLOWED_TICKET_STATUSES = new Set(['open', 'in_progress', 'resolved', 'closed'])
 const ALLOWED_TICKET_CATEGORIES = new Set([
   '2fa_recovery',
   'e2ee_verify',
   'account_appeal',
   'bug_report',
+  'billing',
   'other',
 ])
 
@@ -46,8 +47,10 @@ function formatSupportTicketRow(row, emailMatchMap) {
     subject: row.subject,
     message: row.message,
     status: row.status,
+    priority: row.priority || 'normal',
     adminReply: row.admin_reply || null,
     repliedAt: row.replied_at || null,
+    closedAt: row.closed_at || null,
     createdAt: row.created_at,
     matchedUser: matched,
   }
@@ -144,8 +147,10 @@ async function getAdminSupportTickets(request, response, next) {
           st.subject,
           st.message,
           st.status,
+          st.priority,
           st.admin_reply,
           st.replied_at,
+          st.closed_at,
           st.created_at,
           u.public_id AS joined_user_public_id,
           u.role AS joined_user_role,
@@ -155,7 +160,7 @@ async function getAdminSupportTickets(request, response, next) {
          FROM support_tickets AS st
          LEFT JOIN users AS u ON u.id = st.user_id AND u.deleted_at IS NULL
          ${whereClause}
-         ORDER BY FIELD(st.status, 'open', 'in_progress', 'resolved'), st.created_at DESC, st.id DESC
+         ORDER BY FIELD(st.status, 'open', 'in_progress', 'resolved', 'closed'), FIELD(st.priority, 'high', 'normal'), st.created_at DESC, st.id DESC
          LIMIT ${limit} OFFSET ${offset}`,
         params,
       ),
@@ -168,7 +173,7 @@ async function getAdminSupportTickets(request, response, next) {
 
     const emailMatchMap = await resolveEmailMatchMap(ticketRows || [])
     const total = Number(countRows[0]?.total || 0)
-    const statusCounts = { open: 0, in_progress: 0, resolved: 0 }
+    const statusCounts = { open: 0, in_progress: 0, resolved: 0, closed: 0 }
     for (const row of statusBreakdownRows || []) {
       if (row.status in statusCounts) {
         statusCounts[row.status] = Number(row.total || 0)
@@ -241,16 +246,29 @@ async function updateAdminSupportTicket(request, response, next) {
              SET status = ?,
                  admin_reply = ?,
                  replied_by = ?,
-                 replied_at = CURRENT_TIMESTAMP
+                 replied_at = CURRENT_TIMESTAMP,
+                 closed_at = CASE WHEN ? = 'closed' THEN COALESCE(closed_at, CURRENT_TIMESTAMP) ELSE NULL END
              WHERE id = ?`,
-            [status, nextReplyValue, nextReplyValue ? request.user.id : null, existing.id],
+            [status, nextReplyValue, nextReplyValue ? request.user.id : null, status, existing.id],
           )
+          if (nextReplyValue) {
+            try {
+              await connection.execute(
+                `INSERT INTO support_ticket_messages (ticket_id, sender_role, sender_user_id, body)
+                 VALUES (?, 'admin', ?, ?)`,
+                [existing.id, request.user.id, nextReplyValue],
+              )
+            } catch {
+              // Optional thread table
+            }
+          }
         } else {
           await connection.execute(
             `UPDATE support_tickets
-             SET status = ?
+             SET status = ?,
+                 closed_at = CASE WHEN ? = 'closed' THEN COALESCE(closed_at, CURRENT_TIMESTAMP) ELSE NULL END
              WHERE id = ?`,
-            [status, existing.id],
+            [status, status, existing.id],
           )
         }
         await logAdminAction(connection, request.user, 'resolve_support_ticket', 'support_ticket', existing.ticket_code, {
@@ -312,6 +330,7 @@ async function updateAdminSupportTicket(request, response, next) {
         open: 'Mới tiếp nhận',
         in_progress: 'Đang xử lý',
         resolved: 'Đã giải quyết',
+        closed: 'Đã đóng',
       }
       const statusLabel = statusLabelMap[status] || status
       const replyPreview = updatedRow.admin_reply

@@ -23,6 +23,17 @@ const {
   toPromotionDto,
   validatePromotionInput,
 } = require('./subscriptionPromotions')
+const {
+  calculateFinalCheckoutPricing,
+  normalizeCouponCode,
+  toCouponDto,
+  validateCouponInput,
+} = require('./subscriptionPricing.service')
+const {
+  createGatewayCheckoutSession,
+  getAvailablePaymentProviders,
+  isSandboxEnabled,
+} = require('./paymentGateways.service')
 const { resolveVerifiedBadge } = require('../../utils/userDto')
 
 function toSubscriptionDto(row) {
@@ -61,10 +72,39 @@ function toTransactionDto(row) {
     originalAmount: discountAmount > 0 ? originalAmount : null,
     discountAmount,
     promotionName: row.promotion_name || null,
+    couponCode: row.coupon_code || null,
+    prorationCredit: Number(row.proration_credit || 0),
     currency: row.currency || CURRENCY,
-    provider: row.provider || 'sandbox',
+    provider: row.gateway_provider || row.provider || 'sandbox',
+    externalTxId: row.external_tx_id || null,
     status: row.status || 'succeeded',
     note: row.note || null,
+    refundedAt: row.refunded_at || null,
+    refundReason: row.refund_reason || null,
+    createdAt: row.created_at || null,
+  }
+}
+
+function toPaymentIntentDto(row) {
+  if (!row) return null
+  return {
+    id: row.public_id,
+    planTier: normalizePlanTier(row.plan_tier),
+    billingCycle: row.billing_cycle || 'monthly',
+    provider: row.provider,
+    status: row.status,
+    amount: Number(row.amount || 0),
+    originalAmount: Number(row.original_amount || 0),
+    discountAmount: Number(row.discount_amount || 0),
+    prorationCredit: Number(row.proration_credit || 0),
+    promotionName: row.promotion_name || null,
+    couponCode: row.coupon_code || null,
+    currency: row.currency || CURRENCY,
+    checkoutUrl: row.checkout_url || null,
+    externalTxId: row.external_tx_id || null,
+    failureReason: row.failure_reason || null,
+    expiresAt: row.expires_at || null,
+    completedAt: row.completed_at || null,
     createdAt: row.created_at || null,
   }
 }
@@ -172,18 +212,27 @@ async function getMySubscriptionSummary(userId, options = {}) {
 
   const storedTier = normalizePlanTier(userRow.plan_tier)
   const effectiveTier = resolveEffectiveTier(storedTier, userRow.role)
-  const [activeSub, usage, [txRows]] = await Promise.all([
+  const [activeSub, usage, [txRows], [pendingIntentRows]] = await Promise.all([
     getActiveSubscriptionRow(db, userId),
     getUserSubscriptionUsage(db, userId),
     db.execute(
       `SELECT public_id, plan_tier, billing_cycle, amount, original_amount, discount_amount,
-              promotion_name, currency, provider, status, note, created_at
+              proration_credit, promotion_name, coupon_code, currency, provider, gateway_provider,
+              external_tx_id, status, note, refunded_at, refund_reason, created_at
        FROM subscription_transactions
        WHERE user_id = ?
        ORDER BY id DESC
        LIMIT 20`,
       [userId],
     ),
+    db.execute(
+      `SELECT *
+       FROM payment_intents
+       WHERE user_id = ? AND status = 'pending'
+       ORDER BY id DESC
+       LIMIT 10`,
+      [userId],
+    ).catch(() => [[]]),
   ])
 
   const summary = {
@@ -194,6 +243,8 @@ async function getMySubscriptionSummary(userId, options = {}) {
     subscription: toSubscriptionDto(activeSub),
     usage,
     transactions: txRows.map(toTransactionDto),
+    pendingIntents: (pendingIntentRows || []).map(toPaymentIntentDto),
+    providers: getAvailablePaymentProviders(),
     plans: getPublicPlansCatalog(),
   }
 
@@ -212,25 +263,261 @@ async function getMySubscriptionSummary(userId, options = {}) {
 }
 
 function isSandboxCheckoutEnabled(env = process.env) {
-  if (String(env?.NODE_ENV || '').trim().toLowerCase() !== 'production') {
-    return true
+  return isSandboxEnabled(env)
+}
+
+async function fetchActivePromotions(executor, nowDate) {
+  const [rows] = await executor.execute(
+    `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
+            target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
+            created_at, updated_at
+     FROM subscription_promotions
+     WHERE is_active = 1
+       AND starts_at <= ?
+       AND ends_at >= ?`,
+    [nowDate, nowDate],
+  )
+  return rows || []
+}
+
+async function fetchCouponWithUsage(executor, userId, rawCouponCode, { forUpdate = false } = {}) {
+  const code = normalizeCouponCode(rawCouponCode)
+  if (!code) return { coupon: null, usageCount: 0 }
+  const [couponRows] = await executor.execute(
+    `SELECT * FROM subscription_coupons WHERE code = ? LIMIT 1${forUpdate ? ' FOR UPDATE' : ''}`,
+    [code],
+  )
+  const coupon = couponRows[0] || null
+  if (!coupon) return { coupon: null, usageCount: 0 }
+  const [[usageRow]] = await executor.execute(
+    `SELECT COUNT(*) AS cnt
+     FROM subscription_coupon_usages
+     WHERE coupon_id = ? AND user_id = ?`,
+    [coupon.id, userId],
+  )
+  return { coupon, usageCount: Number(usageRow?.cnt || 0) }
+}
+
+async function quoteSubscriptionCheckout({
+  userId,
+  planTier,
+  billingCycle,
+  couponCode = null,
+  pool = defaultPool,
+  skipReadiness = false,
+  now = new Date(),
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const nextTier = String(planTier || '').trim().toLowerCase()
+  const nextCycle = String(billingCycle || '').trim().toLowerCase()
+  if (!PAID_PLAN_TIERS.has(nextTier)) {
+    throw createHttpError(422, 'Gói đăng ký cần chọn là Plus hoặc Pro!', 'INVALID_PLAN_TIER')
   }
-  return String(env?.ALLOW_SANDBOX_CHECKOUT || '').trim().toLowerCase() === 'true'
+  if (!CHECKOUT_BILLING_CYCLES.has(nextCycle)) {
+    throw createHttpError(422, 'Chu kỳ thanh toán phải là tháng (monthly) hoặc năm (yearly)!', 'INVALID_BILLING_CYCLE')
+  }
+  const nowDate = now instanceof Date ? now : new Date(now)
+  const [currentSub, activePromoRows] = await Promise.all([
+    getActiveSubscriptionRow(pool, userId),
+    fetchActivePromotions(pool, nowDate),
+  ])
+  const trimmedCode = normalizeCouponCode(couponCode)
+  const { coupon, usageCount } = trimmedCode
+    ? await fetchCouponWithUsage(pool, userId, trimmedCode)
+    : { coupon: null, usageCount: 0 }
+  const pricing = calculateFinalCheckoutPricing({
+    planTier: nextTier,
+    billingCycle: nextCycle,
+    currentSubscription: currentSub,
+    activePromotionRows: activePromoRows,
+    coupon: trimmedCode ? coupon : null,
+    couponUserUsageCount: usageCount,
+    now: nowDate,
+  })
+  if (trimmedCode && !coupon) {
+    pricing.couponError = { valid: false, code: 'COUPON_NOT_FOUND', message: 'Mã giảm giá không tồn tại!' }
+  }
+  return {
+    planTier: nextTier,
+    billingCycle: nextCycle,
+    currency: CURRENCY,
+    originalAmount: pricing.originalAmount,
+    promotionName: pricing.promotionName,
+    promotionDiscount: pricing.promotionDiscount,
+    couponCode: pricing.couponCode,
+    couponDiscount: pricing.couponDiscount,
+    couponError: pricing.couponError ? pricing.couponError.message : null,
+    couponErrorCode: pricing.couponError ? pricing.couponError.code : null,
+    prorationCredit: pricing.prorationCredit,
+    prorationRemainingDays: pricing.prorationRemainingDays,
+    finalAmount: pricing.finalAmount,
+    providers: getAvailablePaymentProviders(),
+  }
+}
+
+async function activateSubscriptionAndRecordTx(connection, {
+  userRow,
+  currentSub,
+  nextTier,
+  nextCycle,
+  safeIdempotencyKey,
+  providerLabel,
+  gatewayProvider = null,
+  externalTxId = null,
+  pricing,
+  coupon = null,
+  nowDate,
+  noteSuffix = '',
+}) {
+  const nextPeriodEnd = calculateNextPeriodEnd({
+    now: nowDate,
+    currentSubscription: currentSub,
+    nextTier,
+    billingCycle: nextCycle,
+  })
+
+  if (currentSub && currentSub.plan_tier !== nextTier) {
+    await connection.execute(
+      `UPDATE user_subscriptions
+       SET status = 'canceled', cancel_at_period_end = 0, canceled_at = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [nowDate, currentSub.id],
+    )
+  }
+
+  let activeSubId
+  let subscriptionRow
+  if (currentSub && currentSub.plan_tier === nextTier) {
+    await connection.execute(
+      `UPDATE user_subscriptions
+       SET billing_cycle = ?,
+           current_period_end = ?,
+           cancel_at_period_end = 0,
+           canceled_at = NULL,
+           source = 'sandbox',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [nextCycle, nextPeriodEnd, currentSub.id],
+    )
+    activeSubId = currentSub.id
+    const [updatedRows] = await connection.execute(
+      'SELECT * FROM user_subscriptions WHERE id = ? LIMIT 1',
+      [activeSubId],
+    )
+    subscriptionRow = updatedRows[0]
+  } else {
+    const subPublicId = randomUUID()
+    const [insertRes] = await connection.execute(
+      `INSERT INTO user_subscriptions (
+        public_id, user_id, plan_tier, billing_cycle, status,
+        current_period_start, current_period_end, cancel_at_period_end, source
+      ) VALUES (?, ?, ?, ?, 'active', ?, ?, 0, 'sandbox')`,
+      [subPublicId, userRow.id, nextTier, nextCycle, nowDate, nextPeriodEnd],
+    )
+    activeSubId = insertRes.insertId
+    const [insertedRows] = await connection.execute(
+      'SELECT * FROM user_subscriptions WHERE id = ? LIMIT 1',
+      [activeSubId],
+    )
+    subscriptionRow = insertedRows[0]
+  }
+
+  await connection.execute(
+    `UPDATE users
+     SET plan_tier = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?`,
+    [nextTier, userRow.id],
+  )
+
+  const baseNote = currentSub && currentSub.plan_tier === nextTier
+    ? `Gia hạn gói ${nextTier.toUpperCase()} (${nextCycle})`
+    : `Đăng ký gói ${nextTier.toUpperCase()} (${nextCycle})`
+  const noteParts = [baseNote]
+  if (pricing.promotionName) noteParts.push(`KM: ${pricing.promotionName}`)
+  if (pricing.couponCode) noteParts.push(`Mã: ${pricing.couponCode}`)
+  if (pricing.prorationCredit > 0) noteParts.push(`Khấu trừ gói cũ: -${pricing.prorationCredit.toLocaleString('vi-VN')}₫`)
+  if (noteSuffix) noteParts.push(noteSuffix)
+  const note = noteParts.join(' · ').slice(0, 500)
+
+  const txPublicId = randomUUID()
+  const [txInsertRes] = await connection.execute(
+    `INSERT INTO subscription_transactions (
+      public_id, user_id, subscription_id, plan_tier, billing_cycle,
+      amount, original_amount, discount_amount, proration_credit, currency,
+      provider, gateway_provider, external_tx_id, idempotency_key,
+      status, note, promotion_id, promotion_name, coupon_code, created_by
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sandbox', ?, ?, ?, 'succeeded', ?, ?, ?, ?, ?)`,
+    [
+      txPublicId,
+      userRow.id,
+      activeSubId,
+      nextTier,
+      nextCycle,
+      pricing.finalAmount,
+      pricing.originalAmount,
+      pricing.totalDiscount,
+      pricing.prorationCredit || 0,
+      CURRENCY,
+      gatewayProvider || providerLabel || 'sandbox',
+      externalTxId || null,
+      safeIdempotencyKey,
+      note,
+      pricing.promotion ? pricing.promotion.internalId : null,
+      pricing.promotionName || null,
+      pricing.couponCode || null,
+      userRow.id,
+    ],
+  )
+
+  if (coupon && pricing.couponCode) {
+    await connection.execute(
+      `UPDATE subscription_coupons
+       SET uses_count = uses_count + 1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [coupon.id],
+    )
+    await connection.execute(
+      `INSERT INTO subscription_coupon_usages (coupon_id, user_id, transaction_id, discount_amount)
+       VALUES (?, ?, ?, ?)`,
+      [coupon.id, userRow.id, txInsertRes.insertId, pricing.couponDiscount || 0],
+    )
+  }
+
+  const [txRows] = await connection.execute(
+    'SELECT * FROM subscription_transactions WHERE id = ? LIMIT 1',
+    [txInsertRes.insertId],
+  )
+
+  return {
+    subscriptionRow,
+    transactionRow: txRows[0],
+  }
 }
 
 async function checkoutSubscription({
   userId,
   planTier,
   billingCycle,
+  provider = 'sandbox',
+  couponCode = null,
   idempotencyKey,
+  returnUrl = null,
+  cancelUrl = null,
+  ipnUrl = null,
+  ipAddress = '127.0.0.1',
   pool = defaultPool,
   skipReadiness = false,
   now = new Date(),
+  fetchImpl = fetch,
 }) {
-  if (!isSandboxCheckoutEnabled()) {
+  const chosenProvider = String(provider || 'sandbox').trim().toLowerCase()
+  if (!['sandbox', 'vnpay', 'momo', 'stripe'].includes(chosenProvider)) {
+    throw createHttpError(400, 'Cổng thanh toán không hợp lệ!', 'UNSUPPORTED_GATEWAY')
+  }
+  if (chosenProvider === 'sandbox' && !isSandboxCheckoutEnabled()) {
     throw createHttpError(
       503,
-      'Thanh toán Sandbox bị vô hiệu hóa trên môi trường Production. Vui lòng tích hợp cổng thanh toán chính thức!',
+      'Thanh toán Sandbox bị vô hiệu hóa trên môi trường Production. Vui lòng chọn cổng thanh toán chính thức!',
       'SANDBOX_CHECKOUT_DISABLED',
     )
   }
@@ -253,7 +540,7 @@ async function checkoutSubscription({
     await connection.beginTransaction()
 
     const [userRows] = await connection.execute(
-      `SELECT id, public_id, role, plan_tier
+      `SELECT id, public_id, email, role, plan_tier
        FROM users
        WHERE id = ? AND deleted_at IS NULL
        LIMIT 1 FOR UPDATE`,
@@ -266,10 +553,7 @@ async function checkoutSubscription({
     }
 
     const [existingTxRows] = await connection.execute(
-      `SELECT *
-       FROM subscription_transactions
-       WHERE idempotency_key = ?
-       LIMIT 1`,
+      `SELECT * FROM subscription_transactions WHERE idempotency_key = ? LIMIT 1`,
       [safeIdempotencyKey],
     )
     if (existingTxRows[0]) {
@@ -285,6 +569,7 @@ async function checkoutSubscription({
       await connection.commit()
       return {
         idempotentReplay: true,
+        pending: false,
         planTier: normalizePlanTier(userRow.plan_tier),
         effectiveTier: resolveEffectiveTier(userRow.plan_tier, userRow.role),
         entitlements: { ...getEntitlements(userRow.plan_tier, userRow.role) },
@@ -293,8 +578,23 @@ async function checkoutSubscription({
       }
     }
 
-    const nowDate = now instanceof Date ? now : new Date(now)
+    const [existingIntentRows] = await connection.execute(
+      `SELECT * FROM payment_intents WHERE idempotency_key = ? LIMIT 1`,
+      [safeIdempotencyKey],
+    )
+    if (existingIntentRows[0] && Number(existingIntentRows[0].user_id) === Number(userId)) {
+      await connection.commit()
+      return {
+        idempotentReplay: true,
+        pending: existingIntentRows[0].status === 'pending',
+        intent: toPaymentIntentDto(existingIntentRows[0]),
+        checkoutUrl: existingIntentRows[0].checkout_url || null,
+        planTier: normalizePlanTier(userRow.plan_tier),
+        effectiveTier: resolveEffectiveTier(userRow.plan_tier, userRow.role),
+      }
+    }
 
+    const nowDate = now instanceof Date ? now : new Date(now)
     const [currentSubRows] = await connection.execute(
       `SELECT *
        FROM user_subscriptions
@@ -342,138 +642,123 @@ async function checkoutSubscription({
       )
     }
 
-    const nextPeriodEnd = calculateNextPeriodEnd({
-      now: nowDate,
-      currentSubscription: currentSub,
-      nextTier,
+    const activePromoRows = await fetchActivePromotions(connection, nowDate)
+    const trimmedCode = normalizeCouponCode(couponCode)
+    const { coupon, usageCount } = trimmedCode
+      ? await fetchCouponWithUsage(connection, userId, trimmedCode, { forUpdate: true })
+      : { coupon: null, usageCount: 0 }
+
+    if (trimmedCode && !coupon) {
+      await connection.rollback()
+      throw createHttpError(422, 'Mã giảm giá không tồn tại!', 'COUPON_NOT_FOUND')
+    }
+
+    const pricing = calculateFinalCheckoutPricing({
+      planTier: nextTier,
       billingCycle: nextCycle,
+      currentSubscription: currentSub,
+      activePromotionRows: activePromoRows,
+      coupon,
+      couponUserUsageCount: usageCount,
+      now: nowDate,
     })
 
-    if (currentSub && currentSub.plan_tier !== nextTier) {
-      await connection.execute(
-        `UPDATE user_subscriptions
-         SET status = 'canceled', cancel_at_period_end = 0, canceled_at = ?, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [nowDate, currentSub.id],
-      )
+    if (pricing.couponError) {
+      await connection.rollback()
+      throw createHttpError(422, pricing.couponError.message, pricing.couponError.code)
     }
 
-    let activeSubId
-    let subscriptionRow
-    if (currentSub && currentSub.plan_tier === nextTier) {
-      await connection.execute(
-        `UPDATE user_subscriptions
-         SET billing_cycle = ?,
-             current_period_end = ?,
-             cancel_at_period_end = 0,
-             canceled_at = NULL,
-             source = 'sandbox',
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [nextCycle, nextPeriodEnd, currentSub.id],
+    // Redirect-based real payment gateways create a pending payment_intent first.
+    if (chosenProvider !== 'sandbox' && pricing.finalAmount > 0) {
+      const intentPublicId = randomUUID()
+      const tempIntent = {
+        public_id: intentPublicId,
+        plan_tier: nextTier,
+        billing_cycle: nextCycle,
+        amount: pricing.finalAmount,
+      }
+      const session = await createGatewayCheckoutSession({
+        provider: chosenProvider,
+        intent: tempIntent,
+        returnUrl: returnUrl || 'http://localhost:5173/billing',
+        cancelUrl: cancelUrl || returnUrl || 'http://localhost:5173/billing',
+        ipnUrl: ipnUrl || 'http://localhost:4000/api/subscriptions/webhooks/momo',
+        customerEmail: userRow.email || null,
+        ipAddress,
+        fetchImpl,
+      })
+
+      const [intentInsertRes] = await connection.execute(
+        `INSERT INTO payment_intents (
+          public_id, user_id, provider, status, plan_tier, billing_cycle,
+          amount, original_amount, discount_amount, proration_credit, currency,
+          promotion_id, promotion_name, coupon_code, idempotency_key,
+          external_tx_id, checkout_url, expires_at
+        ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          intentPublicId,
+          userId,
+          chosenProvider,
+          nextTier,
+          nextCycle,
+          pricing.finalAmount,
+          pricing.originalAmount,
+          pricing.totalDiscount,
+          pricing.prorationCredit,
+          CURRENCY,
+          pricing.promotion ? pricing.promotion.internalId : null,
+          pricing.promotionName || null,
+          pricing.couponCode || null,
+          safeIdempotencyKey,
+          session.externalTxId || null,
+          session.checkoutUrl || null,
+          session.expiresAt || null,
+        ],
       )
-      activeSubId = currentSub.id
-      const [updatedRows] = await connection.execute(
-        'SELECT * FROM user_subscriptions WHERE id = ? LIMIT 1',
-        [activeSubId],
+      const [intentRows] = await connection.execute(
+        'SELECT * FROM payment_intents WHERE id = ? LIMIT 1',
+        [intentInsertRes.insertId],
       )
-      subscriptionRow = updatedRows[0]
-    } else {
-      const subPublicId = randomUUID()
-      const [insertRes] = await connection.execute(
-        `INSERT INTO user_subscriptions (
-          public_id, user_id, plan_tier, billing_cycle, status,
-          current_period_start, current_period_end, cancel_at_period_end, source
-        ) VALUES (?, ?, ?, ?, 'active', ?, ?, 0, 'sandbox')`,
-        [subPublicId, userId, nextTier, nextCycle, nowDate, nextPeriodEnd],
-      )
-      activeSubId = insertRes.insertId
-      const [insertedRows] = await connection.execute(
-        'SELECT * FROM user_subscriptions WHERE id = ? LIMIT 1',
-        [activeSubId],
-      )
-      subscriptionRow = insertedRows[0]
+      await connection.commit()
+      invalidateSubscriptionSummaryCache(userId)
+      return {
+        idempotentReplay: false,
+        pending: true,
+        intent: toPaymentIntentDto(intentRows[0]),
+        checkoutUrl: session.checkoutUrl,
+        planTier: normalizePlanTier(userRow.plan_tier),
+        effectiveTier: resolveEffectiveTier(userRow.plan_tier, userRow.role),
+      }
     }
 
-    await connection.execute(
-      `UPDATE users
-       SET plan_tier = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-      [nextTier, userId],
-    )
-
-    const baseAmount = getPlanPrice(nextTier, nextCycle)
-    const [activePromoRows] = await connection.execute(
-      `SELECT id, public_id, name_vi, name_en, occasion, discount_type, discount_value,
-              target_plans_json, target_cycles_json, starts_at, ends_at, is_active,
-              created_at, updated_at
-       FROM subscription_promotions
-       WHERE is_active = 1
-         AND starts_at <= ?
-         AND ends_at >= ?`,
-      [nowDate, nowDate],
-    )
-    const matchedPromo = resolveBestPromotionForPlanCycle(
-      activePromoRows,
+    const { subscriptionRow, transactionRow } = await activateSubscriptionAndRecordTx(connection, {
+      userRow,
+      currentSub,
       nextTier,
       nextCycle,
-      baseAmount,
+      safeIdempotencyKey,
+      providerLabel: chosenProvider,
+      gatewayProvider: chosenProvider,
+      pricing,
+      coupon,
       nowDate,
-    )
-    const amount = matchedPromo ? matchedPromo.applied.finalAmount : baseAmount
-    const originalAmount = matchedPromo ? matchedPromo.applied.originalAmount : baseAmount
-    const discountAmount = matchedPromo ? matchedPromo.applied.discountAmount : 0
-    const promotionInternalId = matchedPromo ? matchedPromo.promotion.internalId : null
-    const promotionName = matchedPromo ? matchedPromo.applied.nameVi : null
-
-    const txPublicId = randomUUID()
-    const baseNote = currentSub && currentSub.plan_tier === nextTier
-      ? `Gia hạn gói ${nextTier.toUpperCase()} (${nextCycle})`
-      : `Đăng ký gói ${nextTier.toUpperCase()} (${nextCycle})`
-    const note = matchedPromo
-      ? `${baseNote} - KM: ${matchedPromo.applied.nameVi} (-${matchedPromo.applied.discountPercent}%) qua Sandbox`
-      : `${baseNote} qua Sandbox`
-
-    await connection.execute(
-      `INSERT INTO subscription_transactions (
-        public_id, user_id, subscription_id, plan_tier, billing_cycle,
-        amount, original_amount, discount_amount, currency, provider,
-        idempotency_key, status, note, promotion_id, promotion_name, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sandbox', ?, 'succeeded', ?, ?, ?, ?)`,
-      [
-        txPublicId,
-        userId,
-        activeSubId,
-        nextTier,
-        nextCycle,
-        amount,
-        originalAmount,
-        discountAmount,
-        CURRENCY,
-        safeIdempotencyKey,
-        note,
-        promotionInternalId,
-        promotionName,
-        userId,
-      ],
-    )
-
-    const [txRows] = await connection.execute(
-      'SELECT * FROM subscription_transactions WHERE public_id = ? LIMIT 1',
-      [txPublicId],
-    )
+      noteSuffix: pricing.finalAmount === 0 && chosenProvider !== 'sandbox'
+        ? `Hoàn tất 0₫ (${chosenProvider.toUpperCase()})`
+        : `qua ${chosenProvider === 'sandbox' ? 'Sandbox' : chosenProvider.toUpperCase()}`,
+    })
 
     await connection.commit()
     invalidateSubscriptionSummaryCache(userId)
 
     return {
       idempotentReplay: false,
+      pending: false,
       userPublicId: userRow.public_id,
       planTier: nextTier,
       effectiveTier: resolveEffectiveTier(nextTier, userRow.role),
       entitlements: { ...getEntitlements(nextTier, userRow.role) },
       subscription: toSubscriptionDto(subscriptionRow),
-      transaction: toTransactionDto(txRows[0]),
+      transaction: toTransactionDto(transactionRow),
     }
   } catch (error) {
     await connection.rollback()
@@ -481,6 +766,416 @@ async function checkoutSubscription({
   } finally {
     connection.release()
   }
+}
+
+async function processPaymentIntentWebhook({
+  provider,
+  intentPublicId,
+  externalTxId = null,
+  amountVnd = null,
+  succeeded = false,
+  failureReason = null,
+  pool = defaultPool,
+  skipReadiness = false,
+  now = new Date(),
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  if (!intentPublicId) {
+    throw createHttpError(400, 'Thiếu mã payment intent!', 'MISSING_INTENT_ID')
+  }
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [intentRows] = await connection.execute(
+      `SELECT * FROM payment_intents WHERE public_id = ? LIMIT 1 FOR UPDATE`,
+      [intentPublicId],
+    )
+    const intent = intentRows[0]
+    if (!intent) {
+      await connection.rollback()
+      throw createHttpError(404, 'Không tìm thấy giao dịch chờ thanh toán!', 'INTENT_NOT_FOUND')
+    }
+    if (String(intent.provider) !== String(provider)) {
+      await connection.rollback()
+      throw createHttpError(400, 'Sai cổng thanh toán cho giao dịch này!', 'PROVIDER_MISMATCH')
+    }
+    if (intent.status === 'succeeded' || intent.status === 'refunded') {
+      await connection.commit()
+      return { idempotentReplay: true, status: intent.status, userId: intent.user_id }
+    }
+    if (!succeeded) {
+      await connection.execute(
+        `UPDATE payment_intents
+         SET status = 'failed', external_tx_id = COALESCE(?, external_tx_id),
+             failure_reason = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [externalTxId || null, failureReason ? String(failureReason).slice(0, 500) : 'Payment failed', intent.id],
+      )
+      await connection.commit()
+      invalidateSubscriptionSummaryCache(intent.user_id)
+      return { idempotentReplay: false, status: 'failed', userId: intent.user_id }
+    }
+
+    if (amountVnd !== null && Number.isFinite(Number(amountVnd)) && Number(amountVnd) !== Number(intent.amount)) {
+      await connection.execute(
+        `UPDATE payment_intents
+         SET status = 'failed', failure_reason = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [`Amount mismatch: expected ${intent.amount}, got ${amountVnd}`, intent.id],
+      )
+      await connection.commit()
+      return { idempotentReplay: false, status: 'failed', reason: 'AMOUNT_MISMATCH', userId: intent.user_id }
+    }
+
+    const [userRows] = await connection.execute(
+      `SELECT id, public_id, role, plan_tier FROM users WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [intent.user_id],
+    )
+    const userRow = userRows[0]
+    if (!userRow) {
+      await connection.rollback()
+      throw createHttpError(404, 'Không tìm thấy người dùng!', 'USER_NOT_FOUND')
+    }
+    const [currentSubRows] = await connection.execute(
+      `SELECT *
+       FROM user_subscriptions
+       WHERE user_id = ?
+         AND status = 'active'
+         AND (current_period_end IS NULL OR current_period_end > CURRENT_TIMESTAMP)
+       ORDER BY id DESC
+       LIMIT 1 FOR UPDATE`,
+      [intent.user_id],
+    )
+    const currentSub = currentSubRows[0] || null
+    let coupon = null
+    if (intent.coupon_code) {
+      const [cRows] = await connection.execute(
+        'SELECT * FROM subscription_coupons WHERE code = ? LIMIT 1 FOR UPDATE',
+        [intent.coupon_code],
+      )
+      coupon = cRows[0] || null
+    }
+    const nowDate = now instanceof Date ? now : new Date(now)
+    const { subscriptionRow, transactionRow } = await activateSubscriptionAndRecordTx(connection, {
+      userRow,
+      currentSub,
+      nextTier: normalizePlanTier(intent.plan_tier),
+      nextCycle: intent.billing_cycle,
+      safeIdempotencyKey: intent.idempotency_key,
+      providerLabel: provider,
+      gatewayProvider: provider,
+      externalTxId: externalTxId || intent.external_tx_id,
+      pricing: {
+        originalAmount: Number(intent.original_amount || intent.amount),
+        promotion: intent.promotion_id ? { internalId: intent.promotion_id } : null,
+        promotionName: intent.promotion_name || null,
+        couponCode: intent.coupon_code || null,
+        couponDiscount: 0,
+        totalDiscount: Number(intent.discount_amount || 0),
+        prorationCredit: Number(intent.proration_credit || 0),
+        finalAmount: Number(intent.amount || 0),
+      },
+      coupon,
+      nowDate,
+      noteSuffix: `qua ${provider.toUpperCase()}`,
+    })
+
+    await connection.execute(
+      `UPDATE payment_intents
+       SET status = 'succeeded', external_tx_id = COALESCE(?, external_tx_id),
+           transaction_id = ?, completed_at = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [externalTxId || null, transactionRow.id, nowDate, intent.id],
+    )
+    await connection.commit()
+    invalidateSubscriptionSummaryCache(userRow.id)
+    return {
+      idempotentReplay: false,
+      status: 'succeeded',
+      userId: userRow.id,
+      planTier: normalizePlanTier(intent.plan_tier),
+      effectiveTier: resolveEffectiveTier(intent.plan_tier, userRow.role),
+      subscription: toSubscriptionDto(subscriptionRow),
+      transaction: toTransactionDto(transactionRow),
+    }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+async function refundSubscriptionTransaction({
+  transactionPublicId,
+  actorUserId,
+  reason = null,
+  downgradeToFree = true,
+  pool = defaultPool,
+  skipReadiness = false,
+  now = new Date(),
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const txId = String(transactionPublicId || '').trim()
+  if (!txId) {
+    throw createHttpError(400, 'Mã giao dịch không hợp lệ!', 'INVALID_TRANSACTION_ID')
+  }
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [txRows] = await connection.execute(
+      `SELECT * FROM subscription_transactions WHERE public_id = ? LIMIT 1 FOR UPDATE`,
+      [txId],
+    )
+    const tx = txRows[0]
+    if (!tx) {
+      await connection.rollback()
+      throw createHttpError(404, 'Không tìm thấy giao dịch!', 'TRANSACTION_NOT_FOUND')
+    }
+    if (tx.status === 'refunded') {
+      await connection.rollback()
+      throw createHttpError(409, 'Giao dịch này đã được hoàn tiền trước đó!', 'ALREADY_REFUNDED')
+    }
+    if (tx.status !== 'succeeded') {
+      await connection.rollback()
+      throw createHttpError(409, 'Chỉ có thể hoàn tiền giao dịch đã thành công!', 'INVALID_TX_STATUS')
+    }
+
+    const nowDate = now instanceof Date ? now : new Date(now)
+    const safeReason = typeof reason === 'string' ? reason.trim().slice(0, 500) || null : null
+    await connection.execute(
+      `UPDATE subscription_transactions
+       SET status = 'refunded', refunded_at = ?, refunded_by = ?, refund_reason = ?
+       WHERE id = ?`,
+      [nowDate, actorUserId || null, safeReason, tx.id],
+    )
+
+    let nextPlanTier = null
+    let userRole = 'user'
+    if (downgradeToFree) {
+      const [uRows] = await connection.execute(
+        'SELECT id, role, plan_tier FROM users WHERE id = ? LIMIT 1 FOR UPDATE',
+        [tx.user_id],
+      )
+      if (uRows[0]) {
+        userRole = uRows[0].role || 'user'
+        if (tx.subscription_id) {
+          await connection.execute(
+            `UPDATE user_subscriptions
+             SET status = 'canceled', cancel_at_period_end = 0, canceled_at = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND status = 'active'`,
+            [nowDate, tx.subscription_id],
+          )
+        }
+        const [otherActive] = await connection.execute(
+          `SELECT plan_tier FROM user_subscriptions
+           WHERE user_id = ? AND status = 'active'
+             AND (current_period_end IS NULL OR current_period_end > CURRENT_TIMESTAMP)
+           ORDER BY id DESC LIMIT 1`,
+          [tx.user_id],
+        )
+        nextPlanTier = otherActive[0] ? normalizePlanTier(otherActive[0].plan_tier) : 'free'
+        await connection.execute(
+          `UPDATE users SET plan_tier = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          [nextPlanTier, tx.user_id],
+        )
+      }
+    }
+
+    const [updatedRows] = await connection.execute(
+      `SELECT t.*, u.public_id AS user_public_id,
+              COALESCE(u.display_name, u.full_name) AS user_name,
+              u.email AS user_email
+       FROM subscription_transactions t
+       INNER JOIN users u ON u.id = t.user_id
+       WHERE t.id = ? LIMIT 1`,
+      [tx.id],
+    )
+    await connection.commit()
+    invalidateSubscriptionSummaryCache(tx.user_id)
+    return {
+      transaction: toTransactionDto(updatedRows[0]),
+      userId: tx.user_id,
+      userRole,
+      nextPlanTier,
+    }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+async function getTransactionForInvoice({
+  transactionPublicId,
+  requestUserId,
+  isAdmin = false,
+  pool = defaultPool,
+  skipReadiness = false,
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const [rows] = await pool.execute(
+    `SELECT t.*, u.public_id AS user_public_id, u.full_name, u.display_name, u.email, u.phone,
+            s.public_id AS sub_public_id, s.billing_cycle AS sub_billing_cycle,
+            s.status AS sub_status, s.current_period_start, s.current_period_end,
+            s.cancel_at_period_end, s.source AS sub_source
+     FROM subscription_transactions t
+     INNER JOIN users u ON u.id = t.user_id
+     LEFT JOIN user_subscriptions s ON s.id = t.subscription_id
+     WHERE t.public_id = ?
+     LIMIT 1`,
+    [String(transactionPublicId || '').trim()],
+  )
+  const row = rows[0]
+  if (!row) {
+    throw createHttpError(404, 'Không tìm thấy hóa đơn giao dịch!', 'TRANSACTION_NOT_FOUND')
+  }
+  if (!isAdmin && Number(row.user_id) !== Number(requestUserId)) {
+    throw createHttpError(403, 'Bạn không có quyền tải hóa đơn này!', 'FORBIDDEN')
+  }
+  return {
+    transaction: toTransactionDto(row),
+    customer: {
+      fullName: row.display_name || row.full_name || row.email,
+      email: row.email,
+      phone: row.phone || null,
+      userPublicId: row.user_public_id,
+    },
+    subscription: row.sub_public_id
+      ? {
+          id: row.sub_public_id,
+          planTier: normalizePlanTier(row.plan_tier),
+          billingCycle: row.sub_billing_cycle || row.billing_cycle,
+          status: row.sub_status || 'active',
+          currentPeriodStart: row.current_period_start,
+          currentPeriodEnd: row.current_period_end,
+          cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
+          source: row.sub_source || row.provider,
+        }
+      : null,
+  }
+}
+
+async function listAdminCoupons({ pool = defaultPool, skipReadiness = false, now = new Date() } = {}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const [rows] = await pool.execute(
+    `SELECT * FROM subscription_coupons ORDER BY id DESC LIMIT 100`,
+  )
+  return (rows || []).map((row) => toCouponDto(row, now))
+}
+
+async function createCoupon({ payload, actorUserId, pool = defaultPool, skipReadiness = false, now = new Date() }) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const parsed = validateCouponInput(payload)
+  if (parsed.error) throw createHttpError(422, parsed.error, 'INVALID_COUPON')
+  const v = parsed.value
+  const publicId = randomUUID()
+  try {
+    await pool.execute(
+      `INSERT INTO subscription_coupons (
+        public_id, code, description_vi, description_en, discount_type, discount_value,
+        max_discount_amount, min_order_amount, target_plans_json, target_cycles_json,
+        stackable, max_uses, per_user_limit, starts_at, ends_at, is_active, created_by, updated_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        publicId,
+        v.code,
+        v.descriptionVi,
+        v.descriptionEn,
+        v.discountType,
+        v.discountValue,
+        v.maxDiscountAmount,
+        v.minOrderAmount,
+        JSON.stringify(v.targetPlans),
+        JSON.stringify(v.targetCycles),
+        v.stackable ? 1 : 0,
+        v.maxUses,
+        v.perUserLimit,
+        v.startsAt,
+        v.endsAt,
+        v.isActive ? 1 : 0,
+        actorUserId || null,
+        actorUserId || null,
+      ],
+    )
+  } catch (error) {
+    if (error && error.code === 'ER_DUP_ENTRY') {
+      throw createHttpError(409, `Mã giảm giá "${v.code}" đã tồn tại!`, 'COUPON_DUPLICATE')
+    }
+    throw error
+  }
+  const [rows] = await pool.execute('SELECT * FROM subscription_coupons WHERE public_id = ? LIMIT 1', [publicId])
+  const coupons = await listAdminCoupons({ pool, skipReadiness: true, now })
+  return { coupon: toCouponDto(rows[0], now), coupons }
+}
+
+async function updateCoupon({ couponId, payload, actorUserId, pool = defaultPool, skipReadiness = false, now = new Date() }) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const [existingRows] = await pool.execute(
+    'SELECT * FROM subscription_coupons WHERE public_id = ? LIMIT 1',
+    [String(couponId || '').trim()],
+  )
+  const existing = existingRows[0]
+  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá!', 'COUPON_NOT_FOUND')
+  const parsed = validateCouponInput({ ...payload, code: payload.code || existing.code })
+  if (parsed.error) throw createHttpError(422, parsed.error, 'INVALID_COUPON')
+  const v = parsed.value
+  try {
+    await pool.execute(
+      `UPDATE subscription_coupons
+       SET code = ?, description_vi = ?, description_en = ?, discount_type = ?, discount_value = ?,
+           max_discount_amount = ?, min_order_amount = ?, target_plans_json = ?, target_cycles_json = ?,
+           stackable = ?, max_uses = ?, per_user_limit = ?, starts_at = ?, ends_at = ?, is_active = ?,
+           updated_by = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        v.code, v.descriptionVi, v.descriptionEn, v.discountType, v.discountValue,
+        v.maxDiscountAmount, v.minOrderAmount, JSON.stringify(v.targetPlans), JSON.stringify(v.targetCycles),
+        v.stackable ? 1 : 0, v.maxUses, v.perUserLimit, v.startsAt, v.endsAt, v.isActive ? 1 : 0,
+        actorUserId || null, existing.id,
+      ],
+    )
+  } catch (error) {
+    if (error && error.code === 'ER_DUP_ENTRY') {
+      throw createHttpError(409, `Mã giảm giá "${v.code}" đã tồn tại!`, 'COUPON_DUPLICATE')
+    }
+    throw error
+  }
+  const [rows] = await pool.execute('SELECT * FROM subscription_coupons WHERE id = ? LIMIT 1', [existing.id])
+  const coupons = await listAdminCoupons({ pool, skipReadiness: true, now })
+  return { coupon: toCouponDto(rows[0], now), coupons }
+}
+
+async function toggleCoupon({ couponId, isActive, actorUserId, pool = defaultPool, skipReadiness = false, now = new Date() }) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const [existingRows] = await pool.execute(
+    'SELECT * FROM subscription_coupons WHERE public_id = ? LIMIT 1',
+    [String(couponId || '').trim()],
+  )
+  const existing = existingRows[0]
+  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá!', 'COUPON_NOT_FOUND')
+  const nextActive = typeof isActive === 'boolean' ? isActive : !existing.is_active
+  await pool.execute(
+    'UPDATE subscription_coupons SET is_active = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+    [nextActive ? 1 : 0, actorUserId || null, existing.id],
+  )
+  const [rows] = await pool.execute('SELECT * FROM subscription_coupons WHERE id = ? LIMIT 1', [existing.id])
+  const coupons = await listAdminCoupons({ pool, skipReadiness: true, now })
+  return { coupon: toCouponDto(rows[0], now), coupons }
+}
+
+async function deleteCoupon({ couponId, pool = defaultPool, skipReadiness = false, now = new Date() }) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const [existingRows] = await pool.execute(
+    'SELECT id, public_id, code FROM subscription_coupons WHERE public_id = ? LIMIT 1',
+    [String(couponId || '').trim()],
+  )
+  const existing = existingRows[0]
+  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá!', 'COUPON_NOT_FOUND')
+  await pool.execute('DELETE FROM subscription_coupons WHERE id = ?', [existing.id])
+  const coupons = await listAdminCoupons({ pool, skipReadiness: true, now })
+  return { deleted: { id: existing.public_id, code: existing.code }, coupons }
 }
 
 async function setSubscriptionCancelAtPeriodEnd({
@@ -901,11 +1596,17 @@ async function getAdminSubscriptionsOverview(options = {}) {
          t.amount,
          t.original_amount,
          t.discount_amount,
+         t.proration_credit,
          t.promotion_name,
+         t.coupon_code,
          t.currency,
          t.provider,
+         t.gateway_provider,
+         t.external_tx_id,
          t.status,
          t.note,
+         t.refunded_at,
+         t.refund_reason,
          t.created_at
        FROM subscription_transactions t
        INNER JOIN users u ON u.id = t.user_id
@@ -914,6 +1615,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
     ),
     listAdminPromotions({ pool: db, skipReadiness: true }),
   ])
+  const coupons = await listAdminCoupons({ pool: db, skipReadiness: true }).catch(() => [])
 
   const total = Number(totalRow?.total || 0)
 
@@ -957,6 +1659,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
     recentTransactions: txRows.map(toTransactionDto),
     plans: getPublicPlansCatalog(),
     promotions,
+    coupons,
   }
 }
 
@@ -1279,22 +1982,32 @@ async function deletePromotion({
 module.exports = {
   adminAssignSubscription,
   checkoutSubscription,
+  createCoupon,
   createPromotion,
+  deleteCoupon,
   deletePromotion,
   expireOverdueSubscriptions,
   getActiveSubscriptionRow,
   getAdminSubscriptionsOverview,
   getMySubscriptionSummary,
+  getTransactionForInvoice,
   getUserSubscriptionUsage,
   isSandboxCheckoutEnabled,
+  listAdminCoupons,
   listAdminPromotions,
   loadPlanOverridesFromDb,
   loadPromotionsFromDb,
+  processPaymentIntentWebhook,
+  quoteSubscriptionCheckout,
+  refundSubscriptionTransaction,
   resetPlanConfig,
   setSubscriptionCancelAtPeriodEnd,
+  toPaymentIntentDto,
   toSubscriptionDto,
   toTransactionDto,
+  toggleCoupon,
   togglePromotion,
+  updateCoupon,
   updatePlanConfig,
   updatePromotion,
 }

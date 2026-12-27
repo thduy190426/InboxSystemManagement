@@ -156,9 +156,16 @@ function createMockPool() {
     release() {},
     async execute(sql, params = []) {
       const s = sql.replace(/\s+/g, ' ').trim()
-      if (s.startsWith('SELECT id, user_id, role, plan_tier') || s.startsWith('SELECT id, public_id, role, plan_tier FROM users')) {
+      if (
+        s.startsWith('SELECT id, user_id, role, plan_tier') ||
+        s.startsWith('SELECT id, public_id, role, plan_tier FROM users') ||
+        s.startsWith('SELECT id, public_id, email, role, plan_tier FROM users')
+      ) {
         const u = state.users.get(Number(params[0]))
         return [u ? [{ ...u }] : []]
+      }
+      if (s.startsWith('SELECT * FROM payment_intents WHERE idempotency_key')) {
+        return [[]]
       }
       if (s.startsWith('SELECT id, role FROM users WHERE id IN')) {
         state.lockOrder.push('users')
@@ -255,7 +262,8 @@ function createMockPool() {
         return [active.map((p) => ({ ...p }))]
       }
       if (s.startsWith('INSERT INTO subscription_transactions')) {
-        state.txs.push({
+        const tx = {
+          id: state.txs.length + 1,
           public_id: params[0],
           user_id: Number(params[1]),
           subscription_id: params[2],
@@ -264,16 +272,25 @@ function createMockPool() {
           amount: params[5],
           original_amount: params[6],
           discount_amount: params[7],
-          currency: params[8],
+          proration_credit: params[8],
+          currency: params[9],
           provider: 'sandbox',
-          idempotency_key: params[9],
+          gateway_provider: params[10],
+          external_tx_id: params[11],
+          idempotency_key: params[12],
           status: 'succeeded',
-          note: params[10],
-          promotion_id: params[11],
-          promotion_name: params[12],
-          created_by: params[13],
-        })
-        return [{ insertId: state.txs.length }]
+          note: params[13],
+          promotion_id: params[14],
+          promotion_name: params[15],
+          coupon_code: params[16],
+          created_by: params[17],
+        }
+        state.txs.push(tx)
+        return [{ insertId: tx.id }]
+      }
+      if (s.startsWith('SELECT * FROM subscription_transactions WHERE id = ?')) {
+        const found = state.txs.find((t) => t.id === Number(params[0]))
+        return [found ? [{ ...found }] : []]
       }
       if (s.startsWith('SELECT * FROM subscription_transactions WHERE public_id = ?')) {
         const found = state.txs.find((t) => t.public_id === params[0])

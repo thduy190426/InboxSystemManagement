@@ -1,20 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   ExternalLink,
+  FileText,
+  FileWarning,
+  Film,
   Flag,
+  Image as ImageIcon,
   Loader2,
   Lock,
   MessageSquareOff,
   MessageSquareWarning,
+  MessagesSquare,
+  Mic,
   Paperclip,
+  PhoneMissed,
   RefreshCw,
   Search,
+  StickyNote,
   UserCheck,
   UserX,
+  VolumeX,
   XCircle,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -23,32 +35,128 @@ import {
   formatUserReportReason,
 } from '../../../utils/messageReportValidation'
 import {
+  downloadAdminReportsCsv,
+  fetchContentReports,
   fetchMessageReports,
   fetchUserReports,
+  updateContentReportStatus,
   updateMessageReportStatus,
   updateUserReportStatus,
   type AdminUsersPagination,
+  type ContentReport,
+  type ContentReportAction,
+  type ContentReportStatus,
   type MessageReport,
   type MessageReportAction,
+  type MessageReportContextItem,
   type MessageReportStatus,
   type UserReport,
   type UserReportAction,
 } from '../../../services/api/adminApi'
-import { exportToCSV } from '../../../utils/exportUtils'
 import { toSafeUrl } from '../../../utils/urlExtract'
 import { ConfirmDialog, type ConfirmDialogState } from '../../ui/ConfirmDialog'
 import { AdminSelect } from './AdminSelect'
 import { formatReportTime, getErrorMessage, getReportStatusLabel } from './AdminUtils'
 
-type ReportSubTab = 'messages' | 'users'
+type ReportSubTab = 'messages' | 'users' | 'content'
 
 const REPORT_PAGE_SIZE = 10
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|heic)$/i
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|mkv|avi)$/i
+const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|opus|flac)$/i
+const HASH_FILENAME_RE = /^[0-9a-f_-]{12,}\.[a-z0-9]{2,5}$/i
+
+function getInitials(name?: string | null): string {
+  const clean = String(name || '').trim()
+  if (!clean) return 'U'
+  const parts = clean.split(/\s+/).filter(Boolean)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
+function formatShortClock(value?: string | null): string {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function formatContextItem(
+  ctx: MessageReportContextItem,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): { kind: 'text' | 'media' | 'system' | 'placeholder'; label: string; sublabel?: string; mediaKind?: 'image' | 'video' | 'audio' | 'file' } {
+  const raw = String(ctx.text || '').trim()
+
+  if (raw === '[Tin nhắn đã thu hồi]') {
+    return { kind: 'placeholder', label: t('contextRecalledMessage') }
+  }
+  if (raw === '[Tin nhắn đã xóa]') {
+    return { kind: 'placeholder', label: t('contextDeletedMessage') }
+  }
+  if (raw === '[Tin nhắn mã hóa đầu cuối]') {
+    return { kind: 'placeholder', label: t('contextE2eeMessage') }
+  }
+
+  if (ctx.type === 'system' || /^Cuộc gọi\s+(video|thoại)/i.test(raw)) {
+    const isVideo = /video/i.test(raw)
+    if (/không bắt máy/i.test(raw)) {
+      return { kind: 'system', label: isVideo ? t('contextMissedVideoCall') : t('contextMissedAudioCall') }
+    }
+    if (/đã hủy/i.test(raw)) {
+      return { kind: 'system', label: isVideo ? t('contextCancelledVideoCall') : t('contextCancelledAudioCall') }
+    }
+    if (/từ chối/i.test(raw)) {
+      return { kind: 'system', label: isVideo ? t('contextDeclinedVideoCall') : t('contextDeclinedAudioCall') }
+    }
+    if (/kết thúc/i.test(raw)) {
+      return { kind: 'system', label: isVideo ? t('contextEndedVideoCall') : t('contextEndedAudioCall') }
+    }
+    return { kind: 'system', label: raw || `[${ctx.type}]` }
+  }
+
+  if (ctx.type === 'image' || IMAGE_EXT_RE.test(raw)) {
+    return {
+      kind: 'media',
+      mediaKind: 'image',
+      label: t('contextImageFile'),
+      sublabel: raw && !HASH_FILENAME_RE.test(raw) ? raw : undefined,
+    }
+  }
+  if (ctx.type === 'video' || VIDEO_EXT_RE.test(raw)) {
+    return {
+      kind: 'media',
+      mediaKind: 'video',
+      label: t('contextVideoFile'),
+      sublabel: raw && !HASH_FILENAME_RE.test(raw) ? raw : undefined,
+    }
+  }
+  if (ctx.type === 'audio' || AUDIO_EXT_RE.test(raw)) {
+    return {
+      kind: 'media',
+      mediaKind: 'audio',
+      label: t('contextAudioFile'),
+      sublabel: raw && !HASH_FILENAME_RE.test(raw) ? raw : undefined,
+    }
+  }
+  if (ctx.type === 'file' || HASH_FILENAME_RE.test(raw)) {
+    return {
+      kind: 'media',
+      mediaKind: 'file',
+      label: t('contextDocumentFile'),
+      sublabel: raw && !HASH_FILENAME_RE.test(raw) ? raw : undefined,
+    }
+  }
+
+  return { kind: 'text', label: raw || `[${ctx.type}]` }
+}
 
 type Props = {
   reportStatus: MessageReportStatus | 'all'
   onChangeReportStatus: (status: MessageReportStatus | 'all') => void
   pendingMessageReports?: number
   pendingUserReports?: number
+  pendingContentReports?: number
   currentUserId?: string
   onStatsRefresh: () => void
   onOpenUserById: (publicId: string) => void
@@ -61,6 +169,7 @@ export function AdminReportsSection({
   onChangeReportStatus,
   pendingMessageReports = 0,
   pendingUserReports = 0,
+  pendingContentReports = 0,
   currentUserId,
   onStatsRefresh,
   onOpenUserById,
@@ -71,6 +180,7 @@ export function AdminReportsSection({
   const [subTab, setSubTab] = useState<ReportSubTab>('messages')
   const [searchInput, setSearchInput] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [expandedContextIds, setExpandedContextIds] = useState<Record<string, boolean>>({})
 
   const [msgReports, setMsgReports] = useState<MessageReport[]>([])
   const [msgPage, setMsgPage] = useState(1)
@@ -92,18 +202,37 @@ export function AdminReportsSection({
   })
   const [isUsrLoading, setIsUsrLoading] = useState(true)
 
+  const [contentReports, setContentReports] = useState<ContentReport[]>([])
+  const [contentPage, setContentPage] = useState(1)
+  const [contentPagination, setContentPagination] = useState<AdminUsersPagination>({
+    page: 1,
+    limit: REPORT_PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  })
+  const [isContentLoading, setIsContentLoading] = useState(false)
+
   const [busyReportKey, setBusyReportKey] = useState<string | null>(null)
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({})
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirmWorking, setIsConfirmWorking] = useState(false)
   const msgSeqRef = useRef(0)
   const usrSeqRef = useRef(0)
+  const contentSeqRef = useRef(0)
+
+  const toggleContextExpanded = (reportId: string) => {
+    setExpandedContextIds((prev) => ({
+      ...prev,
+      [reportId]: !prev[reportId],
+    }))
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchInput.trim())
       setMsgPage(1)
       setUsrPage(1)
+      setContentPage(1)
     }, 350)
     return () => window.clearTimeout(timer)
   }, [searchInput])
@@ -148,7 +277,7 @@ export function AdminReportsSection({
     } catch (error) {
       if (usrSeqRef.current !== seq) return
       setUsrReports([])
-      pushToast?.(getErrorMessage(error, t('userReportsLoadErr', { defaultValue: 'Không thể tải danh sách báo cáo người dùng!' })), 'error')
+      pushToast?.(getErrorMessage(error, t('userReportsLoadErr')), 'error')
     } finally {
       if (usrSeqRef.current === seq) {
         setIsUsrLoading(false)
@@ -156,13 +285,39 @@ export function AdminReportsSection({
     }
   }, [debouncedSearch, pushToast, reportStatus, t, usrPage])
 
+  const loadContentReports = useCallback(async () => {
+    const seq = ++contentSeqRef.current
+    setIsContentLoading(true)
+    try {
+      const response = await fetchContentReports({
+        page: contentPage,
+        limit: REPORT_PAGE_SIZE,
+        status: reportStatus,
+        search: debouncedSearch,
+      })
+      if (contentSeqRef.current !== seq) return
+      setContentReports(response.reports)
+      setContentPagination(response.pagination)
+    } catch (error) {
+      if (contentSeqRef.current !== seq) return
+      setContentReports([])
+      pushToast?.(getErrorMessage(error, t('reportsLoadErr')), 'error')
+    } finally {
+      if (contentSeqRef.current === seq) {
+        setIsContentLoading(false)
+      }
+    }
+  }, [contentPage, debouncedSearch, pushToast, reportStatus, t])
+
   useEffect(() => {
     if (subTab === 'messages') {
       void loadMessageReports()
-    } else {
+    } else if (subTab === 'users') {
       void loadUserReports()
+    } else {
+      void loadContentReports()
     }
-  }, [loadMessageReports, loadUserReports, subTab])
+  }, [loadContentReports, loadMessageReports, loadUserReports, subTab])
 
   const handleMessageReportAction = async (
     report: MessageReport,
@@ -262,6 +417,44 @@ export function AdminReportsSection({
     }
   }
 
+  const handleContentReportAction = async (
+    report: ContentReport,
+    status: Exclude<ContentReportStatus, 'pending'>,
+    action: ContentReportAction = 'none',
+    durationHours?: number,
+  ) => {
+    const noteKey = `cnt:${report.id}`
+    const note = resolutionNotes[noteKey]?.trim() || undefined
+    setBusyReportKey(noteKey)
+    try {
+      const response = await updateContentReportStatus(report.id, status, {
+        resolutionNote: note,
+        action,
+        durationHours,
+      })
+      setContentReports((current) =>
+        current.map((item) => (item.id === response.report.id ? response.report : item)),
+      )
+      setResolutionNotes((prev) => {
+        const next = { ...prev }
+        delete next[noteKey]
+        return next
+      })
+      if (action === 'lock_user' || action === 'temp_ban') {
+        onUserLocked?.(report.reportedUser.id)
+      }
+      pushToast?.(
+        status === 'dismissed' ? t('reportDismissedSuccess') : t('reportReviewedSuccess'),
+        'info',
+      )
+      onStatsRefresh()
+    } catch (error) {
+      pushToast?.(getErrorMessage(error, t('reportUpdateErr')), 'error')
+    } finally {
+      setBusyReportKey(null)
+    }
+  }
+
   const confirmDestructiveMessageAction = (
     report: MessageReport,
     action: 'delete_message' | 'lock_user',
@@ -269,17 +462,11 @@ export function AdminReportsSection({
     const isDeleteMsg = action === 'delete_message'
     setConfirmDialog({
       title: isDeleteMsg
-        ? t('confirmDeleteReportedMsgTitle', { defaultValue: 'Xóa tin nhắn vi phạm' })
-        : t('confirmLockReportedUserTitle', { defaultValue: 'Khóa tài khoản vi phạm' }),
+        ? t('confirmDeleteReportedMsgTitle')
+        : t('confirmLockReportedUserTitle'),
       description: isDeleteMsg
-        ? t('confirmDeleteReportedMsgDesc', {
-            defaultValue: 'Tin nhắn của {{name}} sẽ bị xóa khỏi hội thoại và báo cáo sẽ được đánh dấu đã xử lý.',
-            name: report.reportedUser.name,
-          })
-        : t('confirmLockReportedUserDesc', {
-            defaultValue: 'Tài khoản {{name}} sẽ bị khóa, đăng xuất khỏi mọi thiết bị và báo cáo sẽ được đánh dấu đã xử lý.',
-            name: report.reportedUser.name,
-          }),
+        ? t('confirmDeleteReportedMsgDesc', { name: report.reportedUser.name })
+        : t('confirmLockReportedUserDesc', { name: report.reportedUser.name }),
       confirmLabel: isDeleteMsg ? t('deleteBtn') : t('lockBtn'),
       cancelLabel: t('cancelBtn'),
       tone: 'danger',
@@ -291,11 +478,8 @@ export function AdminReportsSection({
 
   const confirmLockFromUserReport = (report: UserReport) => {
     setConfirmDialog({
-      title: t('confirmLockReportedUserTitle', { defaultValue: 'Khóa tài khoản vi phạm' }),
-      description: t('confirmLockReportedUserDesc', {
-        defaultValue: 'Tài khoản {{name}} sẽ bị khóa, đăng xuất khỏi mọi thiết bị và báo cáo sẽ được đánh dấu đã xử lý.',
-        name: report.reportedUser.name,
-      }),
+      title: t('confirmLockReportedUserTitle'),
+      description: t('confirmLockReportedUserDesc', { name: report.reportedUser.name }),
       confirmLabel: t('lockBtn'),
       cancelLabel: t('cancelBtn'),
       tone: 'danger',
@@ -316,92 +500,93 @@ export function AdminReportsSection({
     }
   }
 
-  const handleExportCSV = () => {
-    if (subTab === 'messages') {
-      const headers = [
-        'ID',
-        t('reportedUserCol', { defaultValue: 'Người bị báo cáo' }),
-        t('reporterCol'),
-        t('contentPreviewCol'),
-        t('reasonCol'),
-        t('colAccount'),
-        t('actionTakenCol', { defaultValue: 'Chế tài' }),
-        t('reportedAtCol'),
-      ]
-      const data = msgReports.map((r) => [
-        r.id,
-        `${r.reportedUser.name} (${r.reportedUser.email})`,
-        `${r.reporter.name} (${r.reporter.email})`,
-        r.messageText.substring(0, 100),
-        formatMessageReportReason(r.reason, t),
-        r.status,
-        r.actionTaken || '',
-        r.createdAt,
-      ])
-      exportToCSV('message_reports_export.csv', headers, data)
-    } else {
-      const headers = [
-        'ID',
-        t('reportedUserCol', { defaultValue: 'Người bị báo cáo' }),
-        t('reporterCol'),
-        t('reasonCol'),
-        t('colDetails'),
-        t('colAccount'),
-        t('actionTakenCol', { defaultValue: 'Chế tài' }),
-        t('reportedAtCol'),
-      ]
-      const data = usrReports.map((r) => [
-        r.id,
-        `${r.reportedUser.name} (${r.reportedUser.email})`,
-        `${r.reporter.name} (${r.reporter.email})`,
-        formatUserReportReason(r.reason, t),
-        r.notes || '',
-        r.status,
-        r.actionTaken || '',
-        r.createdAt,
-      ])
-      exportToCSV('user_reports_export.csv', headers, data)
+  const handleExportCSV = async () => {
+    try {
+      await downloadAdminReportsCsv(subTab, {
+        status: reportStatus,
+        search: debouncedSearch,
+      })
+      pushToast?.(t('exportReportsSuccess'), 'info')
+    } catch (error) {
+      pushToast?.(getErrorMessage(error, t('reportsLoadErr')), 'error')
     }
-    pushToast?.(t('exportReportsSuccess'), 'info')
   }
 
   const renderActionTakenLabel = (actionTaken?: string | null) => {
     if (!actionTaken || actionTaken === 'none') return null
+    if (actionTaken === 'warn') {
+      return (
+        <span className="report-action-pill is-warning">
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>{t('actionWarnedUser')}</span>
+        </span>
+      )
+    }
+    if (actionTaken === 'mute') {
+      return (
+        <span className="report-action-pill is-warning">
+          <VolumeX size={12} aria-hidden="true" />
+          <span>{t('actionMutedUser')}</span>
+        </span>
+      )
+    }
+    if (actionTaken === 'temp_ban') {
+      return (
+        <span className="report-action-pill is-danger">
+          <Clock size={12} aria-hidden="true" />
+          <span>{t('actionTempBannedUser')}</span>
+        </span>
+      )
+    }
+    if (actionTaken === 'delete_content') {
+      return (
+        <span className="report-action-pill is-danger">
+          <MessageSquareOff size={12} aria-hidden="true" />
+          <span>{t('actionDeletedContent')}</span>
+        </span>
+      )
+    }
     if (actionTaken === 'delete_message') {
       return (
         <span className="report-action-pill is-danger">
-          <MessageSquareOff size={12} />
-          {t('actionDeletedMessage', { defaultValue: 'Đã xóa tin nhắn' })}
+          <MessageSquareOff size={12} aria-hidden="true" />
+          <span>{t('actionDeletedMessage')}</span>
         </span>
       )
     }
     if (actionTaken === 'lock_user') {
       return (
         <span className="report-action-pill is-danger">
-          <Lock size={12} />
-          {t('actionLockedUser', { defaultValue: 'Đã khóa tài khoản' })}
+          <Lock size={12} aria-hidden="true" />
+          <span>{t('actionLockedUser')}</span>
         </span>
       )
     }
     return null
   }
 
-  const isLoadingCurrent = subTab === 'messages' ? isMsgLoading : isUsrLoading
-  const currentPagination = subTab === 'messages' ? msgPagination : usrPagination
-  const currentPage = subTab === 'messages' ? msgPage : usrPage
-  const setCurrentPage = subTab === 'messages' ? setMsgPage : setUsrPage
+  const isLoadingCurrent =
+    subTab === 'messages' ? isMsgLoading : subTab === 'users' ? isUsrLoading : isContentLoading
+  const currentPagination =
+    subTab === 'messages' ? msgPagination : subTab === 'users' ? usrPagination : contentPagination
+  const currentPage =
+    subTab === 'messages' ? msgPage : subTab === 'users' ? usrPage : contentPage
+  const setCurrentPage =
+    subTab === 'messages' ? setMsgPage : subTab === 'users' ? setUsrPage : setContentPage
 
   return (
-    <div className="admin-content-section message-report-section" style={{ marginTop: '24px' }}>
-      <div className="section-header" style={{ flexWrap: 'wrap', gap: '14px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+    <section className="admin-content-section message-report-section">
+      <div className="section-header report-section-header">
+        <div className="report-section-heading">
           <h2>
-            <Flag size={18} />
-            {t('reportsManagementTitle', { defaultValue: 'Quản lý Báo cáo vi phạm' })}
+            <Flag size={18} aria-hidden="true" />
+            <span>{t('reportsManagementTitle')}</span>
           </h2>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <div className="report-subtabs" role="tablist">
             <button
               type="button"
+              role="tab"
+              aria-selected={subTab === 'messages'}
               className={`admin-subtab-btn ${subTab === 'messages' ? 'active' : ''}`}
               onClick={() => setSubTab('messages')}
             >
@@ -413,24 +598,39 @@ export function AdminReportsSection({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={subTab === 'users'}
               className={`admin-subtab-btn ${subTab === 'users' ? 'active' : ''}`}
               onClick={() => setSubTab('users')}
             >
               <UserX size={15} aria-hidden="true" />
-              <span>{t('userReportsSection', { defaultValue: 'Báo cáo người dùng' })}</span>
+              <span>{t('userReportsSection')}</span>
               {pendingUserReports > 0 ? (
                 <span className="admin-tab-alert-badge">{pendingUserReports}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'content'}
+              className={`admin-subtab-btn ${subTab === 'content' ? 'active' : ''}`}
+              onClick={() => setSubTab('content')}
+            >
+              <FileWarning size={15} aria-hidden="true" />
+              <span>{t('contentReportsSection')}</span>
+              {pendingContentReports > 0 ? (
+                <span className="admin-tab-alert-badge">{pendingContentReports}</span>
               ) : null}
             </button>
           </div>
         </div>
 
         <div className="report-toolbar">
-          <div className="audit-search-wrap" style={{ minWidth: '210px' }}>
-            <Search size={15} className="search-icon" />
+          <div className="audit-search-wrap report-search-wrap">
+            <Search size={15} className="search-icon" aria-hidden="true" />
             <input
               type="text"
-              placeholder={t('searchReportsPlaceholder', { defaultValue: 'Tìm theo tên, email, lý do...' })}
+              placeholder={t('searchReportsPlaceholder')}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
@@ -442,6 +642,7 @@ export function AdminReportsSection({
             onChange={(nextStatus) => {
               setMsgPage(1)
               setUsrPage(1)
+              setContentPage(1)
               onChangeReportStatus(nextStatus as MessageReportStatus | 'all')
             }}
             options={[
@@ -452,41 +653,57 @@ export function AdminReportsSection({
             ]}
           />
           <button
-            className="btn-secondary"
+            className="btn-secondary report-toolbar-btn"
             disabled={isLoadingCurrent}
-            onClick={handleExportCSV}
+            onClick={() => void handleExportCSV()}
             type="button"
           >
-            <Download size={15} />
-            {t('exportCSVBtn')}
+            <Download size={15} aria-hidden="true" />
+            <span>{t('exportCSVBtn')}</span>
           </button>
           <button
+            className="report-toolbar-btn"
             disabled={isLoadingCurrent}
-            onClick={() => void (subTab === 'messages' ? loadMessageReports() : loadUserReports())}
+            onClick={() =>
+              void (
+                subTab === 'messages'
+                  ? loadMessageReports()
+                  : subTab === 'users'
+                    ? loadUserReports()
+                    : loadContentReports()
+              )
+            }
             type="button"
           >
-            {isLoadingCurrent ? <Loader2 size={15} /> : <RefreshCw size={15} />}
-            {t('refreshBtn')}
+            {isLoadingCurrent ? <Loader2 size={15} aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />}
+            <span>{t('refreshBtn')}</span>
           </button>
         </div>
       </div>
 
-      <div className="message-report-list">
+      <div className="report-card-list">
         {isLoadingCurrent ? (
           Array.from({ length: 3 }).map((_, i) => (
-            <article className="message-report-row" key={`skeleton-${i}`}>
-              <div className="message-report-main">
-                <div className="message-report-topline">
-                  <div className="skeleton skeleton-text" style={{ width: '80px', height: '20px', borderRadius: '10px' }} />
-                  <div className="skeleton skeleton-text" style={{ width: '100px', height: '12px' }} />
+            <article className="report-card report-card--skeleton" key={`skeleton-${i}`}>
+              <div className="report-card__header">
+                <div className="report-card__badges">
+                  <div className="skeleton" style={{ width: '82px', height: '24px', borderRadius: '999px' }} />
+                  <div className="skeleton" style={{ width: '160px', height: '24px', borderRadius: '999px' }} />
                 </div>
-                <div className="skeleton skeleton-text" style={{ width: '160px', height: '16px', margin: '8px 0' }} />
-                <div className="skeleton skeleton-text" style={{ width: '100%', height: '16px', marginBottom: '8px' }} />
-                <div className="skeleton skeleton-text" style={{ width: '75%', height: '16px' }} />
+                <div className="skeleton" style={{ width: '110px', height: '16px', borderRadius: '6px' }} />
               </div>
-              <div className="message-report-actions">
-                <div className="skeleton skeleton-text" style={{ width: '84px', height: '34px', borderRadius: '6px' }} />
-                <div className="skeleton skeleton-text" style={{ width: '84px', height: '34px', borderRadius: '6px' }} />
+              <div className="report-card__subject">
+                <div className="skeleton" style={{ width: '34px', height: '34px', borderRadius: '999px' }} />
+                <div className="skeleton" style={{ width: '220px', height: '18px', borderRadius: '6px' }} />
+              </div>
+              <div className="skeleton" style={{ width: '100%', height: '64px', borderRadius: '10px' }} />
+              <div className="report-card__footer">
+                <div className="skeleton" style={{ width: '280px', height: '36px', borderRadius: '9px' }} />
+                <div className="report-card__actions">
+                  <div className="skeleton" style={{ width: '88px', height: '36px', borderRadius: '9px' }} />
+                  <div className="skeleton" style={{ width: '88px', height: '36px', borderRadius: '9px' }} />
+                  <div className="skeleton" style={{ width: '88px', height: '36px', borderRadius: '9px' }} />
+                </div>
               </div>
             </article>
           ))
@@ -499,31 +716,534 @@ export function AdminReportsSection({
             msgReports.map((report) => {
               const noteKey = `msg:${report.id}`
               const isBusy = busyReportKey === noteKey
-              const isSelfReported = currentUserId && report.reportedUser.id === currentUserId
+              const isSelfReported = Boolean(currentUserId && report.reportedUser.id === currentUserId)
               const isAlreadyLocked = report.reportedUser.isActive === false
+              const attachments =
+                report.attachments && report.attachments.length > 0
+                  ? report.attachments
+                  : report.attachment
+                    ? [report.attachment]
+                    : []
+              const contextItems = report.contextMessages || []
+              const beforeContext = contextItems.filter((c) => Number(c.id) < Number(report.messageId))
+              const afterContext = contextItems.filter((c) => Number(c.id) >= Number(report.messageId))
+              const isContextExpanded = Boolean(expandedContextIds[report.id])
 
               return (
-                <article className="message-report-row" key={report.id}>
-                  <div className="message-report-main">
-                    <div className="message-report-topline" style={{ flexWrap: 'wrap' }}>
+                <article className={`report-card status-${report.status}`} key={report.id}>
+                  <header className="report-card__header">
+                    <div className="report-card__badges">
                       <span className={`report-status-badge status-${report.status}`}>
-                        {getReportStatusLabel(report.status, t)}
+                        <span className="report-status-dot" aria-hidden="true" />
+                        <span>{getReportStatusLabel(report.status, t)}</span>
                       </span>
                       {report.reason ? (
                         <span className="report-reason-pill">
-                          {t('reasonCol')}: {formatMessageReportReason(report.reason, t)}
+                          <Flag size={12} aria-hidden="true" />
+                          <span>
+                            {t('reasonCol')}: {formatMessageReportReason(report.reason, t)}
+                          </span>
                         </span>
                       ) : null}
                       {report.messageDeleted ? (
                         <span className="report-action-pill is-muted">
-                          {t('reportedMsgDeletedTag', { defaultValue: 'Tin nhắn đã xóa' })}
+                          <MessageSquareOff size={12} aria-hidden="true" />
+                          <span>{t('reportedMsgDeletedTag')}</span>
                         </span>
                       ) : null}
                       {renderActionTakenLabel(report.actionTaken)}
-                      <small>{formatReportTime(report.createdAt, t)}</small>
                     </div>
+                    <time className="report-card__time" dateTime={report.createdAt}>
+                      <Clock size={13} aria-hidden="true" />
+                      <span>{formatReportTime(report.createdAt, t)}</span>
+                    </time>
+                  </header>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                  <div className="report-card__subject">
+                    <span className="report-card__avatar" aria-hidden="true">
+                      {getInitials(report.reportedUser.name)}
+                    </span>
+                    <div className="report-card__subject-info">
+                      <div className="report-card__subject-row">
+                        <button
+                          type="button"
+                          className="report-user-link"
+                          onClick={() => onOpenUserById(report.reportedUser.id)}
+                          title={t('drawerTitle')}
+                        >
+                          <strong>{report.reportedUser.name}</strong>
+                          <ExternalLink size={13} aria-hidden="true" />
+                        </button>
+                        {isAlreadyLocked ? (
+                          <span className="status-badge status-suspended report-card__locked-tag">
+                            <Lock size={11} aria-hidden="true" />
+                            <span>{t('statusSuspended')}</span>
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="report-card__email">{report.reportedUser.email}</span>
+                    </div>
+                  </div>
+
+                  <div className="report-card__evidence">
+                    <div className="report-card__evidence-label">
+                      <MessageSquareWarning size={13} aria-hidden="true" />
+                      <span>{t('reportedMessageLabel')}</span>
+                    </div>
+                    <p className="report-card__evidence-text">
+                      {report.messageText || `[${report.messageType}]`}
+                    </p>
+
+                    {attachments.length > 0 ? (
+                      <div className="report-card__attachments">
+                        {attachments.map((att, attIdx) => {
+                          const safeAttachmentUrl = toSafeUrl(att.url, { allowRelativeUploads: true })
+                          return (
+                            <div className="report-attachment-preview" key={`${report.id}-att-${attIdx}`}>
+                              {att.viewOnce ? (
+                                <span className="report-action-pill is-muted">
+                                  <Paperclip size={12} aria-hidden="true" />
+                                  <span>{t('viewOnceHiddenPreview')}</span>
+                                </span>
+                              ) : safeAttachmentUrl && att.mimeType.startsWith('image/') ? (
+                                <a
+                                  href={safeAttachmentUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="report-attachment-thumb"
+                                >
+                                  <img src={safeAttachmentUrl} alt={att.fileName} loading="lazy" decoding="async" />
+                                  <span>{att.fileName}</span>
+                                </a>
+                              ) : safeAttachmentUrl ? (
+                                <a
+                                  href={safeAttachmentUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="report-attachment-link"
+                                >
+                                  <Paperclip size={13} aria-hidden="true" />
+                                  <span>{att.fileName}</span>
+                                  <ExternalLink size={12} aria-hidden="true" />
+                                </a>
+                              ) : null}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {contextItems.length > 0 ? (
+                    <div className={`report-card__context${isContextExpanded ? ' is-open' : ''}`}>
+                      <button
+                        type="button"
+                        className="report-card__context-toggle"
+                        aria-expanded={isContextExpanded}
+                        onClick={() => toggleContextExpanded(report.id)}
+                      >
+                        <span className="report-card__context-toggle-left">
+                          <MessagesSquare size={14} aria-hidden="true" />
+                          <span>{t('contextMessagesLabel')}</span>
+                          <span className="report-card__context-count">
+                            {t('contextMessagesCount', { count: contextItems.length })}
+                          </span>
+                        </span>
+                        <ChevronDown size={15} className="report-card__context-chevron" aria-hidden="true" />
+                      </button>
+
+                      <div className="report-card__context-collapse" aria-hidden={!isContextExpanded}>
+                        <div className="report-card__context-inner">
+                          <ol className="report-card__timeline">
+                            {beforeContext.map((ctx) => {
+                              const formatted = formatContextItem(ctx, t)
+                              const isReportedAuthor = ctx.senderName === report.reportedUser.name
+                              return (
+                                <li
+                                  key={ctx.id}
+                                  className={`report-timeline-item${isReportedAuthor ? ' is-reported-author' : ''}`}
+                                >
+                                  <div className="report-timeline-head">
+                                    <span className="report-timeline-sender">{ctx.senderName}</span>
+                                    {ctx.createdAt ? (
+                                      <span className="report-timeline-time">{formatShortClock(ctx.createdAt)}</span>
+                                    ) : null}
+                                  </div>
+                                  <div className={`report-timeline-body is-${formatted.kind}`}>
+                                    {formatted.kind === 'media' ? (
+                                      <span className="report-timeline-chip">
+                                        {formatted.mediaKind === 'image' ? (
+                                          <ImageIcon size={12} aria-hidden="true" />
+                                        ) : formatted.mediaKind === 'video' ? (
+                                          <Film size={12} aria-hidden="true" />
+                                        ) : formatted.mediaKind === 'audio' ? (
+                                          <Mic size={12} aria-hidden="true" />
+                                        ) : (
+                                          <FileText size={12} aria-hidden="true" />
+                                        )}
+                                        <span>{formatted.sublabel || formatted.label}</span>
+                                      </span>
+                                    ) : formatted.kind === 'system' ? (
+                                      <span className="report-timeline-system">
+                                        <PhoneMissed size={12} aria-hidden="true" />
+                                        <span>{formatted.label}</span>
+                                      </span>
+                                    ) : (
+                                      <span>{formatted.label}</span>
+                                    )}
+                                  </div>
+                                </li>
+                              )
+                            })}
+
+                            <li className="report-timeline-marker" aria-label={t('contextReportedMarker')}>
+                              <span className="report-timeline-marker-pill">
+                                <Flag size={11} aria-hidden="true" />
+                                <span>{t('contextReportedMarker')}</span>
+                              </span>
+                            </li>
+
+                            {afterContext.map((ctx) => {
+                              const formatted = formatContextItem(ctx, t)
+                              const isReportedAuthor = ctx.senderName === report.reportedUser.name
+                              return (
+                                <li
+                                  key={ctx.id}
+                                  className={`report-timeline-item${isReportedAuthor ? ' is-reported-author' : ''}`}
+                                >
+                                  <div className="report-timeline-head">
+                                    <span className="report-timeline-sender">{ctx.senderName}</span>
+                                    {ctx.createdAt ? (
+                                      <span className="report-timeline-time">{formatShortClock(ctx.createdAt)}</span>
+                                    ) : null}
+                                  </div>
+                                  <div className={`report-timeline-body is-${formatted.kind}`}>
+                                    {formatted.kind === 'media' ? (
+                                      <span className="report-timeline-chip">
+                                        {formatted.mediaKind === 'image' ? (
+                                          <ImageIcon size={12} aria-hidden="true" />
+                                        ) : formatted.mediaKind === 'video' ? (
+                                          <Film size={12} aria-hidden="true" />
+                                        ) : formatted.mediaKind === 'audio' ? (
+                                          <Mic size={12} aria-hidden="true" />
+                                        ) : (
+                                          <FileText size={12} aria-hidden="true" />
+                                        )}
+                                        <span>{formatted.sublabel || formatted.label}</span>
+                                      </span>
+                                    ) : formatted.kind === 'system' ? (
+                                      <span className="report-timeline-system">
+                                        <PhoneMissed size={12} aria-hidden="true" />
+                                        <span>{formatted.label}</span>
+                                      </span>
+                                    ) : (
+                                      <span>{formatted.label}</span>
+                                    )}
+                                  </div>
+                                </li>
+                              )
+                            })}
+                          </ol>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="report-card__meta">
+                    <span className="report-card__meta-text">
+                      {t('reportedBy', {
+                        reporter: report.reporter.name,
+                        conversation: report.conversationName,
+                      })}
+                    </span>
+                    {report.reviewedBy ? (
+                      <span className="report-card__reviewed-meta">
+                        <CheckCircle2 size={13} aria-hidden="true" />
+                        <span>
+                          {t('reviewedByLabel', {
+                            name: report.reviewedBy.name,
+                            time: report.reviewedAt ? formatReportTime(report.reviewedAt, t) : '—',
+                          })}
+                          {report.resolutionNote ? ` — "${report.resolutionNote}"` : ''}
+                        </span>
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <footer className="report-card__footer">
+                    {report.status === 'pending' ? (
+                      <label className="report-card__note-wrap">
+                        <StickyNote size={14} className="report-card__note-icon" aria-hidden="true" />
+                        <input
+                          type="text"
+                          className="report-card__note-input"
+                          placeholder={t('resolutionNotePlaceholder')}
+                          value={resolutionNotes[noteKey] || ''}
+                          onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [noteKey]: e.target.value }))}
+                        />
+                      </label>
+                    ) : null}
+
+                    <div className="report-card__actions">
+                      <button
+                        className="report-action-btn is-primary"
+                        disabled={isBusy || report.status === 'reviewed'}
+                        onClick={() => void handleMessageReportAction(report, 'reviewed', 'none')}
+                        type="button"
+                      >
+                        {isBusy ? <Loader2 size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
+                        <span>{t('actionReview')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-warning"
+                        disabled={isBusy || isSelfReported}
+                        onClick={() => void handleMessageReportAction(report, 'reviewed', 'warn')}
+                        type="button"
+                      >
+                        <AlertTriangle size={14} aria-hidden="true" />
+                        <span>{t('warnUserBtn')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-warning"
+                        disabled={isBusy || isSelfReported}
+                        onClick={() => void handleMessageReportAction(report, 'reviewed', 'mute')}
+                        type="button"
+                      >
+                        <VolumeX size={14} aria-hidden="true" />
+                        <span>{t('muteUserBtn')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-danger"
+                        disabled={isBusy || report.messageDeleted}
+                        onClick={() => confirmDestructiveMessageAction(report, 'delete_message')}
+                        type="button"
+                      >
+                        <MessageSquareOff size={14} aria-hidden="true" />
+                        <span>{t('deleteReportedMsgBtn')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-danger"
+                        disabled={isBusy || isAlreadyLocked || isSelfReported}
+                        onClick={() => confirmDestructiveMessageAction(report, 'lock_user')}
+                        type="button"
+                      >
+                        <Lock size={14} aria-hidden="true" />
+                        <span>{t('lockSelectedBtn')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-neutral"
+                        disabled={isBusy || report.status === 'dismissed'}
+                        onClick={() => void handleMessageReportAction(report, 'dismissed', 'none')}
+                        type="button"
+                      >
+                        <XCircle size={14} aria-hidden="true" />
+                        <span>{t('actionDismiss')}</span>
+                      </button>
+                    </div>
+                  </footer>
+                </article>
+              )
+            })
+          )
+        ) : subTab === 'users' ? (
+          usrReports.length === 0 ? (
+            <div className="admin-empty-row">
+              {reportStatus === 'pending' ? t('noPendingReports') : t('noMatchingReports')}
+            </div>
+          ) : (
+            usrReports.map((report) => {
+              const noteKey = `usr:${report.id}`
+              const isBusy = busyReportKey === noteKey
+              const isSelfReported = Boolean(currentUserId && report.reportedUser.id === currentUserId)
+              const isAlreadyLocked = report.reportedUser.isActive === false
+
+              return (
+                <article className={`report-card status-${report.status}`} key={report.id}>
+                  <header className="report-card__header">
+                    <div className="report-card__badges">
+                      <span className={`report-status-badge status-${report.status}`}>
+                        <span className="report-status-dot" aria-hidden="true" />
+                        <span>{getReportStatusLabel(report.status, t)}</span>
+                      </span>
+                      <span className="report-reason-pill">
+                        <Flag size={12} aria-hidden="true" />
+                        <span>
+                          {t('reasonCol')}: {formatUserReportReason(report.reason, t)}
+                        </span>
+                      </span>
+                      {renderActionTakenLabel(report.actionTaken)}
+                    </div>
+                    <time className="report-card__time" dateTime={report.createdAt}>
+                      <Clock size={13} aria-hidden="true" />
+                      <span>{formatReportTime(report.createdAt, t)}</span>
+                    </time>
+                  </header>
+
+                  <div className="report-card__subject">
+                    <span className="report-card__avatar" aria-hidden="true">
+                      {getInitials(report.reportedUser.name)}
+                    </span>
+                    <div className="report-card__subject-info">
+                      <div className="report-card__subject-row">
+                        <button
+                          type="button"
+                          className="report-user-link"
+                          onClick={() => onOpenUserById(report.reportedUser.id)}
+                          title={t('drawerTitle')}
+                        >
+                          <strong>{report.reportedUser.name}</strong>
+                          <ExternalLink size={13} aria-hidden="true" />
+                        </button>
+                        {isAlreadyLocked ? (
+                          <span className="status-badge status-suspended report-card__locked-tag">
+                            <Lock size={11} aria-hidden="true" />
+                            <span>{t('statusSuspended')}</span>
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="report-card__email">{report.reportedUser.email}</span>
+                    </div>
+                  </div>
+
+                  {report.notes ? (
+                    <div className="report-card__evidence">
+                      <p className="report-card__evidence-text">{report.notes}</p>
+                    </div>
+                  ) : null}
+
+                  <div className="report-card__meta">
+                    <span className="report-card__meta-text">
+                      {t('userReportedBy', {
+                        reporter: report.reporter.name,
+                        email: report.reporter.email,
+                      })}
+                    </span>
+                    {report.reviewedBy ? (
+                      <span className="report-card__reviewed-meta">
+                        <CheckCircle2 size={13} aria-hidden="true" />
+                        <span>
+                          {t('reviewedByLabel', {
+                            name: report.reviewedBy.name,
+                            time: report.reviewedAt ? formatReportTime(report.reviewedAt, t) : '—',
+                          })}
+                          {report.resolutionNote ? ` — "${report.resolutionNote}"` : ''}
+                        </span>
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <footer className="report-card__footer">
+                    {report.status === 'pending' ? (
+                      <label className="report-card__note-wrap">
+                        <StickyNote size={14} className="report-card__note-icon" aria-hidden="true" />
+                        <input
+                          type="text"
+                          className="report-card__note-input"
+                          placeholder={t('resolutionNotePlaceholder')}
+                          value={resolutionNotes[noteKey] || ''}
+                          onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [noteKey]: e.target.value }))}
+                        />
+                      </label>
+                    ) : null}
+
+                    <div className="report-card__actions">
+                      <button
+                        className="report-action-btn is-neutral"
+                        type="button"
+                        onClick={() => onOpenUserById(report.reportedUser.id)}
+                      >
+                        <UserCheck size={14} aria-hidden="true" />
+                        <span>{t('viewProfileBtn')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-primary"
+                        disabled={isBusy || report.status === 'reviewed'}
+                        onClick={() => void handleUserReportAction(report, 'reviewed', 'none')}
+                        type="button"
+                      >
+                        {isBusy ? <Loader2 size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
+                        <span>{t('actionReview')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-warning"
+                        disabled={isBusy || isSelfReported}
+                        onClick={() => void handleUserReportAction(report, 'reviewed', 'warn')}
+                        type="button"
+                      >
+                        <AlertTriangle size={14} aria-hidden="true" />
+                        <span>{t('warnUserBtn')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-danger"
+                        disabled={isBusy || isAlreadyLocked || isSelfReported}
+                        onClick={() => confirmLockFromUserReport(report)}
+                        type="button"
+                      >
+                        <UserX size={14} aria-hidden="true" />
+                        <span>{t('lockSelectedBtn')}</span>
+                      </button>
+                      <button
+                        className="report-action-btn is-neutral"
+                        disabled={isBusy || report.status === 'dismissed'}
+                        onClick={() => void handleUserReportAction(report, 'dismissed', 'none')}
+                        type="button"
+                      >
+                        <XCircle size={14} aria-hidden="true" />
+                        <span>{t('actionDismiss')}</span>
+                      </button>
+                    </div>
+                  </footer>
+                </article>
+              )
+            })
+          )
+        ) : contentReports.length === 0 ? (
+          <div className="admin-empty-row">
+            {reportStatus === 'pending' ? t('noPendingReports') : t('noMatchingReports')}
+          </div>
+        ) : (
+          contentReports.map((report) => {
+            const noteKey = `cnt:${report.id}`
+            const isBusy = busyReportKey === noteKey
+            const isSelfReported = Boolean(currentUserId && report.reportedUser.id === currentUserId)
+            const isAlreadyLocked = report.reportedUser.isActive === false
+
+            return (
+              <article className={`report-card status-${report.status}`} key={report.id}>
+                <header className="report-card__header">
+                  <div className="report-card__badges">
+                    <span className={`report-status-badge status-${report.status === 'resolved' ? 'reviewed' : report.status}`}>
+                      <span className="report-status-dot" aria-hidden="true" />
+                      <span>
+                        {report.status === 'resolved'
+                          ? t('filterResolved')
+                          : getReportStatusLabel(report.status, t)}
+                      </span>
+                    </span>
+                    <span className="report-action-pill is-muted">{report.targetType.toUpperCase()}</span>
+                    <span className="report-reason-pill">
+                      <Flag size={12} aria-hidden="true" />
+                      <span>
+                        {t('reasonCol')}: {report.reason}
+                      </span>
+                    </span>
+                    {report.targetDeleted ? (
+                      <span className="report-action-pill is-muted">{t('contentDeletedTag')}</span>
+                    ) : null}
+                    {renderActionTakenLabel(report.actionTaken)}
+                  </div>
+                  <time className="report-card__time" dateTime={report.createdAt}>
+                    <Clock size={13} aria-hidden="true" />
+                    <span>{formatReportTime(report.createdAt, t)}</span>
+                  </time>
+                </header>
+
+                <div className="report-card__subject">
+                  <span className="report-card__avatar" aria-hidden="true">
+                    {getInitials(report.reportedUser.name)}
+                  </span>
+                  <div className="report-card__subject-info">
+                    <div className="report-card__subject-row">
                       <button
                         type="button"
                         className="report-user-link"
@@ -531,220 +1251,100 @@ export function AdminReportsSection({
                         title={t('drawerTitle')}
                       >
                         <strong>{report.reportedUser.name}</strong>
-                        <ExternalLink size={12} />
+                        <ExternalLink size={13} aria-hidden="true" />
                       </button>
-                      <small>({report.reportedUser.email})</small>
                       {isAlreadyLocked ? (
-                        <span className="status-badge status-suspended" style={{ fontSize: '12px' }}>
-                          <Lock size={11} /> {t('statusSuspended')}
+                        <span className="status-badge status-suspended report-card__locked-tag">
+                          <Lock size={11} aria-hidden="true" />
+                          <span>{t('statusSuspended')}</span>
                         </span>
                       ) : null}
                     </div>
-
-                    <p>{report.messageText || `[${report.messageType}]`}</p>
-
-                    {report.attachment ? (() => {
-                      const safeAttachmentUrl = toSafeUrl(report.attachment.url, { allowRelativeUploads: true })
-                      return (
-                      <div className="report-attachment-preview">
-                        {report.attachment.viewOnce ? (
-                          <span className="report-action-pill is-muted">
-                            <Paperclip size={12} />
-                            {t('viewOnceHiddenPreview', { defaultValue: 'Tệp xem một lần (ẩn xem trước)' })}
-                          </span>
-                        ) : safeAttachmentUrl && report.attachment.mimeType.startsWith('image/') ? (
-                          <a href={safeAttachmentUrl} target="_blank" rel="noopener noreferrer" className="report-attachment-thumb">
-                            <img src={safeAttachmentUrl} alt={report.attachment.fileName} loading="lazy" decoding="async" />
-                            <span>{report.attachment.fileName}</span>
-                          </a>
-                        ) : safeAttachmentUrl ? (
-                          <a href={safeAttachmentUrl} target="_blank" rel="noopener noreferrer" className="report-attachment-link">
-                            <Paperclip size={13} />
-                            <span>{report.attachment.fileName}</span>
-                            <ExternalLink size={12} />
-                          </a>
-                        ) : null}
-                      </div>
-                      )
-                    })() : null}
-
-                    <small>
-                      {t('reportedBy', { reporter: report.reporter.name, conversation: report.conversationName })}
-                    </small>
-
-                    {report.reviewedBy ? (
-                      <small style={{ marginTop: '4px', color: 'var(--primary)' }}>
-                        {t('reviewedByLabel', {
-                          defaultValue: 'Xử lý bởi {{name}} lúc {{time}}',
-                          name: report.reviewedBy.name,
-                          time: report.reviewedAt ? formatReportTime(report.reviewedAt, t) : '—',
-                        })}
-                        {report.resolutionNote ? ` — "${report.resolutionNote}"` : ''}
-                      </small>
-                    ) : null}
-
-                    {report.status === 'pending' ? (
-                      <input
-                        type="text"
-                        className="report-note-input"
-                        placeholder={t('resolutionNotePlaceholder', { defaultValue: 'Ghi chú xử lý (tùy chọn)...' })}
-                        value={resolutionNotes[noteKey] || ''}
-                        onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [noteKey]: e.target.value }))}
-                      />
-                    ) : null}
+                    <span className="report-card__email">{report.reportedUser.email}</span>
                   </div>
+                </div>
 
-                  <div className="message-report-actions" style={{ flexWrap: 'wrap', alignSelf: 'flex-start' }}>
-                    <button
-                      disabled={isBusy || report.status === 'reviewed'}
-                      onClick={() => void handleMessageReportAction(report, 'reviewed', 'none')}
-                      type="button"
-                    >
-                      {isBusy ? <Loader2 size={15} /> : <CheckCircle2 size={15} />}
-                      {t('actionReview')}
-                    </button>
-                    <button
-                      className="text-danger"
-                      disabled={isBusy || report.messageDeleted}
-                      onClick={() => confirmDestructiveMessageAction(report, 'delete_message')}
-                      type="button"
-                      title={t('deleteReportedMsgBtn', { defaultValue: 'Xóa tin nhắn' })}
-                    >
-                      <MessageSquareOff size={15} />
-                      {t('deleteReportedMsgBtn', { defaultValue: 'Xóa tin' })}
-                    </button>
-                    <button
-                      className="text-warning"
-                      disabled={isBusy || isAlreadyLocked || Boolean(isSelfReported)}
-                      onClick={() => confirmDestructiveMessageAction(report, 'lock_user')}
-                      type="button"
-                      title={t('lockBtn')}
-                    >
-                      <Lock size={15} />
-                      {t('lockSelectedBtn')}
-                    </button>
-                    <button
-                      disabled={isBusy || report.status === 'dismissed'}
-                      onClick={() => void handleMessageReportAction(report, 'dismissed', 'none')}
-                      type="button"
-                    >
-                      <XCircle size={15} />
-                      {t('actionDismiss')}
-                    </button>
+                {report.targetPreview ? (
+                  <div className="report-card__evidence">
+                    <div className="report-card__evidence-label">
+                      <FileWarning size={13} aria-hidden="true" />
+                      <span>{t('reportedContentLabel')}</span>
+                    </div>
+                    <p className="report-card__evidence-text">{report.targetPreview}</p>
                   </div>
-                </article>
-              )
-            })
-          )
-        ) : usrReports.length === 0 ? (
-          <div className="admin-empty-row">
-            {reportStatus === 'pending' ? t('noPendingReports') : t('noMatchingReports')}
-          </div>
-        ) : (
-          usrReports.map((report) => {
-            const noteKey = `usr:${report.id}`
-            const isBusy = busyReportKey === noteKey
-            const isSelfReported = currentUserId && report.reportedUser.id === currentUserId
-            const isAlreadyLocked = report.reportedUser.isActive === false
+                ) : null}
 
-            return (
-              <article className="message-report-row" key={report.id}>
-                <div className="message-report-main">
-                  <div className="message-report-topline" style={{ flexWrap: 'wrap' }}>
-                    <span className={`report-status-badge status-${report.status}`}>
-                      {getReportStatusLabel(report.status, t)}
-                    </span>
-                    <span className="report-reason-pill">
-                      {t('reasonCol')}: {formatUserReportReason(report.reason, t)}
-                    </span>
-                    {renderActionTakenLabel(report.actionTaken)}
-                    <small>{formatReportTime(report.createdAt, t)}</small>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                    <button
-                      type="button"
-                      className="report-user-link"
-                      onClick={() => onOpenUserById(report.reportedUser.id)}
-                      title={t('drawerTitle')}
-                    >
-                      <strong>{report.reportedUser.name}</strong>
-                      <ExternalLink size={12} />
-                    </button>
-                    <small>({report.reportedUser.email})</small>
-                    {isAlreadyLocked ? (
-                      <span className="status-badge status-suspended" style={{ fontSize: '12px' }}>
-                        <Lock size={11} /> {t('statusSuspended')}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {report.notes ? <p>{report.notes}</p> : null}
-
-                  <small>
+                <div className="report-card__meta">
+                  <span className="report-card__meta-text">
                     {t('userReportedBy', {
-                      defaultValue: 'Người báo cáo: {{reporter}} ({{email}})',
                       reporter: report.reporter.name,
                       email: report.reporter.email,
                     })}
-                  </small>
+                  </span>
+                </div>
 
-                  {report.reviewedBy ? (
-                    <small style={{ marginTop: '4px', color: 'var(--primary)' }}>
-                      {t('reviewedByLabel', {
-                        defaultValue: 'Xử lý bởi {{name}} lúc {{time}}',
-                        name: report.reviewedBy.name,
-                        time: report.reviewedAt ? formatReportTime(report.reviewedAt, t) : '—',
-                      })}
-                      {report.resolutionNote ? ` — "${report.resolutionNote}"` : ''}
-                    </small>
-                  ) : null}
-
+                <footer className="report-card__footer">
                   {report.status === 'pending' ? (
-                    <input
-                      type="text"
-                      className="report-note-input"
-                      placeholder={t('resolutionNotePlaceholder', { defaultValue: 'Ghi chú xử lý (tùy chọn)...' })}
-                      value={resolutionNotes[noteKey] || ''}
-                      onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [noteKey]: e.target.value }))}
-                    />
+                    <label className="report-card__note-wrap">
+                      <StickyNote size={14} className="report-card__note-icon" aria-hidden="true" />
+                      <input
+                        type="text"
+                        className="report-card__note-input"
+                        placeholder={t('resolutionNotePlaceholder')}
+                        value={resolutionNotes[noteKey] || ''}
+                        onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [noteKey]: e.target.value }))}
+                      />
+                    </label>
                   ) : null}
-                </div>
 
-                <div className="message-report-actions" style={{ flexWrap: 'wrap', alignSelf: 'flex-start' }}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenUserById(report.reportedUser.id)}
-                  >
-                    <UserCheck size={15} />
-                    {t('viewProfileBtn', { defaultValue: 'Hồ sơ' })}
-                  </button>
-                  <button
-                    disabled={isBusy || report.status === 'reviewed'}
-                    onClick={() => void handleUserReportAction(report, 'reviewed', 'none')}
-                    type="button"
-                  >
-                    {isBusy ? <Loader2 size={15} /> : <CheckCircle2 size={15} />}
-                    {t('actionReview')}
-                  </button>
-                  <button
-                    className="text-warning"
-                    disabled={isBusy || isAlreadyLocked || Boolean(isSelfReported)}
-                    onClick={() => confirmLockFromUserReport(report)}
-                    type="button"
-                  >
-                    <UserX size={15} />
-                    {t('lockSelectedBtn')}
-                  </button>
-                  <button
-                    disabled={isBusy || report.status === 'dismissed'}
-                    onClick={() => void handleUserReportAction(report, 'dismissed', 'none')}
-                    type="button"
-                  >
-                    <XCircle size={15} />
-                    {t('actionDismiss')}
-                  </button>
-                </div>
+                  <div className="report-card__actions">
+                    <button
+                      className="report-action-btn is-warning"
+                      disabled={isBusy || isSelfReported}
+                      onClick={() => void handleContentReportAction(report, 'resolved', 'warn')}
+                      type="button"
+                    >
+                      <AlertTriangle size={14} aria-hidden="true" />
+                      <span>{t('warnUserBtn')}</span>
+                    </button>
+                    <button
+                      className="report-action-btn is-warning"
+                      disabled={isBusy || isSelfReported}
+                      onClick={() => void handleContentReportAction(report, 'resolved', 'mute', 24)}
+                      type="button"
+                    >
+                      <VolumeX size={14} aria-hidden="true" />
+                      <span>{t('muteUserBtn')}</span>
+                    </button>
+                    <button
+                      className="report-action-btn is-danger"
+                      disabled={isBusy || isAlreadyLocked || isSelfReported}
+                      onClick={() => void handleContentReportAction(report, 'resolved', 'temp_ban', 72)}
+                      type="button"
+                    >
+                      <Clock size={14} aria-hidden="true" />
+                      <span>{t('tempBanBtn')}</span>
+                    </button>
+                    <button
+                      className="report-action-btn is-danger"
+                      disabled={isBusy || Boolean(report.targetDeleted)}
+                      onClick={() => void handleContentReportAction(report, 'resolved', 'delete_content')}
+                      type="button"
+                    >
+                      <MessageSquareOff size={14} aria-hidden="true" />
+                      <span>{t('deleteContentBtn')}</span>
+                    </button>
+                    <button
+                      className="report-action-btn is-neutral"
+                      disabled={isBusy || report.status === 'dismissed'}
+                      onClick={() => void handleContentReportAction(report, 'dismissed', 'none')}
+                      type="button"
+                    >
+                      <XCircle size={14} aria-hidden="true" />
+                      <span>{t('actionDismiss')}</span>
+                    </button>
+                  </div>
+                </footer>
               </article>
             )
           })
@@ -755,10 +1355,7 @@ export function AdminReportsSection({
         <span>
           {isLoadingCurrent
             ? t('loadingTxt')
-            : t('reportsTotalCount', {
-                defaultValue: '{{count}} báo cáo',
-                count: currentPagination.total,
-              })}
+            : t('reportsTotalCount', { count: currentPagination.total })}
         </span>
         <div>
           <button
@@ -789,6 +1386,6 @@ export function AdminReportsSection({
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => void handleConfirm()}
       />
-    </div>
+    </section>
   )
 }

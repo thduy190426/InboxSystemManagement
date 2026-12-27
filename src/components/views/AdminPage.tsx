@@ -61,6 +61,8 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
     setReportStatus,
     page,
     setPage,
+    pageSize,
+    setPageSize,
     pageError,
     setEditUser,
     visibleEditUser,
@@ -268,6 +270,11 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
             hasUserFilters={hasUserFilters}
             pagination={pagination}
             page={page}
+            pageSize={pageSize}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize)
+              setPage(1)
+            }}
             sortBy={sortBy}
             sortDir={sortDir}
             onSortChange={handleSortChange}
@@ -318,6 +325,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
               onChangeReportStatus={setReportStatus}
               pendingMessageReports={stats.pendingMessageReports}
               pendingUserReports={stats.pendingUserReports}
+              pendingContentReports={stats.pendingContentReports}
               currentUserId={currentUser?.id}
               onStatsRefresh={() => void refreshStats()}
               onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
@@ -331,6 +339,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       {activeTab === 'subscriptions' && (
         <Suspense fallback={<AdminTabSkeleton />}>
           <AdminSubscriptionsTab
+            currentUserRole={currentUser?.role}
             pushToast={pushToast}
             onOpenUserById={(publicId) => void handleOpenUserById(publicId)}
           />
@@ -352,7 +361,7 @@ export function AdminPage({ currentUser, pushToast }: AdminPageProps) {
       {activeTab === 'audit' && (
         <Suspense fallback={<AdminTabSkeleton />}>
           <div className="admin-tab-pane admin-tab-audit">
-            <AdminAuditLogsTab pushToast={pushToast} />
+            <AdminAuditLogsTab currentUserRole={currentUser?.role} pushToast={pushToast} />
           </div>
         </Suspense>
       )}

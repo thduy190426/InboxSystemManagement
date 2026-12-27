@@ -183,6 +183,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
   const [isUsersLoading, setIsUsersLoading] = useState(true)
   const [reportStatus, setReportStatus] = useState<MessageReportStatus | 'all'>(initialQueryParams.reportStatus)
   const [page, setPage] = useState(initialQueryParams.page)
+  const [pageSize, setPageSize] = useState<number>(USER_PAGE_SIZE)
   const [pageError, setPageError] = useState<string | null>(null)
   const [editUser, setEditUser] = useState<EditUserState | null>(null)
   const [visibleEditUser, setVisibleEditUser] = useState<EditUserState | null>(null)
@@ -517,7 +518,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
         const response = await fetchAdminUsers(
           {
             page,
-            limit: USER_PAGE_SIZE,
+            limit: pageSize,
             search: debouncedSearch,
             role: roleFilter,
             status: statusFilter,
@@ -553,7 +554,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
       isMounted = false
       controller.abort()
     }
-  }, [activeTab, debouncedSearch, genderFilter, page, pushToast, roleFilter, sortBy, sortDir, statusFilter])
+  }, [activeTab, debouncedSearch, genderFilter, page, pageSize, pushToast, roleFilter, sortBy, sortDir, statusFilter])
 
   async function refreshStats() {
     try {
@@ -589,7 +590,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     try {
       const response = await fetchAdminUsers({
         page,
-        limit: USER_PAGE_SIZE,
+        limit: pageSize,
         search: debouncedSearch,
         role: roleFilter,
         status: statusFilter,
@@ -685,7 +686,7 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
         role: createUser.role,
       })
 
-      setUsers((currentUsers) => [response.user, ...currentUsers].slice(0, USER_PAGE_SIZE))
+      setUsers((currentUsers) => [response.user, ...currentUsers].slice(0, pageSize))
       setPagination((currentPagination) => ({
         ...currentPagination,
         total: currentPagination.total + 1,
@@ -960,6 +961,8 @@ export function useAdminPageController({ currentUser, pushToast }: UseAdminPageC
     setReportStatus,
     page,
     setPage,
+    pageSize,
+    setPageSize,
     pageError,
     setEditUser,
     visibleEditUser,

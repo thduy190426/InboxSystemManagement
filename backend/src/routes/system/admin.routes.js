@@ -18,11 +18,18 @@ const {
   verifyAdminUserEmail,
 } = require('../../controllers/system/adminUsers.controller')
 const {
+  exportMessageReportsCsv,
+  exportUserReportsCsv,
   getMessageReports,
   getUserReports,
   updateMessageReport,
   updateUserReport,
 } = require('../../controllers/system/adminReports.controller')
+const {
+  exportContentReportsCsv,
+  getContentReports,
+  updateContentReport,
+} = require('../../controllers/system/contentReports.controller')
 const {
   getAdminSystemSettings,
   getModerationSettings,
@@ -34,12 +41,18 @@ const {
   updateAdminSupportTicket,
 } = require('../../controllers/system/adminSupport.controller')
 const {
+  createAdminCoupon,
   createAdminPromotion,
+  deleteAdminCoupon,
   deleteAdminPromotion,
+  getAdminCoupons,
   getAdminPromotions,
   getAdminSubscriptions,
+  refundAdminTransaction,
   resetAdminSubscriptionPlan,
+  toggleAdminCoupon,
   toggleAdminPromotion,
+  updateAdminCoupon,
   updateAdminPromotion,
   updateAdminSubscriptionPlan,
   updateAdminUserSubscription,
@@ -58,8 +71,13 @@ const {
 const router = express.Router()
 
 router.get('/stats', getAdminStats)
+router.get('/message-reports/export', exportMessageReportsCsv)
 router.get('/message-reports', getMessageReports)
+router.get('/user-reports/export', exportUserReportsCsv)
 router.get('/user-reports', getUserReports)
+router.get('/content-reports/export', exportContentReportsCsv)
+router.get('/content-reports', getContentReports)
+router.patch('/content-reports/:id', adminMutationRateLimit, updateContentReport)
 router.get('/users', getAdminUsers)
 router.get('/users/:id/details', getAdminUserDetails)
 router.post('/users/:id/sessions/revoke-all', adminMutationRateLimit, revokeAllAdminUserSessions)
@@ -87,6 +105,12 @@ router.post('/subscriptions/promotions', adminMutationRateLimit, createAdminProm
 router.put('/subscriptions/promotions/:id', adminMutationRateLimit, updateAdminPromotion)
 router.patch('/subscriptions/promotions/:id/toggle', adminMutationRateLimit, toggleAdminPromotion)
 router.delete('/subscriptions/promotions/:id', adminMutationRateLimit, deleteAdminPromotion)
+router.get('/subscriptions/coupons', getAdminCoupons)
+router.post('/subscriptions/coupons', adminMutationRateLimit, createAdminCoupon)
+router.put('/subscriptions/coupons/:id', adminMutationRateLimit, updateAdminCoupon)
+router.patch('/subscriptions/coupons/:id/toggle', adminMutationRateLimit, toggleAdminCoupon)
+router.delete('/subscriptions/coupons/:id', adminMutationRateLimit, deleteAdminCoupon)
+router.post('/subscriptions/transactions/:transactionId/refund', adminMutationRateLimit, refundAdminTransaction)
 router.put('/subscriptions/plans/:tier', requireOwner, adminMutationRateLimit, updateAdminSubscriptionPlan)
 router.post('/subscriptions/plans/:tier/reset', requireOwner, adminMutationRateLimit, resetAdminSubscriptionPlan)
 router.patch('/users/:id/subscription', adminMutationRateLimit, updateAdminUserSubscription)

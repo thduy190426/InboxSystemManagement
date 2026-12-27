@@ -121,6 +121,16 @@ async function getAdminStats(request, response, next) {
     const pendingUserReports = Number(alerts.pending_user_reports || 0)
     const openSupportTickets = Number(alerts.open_support_tickets || 0)
 
+    let pendingContentReports = 0
+    try {
+      const [contentReportAlertRows] = await pool.execute(
+        `SELECT COUNT(*) AS pending_content_reports FROM content_reports WHERE status = 'pending'`,
+      )
+      pendingContentReports = Number(contentReportAlertRows?.[0]?.pending_content_reports || 0)
+    } catch {
+      pendingContentReports = 0
+    }
+
     let subscriptionStats = {
       planDistribution: [],
       activePaidSubscriptions: 0,
@@ -148,7 +158,7 @@ async function getAdminStats(request, response, next) {
              AND (ends_at IS NULL OR ends_at >= CURRENT_TIMESTAMP)`,
         ),
         pool.execute(
-          `SELECT COALESCE(SUM(amount_vnd), 0) AS total_revenue
+          `SELECT COALESCE(SUM(amount), 0) AS total_revenue
            FROM subscription_transactions
            WHERE status = 'succeeded'`,
         ),
@@ -162,8 +172,8 @@ async function getAdminStats(request, response, next) {
         activePromotions: Number(promoRows?.[0]?.total || 0),
         totalRevenueVnd: Number(revenueRows?.[0]?.total_revenue || 0),
       }
-    } catch {
-      // Subscription tables may not exist in older isolated snapshots.
+    } catch (subError) {
+      logger.error('[ADMIN_STATS] Không thể tải thống kê gói đăng ký:', subError?.message || subError)
     }
 
     const responsePayload = {
@@ -174,8 +184,9 @@ async function getAdminStats(request, response, next) {
         onlineUsers: Number(stats.online_users || 0),
         pendingMessageReports,
         pendingUserReports,
+        pendingContentReports,
         openSupportTickets,
-        alertCount: pendingMessageReports + pendingUserReports,
+        alertCount: pendingMessageReports + pendingUserReports + pendingContentReports,
         subscriptionStats,
         userGrowth: fillDays(userGrowthRows, 'created_users', numDays),
         messageVolume: fillDays(messageVolumeRows, 'sent_messages', numDays),

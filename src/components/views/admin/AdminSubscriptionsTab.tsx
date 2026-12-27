@@ -30,6 +30,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import {
   adminDeletePromotion,
+  adminRefundTransaction,
   adminTogglePromotion,
   adminUpdateUserSubscription,
   fetchAdminSubscriptions,
@@ -53,6 +54,8 @@ import { useSubscription } from '../../providers/SubscriptionProvider'
 import { AdminEditPlanModal } from './AdminEditPlanModal'
 import { AdminPromotionModal } from './AdminPromotionModal'
 import { AdminSelect } from './AdminSelect'
+import { AdminColumnVisibilityMenu } from './AdminColumnVisibilityMenu'
+import { useVisibleColumns } from '../../../hooks/ui/useVisibleColumns'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { PlanBadge } from '../../ui/PlanBadge'
 import { VerifiedBadge } from '../../ui/VerifiedBadge'
@@ -79,6 +82,9 @@ const TRANSACTIONS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'status', defaultWidth: 135, minWidth: 105, maxWidth: 240 },
 ]
 
+const SUBSCRIBERS_LOCKED_COLUMNS = ['user', 'action'] as const
+const TRANSACTIONS_LOCKED_COLUMNS = ['user'] as const
+
 const SUB_PAGE_SIZE_OPTIONS = [10, 20, 50] as const
 const TX_PAGE_SIZE_OPTIONS = [5, 10, 20] as const
 const MODAL_EXIT_DURATION_MS = 180
@@ -91,6 +97,7 @@ type AssignFormSnapshot = {
 }
 
 type AdminSubscriptionsTabProps = {
+  currentUserRole?: string
   pushToast?: (text: string, tone?: 'info' | 'error') => void
   onOpenUserById?: (publicId: string) => void
 }
@@ -103,7 +110,8 @@ function formatDateTime(value: string | null | undefined, _locale?: string): str
   return formatAdminDateTime(value)
 }
 
-export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscriptionsTabProps) {
+export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserById }: AdminSubscriptionsTabProps) {
+  const isOwner = currentUserRole === 'owner'
   const { t, i18n } = useTranslation('common')
   const { t: tAdmin } = useTranslation('admin')
   const { plans: livePlans, applyPlansCatalog } = useSubscription()
@@ -115,6 +123,7 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
   const [togglingPromoId, setTogglingPromoId] = useState<string | null>(null)
   const [deletingPromoId, setDeletingPromoId] = useState<string | null>(null)
   const [confirmDeletePromoId, setConfirmDeletePromoId] = useState<string | null>(null)
+  const [refundingTxId, setRefundingTxId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [tierFilter, setTierFilter] = useState<'all' | PlanTier>('all')
   const [search, setSearch] = useState('')
@@ -160,6 +169,30 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
 
   const subColumns = useResizableColumns('admin-subscriptions', SUBSCRIBERS_TABLE_COLUMNS)
   const txColumns = useResizableColumns('admin-subscription-transactions', TRANSACTIONS_TABLE_COLUMNS)
+  const subColVis = useVisibleColumns('admin-subscriptions', SUBSCRIBERS_TABLE_COLUMNS, SUBSCRIBERS_LOCKED_COLUMNS)
+  const txColVis = useVisibleColumns('admin-subscription-transactions', TRANSACTIONS_TABLE_COLUMNS, TRANSACTIONS_LOCKED_COLUMNS)
+  const subColumnDefs = useMemo(
+    () => [
+      { key: 'user', label: t('subscription.admin.colUser', { defaultValue: 'Người dùng' }), locked: true },
+      { key: 'plan', label: t('subscription.table.plan', { defaultValue: 'Gói' }) },
+      { key: 'cycle', label: t('subscription.table.cycle', { defaultValue: 'Chu kỳ' }) },
+      { key: 'expires', label: t('subscription.table.expires', { defaultValue: 'Hết hạn' }) },
+      { key: 'status', label: t('subscription.table.status', { defaultValue: 'Trạng thái' }) },
+      { key: 'action', label: t('subscription.admin.colAction', { defaultValue: 'Thao tác' }), locked: true },
+    ],
+    [t],
+  )
+  const txColumnDefs = useMemo(
+    () => [
+      { key: 'date', label: t('subscription.table.date', { defaultValue: 'Ngày' }) },
+      { key: 'user', label: t('subscription.admin.colUser', { defaultValue: 'Người dùng' }), locked: true },
+      { key: 'plan', label: t('subscription.table.plan', { defaultValue: 'Gói' }) },
+      { key: 'cycle', label: t('subscription.table.cycle', { defaultValue: 'Chu kỳ' }) },
+      { key: 'amount', label: t('subscription.table.amount', { defaultValue: 'Số tiền' }) },
+      { key: 'status', label: t('subscription.table.status', { defaultValue: 'Trạng thái' }) },
+    ],
+    [t],
+  )
   const loadSeqRef = useRef(0)
 
   const loadData = useCallback(async () => {
@@ -598,6 +631,8 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
                   <button
                     type="button"
                     className="btn-secondary admin-plan-edit-btn"
+                    disabled={!isOwner}
+                    title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền chỉnh sửa gói đăng ký' }) : undefined}
                     onClick={() => setEditingPlan(plan)}
                   >
                     <Pencil size={14} />
@@ -834,6 +869,16 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               ]}
             />
 
+            <AdminColumnVisibilityMenu
+              columns={subColumnDefs}
+              isVisible={subColVis.isVisible}
+              onToggle={subColVis.toggleColumn}
+              onShowAll={subColVis.showAllColumns}
+              visibleCount={subColVis.visibleCount}
+              totalCount={subColVis.totalCount}
+              hasHiddenColumns={subColVis.hasHiddenColumns}
+            />
+
             <button
               type="button"
               className="btn-secondary audit-btn"
@@ -871,58 +916,82 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
 
         <div className="admin-table-wrapper">
           <table className="admin-table admin-table--resizable">
-            <AdminColGroup columns={SUBSCRIBERS_TABLE_COLUMNS} columnWidths={subColumns.columnWidths} />
+            <AdminColGroup columns={subColVis.visibleColumns} columnWidths={subColumns.columnWidths} />
             <thead>
               <tr>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}</span>
-                  <AdminColResizer columnKey="user" isResizing={subColumns.resizingKey === 'user'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.plan', { defaultValue: 'Gói' })}</span>
-                  <AdminColResizer columnKey="plan" isResizing={subColumns.resizingKey === 'plan'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}</span>
-                  <AdminColResizer columnKey="cycle" isResizing={subColumns.resizingKey === 'cycle'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.expires', { defaultValue: 'Hết hạn' })}</span>
-                  <AdminColResizer columnKey="expires" isResizing={subColumns.resizingKey === 'expires'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.status', { defaultValue: 'Trạng thái' })}</span>
-                  <AdminColResizer columnKey="status" isResizing={subColumns.resizingKey === 'status'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.admin.colAction', { defaultValue: 'Thao tác' })}</span>
-                  <AdminColResizer columnKey="action" isResizing={subColumns.resizingKey === 'action'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
-                </th>
+                {subColVis.isVisible('user') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}</span>
+                    <AdminColResizer columnKey="user" isResizing={subColumns.resizingKey === 'user'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {subColVis.isVisible('plan') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.plan', { defaultValue: 'Gói' })}</span>
+                    <AdminColResizer columnKey="plan" isResizing={subColumns.resizingKey === 'plan'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {subColVis.isVisible('cycle') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}</span>
+                    <AdminColResizer columnKey="cycle" isResizing={subColumns.resizingKey === 'cycle'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {subColVis.isVisible('expires') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.expires', { defaultValue: 'Hết hạn' })}</span>
+                    <AdminColResizer columnKey="expires" isResizing={subColumns.resizingKey === 'expires'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {subColVis.isVisible('status') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.status', { defaultValue: 'Trạng thái' })}</span>
+                    <AdminColResizer columnKey="status" isResizing={subColumns.resizingKey === 'status'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {subColVis.isVisible('action') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.admin.colAction', { defaultValue: 'Thao tác' })}</span>
+                    <AdminColResizer columnKey="action" isResizing={subColumns.resizingKey === 'action'} onStartResize={subColumns.startResize} onResetWidth={subColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {isLoading && subscribers.length === 0 ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="skeleton-row">
-                    <td data-label={t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}>
-                      <div className="user-cell">
-                        <div className="skeleton skeleton-avatar" />
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <div className="skeleton skeleton-text" style={{ width: 120, height: 14 }} />
-                          <div className="skeleton skeleton-text" style={{ width: 150, height: 12 }} />
+                    {subColVis.isVisible('user') ? (
+                      <td data-label={t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}>
+                        <div className="user-cell">
+                          <div className="skeleton skeleton-avatar" />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <div className="skeleton skeleton-text" style={{ width: 120, height: 14 }} />
+                            <div className="skeleton skeleton-text" style={{ width: 150, height: 12 }} />
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td data-label={t('subscription.table.plan', { defaultValue: 'Gói' })}><div className="skeleton skeleton-text" style={{ width: 70, height: 22 }} /></td>
-                    <td data-label={t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}><div className="skeleton skeleton-text" style={{ width: 65, height: 16 }} /></td>
-                    <td data-label={t('subscription.table.expires', { defaultValue: 'Hết hạn' })}><div className="skeleton skeleton-text" style={{ width: 85, height: 16 }} /></td>
-                    <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}><div className="skeleton skeleton-text" style={{ width: 80, height: 22 }} /></td>
-                    <td data-label={t('subscription.admin.colAction', { defaultValue: 'Thao tác' })}><div className="skeleton skeleton-text" style={{ width: 100, height: 30 }} /></td>
+                      </td>
+                    ) : null}
+                    {subColVis.isVisible('plan') ? (
+                      <td data-label={t('subscription.table.plan', { defaultValue: 'Gói' })}><div className="skeleton skeleton-text" style={{ width: 70, height: 22 }} /></td>
+                    ) : null}
+                    {subColVis.isVisible('cycle') ? (
+                      <td data-label={t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}><div className="skeleton skeleton-text" style={{ width: 65, height: 16 }} /></td>
+                    ) : null}
+                    {subColVis.isVisible('expires') ? (
+                      <td data-label={t('subscription.table.expires', { defaultValue: 'Hết hạn' })}><div className="skeleton skeleton-text" style={{ width: 85, height: 16 }} /></td>
+                    ) : null}
+                    {subColVis.isVisible('status') ? (
+                      <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}><div className="skeleton skeleton-text" style={{ width: 80, height: 22 }} /></td>
+                    ) : null}
+                    {subColVis.isVisible('action') ? (
+                      <td data-label={t('subscription.admin.colAction', { defaultValue: 'Thao tác' })}><div className="skeleton skeleton-text" style={{ width: 100, height: 30 }} /></td>
+                    ) : null}
                   </tr>
                 ))
               ) : subscribers.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={subColVis.visibleCount}>
                     <div className="admin-empty-row">
                       <Crown size={34} />
                       <p>{t('subscription.admin.empty', { defaultValue: 'Không có người dùng phù hợp.' })}</p>
@@ -932,78 +1001,90 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               ) : (
                 subscribers.map((sub) => (
                   <tr key={sub.userId}>
-                    <td data-label={t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}>
-                      <button
-                        type="button"
-                        className="user-cell admin-sub-user-btn"
-                        onClick={() => onOpenUserById?.(sub.userId)}
-                      >
-                        <AvatarFallback className="user-avatar" name={sub.name} src={sub.avatarUrl} />
-                        <div className="admin-sub-user-meta">
-                          <strong className="user-cell-name-row">
-                            <span className="user-cell-name-text" title={sub.name}>{sub.name}</span>
-                            <VerifiedBadge verified={sub.isVerifiedBadge} role={sub.role} size="xs" />
-                          </strong>
-                          <span title={sub.email}>{sub.email}</span>
-                        </div>
-                      </button>
-                    </td>
-                    <td data-label={t('subscription.table.plan', { defaultValue: 'Gói' })}>
-                      <div className="admin-sub-plan-cell">
-                        <PlanBadge tier={sub.effectiveTier || sub.planTier} showFree size="xs" />
-                        {sub.role === 'admin' || sub.role === 'owner' ? (
-                          <span className="sub-role-pill">
-                            <ShieldCheck size={11} />
-                            {sub.role.toUpperCase()}
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td data-label={t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}>
-                      {sub.subscription?.billingCycle
-                        ? t(`subscription.billing.${sub.subscription.billingCycle}`, {
-                            defaultValue: sub.subscription.billingCycle,
-                          })
-                        : '—'}
-                    </td>
-                    <td className="text-muted" data-label={t('subscription.table.expires', { defaultValue: 'Hết hạn' })}>
-                      {sub.subscription?.billingCycle === 'lifetime'
-                        ? t('subscription.billing.lifetime', { defaultValue: 'Vĩnh viễn' })
-                        : formatDate(sub.subscription?.currentPeriodEnd, i18n.language)}
-                    </td>
-                    <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}>
-                      {!sub.subscription ? (
-                        sub.role === 'admin' || sub.role === 'owner' ? (
-                          <span className="sub-status-pill is-active">
-                            {t('subscription.admin.adminAccessStatus', { defaultValue: 'Quyền Quản trị' })}
-                          </span>
-                        ) : (
-                          <span className="sub-status-pill is-free">
-                            {t('subscription.txStatus.free', { defaultValue: 'Gói Free' })}
-                          </span>
-                        )
-                      ) : (
-                        <span
-                          className={`sub-status-pill is-${sub.subscription.cancelAtPeriodEnd ? 'canceled' : sub.subscription.status}`}
+                    {subColVis.isVisible('user') ? (
+                      <td data-label={t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}>
+                        <button
+                          type="button"
+                          className="user-cell admin-sub-user-btn"
+                          onClick={() => onOpenUserById?.(sub.userId)}
                         >
-                          {sub.subscription.cancelAtPeriodEnd
-                            ? t('subscription.admin.canceling', { defaultValue: 'Hủy cuối kỳ' })
-                            : t(`subscription.txStatus.${sub.subscription.status}`, {
-                                defaultValue: sub.subscription.status,
-                              })}
-                        </span>
-                      )}
-                    </td>
-                    <td data-label={t('subscription.admin.colAction', { defaultValue: 'Thao tác' })}>
-                      <button
-                        type="button"
-                        className="btn-secondary admin-sub-adjust-btn"
-                        onClick={() => openAssignModal(sub)}
-                      >
-                        <Crown size={13} />
-                        <span>{t('subscription.admin.assignBtn', { defaultValue: 'Điều chỉnh gói' })}</span>
-                      </button>
-                    </td>
+                          <AvatarFallback className="user-avatar" name={sub.name} src={sub.avatarUrl} />
+                          <div className="admin-sub-user-meta">
+                            <strong className="user-cell-name-row">
+                              <span className="user-cell-name-text" title={sub.name}>{sub.name}</span>
+                              <VerifiedBadge verified={sub.isVerifiedBadge} role={sub.role} size="xs" />
+                            </strong>
+                            <span title={sub.email}>{sub.email}</span>
+                          </div>
+                        </button>
+                      </td>
+                    ) : null}
+                    {subColVis.isVisible('plan') ? (
+                      <td data-label={t('subscription.table.plan', { defaultValue: 'Gói' })}>
+                        <div className="admin-sub-plan-cell">
+                          <PlanBadge tier={sub.effectiveTier || sub.planTier} showFree size="xs" />
+                          {sub.role === 'admin' || sub.role === 'owner' ? (
+                            <span className="sub-role-pill">
+                              <ShieldCheck size={11} />
+                              {sub.role.toUpperCase()}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                    ) : null}
+                    {subColVis.isVisible('cycle') ? (
+                      <td data-label={t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}>
+                        {sub.subscription?.billingCycle
+                          ? t(`subscription.billing.${sub.subscription.billingCycle}`, {
+                              defaultValue: sub.subscription.billingCycle,
+                            })
+                          : '—'}
+                      </td>
+                    ) : null}
+                    {subColVis.isVisible('expires') ? (
+                      <td className="text-muted" data-label={t('subscription.table.expires', { defaultValue: 'Hết hạn' })}>
+                        {sub.subscription?.billingCycle === 'lifetime'
+                          ? t('subscription.billing.lifetime', { defaultValue: 'Vĩnh viễn' })
+                          : formatDate(sub.subscription?.currentPeriodEnd, i18n.language)}
+                      </td>
+                    ) : null}
+                    {subColVis.isVisible('status') ? (
+                      <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}>
+                        {!sub.subscription ? (
+                          sub.role === 'admin' || sub.role === 'owner' ? (
+                            <span className="sub-status-pill is-active">
+                              {t('subscription.admin.adminAccessStatus', { defaultValue: 'Quyền Quản trị' })}
+                            </span>
+                          ) : (
+                            <span className="sub-status-pill is-free">
+                              {t('subscription.txStatus.free', { defaultValue: 'Gói Free' })}
+                            </span>
+                          )
+                        ) : (
+                          <span
+                            className={`sub-status-pill is-${sub.subscription.cancelAtPeriodEnd ? 'canceled' : sub.subscription.status}`}
+                          >
+                            {sub.subscription.cancelAtPeriodEnd
+                              ? t('subscription.admin.canceling', { defaultValue: 'Hủy cuối kỳ' })
+                              : t(`subscription.txStatus.${sub.subscription.status}`, {
+                                  defaultValue: sub.subscription.status,
+                                })}
+                          </span>
+                        )}
+                      </td>
+                    ) : null}
+                    {subColVis.isVisible('action') ? (
+                      <td data-label={t('subscription.admin.colAction', { defaultValue: 'Thao tác' })}>
+                        <button
+                          type="button"
+                          className="btn-secondary admin-sub-adjust-btn"
+                          onClick={() => openAssignModal(sub)}
+                        >
+                          <Crown size={13} />
+                          <span>{t('subscription.admin.assignBtn', { defaultValue: 'Điều chỉnh gói' })}</span>
+                        </button>
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}
@@ -1076,44 +1157,67 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               })}
             </p>
           </div>
-          <span className="admin-tab-count-badge">{formatNumber(txTotal)}</span>
+          <div className="admin-sub-tx-header-actions">
+            <AdminColumnVisibilityMenu
+              columns={txColumnDefs}
+              isVisible={txColVis.isVisible}
+              onToggle={txColVis.toggleColumn}
+              onShowAll={txColVis.showAllColumns}
+              visibleCount={txColVis.visibleCount}
+              totalCount={txColVis.totalCount}
+              hasHiddenColumns={txColVis.hasHiddenColumns}
+            />
+            <span className="admin-tab-count-badge">{formatNumber(txTotal)}</span>
+          </div>
         </div>
 
         <div className="admin-table-wrapper">
           <table className="admin-table admin-table--resizable">
-            <AdminColGroup columns={TRANSACTIONS_TABLE_COLUMNS} columnWidths={txColumns.columnWidths} />
+            <AdminColGroup columns={txColVis.visibleColumns} columnWidths={txColumns.columnWidths} />
             <thead>
               <tr>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.date', { defaultValue: 'Ngày' })}</span>
-                  <AdminColResizer columnKey="date" isResizing={txColumns.resizingKey === 'date'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}</span>
-                  <AdminColResizer columnKey="user" isResizing={txColumns.resizingKey === 'user'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.plan', { defaultValue: 'Gói' })}</span>
-                  <AdminColResizer columnKey="plan" isResizing={txColumns.resizingKey === 'plan'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}</span>
-                  <AdminColResizer columnKey="cycle" isResizing={txColumns.resizingKey === 'cycle'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.amount', { defaultValue: 'Số tiền' })}</span>
-                  <AdminColResizer columnKey="amount" isResizing={txColumns.resizingKey === 'amount'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
-                </th>
-                <th className="admin-th-resizable">
-                  <span>{t('subscription.table.status', { defaultValue: 'Trạng thái' })}</span>
-                  <AdminColResizer columnKey="status" isResizing={txColumns.resizingKey === 'status'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
-                </th>
+                {txColVis.isVisible('date') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.date', { defaultValue: 'Ngày' })}</span>
+                    <AdminColResizer columnKey="date" isResizing={txColumns.resizingKey === 'date'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {txColVis.isVisible('user') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}</span>
+                    <AdminColResizer columnKey="user" isResizing={txColumns.resizingKey === 'user'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {txColVis.isVisible('plan') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.plan', { defaultValue: 'Gói' })}</span>
+                    <AdminColResizer columnKey="plan" isResizing={txColumns.resizingKey === 'plan'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {txColVis.isVisible('cycle') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}</span>
+                    <AdminColResizer columnKey="cycle" isResizing={txColumns.resizingKey === 'cycle'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {txColVis.isVisible('amount') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.amount', { defaultValue: 'Số tiền' })}</span>
+                    <AdminColResizer columnKey="amount" isResizing={txColumns.resizingKey === 'amount'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
+                {txColVis.isVisible('status') ? (
+                  <th className="admin-th-resizable">
+                    <span>{t('subscription.table.status', { defaultValue: 'Trạng thái' })}</span>
+                    <AdminColResizer columnKey="status" isResizing={txColumns.resizingKey === 'status'} onStartResize={txColumns.startResize} onResetWidth={txColumns.resetColumnWidth} />
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {paginatedTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={txColVis.visibleCount}>
                     <div className="admin-empty-row">
                       <History size={34} />
                       <p>{t('subscription.settings.historyEmpty', { defaultValue: 'Chưa có giao dịch nâng cấp nào.' })}</p>
@@ -1123,38 +1227,85 @@ export function AdminSubscriptionsTab({ pushToast, onOpenUserById }: AdminSubscr
               ) : (
                 paginatedTransactions.map((tx) => (
                   <tr key={tx.id}>
-                    <td className="text-muted" data-label={t('subscription.table.date', { defaultValue: 'Ngày' })}>
-                      {formatDate(tx.createdAt, i18n.language)}
-                    </td>
-                    <td data-label={t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}>
-                      {tx.userName || tx.userEmail || '—'}
-                    </td>
-                    <td data-label={t('subscription.table.plan', { defaultValue: 'Gói' })}>
-                      <PlanBadge tier={tx.planTier} showFree size="xs" />
-                    </td>
-                    <td data-label={t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}>
-                      {t(`subscription.billing.${tx.billingCycle}`, { defaultValue: tx.billingCycle })}
-                    </td>
-                    <td data-label={t('subscription.table.amount', { defaultValue: 'Số tiền' })}>
-                      <div className="sub-tx-amount-cell">
-                        <strong>{formatPlanPriceVnd(tx.amount, i18n.language)}</strong>
-                        {tx.discountAmount && tx.discountAmount > 0 && tx.originalAmount ? (
-                          <div className="sub-tx-promo-meta">
-                            <span className="admin-promo-price-old">
-                              {formatPlanPriceVnd(tx.originalAmount, i18n.language)}
-                            </span>
-                            {tx.promotionName ? (
-                              <span className="admin-promo-pill-inline">{tx.promotionName}</span>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}>
-                      <span className={`sub-status-pill is-${tx.status}`}>
-                        {t(`subscription.txStatus.${tx.status}`, { defaultValue: tx.status })}
-                      </span>
-                    </td>
+                    {txColVis.isVisible('date') ? (
+                      <td className="text-muted" data-label={t('subscription.table.date', { defaultValue: 'Ngày' })}>
+                        {formatDate(tx.createdAt, i18n.language)}
+                      </td>
+                    ) : null}
+                    {txColVis.isVisible('user') ? (
+                      <td data-label={t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}>
+                        {tx.userName || tx.userEmail || '—'}
+                      </td>
+                    ) : null}
+                    {txColVis.isVisible('plan') ? (
+                      <td data-label={t('subscription.table.plan', { defaultValue: 'Gói' })}>
+                        <PlanBadge tier={tx.planTier} showFree size="xs" />
+                      </td>
+                    ) : null}
+                    {txColVis.isVisible('cycle') ? (
+                      <td data-label={t('subscription.table.cycle', { defaultValue: 'Chu kỳ' })}>
+                        {t(`subscription.billing.${tx.billingCycle}`, { defaultValue: tx.billingCycle })}
+                      </td>
+                    ) : null}
+                    {txColVis.isVisible('amount') ? (
+                      <td data-label={t('subscription.table.amount', { defaultValue: 'Số tiền' })}>
+                        <div className="sub-tx-amount-cell">
+                          <strong>{formatPlanPriceVnd(tx.amount, i18n.language)}</strong>
+                          {tx.discountAmount && tx.discountAmount > 0 && tx.originalAmount ? (
+                            <div className="sub-tx-promo-meta">
+                              <span className="admin-promo-price-old">
+                                {formatPlanPriceVnd(tx.originalAmount, i18n.language)}
+                              </span>
+                              {tx.promotionName ? (
+                                <span className="admin-promo-pill-inline">{tx.promotionName}</span>
+                              ) : null}
+                              {tx.couponCode ? (
+                                <span className="admin-promo-pill-inline">{tx.couponCode}</span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {tx.prorationCredit && tx.prorationCredit > 0 ? (
+                            <small className="text-muted">
+                              -{formatPlanPriceVnd(tx.prorationCredit, i18n.language)} proration
+                            </small>
+                          ) : null}
+                        </div>
+                      </td>
+                    ) : null}
+                    {txColVis.isVisible('status') ? (
+                      <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <span className={`sub-status-pill is-${tx.status}`}>
+                            {t(`subscription.txStatus.${tx.status}`, { defaultValue: tx.status })}
+                          </span>
+                          {tx.status === 'succeeded' ? (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ padding: '2px 8px', fontSize: 11.5 }}
+                              disabled={refundingTxId === tx.id}
+                              onClick={async () => {
+                                if (!window.confirm(t('subscription.admin.refundConfirm', { defaultValue: 'Xác nhận hoàn tiền và hạ gói người dùng này về Miễn phí?' }))) {
+                                  return
+                                }
+                                setRefundingTxId(tx.id)
+                                try {
+                                  const res = await adminRefundTransaction(tx.id, { downgradeToFree: true, reason: 'Admin refund' })
+                                  pushToast?.(res.message || t('subscription.admin.refundSuccess', { defaultValue: 'Đã hoàn tiền!' }), 'info')
+                                  await loadData()
+                                } catch (err) {
+                                  pushToast?.(err instanceof Error ? err.message : t('subscription.errors.refundFailed', { defaultValue: 'Không thể hoàn tiền!' }), 'error')
+                                } finally {
+                                  setRefundingTxId(null)
+                                }
+                              }}
+                            >
+                              {refundingTxId === tx.id ? '...' : t('subscription.admin.refundBtn', { defaultValue: 'Hoàn tiền' })}
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}

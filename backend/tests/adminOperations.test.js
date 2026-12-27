@@ -148,7 +148,7 @@ describe('Admin operations (Support Tickets, Recovery, RBAC, Report Locks)', () 
       twoFactorEnabled: true,
       isEmailVerified: true,
     })
-    assert.deepEqual(res.body.statusCounts, { open: 1, in_progress: 0, resolved: 1 })
+    assert.deepEqual(res.body.statusCounts, { open: 1, in_progress: 0, resolved: 1, closed: 0 })
     assert.ok(executedQueries.some((q) => q.sql.includes('st.status = ?') && q.sql.includes('st.category = ?')))
   })
 

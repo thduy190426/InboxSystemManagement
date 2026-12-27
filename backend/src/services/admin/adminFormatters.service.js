@@ -94,7 +94,20 @@ function fillDays(rows, countKey, numDays = 7) {
   }))
 }
 
-function toMessageReport(row) {
+function toMessageReport(row, extras = {}) {
+  const attachmentList = Array.isArray(extras.attachments)
+    ? extras.attachments
+    : row.attachment_url
+      ? [
+          {
+            fileName: row.attachment_original_name || row.attachment_file_name || 'attachment',
+            mimeType: row.attachment_mime_type || '',
+            url: row.attachment_view_once ? null : row.attachment_url,
+            viewOnce: Boolean(row.attachment_view_once),
+          },
+        ]
+      : []
+
   return {
     id: row.public_id,
     status: row.status,
@@ -105,14 +118,9 @@ function toMessageReport(row) {
     messageText: row.message_is_e2ee ? '[Tin nhắn mã hóa đầu cuối]' : row.message_text || '',
     messageType: row.message_type,
     messageDeleted: Boolean(row.message_deleted_at),
-    attachment: row.attachment_url
-      ? {
-          fileName: row.attachment_original_name || row.attachment_file_name || 'attachment',
-          mimeType: row.attachment_mime_type || '',
-          url: row.attachment_view_once ? null : row.attachment_url,
-          viewOnce: Boolean(row.attachment_view_once),
-        }
-      : null,
+    attachment: attachmentList[0] || null,
+    attachments: attachmentList,
+    contextMessages: Array.isArray(extras.contextMessages) ? extras.contextMessages : [],
     conversationId: String(row.conversation_id),
     conversationName: row.conversation_name || 'Hội thoại',
     reporter: {

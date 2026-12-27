@@ -1,4 +1,4 @@
-import { requestJson } from './apiClient'
+import { apiFetch, requestJson } from './apiClient'
 import i18n from '../../i18n'
 
 export type AdminUserRole = 'user' | 'agent' | 'admin' | 'owner'
@@ -11,6 +11,7 @@ export type AdminStats = {
   onlineUsers: number
   pendingMessageReports?: number
   pendingUserReports?: number
+  pendingContentReports?: number
   openSupportTickets?: number
   alertCount: number
   subscriptionStats?: {
@@ -60,8 +61,27 @@ export type AdminUsersPagination = {
 }
 
 export type MessageReportStatus = 'pending' | 'reviewed' | 'dismissed'
-export type MessageReportAction = 'none' | 'delete_message' | 'lock_user'
-export type UserReportAction = 'none' | 'lock_user'
+export type ContentReportStatus = 'pending' | 'reviewed' | 'resolved' | 'dismissed'
+export type ContentReportTargetType = 'post' | 'comment' | 'story'
+export type MessageReportAction = 'none' | 'warn' | 'mute' | 'temp_ban' | 'delete_message' | 'lock_user'
+export type UserReportAction = 'none' | 'warn' | 'mute' | 'temp_ban' | 'lock_user'
+export type ContentReportAction = 'none' | 'warn' | 'mute' | 'temp_ban' | 'delete_content' | 'lock_user'
+
+export type MessageReportContextItem = {
+  id: string
+  senderName: string
+  text: string
+  type: string
+  createdAt: string
+}
+
+export type MessageReportAttachment = {
+  fileName: string
+  mimeType: string
+  url: string | null
+  viewOnce: boolean
+}
+
 
 export type MessageReport = {
   id: string
@@ -79,6 +99,8 @@ export type MessageReport = {
     url: string | null
     viewOnce: boolean
   } | null
+  attachments?: MessageReportAttachment[]
+  contextMessages?: MessageReportContextItem[]
   conversationId: string
   conversationName: string
   reporter: {
@@ -296,6 +318,122 @@ export function updateMessageReportStatus(
     },
     i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo!' }),
   )
+}
+
+export type ContentReport = {
+  id: string
+  targetType: ContentReportTargetType
+  targetId: string
+  targetPreview: string
+  targetMediaUrl?: string | null
+  targetMediaType?: string | null
+  targetPostId?: string | null
+  targetDeleted?: boolean
+  reason: string
+  status: ContentReportStatus
+  actionTaken?: string | null
+  resolutionNote?: string | null
+  reporter: {
+    id: string
+    name: string
+    email: string
+  }
+  reportedUser: {
+    id: string
+    name: string
+    email: string
+    isActive?: boolean
+  }
+  reviewedBy: {
+    id: string
+    name: string
+  } | null
+  reviewedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type FetchContentReportsResponse = {
+  reports: ContentReport[]
+  pagination: AdminUsersPagination
+}
+
+export function fetchContentReports(
+  params: {
+    page?: number
+    limit?: number
+    status?: ContentReportStatus | 'all'
+    targetType?: ContentReportTargetType | 'all'
+    search?: string
+  } = {},
+) {
+  const query = new URLSearchParams()
+  if (params.page) query.set('page', String(params.page))
+  if (params.limit) query.set('limit', String(params.limit))
+  if (params.status && params.status !== 'all') query.set('status', params.status)
+  if (params.targetType && params.targetType !== 'all') query.set('targetType', params.targetType)
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  return requestJson<FetchContentReportsResponse>(
+    `/admin/content-reports${suffix}`,
+    {},
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo nội dung!' }),
+  )
+}
+
+export function updateContentReportStatus(
+  reportId: string,
+  status: Exclude<ContentReportStatus, 'pending'>,
+  options?: { resolutionNote?: string; action?: ContentReportAction; durationHours?: number },
+) {
+  return requestJson<{ message: string; report: ContentReport }>(
+    `/admin/content-reports/${encodeURIComponent(reportId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status,
+        ...(options?.resolutionNote ? { resolutionNote: options.resolutionNote } : {}),
+        ...(options?.action ? { action: options.action } : {}),
+        ...(options?.durationHours ? { durationHours: options.durationHours } : {}),
+      }),
+    },
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo nội dung!' }),
+  )
+}
+
+export async function downloadAdminReportsCsv(
+  kind: 'messages' | 'users' | 'content',
+  params: { status?: string; search?: string; targetType?: string } = {},
+) {
+  const pathMap = {
+    messages: '/admin/message-reports/export',
+    users: '/admin/user-reports/export',
+    content: '/admin/content-reports/export',
+  }
+  const query = new URLSearchParams()
+  if (params.status && params.status !== 'all') query.set('status', params.status)
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  if (params.targetType && params.targetType !== 'all') query.set('targetType', params.targetType)
+  const suffix = query.toString() ? `?${query.toString()}` : ''
+  const response = await apiFetch(`${pathMap[kind]}${suffix}`, { method: 'GET' })
+  if (!response.ok) {
+    throw new Error(i18n.t('api.error', { defaultValue: 'Không thể xuất báo cáo CSV!' }))
+  }
+  const blob = await response.blob()
+  const filename =
+    kind === 'messages'
+      ? 'message_reports_export.csv'
+      : kind === 'users'
+        ? 'user_reports_export.csv'
+        : 'content_reports_export.csv'
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export function fetchUserReports(
@@ -549,14 +687,6 @@ export function fetchPublicModerationSettings() {
   )
 }
 
-export function fetchAdminModerationSettings() {
-  return requestJson<{ settings: AdminPlatformModerationSettings }>(
-    '/admin/moderation',
-    {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình kiểm duyệt!' }),
-  )
-}
-
 export function updateAdminModerationSettings(payload: Partial<AdminPlatformModerationSettings>) {
   return requestJson<{ message: string; settings: AdminPlatformModerationSettings }>(
     '/admin/moderation',
@@ -568,13 +698,21 @@ export function updateAdminModerationSettings(payload: Partial<AdminPlatformMode
   )
 }
 
-export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved'
+export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed'
 export type SupportTicketCategory =
   | '2fa_recovery'
   | 'e2ee_verify'
   | 'account_appeal'
   | 'bug_report'
+  | 'billing'
   | 'other'
+
+export type SupportTicketMessage = {
+  id: number
+  senderRole: 'user' | 'admin'
+  body: string
+  createdAt: string
+}
 
 export type AdminSupportTicket = {
   id: number
@@ -586,9 +724,12 @@ export type AdminSupportTicket = {
   subject: string
   message: string
   status: SupportTicketStatus
+  priority?: 'normal' | 'high'
   adminReply?: string | null
   repliedAt?: string | null
+  closedAt?: string | null
   createdAt: string
+  messages?: SupportTicketMessage[]
   matchedUser: {
     publicId: string
     role: AdminUserRole

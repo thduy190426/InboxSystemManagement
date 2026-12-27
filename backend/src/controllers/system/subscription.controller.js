@@ -6,25 +6,66 @@ const { logAdminAction } = require('../../services/admin/adminAudit.service')
 const { ROLE_RANK } = require('../../services/admin/adminFormatters.service')
 const { getPublicPlansCatalog } = require('../../services/subscriptions/subscriptionPlans')
 const { sendSubscriptionInvoiceEmail } = require('../../services/mail.service')
+const { generateSubscriptionInvoicePdf } = require('../../services/subscriptions/invoicePdf.service')
+const {
+  getAvailablePaymentProviders,
+  verifyMomoWebhook,
+  verifyStripeWebhook,
+  verifyVnpayWebhook,
+} = require('../../services/subscriptions/paymentGateways.service')
 const { getAllowedOrigins } = require('../../utils/allowedOrigins')
 const {
   adminAssignSubscription,
   checkoutSubscription,
+  createCoupon,
   createPromotion,
+  deleteCoupon,
   deletePromotion,
   getAdminSubscriptionsOverview,
   getMySubscriptionSummary,
+  getTransactionForInvoice,
+  listAdminCoupons,
   listAdminPromotions,
+  processPaymentIntentWebhook,
+  quoteSubscriptionCheckout,
+  refundSubscriptionTransaction,
   resetPlanConfig,
   setSubscriptionCancelAtPeriodEnd,
+  toggleCoupon,
   togglePromotion,
+  updateCoupon,
   updatePlanConfig,
   updatePromotion,
 } = require('../../services/subscriptions/subscription.service')
 
 async function listPlans(_request, response, next) {
   try {
-    response.json({ plans: getPublicPlansCatalog() })
+    response.json({
+      plans: getPublicPlansCatalog(),
+      providers: getAvailablePaymentProviders(),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function listPaymentProviders(_request, response, next) {
+  try {
+    response.json({ providers: getAvailablePaymentProviders() })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function quoteCheckout(request, response, next) {
+  try {
+    const quote = await quoteSubscriptionCheckout({
+      userId: request.user.id,
+      planTier: request.body?.planTier,
+      billingCycle: request.body?.billingCycle,
+      couponCode: request.body?.couponCode || null,
+    })
+    response.json(quote)
   } catch (error) {
     next(error)
   }
@@ -77,15 +118,38 @@ async function checkout(request, response, next) {
   try {
     const planTier = request.body?.planTier
     const billingCycle = request.body?.billingCycle
+    const provider = request.body?.provider || 'sandbox'
+    const couponCode = request.body?.couponCode || null
     const idempotencyKey =
       request.get('idempotency-key') || request.body?.idempotencyKey || undefined
+    const billingUrl = resolveBillingUrl() || 'http://localhost:5173/billing'
+    const apiBase = String(process.env.PUBLIC_API_ORIGIN || '').trim().replace(/\/+$/, '') ||
+      `${request.protocol || 'http'}://${request.get('host') || 'localhost:4000'}`
 
     const result = await checkoutSubscription({
       userId: request.user.id,
       planTier,
       billingCycle,
+      provider,
+      couponCode,
       idempotencyKey,
+      returnUrl: `${billingUrl}?payment=return`,
+      cancelUrl: `${billingUrl}?payment=canceled`,
+      ipnUrl: `${apiBase}/api/subscriptions/webhooks/${provider}`,
+      ipAddress: request.ip || '127.0.0.1',
     })
+
+    if (result.pending) {
+      const summary = await getMySubscriptionSummary(request.user.id)
+      return response.status(202).json({
+        message: 'Đã khởi tạo phiên thanh toán. Vui lòng hoàn tất trên cổng thanh toán!',
+        pending: true,
+        replayed: Boolean(result.idempotentReplay),
+        checkoutUrl: result.checkoutUrl,
+        intent: result.intent,
+        subscription: summary,
+      })
+    }
 
     if (!result.idempotentReplay) {
       invalidateUserSessionCache(request.user.id)
@@ -124,10 +188,219 @@ async function checkout(request, response, next) {
       message: result.idempotentReplay
         ? 'Giao dịch này đã được xử lý trước đó!'
         : `Đã kích hoạt gói ${result.planTier.toUpperCase()} thành công!`,
+      pending: false,
       replayed: Boolean(result.idempotentReplay),
       subscription: summary,
       activeRecord: result.subscription,
       transaction: result.transaction,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function downloadTransactionInvoicePdf(request, response, next) {
+  try {
+    const isAdmin = request.user?.role === 'admin' || request.user?.role === 'owner'
+    const data = await getTransactionForInvoice({
+      transactionPublicId: request.params.transactionId,
+      requestUserId: request.user.id,
+      isAdmin,
+    })
+    const pdf = await generateSubscriptionInvoicePdf({
+      transaction: data.transaction,
+      customer: data.customer,
+      subscription: data.subscription,
+      billingUrl: resolveBillingUrl(),
+    })
+    response.setHeader('Content-Type', pdf.contentType || 'application/pdf')
+    response.setHeader('Content-Disposition', `attachment; filename="${pdf.filename}"`)
+    response.setHeader('Cache-Control', 'private, no-store')
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    return response.send(pdf.content)
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function handlePaymentWebhook(request, response, next) {
+  try {
+    const provider = String(request.params.provider || '').trim().toLowerCase()
+    let verification
+    if (provider === 'vnpay') {
+      const payload = request.method === 'GET' ? request.query : request.body
+      verification = verifyVnpayWebhook(payload)
+    } else if (provider === 'momo') {
+      verification = verifyMomoWebhook(request.body)
+    } else if (provider === 'stripe') {
+      verification = verifyStripeWebhook(request.body, request.get('stripe-signature'))
+    } else {
+      return response.status(400).json({ message: 'Cổng thanh toán không được hỗ trợ!' })
+    }
+
+    if (!verification.valid) {
+      logger.warn('[PAYMENT_WEBHOOK][REJECTED]', { provider, reason: verification.reason })
+      return response.status(verification.reason === 'GATEWAY_NOT_CONFIGURED' ? 503 : 400).json({
+        message: 'Chữ ký webhook không hợp lệ!',
+        code: verification.reason,
+      })
+    }
+
+    if (verification.ignored) {
+      return response.json({ received: true, ignored: true })
+    }
+
+    const result = await processPaymentIntentWebhook({
+      provider,
+      intentPublicId: verification.intentPublicId,
+      externalTxId: verification.externalTxId,
+      amountVnd: verification.amountVnd,
+      succeeded: verification.succeeded,
+      failureReason: verification.failureReason,
+    })
+
+    if (!result.idempotentReplay && result.status === 'succeeded' && result.userId) {
+      invalidateUserSessionCache(result.userId)
+      emitToUsers([result.userId], 'user:subscription_updated', {
+        planTier: result.planTier,
+        effectiveTier: result.effectiveTier,
+        subscription: result.subscription,
+        reason: 'webhook_succeeded',
+      })
+      void dispatchSubscriptionInvoiceEmail({
+        userId: result.userId,
+        transaction: result.transaction,
+        subscription: result.subscription,
+        eventType: 'checkout',
+      }).catch(() => undefined)
+    }
+
+    if (provider === 'vnpay') {
+      return response.json({ RspCode: '00', Message: 'Confirm Success' })
+    }
+    return response.json({ received: true, status: result.status, replayed: Boolean(result.idempotentReplay) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function refundAdminTransaction(request, response, next) {
+  try {
+    const transactionId = String(request.params.transactionId || '').trim()
+    const reason = typeof request.body?.reason === 'string' ? request.body.reason : null
+    const downgradeToFree = request.body?.downgradeToFree !== false
+    const result = await refundSubscriptionTransaction({
+      transactionPublicId: transactionId,
+      actorUserId: request.user?.id || null,
+      reason,
+      downgradeToFree,
+    })
+
+    invalidateUserSessionCache(result.userId)
+    emitToUsers([result.userId], 'user:subscription_updated', {
+      planTier: result.nextPlanTier,
+      reason: 'refunded',
+    })
+
+    await logAdminAction(
+      pool,
+      request.user,
+      'subscription_transaction_refunded',
+      'subscription_transaction',
+      transactionId,
+      {
+        reason,
+        downgradeToFree,
+        nextPlanTier: result.nextPlanTier,
+        amount: result.transaction?.amount || 0,
+      },
+    ).catch((err) => {
+      logger.warn('Không thể ghi audit log subscription_transaction_refunded:', err?.message || err)
+    })
+
+    response.json({
+      message: 'Đã hoàn tiền giao dịch thành công!',
+      transaction: result.transaction,
+      nextPlanTier: result.nextPlanTier,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function getAdminCoupons(_request, response, next) {
+  try {
+    const coupons = await listAdminCoupons()
+    response.json({ coupons })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function createAdminCoupon(request, response, next) {
+  try {
+    const result = await createCoupon({ payload: request.body || {}, actorUserId: request.user?.id || null })
+    await logAdminAction(pool, request.user, 'subscription_coupon_created', 'subscription_coupon', result.coupon?.id, {
+      code: result.coupon?.code,
+    }).catch(() => undefined)
+    response.status(201).json({
+      message: `Đã tạo mã giảm giá "${result.coupon?.code}"!`,
+      coupon: result.coupon,
+      coupons: result.coupons,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function updateAdminCoupon(request, response, next) {
+  try {
+    const couponId = String(request.params.id || '').trim()
+    const result = await updateCoupon({ couponId, payload: request.body || {}, actorUserId: request.user?.id || null })
+    await logAdminAction(pool, request.user, 'subscription_coupon_updated', 'subscription_coupon', couponId, {
+      code: result.coupon?.code,
+    }).catch(() => undefined)
+    response.json({
+      message: `Đã cập nhật mã giảm giá "${result.coupon?.code}"!`,
+      coupon: result.coupon,
+      coupons: result.coupons,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function toggleAdminCoupon(request, response, next) {
+  try {
+    const couponId = String(request.params.id || '').trim()
+    const isActive = typeof request.body?.isActive === 'boolean' ? request.body.isActive : undefined
+    const result = await toggleCoupon({ couponId, isActive, actorUserId: request.user?.id || null })
+    await logAdminAction(pool, request.user, 'subscription_coupon_toggled', 'subscription_coupon', couponId, {
+      code: result.coupon?.code,
+      isActive: result.coupon?.isActive,
+    }).catch(() => undefined)
+    response.json({
+      message: result.coupon?.isActive
+        ? `Đã bật mã giảm giá "${result.coupon?.code}"!`
+        : `Đã tạm tắt mã giảm giá "${result.coupon?.code}"!`,
+      coupon: result.coupon,
+      coupons: result.coupons,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function deleteAdminCoupon(request, response, next) {
+  try {
+    const couponId = String(request.params.id || '').trim()
+    const result = await deleteCoupon({ couponId })
+    await logAdminAction(pool, request.user, 'subscription_coupon_deleted', 'subscription_coupon', couponId, {
+      code: result.deleted?.code,
+    }).catch(() => undefined)
+    response.json({
+      message: `Đã xóa mã giảm giá "${result.deleted?.code}"!`,
+      coupons: result.coupons,
     })
   } catch (error) {
     next(error)
@@ -538,15 +811,25 @@ async function deleteAdminPromotion(request, response, next) {
 module.exports = {
   cancelSubscription,
   checkout,
+  createAdminCoupon,
   createAdminPromotion,
+  deleteAdminCoupon,
   deleteAdminPromotion,
+  downloadTransactionInvoicePdf,
+  getAdminCoupons,
   getAdminPromotions,
   getAdminSubscriptions,
   getMySubscription,
+  handlePaymentWebhook,
+  listPaymentProviders,
   listPlans,
+  quoteCheckout,
+  refundAdminTransaction,
   resetAdminSubscriptionPlan,
   resumeSubscription,
+  toggleAdminCoupon,
   toggleAdminPromotion,
+  updateAdminCoupon,
   updateAdminPromotion,
   updateAdminSubscriptionPlan,
   updateAdminUserSubscription,

@@ -17,6 +17,7 @@ import type { AuthUser } from '../../services/api/authApi'
 import { formatPlanPriceVnd, getLocalizedPlanName } from '../../utils/subscriptionPlans'
 import {
   cancelSubscriptionApi,
+  downloadTransactionInvoicePdfApi,
   resumeSubscriptionApi,
   type SubscriptionTransaction,
 } from '../../services/api/subscriptionApi'
@@ -40,7 +41,6 @@ function formatDateDdMmYyyy(value?: string | null): string {
 }
 
 export function BillingHistoryPage({
-  currentUser,
   pushToast,
   onBackToSettings,
 }: BillingHistoryPageProps) {
@@ -80,41 +80,29 @@ export function BillingHistoryPage({
 
   const activeSub = summary?.subscription ?? null
   const transactions = summary?.transactions ?? []
+  const pendingIntents = summary?.pendingIntents ?? []
   const currentPlan = plans.find((p) => p.id === effectiveTier)
 
   const handleDownloadInvoicePdf = async (tx: SubscriptionTransaction) => {
     if (downloadingTxId) return
     setDownloadingTxId(tx.id)
     try {
-      const { downloadSubscriptionInvoicePdf } = await import('../../services/core/invoicePdfGenerator')
-      const matchedPlan = plans.find((p) => p.id === tx.planTier)
-      await downloadSubscriptionInvoicePdf({
-        transaction: tx,
-        customer: currentUser
-          ? {
-              fullName: currentUser.fullName,
-              displayName: currentUser.displayName,
-              email: currentUser.email,
-              handle: currentUser.handle,
-              id: currentUser.id,
-              phone: currentUser.phone,
-            }
-          : {
-              fullName: tx.userName,
-              email: tx.userEmail,
-              id: tx.userId,
-            },
-        subscription: activeSub,
-        planDisplayName: matchedPlan ? getLocalizedPlanName(matchedPlan, t, i18n.language) : null,
-        language: i18n.resolvedLanguage || i18n.language,
-      })
+      const { blob, filename } = await downloadTransactionInvoicePdfApi(tx.id)
+      const blobUrl = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = blobUrl
+      anchor.download = filename
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500)
       pushToast(
         t('billingPage.downloadPdfSuccess', { defaultValue: 'Đã tải xuống hóa đơn PDF!' }),
         'info',
       )
     } catch {
       pushToast(
-        t('billingPage.downloadPdfError', { defaultValue: 'Không thể tạo hóa đơn PDF. Vui lòng thử lại!' }),
+        t('billingPage.downloadPdfError', { defaultValue: 'Không thể tải hóa đơn PDF. Vui lòng thử lại!' }),
         'error',
       )
     } finally {
@@ -276,6 +264,41 @@ export function BillingHistoryPage({
           </div>
         </section>
 
+        {pendingIntents.length > 0 ? (
+          <section className="billing-tx-card" aria-label={t('billingPage.pendingPaymentsTitle', { defaultValue: 'Giao dịch đang chờ thanh toán' })}>
+            <div className="billing-tx-card__header">
+              <h2>{t('billingPage.pendingPaymentsTitle', { defaultValue: 'Giao dịch đang chờ thanh toán' })}</h2>
+              <span className="billing-tx-card__count">{pendingIntents.length}</span>
+            </div>
+            <div className="billing-tx-table-wrap">
+              <table className="billing-tx-table">
+                <tbody>
+                  {pendingIntents.map((intent) => (
+                    <tr key={intent.id}>
+                      <td>{formatDateDdMmYyyy(intent.createdAt)}</td>
+                      <td><PlanBadge tier={intent.planTier} size="xs" /></td>
+                      <td>{intent.provider.toUpperCase()}</td>
+                      <td><strong>{formatPlanPriceVnd(intent.amount, i18n.language)}</strong></td>
+                      <td>
+                        <span className="billing-status-pill is-pending">
+                          {t('billingPage.statusPending', { defaultValue: 'Đang xử lý' })}
+                        </span>
+                      </td>
+                      <td>
+                        {intent.checkoutUrl ? (
+                          <a className="feed-refresh-btn billing-dl-btn" href={intent.checkoutUrl} rel="noopener noreferrer">
+                            <span>{t('billingPage.continuePayment', { defaultValue: 'Tiếp tục thanh toán' })}</span>
+                          </a>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
         <section className="billing-tx-card">
           <div className="billing-tx-card__header">
             <h2>{t('billingPage.txHistoryTitle', { defaultValue: 'Lịch sử giao dịch & hóa đơn' })}</h2>
@@ -361,6 +384,17 @@ export function BillingHistoryPage({
                         {tx.discountAmount && tx.discountAmount > 0 ? (
                           <small className="billing-tx-discount">
                             -{formatPlanPriceVnd(tx.discountAmount, i18n.language)}
+                          </small>
+                        ) : null}
+                        {tx.couponCode ? (
+                          <small className="billing-tx-discount">{tx.couponCode}</small>
+                        ) : null}
+                        {tx.prorationCredit && tx.prorationCredit > 0 ? (
+                          <small className="billing-tx-discount">
+                            {t('billingPage.prorationCreditBadge', {
+                              amount: formatPlanPriceVnd(tx.prorationCredit, i18n.language),
+                              defaultValue: `Khấu trừ: -${formatPlanPriceVnd(tx.prorationCredit, i18n.language)}`,
+                            })}
                           </small>
                         ) : null}
                       </td>
