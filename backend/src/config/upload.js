@@ -40,6 +40,10 @@ const MIME_EXTENSION_MAP = {
   'application/pdf': '.pdf',
   'text/plain': '.txt',
   'text/csv': '.csv',
+  'text/markdown': '.md',
+  'text/x-markdown': '.md',
+  'application/json': '.json',
+  'text/json': '.json',
   'application/zip': '.zip',
   'application/x-rar-compressed': '.rar',
 }
@@ -64,6 +68,13 @@ function sanitizeFolderSegment(folderName) {
   return cleaned || 'misc'
 }
 
+function normalizeMimeType(rawMime) {
+  const base = String(rawMime || '').split(';')[0].trim().toLowerCase()
+  if (base === 'video/x-matroska') return 'video/webm'
+  if (base === 'audio/x-matroska') return 'audio/webm'
+  return base
+}
+
 function resolveSafeExtension(file) {
   const rawExt = path.extname(String(file?.originalname || '')).toLowerCase()
   if (
@@ -73,7 +84,7 @@ function resolveSafeExtension(file) {
   ) {
     return rawExt
   }
-  return MIME_EXTENSION_MAP[String(file?.mimetype || '').toLowerCase()] || '.bin'
+  return MIME_EXTENSION_MAP[normalizeMimeType(file?.mimetype)] || '.bin'
 }
 
 function getLocalPublicBaseUrl(request) {
@@ -154,7 +165,11 @@ const MESSAGE_EXTENSION_MIMES = {
   xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
   pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
   txt: ['text/plain'],
+  log: ['text/plain'],
+  md: ['text/markdown', 'text/x-markdown', 'text/plain'],
+  markdown: ['text/markdown', 'text/x-markdown', 'text/plain'],
   csv: ['text/csv', 'application/vnd.ms-excel', 'text/plain'],
+  json: ['application/json', 'text/json', 'text/plain'],
   zip: ['application/zip', 'application/x-zip-compressed'],
   rar: ['application/x-rar-compressed', 'application/vnd.rar'],
 }
@@ -184,7 +199,7 @@ function extractExtension(fileName) {
 
 function imageFileFilter(_request, file, callback) {
   const originalName = String(file.originalname || '')
-  const mime = String(file.mimetype || '').toLowerCase()
+  const mime = normalizeMimeType(file.mimetype)
   const ext = extractExtension(originalName)
   if (
     hasUnsafeFilenameChars(originalName) ||
@@ -198,12 +213,13 @@ function imageFileFilter(_request, file, callback) {
     return
   }
 
+  file.mimetype = mime
   callback(null, true)
 }
 
 function messageFileFilter(_request, file, callback) {
   const originalName = String(file.originalname || '')
-  const mime = String(file.mimetype || '').toLowerCase()
+  const mime = normalizeMimeType(file.mimetype)
   if (
     hasUnsafeFilenameChars(originalName) ||
     hasDangerousExtensionToken(originalName) ||
@@ -226,6 +242,7 @@ function messageFileFilter(_request, file, callback) {
     return
   }
 
+  file.mimetype = mime
   callback(null, true)
 }
 
@@ -244,7 +261,7 @@ async function uploadBufferToLocalDisk(file, options = {}) {
   await fs.promises.mkdir(targetDir, { recursive: true })
 
   const ext = options.privateTimeline
-    ? MIME_EXTENSION_MAP[String(file?.mimetype || '').toLowerCase()]
+    ? MIME_EXTENSION_MAP[normalizeMimeType(file?.mimetype)]
     : resolveSafeExtension(file)
   if (!ext) throw new Error('Unsupported timeline media format')
   const filename = `${Date.now()}-${crypto.randomUUID().slice(0, 12)}${ext}`
@@ -255,7 +272,7 @@ async function uploadBufferToLocalDisk(file, options = {}) {
 
   const relativePath = `${safeFolder}/${filename}`
   const publicUrl = `${getLocalPublicBaseUrl(options.request)}/uploads/${relativePath}`
-  const mime = String(file?.mimetype || '').toLowerCase()
+  const mime = normalizeMimeType(file?.mimetype)
   const inferredResourceType =
     options.resourceType && options.resourceType !== 'auto'
       ? options.resourceType
@@ -532,6 +549,8 @@ module.exports = {
   avatarUpload,
   coverUpload,
   messageUpload,
+  messageFileFilter,
+  normalizeMimeType,
   backgroundUpload,
   moderationUploadMiddleware,
   uploadBufferToCloudinary,

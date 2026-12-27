@@ -15,8 +15,11 @@ function formatRelativeTime(value) {
 function mapNotification(row) {
   return {
     id: String(row.id),
-    type: row.security_event_id ? 'login_alert' : (row.event_type || row.type),
+    type: row.security_event_id ? 'login_alert' : (row.action_type || row.event_type || row.type),
     securityEventId: row.security_event_id || null,
+    postId: row.post_id ? String(row.post_id) : null,
+    commentId: row.comment_id ? String(row.comment_id) : null,
+    storyId: row.story_id ? String(row.story_id) : null,
     milestoneYear: row.milestone_year ? Number(row.milestone_year) : null,
     leadDays:
       row.milestone_lead_days !== undefined && row.milestone_lead_days !== null
@@ -59,7 +62,11 @@ async function listNotifications(request, response, next) {
         notifications.id,
         notifications.type,
         notifications.event_type,
+        notifications.action_type,
         notifications.security_event_id,
+        notifications.post_id,
+        notifications.comment_id,
+        notifications.story_id,
         notifications.milestone_year,
         notifications.milestone_lead_days,
         DATE_FORMAT(notifications.milestone_event_date, '%Y-%m-%d') AS milestone_event_date,
@@ -80,6 +87,7 @@ async function listNotifications(request, response, next) {
         direct_users.avatar_url AS direct_avatar_url
       FROM notifications
       LEFT JOIN users AS actors ON actors.id = notifications.actor_id
+      LEFT JOIN messages AS notif_msg ON notif_msg.id = notifications.message_id
       LEFT JOIN conversations ON conversations.id = notifications.conversation_id
       LEFT JOIN (
         SELECT dp.conversation_id, MIN(dp.user_id) AS peer_user_id
@@ -96,6 +104,7 @@ async function listNotifications(request, response, next) {
         AND conversations.type IN ('direct', 'secret')
       LEFT JOIN users AS direct_users ON direct_users.id = direct_peers.peer_user_id
       WHERE notifications.user_id = ?
+        AND (notifications.message_id IS NULL OR (notif_msg.deleted_at IS NULL AND notif_msg.recalled_at IS NULL))
         AND (actors.id IS NULL OR (actors.deleted_at IS NULL AND actors.deactivated_at IS NULL AND actors.is_active = 1))
         AND (
           notifications.actor_id IS NULL
@@ -118,8 +127,10 @@ async function listNotifications(request, response, next) {
       `SELECT COUNT(*) AS unread_count
        FROM notifications
        LEFT JOIN users AS actors ON actors.id = notifications.actor_id
+       LEFT JOIN messages AS notif_msg ON notif_msg.id = notifications.message_id
        WHERE notifications.user_id = ?
          AND notifications.read_at IS NULL
+         AND (notifications.message_id IS NULL OR (notif_msg.deleted_at IS NULL AND notif_msg.recalled_at IS NULL))
          AND (actors.id IS NULL OR (actors.deleted_at IS NULL AND actors.deactivated_at IS NULL AND actors.is_active = 1))
          AND (
            notifications.actor_id IS NULL

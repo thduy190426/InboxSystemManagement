@@ -4,6 +4,7 @@ const { storyMediaUpload, storyModerationUploadMiddleware } = require('../../mid
 const storyController = require('../../controllers/core/story.controller');
 const storyInteractionController = require('../../controllers/core/storyInteraction.controller');
 const storyHighlightController = require('../../controllers/core/storyHighlight.controller');
+const contentReportsController = require('../../controllers/system/contentReports.controller');
 const {
   commentRateLimit,
   contactMutationRateLimit,
@@ -42,6 +43,7 @@ router.get('/:id/slider-stats', storyInteractionController.getSliderStats);
 router.post('/:id/view', storyViewRateLimit, storyInteractionController.recordView);
 router.post('/:id/react', reactionRateLimit, storyInteractionController.reactToStory);
 router.post('/:id/reply', commentRateLimit, storyInteractionController.replyToStory);
+router.post('/:id/report', contactMutationRateLimit, contentReportsController.reportStory);
 router.get('/:id/viewers', storyInteractionController.getStoryViewers);
 router.delete('/:id', contactMutationRateLimit, storyController.deleteStory);
 

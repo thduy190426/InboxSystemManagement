@@ -11,6 +11,8 @@ const {
   registerCallSignalingHandlers,
 } = require('./callSignaling.handlers')
 const { registerTypingHandlers } = require('./typing.handlers')
+const PRESENCE_OFFLINE_GRACE_MS = 2500
+const PRESENCE_HEARTBEAT_INTERVAL_MS = 45000
 const {
   disconnectUserSessions,
   disconnectUserSockets,
@@ -38,6 +40,23 @@ function initRealtime(server, corsOrigin) {
     },
   })
   setIO(io)
+  const {
+    markUserOfflineFromSocket,
+    markUserOnlineFromSocket,
+    touchOnlineUsersLastSeen,
+  } = require('../services/presence.service')
+  const pendingOfflineTimers = new Map()
+  const connectedSocketCounts = new Map()
+
+  const presenceHeartbeatTimer = setInterval(() => {
+    const activeUserIds = [...connectedSocketCounts.keys()]
+    if (activeUserIds.length > 0) {
+      void touchOnlineUsersLastSeen(activeUserIds)
+    }
+  }, PRESENCE_HEARTBEAT_INTERVAL_MS)
+  if (typeof presenceHeartbeatTimer.unref === 'function') {
+    presenceHeartbeatTimer.unref()
+  }
 
   io.engine.on('connection_error', (err) => {
     logger.warn('[BE][SOCKET][ENGINE_ERROR]', {
@@ -67,6 +86,17 @@ function initRealtime(server, corsOrigin) {
         socket.join(getAdminAlertsRoom())
       }
       await joinConversationRooms(socket)
+      const numericUserId = Number(socket.user?.id)
+      if (numericUserId > 0) {
+        const pendingTimer = pendingOfflineTimers.get(numericUserId)
+        if (pendingTimer) {
+          clearTimeout(pendingTimer)
+          pendingOfflineTimers.delete(numericUserId)
+        }
+        const prevCount = connectedSocketCounts.get(numericUserId) || 0
+        connectedSocketCounts.set(numericUserId, prevCount + 1)
+        void markUserOnlineFromSocket(numericUserId, { emit: prevCount === 0 && !pendingTimer })
+      }
     } catch (error) {
       logger.error('[BE][SOCKET][ERROR]', {
         socketId: socket.id,
@@ -100,6 +130,35 @@ function initRealtime(server, corsOrigin) {
       }
 
       await cleanupOrphanedCallsOnDisconnect(io, socket, finishCall)
+
+      const disconnectedUserId = Number(socket.user?.id)
+      if (disconnectedUserId > 0) {
+        const nextCount = Math.max(0, (connectedSocketCounts.get(disconnectedUserId) || 1) - 1)
+        if (nextCount === 0) {
+          connectedSocketCounts.delete(disconnectedUserId)
+          const existingTimer = pendingOfflineTimers.get(disconnectedUserId)
+          if (existingTimer) {
+            clearTimeout(existingTimer)
+          }
+          const timer = setTimeout(async () => {
+            pendingOfflineTimers.delete(disconnectedUserId)
+            try {
+              const remainingSockets = await io.in(getUserRoom(disconnectedUserId)).fetchSockets()
+              if (remainingSockets.length === 0) {
+                await markUserOfflineFromSocket(disconnectedUserId)
+              }
+            } catch (err) {
+              logger.debug('presence offline timer note:', err?.message || err)
+            }
+          }, PRESENCE_OFFLINE_GRACE_MS)
+          if (typeof timer.unref === 'function') {
+            timer.unref()
+          }
+          pendingOfflineTimers.set(disconnectedUserId, timer)
+        } else {
+          connectedSocketCounts.set(disconnectedUserId, nextCount)
+        }
+      }
 
       logger.info('[BE][SOCKET][DISCONNECTED]', {
         socketId: socket.id,

@@ -472,6 +472,11 @@ async function blockContact(request, response, next) {
       WHERE owner_user_id = ? AND contact_user_id = ?`,
       [currentUserId, contact.contact_user_id],
     )
+    await pool.execute(
+      `DELETE FROM contacts
+      WHERE owner_user_id = ? AND contact_user_id = ? AND status <> 'blocked'`,
+      [contact.contact_user_id, currentUserId],
+    )
     await cleanupSocialLinksOnBlock(currentUserId, contact.contact_user_id)
     await pool.execute(
       `DELETE FROM notifications

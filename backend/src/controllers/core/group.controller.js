@@ -750,6 +750,17 @@ async function removeGroupMember(request, response, next) {
       [conversationId, targetUser.id],
     )
 
+    const shouldBan = Boolean(request.body?.ban || request.query?.ban === 'true')
+    if (shouldBan) {
+      const banReason = typeof request.body?.reason === 'string' ? request.body.reason.trim().slice(0, 300) || null : null
+      await connection.execute(
+        `INSERT INTO group_banned_users (conversation_id, user_id, banned_by, reason)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE banned_by = VALUES(banned_by), reason = VALUES(reason)`,
+        [conversationId, targetUser.id, currentUserId, banReason],
+      )
+    }
+
     await createSystemMessage(connection, conversationId, currentUserId, `${targetUser.full_name} đã bị xóa khỏi nhóm!`)
     const members = await loadConversationMembers(connection, conversationId, currentUserId)
 
@@ -813,7 +824,7 @@ async function updateGroupMemberNickname(request, response, next) {
     }
 
     const [targetRows] = await connection.execute(
-      `SELECT users.id, users.full_name
+      `SELECT users.id, users.full_name, conversation_participants.role AS target_role
       FROM users
       INNER JOIN conversation_participants
         ON conversation_participants.user_id = users.id
@@ -832,11 +843,21 @@ async function updateGroupMemberNickname(request, response, next) {
       })
     }
 
-    if (targetUser.id !== currentUserId && !canManageGroup(groupRows[0].caller_role)) {
-      await connection.rollback()
-      return response.status(403).json({
-        message: 'Chỉ Owner, Admin hoặc chính thành viên đó mới có thể đổi biệt danh!',
-      })
+    const isSelf = Number(targetUser.id) === Number(currentUserId)
+    if (!isSelf) {
+      if (!canManageGroup(groupRows[0].caller_role)) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Chỉ Owner, Admin hoặc chính thành viên đó mới có thể đổi biệt danh!',
+        })
+      }
+      if (getGroupRoleRank(groupRows[0].caller_role) <= getGroupRoleRank(targetUser.target_role)) {
+        await connection.rollback()
+        return response.status(403).json({
+          code: 'NICKNAME_RANK_FORBIDDEN',
+          message: 'Bạn không thể đổi biệt danh của thành viên có quyền ngang hàng hoặc cao hơn!',
+        })
+      }
     }
 
     await connection.execute(
@@ -901,23 +922,39 @@ async function leaveGroupConversation(request, response, next) {
       })
     }
 
+    const requestedSuccessorId = typeof request.body?.successorUserId === 'string'
+      ? request.body.successorUserId.trim()
+      : ''
+
     const [remainingRows] = await connection.execute(
-      `SELECT user_id
-      FROM conversation_participants
-      WHERE conversation_id = ?
-        AND user_id <> ?
-        AND left_at IS NULL
-      ORDER BY FIELD(role, 'admin', 'moderator', 'member'), joined_at ASC
-      LIMIT 1`,
+      `SELECT cp.user_id, u.public_id, u.full_name
+      FROM conversation_participants cp
+      INNER JOIN users u ON u.id = cp.user_id
+      WHERE cp.conversation_id = ?
+        AND cp.user_id <> ?
+        AND cp.left_at IS NULL
+      ORDER BY FIELD(cp.role, 'admin', 'moderator', 'member'), cp.joined_at ASC`,
       [conversationId, currentUserId],
     )
 
     if (currentMember.role === 'owner' && remainingRows[0]) {
+      let successor = remainingRows[0]
+      if (requestedSuccessorId) {
+        const matched = remainingRows.find((row) => String(row.public_id) === requestedSuccessorId)
+        if (!matched) {
+          await connection.rollback()
+          return response.status(422).json({
+            code: 'INVALID_SUCCESSOR',
+            message: 'Người kế nhiệm quyền trưởng nhóm không hợp lệ hoặc không còn trong nhóm!',
+          })
+        }
+        successor = matched
+      }
       await connection.execute(
         `UPDATE conversation_participants
         SET role = 'owner'
         WHERE conversation_id = ? AND user_id = ?`,
-        [conversationId, remainingRows[0].user_id],
+        [conversationId, successor.user_id],
       )
     }
 

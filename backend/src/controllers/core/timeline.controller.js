@@ -802,7 +802,7 @@ exports.updatePost = async (req, res, next) => {
     const postId = String(req.params.postId || '').trim()
 
     const [rows] = await pool.query(
-      'SELECT id, user_id, content, privacy, media_urls, deleted_at FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      'SELECT id, user_id, content, privacy, deleted_at FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       [postId],
     )
     const existing = rows[0]
@@ -995,18 +995,12 @@ exports.deletePost = async (req, res, next) => {
       return res.status(403).json({ message: 'Bạn không có quyền xóa bài viết này!' })
     }
 
-    const [mediaRows] = await pool.query(
-      'SELECT media_url, media_public_id, media_type FROM profile_post_media WHERE post_id = ?',
+    await pool.query(
+      'UPDATE profile_posts SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL',
       [postId],
     )
 
-    await pool.query('DELETE FROM profile_posts WHERE id = ?', [postId])
-
-    for (const m of mediaRows) {
-      void deleteStoredMedia(m.media_url, m.media_public_id, m.media_type === 'video' ? 'video' : 'image')
-    }
-
-    res.json({ success: true, message: 'Đã xóa bài viết!' })
+    res.json({ success: true, softDeleted: true, message: 'Đã xóa bài viết!' })
   } catch (error) {
     next(error)
   }
@@ -1020,9 +1014,12 @@ exports.togglePostReaction = async (req, res, next) => {
     const reactionType = VALID_POST_REACTIONS.has(req.body?.type) ? req.body.type : 'like'
 
     const [rows] = await pool.query(
-      'SELECT id, user_id, privacy, deleted_at FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      'SELECT id, user_id, content, privacy, deleted_at FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       [postId],
     )
+    if (!rows[0]) {
+      return res.status(404).json({ message: 'Không tìm thấy bài viết!' })
+    }
     if (!(await canViewPost(userId, rows[0]))) {
       return res.status(403).json({ message: 'Bạn không thể tương tác với bài viết này!' })
     }
@@ -1056,12 +1053,13 @@ exports.togglePostReaction = async (req, res, next) => {
           const notifTitle = `${actorName} đã thích bài viết của bạn!`.slice(0, 160)
           const notifBody = String(rows[0].content || '').slice(0, 140)
           await pool.execute(
-            `INSERT INTO notifications (user_id, actor_id, type, title, body)
-             VALUES (?, ?, 'reaction', ?, ?)`,
-            [authorId, userId, notifTitle, notifBody],
+            `INSERT INTO notifications (user_id, actor_id, type, action_type, post_id, title, body)
+             VALUES (?, ?, 'reaction', 'post_reaction', ?, ?, ?)`,
+            [authorId, userId, postId, notifTitle, notifBody],
           )
           emitToUsers([authorId], 'notifications:changed', {
             eventType: 'post_reaction',
+            postId,
             actorUserId: String(userId),
           })
           sendWebPushToUsers([authorId], {
@@ -1069,7 +1067,7 @@ exports.togglePostReaction = async (req, res, next) => {
             title: notifTitle,
             body: notifBody || '❤️',
             tag: `post-like:${postId}:${userId}`,
-            url: authorPublicId ? `/?profile=${encodeURIComponent(authorPublicId)}` : '/profile',
+            url: `/post/${encodeURIComponent(postId)}`,
           }).catch(() => undefined)
         } catch {
           // Non-fatal

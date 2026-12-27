@@ -76,6 +76,7 @@ async function globalSearch(request, response, next) {
     const visibleLastMsgCondition = `
       last_messages.id IS NOT NULL
       AND last_messages.deleted_at IS NULL
+      AND last_messages.recalled_at IS NULL
       AND COALESCE(last_messages.is_e2ee, 0) = 0
       AND last_messages.type <> 'system'
       AND last_hidden.id IS NULL
@@ -128,6 +129,14 @@ async function globalSearch(request, response, next) {
         AND direct_contacts.contact_user_id = other_users.id
       WHERE conversations.deleted_at IS NULL
         AND participant.archived_at IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM contacts AS blk
+          WHERE conversations.type IN ('direct', 'secret')
+            AND other_users.id IS NOT NULL
+            AND ((blk.owner_user_id = ? AND blk.contact_user_id = other_users.id)
+              OR (blk.owner_user_id = other_users.id AND blk.contact_user_id = ?))
+            AND blk.status = 'blocked'
+        )
         AND (
           conversations.title LIKE ? ESCAPE '\\\\'
           OR (
@@ -146,6 +155,8 @@ async function globalSearch(request, response, next) {
       ORDER BY participant.is_pinned DESC, conversations.last_message_at DESC
       LIMIT 8`,
       [
+        currentUserId,
+        currentUserId,
         currentUserId,
         currentUserId,
         currentUserId,
@@ -195,15 +206,26 @@ async function globalSearch(request, response, next) {
             AND participant.archived_at IS NULL
             AND (participant.cleared_at IS NULL OR messages.created_at > participant.cleared_at)
             AND messages.deleted_at IS NULL
+            AND messages.recalled_at IS NULL
             AND message_hidden_entries.id IS NULL
             AND COALESCE(messages.is_e2ee, 0) = 0
             AND messages.type <> 'system'
             AND messages.body IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM contacts AS blk
+              WHERE conversations.type IN ('direct', 'secret')
+                AND other_users.id IS NOT NULL
+                AND ((blk.owner_user_id = ? AND blk.contact_user_id = other_users.id)
+                  OR (blk.owner_user_id = other_users.id AND blk.contact_user_id = ?))
+                AND blk.status = 'blocked'
+            )
             AND MATCH(messages.body) AGAINST (? IN BOOLEAN MODE)
           ORDER BY score DESC, messages.created_at DESC
           LIMIT 12`,
           [
             fullTextKeyword,
+            currentUserId,
+            currentUserId,
             currentUserId,
             currentUserId,
             currentUserId,
@@ -246,13 +268,24 @@ async function globalSearch(request, response, next) {
             AND participant.archived_at IS NULL
             AND (participant.cleared_at IS NULL OR messages.created_at > participant.cleared_at)
             AND messages.deleted_at IS NULL
+            AND messages.recalled_at IS NULL
             AND message_hidden_entries.id IS NULL
             AND COALESCE(messages.is_e2ee, 0) = 0
             AND messages.type <> 'system'
+            AND NOT EXISTS (
+              SELECT 1 FROM contacts AS blk
+              WHERE conversations.type IN ('direct', 'secret')
+                AND other_users.id IS NOT NULL
+                AND ((blk.owner_user_id = ? AND blk.contact_user_id = other_users.id)
+                  OR (blk.owner_user_id = other_users.id AND blk.contact_user_id = ?))
+                AND blk.status = 'blocked'
+            )
             AND messages.body LIKE ? ESCAPE '\\\\'
           ORDER BY messages.created_at DESC
           LIMIT 12`,
           [
+            currentUserId,
+            currentUserId,
             currentUserId,
             currentUserId,
             currentUserId,
@@ -287,6 +320,7 @@ async function globalSearch(request, response, next) {
       WHERE users.id <> ?
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
+        AND users.deletion_scheduled_at IS NULL
         AND users.is_active = 1
         AND (users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL}) OR contacts.status = 'accepted')
         AND NOT EXISTS (
@@ -476,6 +510,7 @@ async function queryRankedPeople({
       AND contacts.contact_user_id = users.id
     WHERE users.deleted_at IS NULL
       AND users.deactivated_at IS NULL
+      AND users.deletion_scheduled_at IS NULL
       AND users.is_active = 1
       AND (
         users.id = ?
@@ -580,6 +615,7 @@ async function queryVisiblePosts({
       AND u.is_active = 1
       AND u.deleted_at IS NULL
       AND u.deactivated_at IS NULL
+      AND u.deletion_scheduled_at IS NULL
       AND p.content IS NOT NULL
       AND ${contentExpr} LIKE ? ESCAPE '\\\\'
       AND (

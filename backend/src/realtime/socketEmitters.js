@@ -100,12 +100,17 @@ async function disconnectUserSockets(userIds = [], payload = {}) {
 }
 
 async function disconnectUserSessions(userId, options = {}) {
+  const normalized = Array.isArray(options)
+    ? { targetSessionIds: options }
+    : options && typeof options === 'object'
+      ? options
+      : {}
   const {
     targetSessionIds = null,
     excludeSessionId = null,
     reason = 'session_revoked',
     message = 'Phiên đăng nhập của bạn đã bị thu hồi.',
-  } = options
+  } = normalized
   if (!io || !userId) return
   try {
     const sockets = await io.in(getUserRoom(userId)).fetchSockets()

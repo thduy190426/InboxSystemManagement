@@ -83,7 +83,7 @@ describe('logAdminAction subscription & promotion metadata', () => {
   it('subscription.controller calls logAdminAction with pool & request.user', () => {
     assert.equal(/logAdminAction\(\s*request\s*,/.test(subscriptionControllerSource), false)
     const validCalls = subscriptionControllerSource.match(/logAdminAction\(\s*pool\s*,\s*request\.user\s*,/g) || []
-    assert.equal(validCalls.length, 7)
+    assert.equal(validCalls.length, 12)
   })
 })
 

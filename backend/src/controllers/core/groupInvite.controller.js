@@ -14,6 +14,115 @@ const {
   pushWebNotificationToUsers,
 } = require('../../services/conversations/conversationMembership.service')
 const { loadConversationSummary } = require('../../services/conversations/messageHydration.service')
+const {
+  buildUpgradeRequiredPayload,
+  getEntitlements,
+  getPlanDefinition,
+  resolveEffectiveTier,
+} = require('../../services/subscriptions/subscriptionPlans')
+
+const HARD_MAX_GROUP_MEMBERS = 200
+
+async function assertGroupMemberCapacity(connection, conversationId, actorUser = null) {
+  const [[countRow]] = await connection.execute(
+    `SELECT COUNT(*) AS cnt
+     FROM conversation_participants
+     WHERE conversation_id = ? AND left_at IS NULL`,
+    [conversationId],
+  )
+  const currentCount = Number(countRow?.cnt || 0)
+  if (currentCount + 1 > HARD_MAX_GROUP_MEMBERS) {
+    return {
+      ok: false,
+      status: 422,
+      body: {
+        code: 'GROUP_MEMBER_LIMIT_REACHED',
+        message: `Nhóm đã đạt giới hạn tối đa ${HARD_MAX_GROUP_MEMBERS} thành viên!`,
+      },
+    }
+  }
+
+  const [ownerRows] = await connection.execute(
+    `SELECT u.plan_tier, u.role
+     FROM conversation_participants cp
+     INNER JOIN users u ON u.id = cp.user_id
+     WHERE cp.conversation_id = ?
+       AND cp.role = 'owner'
+       AND cp.left_at IS NULL
+     LIMIT 1`,
+    [conversationId],
+  )
+  const owner = ownerRows[0] || null
+  const ownerLimit = owner ? getEntitlements(owner.plan_tier, owner.role).maxGroupMembers : getEntitlements('free', 'user').maxGroupMembers
+  const actorLimit = actorUser ? getEntitlements(actorUser.plan_tier, actorUser.role).maxGroupMembers : 0
+  const maxGroupMembers = Math.min(HARD_MAX_GROUP_MEMBERS, Math.max(ownerLimit, actorLimit))
+
+  if (currentCount >= maxGroupMembers) {
+    const plusMaxMembers = getPlanDefinition('plus').entitlements.maxGroupMembers
+    const requiredTier = currentCount + 1 > plusMaxMembers ? 'pro' : 'plus'
+    const currentTier = owner
+      ? resolveEffectiveTier(owner.plan_tier, owner.role)
+      : actorUser
+        ? resolveEffectiveTier(actorUser.plan_tier, actorUser.role)
+        : 'free'
+    return {
+      ok: false,
+      status: 403,
+      body: buildUpgradeRequiredPayload({
+        feature: 'group_members',
+        requiredTier,
+        currentTier,
+        limit: maxGroupMembers,
+        message: `Nhóm đã đạt giới hạn ${maxGroupMembers} thành viên của gói hiện tại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để mở rộng nhóm!`,
+      }),
+    }
+  }
+
+  return { ok: true, currentCount, maxGroupMembers }
+}
+
+function parseInviteOptions(body = {}) {
+  let expiresAt = null
+  if (body.expiresAt) {
+    const parsed = new Date(body.expiresAt)
+    if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+      return { error: 'Thời hạn link mời phải ở tương lai!' }
+    }
+    expiresAt = parsed
+  } else if (body.expiresInHours !== undefined && body.expiresInHours !== null && body.expiresInHours !== '') {
+    const hours = Number(body.expiresInHours)
+    if (!Number.isFinite(hours) || hours < 1 || hours > 24 * 365) {
+      return { error: 'Thời hạn link mời phải từ 1 giờ đến 365 ngày!' }
+    }
+    expiresAt = new Date(Date.now() + Math.round(hours * 3600 * 1000))
+  }
+  let maxUses = null
+  if (body.maxUses !== undefined && body.maxUses !== null && body.maxUses !== '') {
+    const parsedUses = Number(body.maxUses)
+    if (!Number.isInteger(parsedUses) || parsedUses < 1 || parsedUses > 10000) {
+      return { error: 'Số lượt tham gia tối đa phải là số nguyên từ 1 đến 10000!' }
+    }
+    maxUses = parsedUses
+  }
+  return { expiresAt, maxUses }
+}
+
+async function isInviteUsable(invite) {
+  if (!invite) return false
+  if (invite.expires_at && new Date(invite.expires_at).getTime() <= Date.now()) return false
+  if (invite.max_uses !== null && invite.max_uses !== undefined && Number(invite.uses_count || 0) >= Number(invite.max_uses)) {
+    return false
+  }
+  return true
+}
+
+async function isUserBannedFromGroup(connection, conversationId, userId) {
+  const [rows] = await connection.execute(
+    `SELECT id FROM group_banned_users WHERE conversation_id = ? AND user_id = ? LIMIT 1`,
+    [conversationId, userId],
+  )
+  return Boolean(rows[0])
+}
 
 async function getGroupInvite(request, response, next) {
   const connection = await pool.getConnection()
@@ -44,18 +153,23 @@ async function getGroupInvite(request, response, next) {
     }
 
     const [existingRows] = await connection.execute(
-      `SELECT token
+      `SELECT token, expires_at, max_uses, uses_count
       FROM group_invite_tokens
       WHERE conversation_id = ? AND revoked_at IS NULL
+        AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+        AND (max_uses IS NULL OR uses_count < max_uses)
       ORDER BY created_at DESC
       LIMIT 1`,
       [conversationId],
     )
-    const existingToken = existingRows[0]?.token
+    const existingInvite = existingRows[0]
 
-    if (existingToken) {
+    if (existingInvite?.token) {
       return response.json({
-        token: existingToken,
+        token: existingInvite.token,
+        expiresAt: existingInvite.expires_at || null,
+        maxUses: existingInvite.max_uses ?? null,
+        usesCount: Number(existingInvite.uses_count || 0),
       })
     }
 
@@ -72,6 +186,9 @@ async function getGroupInvite(request, response, next) {
 
     response.status(201).json({
       token,
+      expiresAt: null,
+      maxUses: null,
+      usesCount: 0,
     })
   } catch (error) {
     next(error)
@@ -92,6 +209,11 @@ async function resetGroupInvite(request, response, next) {
       return response.status(400).json({
         message: 'Đường dẫn hội thoại không hợp lệ!',
       })
+    }
+
+    const parsedOpts = parseInviteOptions(request.body || {})
+    if (parsedOpts.error) {
+      return response.status(422).json({ message: parsedOpts.error })
     }
 
     const participant = await findActiveGroupParticipant(connection, conversationId, currentUserId)
@@ -122,21 +244,107 @@ async function resetGroupInvite(request, response, next) {
       `INSERT INTO group_invite_tokens (
         conversation_id,
         token,
-        created_by
-      ) VALUES (?, ?, ?)`,
-      [conversationId, token, currentUserId],
+        created_by,
+        expires_at,
+        max_uses,
+        uses_count
+      ) VALUES (?, ?, ?, ?, ?, 0)`,
+      [conversationId, token, currentUserId, parsedOpts.expiresAt, parsedOpts.maxUses],
     )
 
     await connection.commit()
 
     response.status(201).json({
       token,
+      expiresAt: parsedOpts.expiresAt,
+      maxUses: parsedOpts.maxUses,
+      usesCount: 0,
     })
   } catch (error) {
     await connection.rollback()
     next(error)
   } finally {
     connection.release()
+  }
+}
+
+async function revokeGroupInvite(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await assertSchemaReady()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    const participant = await findActiveGroupParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      return response.status(404).json({ message: 'Không tìm thấy nhóm!' })
+    }
+    if (!canManageGroup(participant.role)) {
+      return response.status(403).json({ message: 'Chỉ Owner hoặc Admin mới có thể thu hồi liên kết mời!' })
+    }
+    await connection.execute(
+      `UPDATE group_invite_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND revoked_at IS NULL`,
+      [conversationId],
+    )
+    response.json({ revoked: true, message: 'Đã thu hồi liên kết mời nhóm!' })
+  } catch (error) {
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function listGroupBannedUsers(request, response, next) {
+  try {
+    await assertSchemaReady()
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    const participant = await findActiveGroupParticipant(pool, conversationId, request.user.id)
+    if (!participant) return response.status(404).json({ message: 'Không tìm thấy nhóm!' })
+    if (!canManageGroup(participant.role)) {
+      return response.status(403).json({ message: 'Bạn không có quyền xem danh sách cấm của nhóm!' })
+    }
+    const [rows] = await pool.execute(
+      `SELECT u.public_id AS id, u.full_name AS fullName, u.avatar_url AS avatarUrl,
+              b.reason, b.created_at AS bannedAt
+       FROM group_banned_users b
+       INNER JOIN users u ON u.id = b.user_id
+       WHERE b.conversation_id = ?
+       ORDER BY b.created_at DESC`,
+      [conversationId],
+    )
+    response.json({ bannedUsers: rows || [] })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function unbanGroupUser(request, response, next) {
+  try {
+    await assertSchemaReady()
+    const conversationId = Number(request.params.conversationId)
+    const targetPublicId = String(request.params.userId || '').trim()
+    if (!Number.isInteger(conversationId) || !targetPublicId) {
+      return response.status(400).json({ message: 'Yêu cầu gỡ cấm không hợp lệ!' })
+    }
+    const participant = await findActiveGroupParticipant(pool, conversationId, request.user.id)
+    if (!participant) return response.status(404).json({ message: 'Không tìm thấy nhóm!' })
+    if (!canManageGroup(participant.role)) {
+      return response.status(403).json({ message: 'Bạn không có quyền gỡ cấm thành viên!' })
+    }
+    const [uRows] = await pool.execute('SELECT id FROM users WHERE public_id = ? LIMIT 1', [targetPublicId])
+    if (!uRows[0]) return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    await pool.execute(
+      'DELETE FROM group_banned_users WHERE conversation_id = ? AND user_id = ?',
+      [conversationId, uRows[0].id],
+    )
+    response.json({ unbanned: true, userId: targetPublicId })
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -159,6 +367,9 @@ async function previewGroupInvite(request, response, next) {
       `SELECT
         group_invite_tokens.id,
         group_invite_tokens.conversation_id,
+        group_invite_tokens.expires_at,
+        group_invite_tokens.max_uses,
+        group_invite_tokens.uses_count,
         conversations.public_id,
         conversations.title,
         conversations.avatar_url,
@@ -174,10 +385,10 @@ async function previewGroupInvite(request, response, next) {
     )
     const invite = inviteRows[0]
 
-    if (!invite) {
+    if (!invite || !(await isInviteUsable(invite))) {
       return response.status(404).json({
         status: 'invalid',
-        message: 'Link mời đã hết hạn hoặc không tồn tại!',
+        message: 'Link mời đã hết hạn, đạt giới hạn lượt dùng hoặc không tồn tại!',
       })
     }
 
@@ -253,6 +464,9 @@ async function requestGroupJoin(request, response, next) {
       `SELECT
         group_invite_tokens.id,
         group_invite_tokens.conversation_id,
+        group_invite_tokens.expires_at,
+        group_invite_tokens.max_uses,
+        group_invite_tokens.uses_count,
         conversations.title,
         conversations.require_join_approval,
         conversations.last_message_id
@@ -262,15 +476,23 @@ async function requestGroupJoin(request, response, next) {
         AND group_invite_tokens.revoked_at IS NULL
         AND conversations.type = 'group'
         AND conversations.deleted_at IS NULL
-      LIMIT 1`,
+      LIMIT 1 FOR UPDATE`,
       [token],
     )
     const invite = inviteRows[0]
 
-    if (!invite) {
+    if (!invite || !(await isInviteUsable(invite))) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Link mời đã hết hạn hoặc không tồn tại!',
+        message: 'Link mời đã hết hạn, đạt giới hạn lượt dùng hoặc không tồn tại!',
+      })
+    }
+
+    if (await isUserBannedFromGroup(connection, invite.conversation_id, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        code: 'GROUP_USER_BANNED',
+        message: 'Bạn đã bị chặn tham gia lại nhóm này!',
       })
     }
 
@@ -299,6 +521,15 @@ async function requestGroupJoin(request, response, next) {
         : Boolean(invite.require_join_approval)
 
     if (!requireApproval) {
+      const capacity = await assertGroupMemberCapacity(connection, invite.conversation_id)
+      if (!capacity.ok) {
+        await connection.rollback()
+        return response.status(capacity.status).json(capacity.body)
+      }
+      await connection.execute(
+        `UPDATE group_invite_tokens SET uses_count = uses_count + 1 WHERE id = ?`,
+        [invite.id],
+      )
       await connection.execute(
         `INSERT INTO conversation_participants (
           conversation_id,
@@ -578,6 +809,24 @@ async function reviewGroupJoinRequest(request, response, next) {
     )
 
     if (action === 'approve') {
+      if (await isUserBannedFromGroup(connection, conversationId, joinRequest.user_id)) {
+        await connection.rollback()
+        return response.status(403).json({
+          code: 'GROUP_USER_BANNED',
+          message: 'Người dùng này đang nằm trong danh sách cấm của nhóm!',
+        })
+      }
+      const capacity = await assertGroupMemberCapacity(connection, conversationId, request.user)
+      if (!capacity.ok) {
+        await connection.rollback()
+        return response.status(capacity.status).json(capacity.body)
+      }
+      if (joinRequest.invite_token_id) {
+        await connection.execute(
+          `UPDATE group_invite_tokens SET uses_count = uses_count + 1 WHERE id = ?`,
+          [joinRequest.invite_token_id],
+        )
+      }
       const [convRows] = await connection.execute(
         `SELECT last_message_id FROM conversations WHERE id = ? LIMIT 1`,
         [conversationId],
@@ -668,9 +917,12 @@ async function reviewGroupJoinRequest(request, response, next) {
 
 module.exports = {
   getGroupInvite,
+  listGroupBannedUsers,
   listGroupJoinRequests,
   previewGroupInvite,
   requestGroupJoin,
   resetGroupInvite,
   reviewGroupJoinRequest,
+  revokeGroupInvite,
+  unbanGroupUser,
 }

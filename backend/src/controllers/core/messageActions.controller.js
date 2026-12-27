@@ -4,6 +4,9 @@ const { emitToAdmins, emitToUsers } = require('../../realtime/socket')
 const { invalidateAdminStatsCache } = require('../system/admin.controller')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
+const { canManageGroup } = require('../../utils/groupRoles')
+const MAX_MESSAGE_LENGTH = 4000
+const MAX_PINNED_MESSAGES_PER_CONVERSATION = 10
 const {
   emitConversationChanged,
   findActiveParticipant,
@@ -19,6 +22,7 @@ const {
 const { syncMentionNotifications } = require('../../services/conversations/mention.service')
 const {
   loadConversationMessages,
+  loadConversationPinnedMessages,
   loadConversationSummary,
 } = require('../../services/conversations/messageHydration.service')
 
@@ -43,6 +47,13 @@ async function updateMessage(request, response, next) {
       })
     }
 
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      return response.status(422).json({
+        code: 'MESSAGE_TOO_LONG',
+        message: `Tin nhắn không được vượt quá ${MAX_MESSAGE_LENGTH} ký tự!`,
+      })
+    }
+
     await connection.beginTransaction()
 
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
@@ -61,8 +72,24 @@ async function updateMessage(request, response, next) {
       })
     }
 
+    if (await hasUnavailableDirectPeer(connection, conversationId, currentUserId)) {
+      await connection.rollback()
+      return response.status(403).json({
+        code: 'PEER_UNAVAILABLE',
+        message: 'Người dùng hiện không khả dụng!',
+      })
+    }
+
+    if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        code: 'ONLY_ADMINS_CAN_SEND',
+        message: 'Chỉ quản trị viên nhóm mới có thể chỉnh sửa tin nhắn lúc này!',
+      })
+    }
+
     const [messageRows] = await connection.execute(
-      `SELECT id, sender_id, type, status, is_e2ee
+      `SELECT id, sender_id, type, status, is_e2ee, recalled_at
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -77,6 +104,14 @@ async function updateMessage(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (message.recalled_at) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'MESSAGE_RECALLED',
+        message: 'Tin nhắn đã được thu hồi!',
       })
     }
 
@@ -227,6 +262,7 @@ async function recallMessage(request, response, next) {
   const connection = await pool.getConnection()
 
   try {
+    await assertSchemaReady()
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     const messageId = Number(request.params.messageId)
@@ -256,7 +292,7 @@ async function recallMessage(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, sender_id, type
+      `SELECT id, sender_id, type, recalled_at
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -281,33 +317,96 @@ async function recallMessage(request, response, next) {
       })
     }
 
+    if (message.recalled_at) {
+      const { messages: existingMessages } = await loadConversationMessages(
+        connection,
+        conversationId,
+        currentUserId,
+        { messageId },
+      )
+      const existingRecalledMessage = existingMessages.find((item) => item.id === String(messageId)) || null
+      const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
+      await connection.commit()
+      return response.json({
+        conversation,
+        message: existingRecalledMessage,
+        messageId: String(messageId),
+        recalledAt: message.recalled_at,
+        alreadyRecalled: true,
+      })
+    }
+
     await connection.execute(
       `UPDATE messages
-      SET deleted_at = CURRENT_TIMESTAMP,
-        status = 'deleted'
+      SET recalled_at = CURRENT_TIMESTAMP,
+        body = NULL,
+        metadata = NULL,
+        updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
+      [messageId],
+    )
+
+    await connection.execute(
+      `DELETE FROM message_pins
+      WHERE message_id = ?
+        AND (conversation_id = ? OR conversation_id IS NULL)`,
+      [messageId, conversationId],
+    )
+
+    await connection.execute(
+      `DELETE FROM message_reactions
+      WHERE message_id = ?`,
       [messageId],
     )
 
     const [affectedNotifRows] = await connection.execute(
       `SELECT DISTINCT user_id FROM notifications
-       WHERE conversation_id = ? AND message_id = ? AND type IN ('mention', 'reaction')`,
+       WHERE conversation_id = ? AND message_id = ?`,
       [conversationId, messageId],
     )
     const affectedNotifUserIds = affectedNotifRows.map((r) => Number(r.user_id))
     if (affectedNotifUserIds.length > 0) {
       await connection.execute(
         `DELETE FROM notifications
-         WHERE conversation_id = ? AND message_id = ? AND type IN ('mention', 'reaction')`,
+         WHERE conversation_id = ? AND message_id = ?`,
         [conversationId, messageId],
       )
     }
 
     await updateConversationLastMessage(connection, conversationId)
 
+    const { messages: recalledMessages } = await loadConversationMessages(
+      connection,
+      conversationId,
+      currentUserId,
+      { messageId },
+    )
+    const recalledMessage = recalledMessages.find((item) => item.id === String(messageId)) || null
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
+    const [participantRows] = await connection.execute(
+      `SELECT user_id
+      FROM conversation_participants
+      WHERE conversation_id = ? AND left_at IS NULL`,
+      [conversationId],
+    )
+    const participantUserIds = [...new Set(participantRows.map((row) => Number(row.user_id)).filter(Boolean))]
 
     await connection.commit()
+
+    const recalledAt = recalledMessage?.recalledAt || new Date().toISOString()
+    const senderName =
+      request.user.display_name ||
+      request.user.full_name ||
+      recalledMessage?.senderName ||
+      ''
+
+    emitToUsers(participantUserIds, 'message:recalled', {
+      conversationId: String(conversationId),
+      messageId: String(messageId),
+      recalledAt,
+      senderId: currentUserId,
+      senderName,
+    })
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:recalled')
     if (affectedNotifUserIds.length > 0) {
       emitToUsers(affectedNotifUserIds, 'notifications:changed', {
@@ -319,7 +418,9 @@ async function recallMessage(request, response, next) {
 
     response.json({
       conversation,
+      message: recalledMessage,
       messageId: String(messageId),
+      recalledAt,
     })
   } catch (error) {
     await connection.rollback()
@@ -363,8 +464,20 @@ async function toggleMessagePin(request, response, next) {
       })
     }
 
+    const [pinConvRows] = await connection.execute(
+      `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
+      [conversationId],
+    )
+    if (pinConvRows[0]?.type === 'group' && !canManageGroup(participant.role)) {
+      await connection.rollback()
+      return response.status(403).json({
+        code: 'GROUP_PIN_FORBIDDEN',
+        message: 'Chỉ Owner, Admin hoặc Phó nhóm mới có thể ghim hoặc bỏ ghim tin nhắn!',
+      })
+    }
+
     const [messageRows] = await connection.execute(
-      `SELECT id, type
+      `SELECT id, type, recalled_at
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -377,6 +490,14 @@ async function toggleMessagePin(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (messageRows[0].recalled_at) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'MESSAGE_RECALLED',
+        message: 'Tin nhắn đã được thu hồi!',
       })
     }
 
@@ -395,6 +516,7 @@ async function toggleMessagePin(request, response, next) {
       [messageId, conversationId],
     )
 
+    let isPinned = false
     if (existingRows[0]) {
       await connection.execute(
         `DELETE FROM message_pins
@@ -402,20 +524,55 @@ async function toggleMessagePin(request, response, next) {
           AND (conversation_id = ? OR conversation_id IS NULL)`,
         [messageId, conversationId],
       )
+      isPinned = false
     } else {
+      const [pinCountRows] = await connection.execute(
+        `SELECT COUNT(*) AS total
+         FROM message_pins
+         WHERE conversation_id = ?`,
+        [conversationId],
+      )
+      if (Number(pinCountRows[0]?.total || 0) >= MAX_PINNED_MESSAGES_PER_CONVERSATION) {
+        await connection.rollback()
+        return response.status(409).json({
+          code: 'PIN_LIMIT_REACHED',
+          message: `Mỗi cuộc trò chuyện chỉ có thể ghim tối đa ${MAX_PINNED_MESSAGES_PER_CONVERSATION} tin nhắn!`,
+        })
+      }
       await connection.execute(
         `INSERT INTO message_pins (message_id, user_id, conversation_id)
         VALUES (?, ?, ?)`,
         [messageId, currentUserId, conversationId],
       )
+      isPinned = true
     }
 
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
       messageId,
     })
     const message = messages.find((item) => item.id === String(messageId))
+    const [participantRows] = await connection.execute(
+      `SELECT cp.user_id, users.public_id
+      FROM conversation_participants AS cp
+      INNER JOIN users ON users.id = cp.user_id
+      WHERE cp.conversation_id = ? AND cp.left_at IS NULL`,
+      [conversationId],
+    )
+    const participantUserIds = [...new Set(participantRows.map((row) => Number(row.user_id)).filter(Boolean))]
+    const actorPublicId =
+      participantRows.find((row) => Number(row.user_id) === Number(currentUserId))?.public_id || null
 
     await connection.commit()
+
+    emitToUsers(participantUserIds, 'message:pinned', {
+      conversationId: String(conversationId),
+      messageId: String(messageId),
+      isPinned,
+      pinnedAt: isPinned ? (message?.pinnedAt || new Date().toISOString()) : null,
+      pinnedBy: isPinned ? (message?.pinnedBy || request.user.display_name || request.user.full_name || null) : null,
+      actorUserId: String(currentUserId),
+      ...(actorPublicId ? { actorPublicId: String(actorPublicId) } : {}),
+    })
     await emitConversationChanged(connection, conversationId, currentUserId, 'message:pinned')
 
     response.json({
@@ -423,6 +580,44 @@ async function toggleMessagePin(request, response, next) {
     })
   } catch (error) {
     await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function listPinnedMessages(request, response, next) {
+  const connection = await pool.getConnection()
+
+  try {
+    await assertSchemaReady()
+
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({
+        message: 'Hội thoại không hợp lệ!',
+      })
+    }
+
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      return response.status(404).json({
+        message: 'Không tìm thấy hội thoại!',
+      })
+    }
+
+    const pinnedMessages = await loadConversationPinnedMessages(
+      connection,
+      conversationId,
+      currentUserId,
+    )
+
+    response.json({
+      pinnedMessages,
+    })
+  } catch (error) {
     next(error)
   } finally {
     connection.release()
@@ -487,7 +682,7 @@ async function forwardMessage(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, type, body, is_e2ee
+      `SELECT id, type, body, is_e2ee, recalled_at
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -503,6 +698,14 @@ async function forwardMessage(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn cần chuyển tiếp!',
+      })
+    }
+
+    if (sourceMessage.recalled_at) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'MESSAGE_RECALLED',
+        message: 'Không thể chuyển tiếp tin nhắn đã thu hồi!',
       })
     }
 
@@ -709,7 +912,7 @@ async function toggleMessageReaction(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, sender_id, type
+      `SELECT id, sender_id, type, recalled_at
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -722,6 +925,14 @@ async function toggleMessageReaction(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn!',
+      })
+    }
+
+    if (messageRows[0].recalled_at) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'MESSAGE_RECALLED',
+        message: 'Tin nhắn đã được thu hồi!',
       })
     }
 
@@ -854,6 +1065,24 @@ async function removeMessageReaction(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         message: 'Hội thoại đã bị chặn!',
+      })
+    }
+
+    const [targetMsgRows] = await connection.execute(
+      `SELECT id, recalled_at
+      FROM messages
+      WHERE id = ?
+        AND conversation_id = ?
+        AND deleted_at IS NULL
+      LIMIT 1`,
+      [messageId, conversationId],
+    )
+
+    if (targetMsgRows[0]?.recalled_at) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'MESSAGE_RECALLED',
+        message: 'Tin nhắn đã được thu hồi!',
       })
     }
 
@@ -999,7 +1228,7 @@ async function reportMessage(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, sender_id, type, deleted_at
+      `SELECT id, sender_id, type, deleted_at, recalled_at
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -1012,6 +1241,14 @@ async function reportMessage(request, response, next) {
       await connection.rollback()
       return response.status(404).json({
         message: 'Không tìm thấy tin nhắn cần báo cáo!',
+      })
+    }
+
+    if (message.recalled_at) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'MESSAGE_RECALLED',
+        message: 'Không thể báo cáo tin nhắn đã thu hồi!',
       })
     }
 
@@ -1093,6 +1330,7 @@ async function reportMessage(request, response, next) {
 module.exports = {
   deleteMessage,
   forwardMessage,
+  listPinnedMessages,
   recallMessage,
   removeMessageReaction,
   reportMessage,

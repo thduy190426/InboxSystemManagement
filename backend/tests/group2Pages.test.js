@@ -22,9 +22,16 @@ describe('support.listMySupportTickets', () => {
   it('returns only tickets owned by the authenticated user', async () => {
     let queriedUserId = null
     const mockPool = {
-      async execute(_sql, params) {
+      async execute(sql, params) {
+        if (/SELECT COUNT\(\*\)/i.test(sql)) {
+          return [[{ total: 1 }]]
+        }
+        if (/FROM support_ticket_messages/i.test(sql)) {
+          return [[]]
+        }
         queriedUserId = params[0]
         return [[{
+          id: 1,
           ticket_code: 'SUP-MY001',
           category: 'bug_report',
           subject: 'App issue',
@@ -44,6 +51,7 @@ describe('support.listMySupportTickets', () => {
         if (name === '../../realtime/socket') return { emitToAdmins: () => {} }
         if (name === './admin.controller') return { invalidateAdminStatsCache: () => {} }
         if (name === '../../services/schemaReadiness.service') return { assertSchemaReady: async () => {} }
+        if (name === '../../services/subscriptions/subscriptionPlans') return { resolveEffectiveTier: (t) => t || 'free' }
         throw new Error(`Unexpected require: ${name}`)
       },
     })

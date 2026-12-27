@@ -40,6 +40,10 @@ const {
   startLoginAlertScheduler,
   stopLoginAlertScheduler,
 } = require('./services/security/loginAlertScheduler.service')
+const {
+  startContentCleanupScheduler,
+  stopContentCleanupScheduler,
+} = require('./services/social/contentCleanupScheduler.service')
 const logger = require('./utils/logger')
 
 const port = Number(process.env.PORT || 4000)
@@ -66,6 +70,7 @@ async function gracefulShutdown(signal) {
     stopSubscriptionScheduler()
     stopAccountLifecycleScheduler()
     stopLoginAlertScheduler()
+    stopContentCleanupScheduler()
     let io = null
     try {
       io = typeof getIO === 'function' ? getIO() : null
@@ -132,6 +137,7 @@ async function startServer() {
     startSubscriptionScheduler()
     startAccountLifecycleScheduler()
     startLoginAlertScheduler()
+    startContentCleanupScheduler()
 
     server.listen(port, () => {
       const logCfg = typeof logger.getEffectiveConfig === 'function' ? logger.getEffectiveConfig() : null

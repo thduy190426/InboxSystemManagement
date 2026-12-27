@@ -64,6 +64,14 @@ function formatRelativeTime(value) {
   }).format(new Date(value))
 }
 
+function formatAttachmentSize(bytes) {
+  const safeBytes = Number(bytes || 0)
+  if (!Number.isFinite(safeBytes) || safeBytes <= 0) return '0 KB'
+  if (safeBytes < 1024) return `${safeBytes} B`
+  if (safeBytes < 1024 * 1024) return `${(safeBytes / 1024).toFixed(1)} KB`
+  return `${(safeBytes / 1024 / 1024).toFixed(1)} MB`
+}
+
 function mapAttachment(row) {
   const attachmentType = row.mime_type.startsWith('image/')
     ? 'image'
@@ -75,7 +83,7 @@ function mapAttachment(row) {
 
   return {
     name: row.original_name,
-    meta: `${Math.max(row.file_size_bytes / 1024 / 1024, 0.01).toFixed(1)} MB`,
+    meta: formatAttachmentSize(row.file_size_bytes),
     type: attachmentType,
     url: row.storage_url,
     mimeType: row.mime_type,
@@ -108,11 +116,21 @@ function getAttachmentPreview(type, mimeType = '') {
 }
 
 function getConversationLastMessagePreview(row) {
+  if (row.last_message_recalled_at) {
+    return {
+      text: '__MESSAGE_RECALLED__',
+      isAttachment: false,
+      isE2ee: false,
+      isRecalled: true,
+    }
+  }
+
   if (row.last_message_is_e2ee) {
     return {
       text: '[Tin nhắn được mã hóa đầu cuối]',
       isAttachment: false,
       isE2ee: true,
+      isRecalled: false,
     }
   }
 
@@ -126,6 +144,7 @@ function getConversationLastMessagePreview(row) {
       text: attachmentPreview,
       isAttachment: true,
       isE2ee: false,
+      isRecalled: false,
     }
   }
 
@@ -133,6 +152,7 @@ function getConversationLastMessagePreview(row) {
     text: row.last_message_body || 'Chưa có tin nhắn!',
     isAttachment: false,
     isE2ee: false,
+    isRecalled: false,
   }
 }
 
@@ -154,8 +174,9 @@ function mapMessage(
             : row.parent_type === 'system'
               ? 'system'
               : 'them',
-        text:
-          row.parent_deleted_at
+        text: row.parent_recalled_at
+          ? ''
+          : row.parent_deleted_at
             ? 'Tin nhắn đã bị xoá!'
             : row.parent_is_e2ee
               ? '[Tin nhắn được mã hóa đầu cuối]'
@@ -165,8 +186,10 @@ function mapMessage(
                   : row.parent_type === 'audio'
                     ? 'Tin nhắn thoại'
                     : 'Tệp đính kèm'),
-        isE2ee: Boolean(row.parent_is_e2ee),
-        type: row.parent_type,
+        isRecalled: Boolean(row.parent_recalled_at),
+        recalledAt: row.parent_recalled_at || null,
+        isE2ee: row.parent_recalled_at ? false : Boolean(row.parent_is_e2ee),
+        type: row.parent_recalled_at ? 'text' : row.parent_type,
         senderName: row.parent_sender_name || null,
       }
     : null
@@ -193,6 +216,34 @@ function mapMessage(
   }
 
   const isOwnMessage = row.sender_id === currentUserId
+
+  if (row.recalled_at) {
+    return {
+      id: String(row.id),
+      author: isOwnMessage ? 'me' : 'them',
+      text: '',
+      isRecalled: true,
+      recalledAt: row.recalled_at,
+      isE2ee: false,
+      e2eeType: null,
+      senderId: row.sender_id,
+      time: formatRelativeTime(row.created_at),
+      type: 'text',
+      state: undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      isEdited: false,
+      isPinned: false,
+      senderAvatar: row.sender_avatar_url,
+      senderName: row.sender_name,
+      senderVerifiedBadge: resolveVerifiedBadge(row.sender_verified_badge, row.sender_role),
+      replyTo: null,
+      mentions: [],
+      reactions: [],
+      attachments: [],
+      commentCount: 0,
+    }
+  }
   const messageState = isOwnMessage
     ? row.latest_read_at
       ? 'seen'
@@ -227,6 +278,8 @@ function mapMessage(
     seenAt: isOwnMessage ? formatRelativeTime(row.latest_read_at) : undefined,
     isEdited: Boolean(row.edited_at),
     isPinned: Boolean(row.pinned_at),
+    pinnedAt: row.pinned_at || undefined,
+    pinnedBy: row.pinned_at ? (row.pinned_by_name || undefined) : undefined,
     senderAvatar: row.sender_avatar_url,
     senderName: row.sender_name,
     senderVerifiedBadge: resolveVerifiedBadge(row.sender_verified_badge, row.sender_role),

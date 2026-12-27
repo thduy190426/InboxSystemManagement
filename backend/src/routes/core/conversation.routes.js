@@ -2,9 +2,11 @@ const express = require('express')
 const {
   acceptMessageRequest,
   archiveConversation,
+  clearAllCallHistory,
   createDirectConversation,
   createSecretConversation,
   declineMessageRequest,
+  deleteCallHistoryEntry,
   getActiveConversationCall,
   getCallIceServers,
   getTypingStatus,
@@ -33,10 +35,13 @@ const {
 } = require('../../controllers/core/group.controller')
 const {
   getGroupInvite,
+  listGroupBannedUsers,
   listGroupJoinRequests,
   requestGroupJoin,
   resetGroupInvite,
   reviewGroupJoinRequest,
+  revokeGroupInvite,
+  unbanGroupUser,
 } = require('../../controllers/core/groupInvite.controller')
 const {
   createAttachmentMessage,
@@ -44,6 +49,7 @@ const {
   createMessage,
   getMessages,
   listConversationLinks,
+  listConversationMedia,
   markAttachmentViewedOnce,
   markConversationDelivered,
   markConversationRead,
@@ -53,6 +59,7 @@ const {
 const {
   deleteMessage,
   forwardMessage,
+  listPinnedMessages,
   recallMessage,
   removeMessageReaction,
   reportMessage,
@@ -65,6 +72,7 @@ const {
   deleteMessageComment,
   listMessageComments,
   toggleMessageCommentLike,
+  updateMessageComment,
 } = require('../../controllers/core/messageComment.controller')
 const {
   closePollMessage,
@@ -130,13 +138,20 @@ const router = express.Router()
 router.get('/', listConversations)
 router.get('/calls/ice-servers', getCallIceServers)
 router.get('/calls/history', searchRateLimit, listAllUserCalls)
+router.delete('/calls/history', contactMutationRateLimit, clearAllCallHistory)
+router.delete('/calls/history/:callId', contactMutationRateLimit, deleteCallHistoryEntry)
 router.post('/direct', createConversationRateLimit, createDirectConversation)
 router.post('/secret', createConversationRateLimit, createSecretConversation)
 router.post('/groups', createGroupRateLimit, avatarUpload.single('avatar'), createGroupConversation)
 router.get('/:conversationId/calls/active', getActiveConversationCall)
 router.get('/:conversationId/calls', listConversationCalls)
+router.get('/:conversationId/pins', listPinnedMessages)
 router.get('/:conversationId/links', listConversationLinks)
+router.get('/:conversationId/media', listConversationMedia)
 router.get('/:conversationId/invite', getGroupInvite)
+router.delete('/:conversationId/invite', groupInviteRateLimit, revokeGroupInvite)
+router.get('/:conversationId/bans', listGroupBannedUsers)
+router.delete('/:conversationId/bans/:userId', groupInviteRateLimit, unbanGroupUser)
 router.get('/:conversationId/join-requests', listGroupJoinRequests)
 router.get('/:conversationId/members', getConversationMembers)
 router.get('/:conversationId/messages/search', searchRateLimit, searchConversationMessages)
@@ -174,6 +189,7 @@ router.post('/:conversationId/messages/:messageId/reactions', reactionRateLimit,
 router.get('/:conversationId/messages/:messageId/comments', listMessageComments)
 router.post('/:conversationId/messages/:messageId/comments', commentRateLimit, createMessageComment)
 router.post('/:conversationId/messages/:messageId/comments/:commentId/like', reactionRateLimit, toggleMessageCommentLike)
+router.patch('/:conversationId/messages/:messageId/comments/:commentId', commentRateLimit, updateMessageComment)
 router.delete('/:conversationId/messages/:messageId/comments/:commentId', deleteMessageComment)
 router.post('/:conversationId/typing', typingRateLimit, updateTypingStatus)
 router.post('/:conversationId/archive', archiveConversation)

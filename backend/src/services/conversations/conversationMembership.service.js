@@ -114,7 +114,9 @@ async function emitConversationChanged(connection, conversationId, actorUserId, 
       `SELECT cp.user_id, users.public_id
       FROM conversation_participants AS cp
       INNER JOIN users ON users.id = cp.user_id
-      WHERE cp.conversation_id = ? AND cp.left_at IS NULL`,
+      WHERE cp.conversation_id = ?
+        AND cp.left_at IS NULL
+        AND users.deleted_at IS NULL`,
       [conversationId],
     )
 
@@ -134,6 +136,9 @@ async function emitConversationChanged(connection, conversationId, actorUserId, 
       ...(actorPublicId ? { actorPublicId: String(actorPublicId) } : {}),
       eventType,
       userIds,
+      ...(eventType === 'group:members' || eventType === 'group:join:reviewed' || eventType === 'group:created'
+        ? { memberCount: rows.length }
+        : {}),
     }
 
     emitToUsers(userIds, 'conversation:changed', payload)

@@ -181,7 +181,7 @@ function userControllerHarness(alreadyRevoked = false) {
   const cleanup = [], queries = []
   const pool = { execute: async (sql, params) => {
     queries.push({ sql, params })
-    if (sql.includes('SELECT id, refresh_token_hash, revoked_at')) return [[{ id: 7, refresh_token_hash: 'test-hash', revoked_at: alreadyRevoked ? new Date() : null }], []]
+    if (sql.includes('FROM user_sessions') && sql.includes('WHERE id = ?')) return [[{ id: 7, revoked_at: alreadyRevoked ? new Date() : null }], []]
     if (sql.includes('COUNT(*) AS active_count')) return [[{ active_count: 1 }], []]
     return [{ affectedRows: 1 }, []]
   } }
@@ -214,5 +214,6 @@ test('revoke other sessions cleans invalid subscriptions without removing the cu
   const { controller, cleanup, queries } = userControllerHarness()
   await controller.revokeOtherSessions({ user: { id: 1, session_id: 8 }, get: () => 'Bearer test-token' }, { json() {} }, (e) => { throw e })
   assert.deepEqual(cleanup, [['inactive', 1]])
-  assert.match(queries[0].sql, /refresh_token_hash <> \?/)
+  assert.match(queries[0].sql, /id <> \?/)
+  assert.deepEqual([...queries[0].params], [1, 8])
 })

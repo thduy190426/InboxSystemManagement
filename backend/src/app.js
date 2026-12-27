@@ -20,7 +20,13 @@ const musicRoutes = require('./routes/core/music.routes')
 const subscriptionRoutes = require('./routes/system/subscription.routes')
 const { authenticate, optionalAuthenticate, requireAdmin } = require('./middleware/auth.middleware')
 const { previewGroupInvite } = require('./controllers/core/groupInvite.controller')
-const { createSupportTicket, listMySupportTickets, lookupSupportTicket } = require('./controllers/system/support.controller')
+const {
+  closeMySupportTicket,
+  createSupportTicket,
+  listMySupportTickets,
+  lookupSupportTicket,
+  replyToMySupportTicket,
+} = require('./controllers/system/support.controller')
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware')
 const { globalRateLimit, groupInviteRateLimit, supportTicketRateLimit } = require('./middleware/rateLimit.middleware')
 const { logRequest } = require('./middleware/requestLogger.middleware')
@@ -87,6 +93,7 @@ app.use(compression({
   level: 6,
 }))
 app.put('/api/e2ee/vault-backup', express.json({ limit: '5mb' }))
+app.post('/api/subscriptions/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb' }))
 app.use(express.json({ limit: '256kb' }))
 app.use(logRequest)
 const INLINE_SAFE_UPLOAD_EXTS = new Set([
@@ -204,6 +211,8 @@ app.get('/api/system/status', async (_request, response, next) => {
 app.use('/api/auth', authRoutes)
 app.post('/api/support/tickets', supportTicketRateLimit, optionalAuthenticate, validateRequest(supportTicketCreateSchema), createSupportTicket)
 app.get('/api/support/tickets/me', authenticate, listMySupportTickets)
+app.post('/api/support/tickets/:ticketCode/replies', supportTicketRateLimit, authenticate, replyToMySupportTicket)
+app.post('/api/support/tickets/:ticketCode/close', supportTicketRateLimit, authenticate, closeMySupportTicket)
 app.get('/api/support/tickets/lookup', supportTicketRateLimit, validateRequest(supportTicketLookupSchema), lookupSupportTicket)
 app.use('/api/admin', authenticate, requireAdmin, adminRoutes)
 app.get('/api/moderation/settings', authenticate, getModerationSettings)

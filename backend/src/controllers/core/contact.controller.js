@@ -75,6 +75,7 @@ async function searchUsers(request, response, next) {
       WHERE users.id <> ?
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
+        AND users.deletion_scheduled_at IS NULL
         AND users.is_active = 1
         AND (users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL}) OR contacts.status = 'accepted')
         AND NOT EXISTS (
@@ -295,6 +296,7 @@ async function listSuggestions(request, response, next) {
       WHERE users.id <> ?
         AND users.deleted_at IS NULL
         AND users.deactivated_at IS NULL
+        AND users.deletion_scheduled_at IS NULL
         AND users.is_active = 1
         AND users.is_email_verified = 1
         AND users.role NOT IN (${PRIVILEGED_ACCOUNT_ROLES_SQL})

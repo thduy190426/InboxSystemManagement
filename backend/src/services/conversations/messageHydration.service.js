@@ -25,6 +25,17 @@ async function loadConversationMessages(
       : 40
   const targetMessageId = Number(options.messageId)
   const hasTargetMessageId = Number.isInteger(targetMessageId) && targetMessageId > 0
+  const targetMessageIds = Array.isArray(options.messageIds)
+    ? [...new Set(options.messageIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+    : []
+  const hasTargetMessageIds = !hasTargetMessageId && targetMessageIds.length > 0
+  if (Array.isArray(options.messageIds) && !hasTargetMessageId && targetMessageIds.length === 0) {
+    return {
+      messages: [],
+      hasMore: false,
+      nextCursor: null,
+    }
+  }
   const aroundMessageId = Number(options.aroundMessageId)
   const hasAroundMessageId = Number.isInteger(aroundMessageId) && aroundMessageId > 0
   const beforeMessageId = Number(options.beforeMessageId)
@@ -79,31 +90,41 @@ async function loadConversationMessages(
   const olderAroundLimit = limit - halfAroundLimit + 1
   const messageFilterClause = hasTargetMessageId
     ? 'AND messages.id = ?'
-    : hasAroundMessageId
-      ? `AND (
-        messages.created_at < ?
-        OR (messages.created_at = ? AND messages.id <= ?)
-      )`
-    : beforeCreatedAt
-      ? `AND (
-        messages.created_at < ?
-        OR (messages.created_at = ? AND messages.id < ?)
-      )`
-      : ''
+    : hasTargetMessageIds
+      ? `AND messages.id IN (${targetMessageIds.map(() => '?').join(', ')})`
+      : hasAroundMessageId
+        ? `AND (
+          messages.created_at < ?
+          OR (messages.created_at = ? AND messages.id <= ?)
+        )`
+      : beforeCreatedAt
+        ? `AND (
+          messages.created_at < ?
+          OR (messages.created_at = ? AND messages.id < ?)
+        )`
+        : ''
   const messageFilterParams = hasTargetMessageId
     ? [targetMessageId]
-    : hasAroundMessageId
-      ? [aroundCreatedAt, aroundCreatedAt, aroundMessageId]
-    : beforeCreatedAt
-      ? [beforeCreatedAt, beforeCreatedAt, beforeMessageId]
-      : []
+    : hasTargetMessageIds
+      ? targetMessageIds
+      : hasAroundMessageId
+        ? [aroundCreatedAt, aroundCreatedAt, aroundMessageId]
+      : beforeCreatedAt
+        ? [beforeCreatedAt, beforeCreatedAt, beforeMessageId]
+        : []
   const messageQueryParams = [
     currentUserId,
     currentUserId,
     conversationId,
     ...messageFilterParams,
   ]
-  const queryLimit = hasTargetMessageId ? 1 : hasAroundMessageId ? olderAroundLimit : limit + 1
+  const queryLimit = hasTargetMessageId
+    ? 1
+    : hasTargetMessageIds
+      ? targetMessageIds.length
+      : hasAroundMessageId
+        ? olderAroundLimit
+        : limit + 1
 
   const baseSelectSql = `SELECT
       messages.id,
@@ -116,9 +137,11 @@ async function loadConversationMessages(
       messages.e2ee_type,
       messages.status,
       messages.edited_at,
+      messages.recalled_at,
       messages.created_at,
       messages.updated_at,
       MIN(message_pins.created_at) AS pinned_at,
+      MAX(COALESCE(NULLIF(pin_users.display_name, ''), pin_users.full_name)) AS pinned_by_name,
       users.full_name AS sender_name,
       users.avatar_url AS sender_avatar_url,
       users.role AS sender_role,
@@ -128,6 +151,7 @@ async function loadConversationMessages(
       parent_messages.body AS parent_body,
       parent_messages.is_e2ee AS parent_is_e2ee,
       parent_messages.deleted_at AS parent_deleted_at,
+      parent_messages.recalled_at AS parent_recalled_at,
       parent_users.full_name AS parent_sender_name,
       MAX(message_receipts.delivered_at) AS latest_delivered_at,
       MAX(
@@ -152,6 +176,7 @@ async function loadConversationMessages(
     LEFT JOIN message_pins
       ON message_pins.message_id = messages.id
       AND (message_pins.conversation_id = messages.conversation_id OR message_pins.conversation_id IS NULL)
+    LEFT JOIN users AS pin_users ON pin_users.id = message_pins.user_id
     LEFT JOIN message_hidden_entries
       ON message_hidden_entries.message_id = messages.id
       AND message_hidden_entries.user_id = ?`
@@ -167,6 +192,7 @@ async function loadConversationMessages(
       messages.e2ee_type,
       messages.status,
       messages.edited_at,
+      messages.recalled_at,
       messages.created_at,
       messages.updated_at,
       users.full_name,
@@ -178,6 +204,7 @@ async function loadConversationMessages(
       parent_messages.body,
       parent_messages.is_e2ee,
       parent_messages.deleted_at,
+      parent_messages.recalled_at,
       parent_users.full_name`
 
   const [messageRows] = await connection.execute(
@@ -217,12 +244,14 @@ async function loadConversationMessages(
     )
     visibleMessageRows = [...olderRows, ...newerRows]
   } else {
-    hasMore = !hasTargetMessageId && messageRows.length > limit
+    hasMore = !hasTargetMessageId && !hasTargetMessageIds && messageRows.length > limit
     visibleMessageRows = hasMore ? messageRows.slice(0, limit) : messageRows
     visibleMessageRows.reverse()
   }
 
-  const messageIds = visibleMessageRows.map((row) => row.id)
+  const messageIds = visibleMessageRows
+    .filter((row) => !row.recalled_at)
+    .map((row) => row.id)
   let attachmentRows = []
   let reactionRows = []
   let mentionRows = []
@@ -354,7 +383,7 @@ async function loadConversationMessages(
 
   const pollsByMessage = {}
   const pollMessageIds = visibleMessageRows
-    .filter((row) => row.type === 'poll')
+    .filter((row) => row.type === 'poll' && !row.recalled_at)
     .map((row) => row.id)
 
   if (pollMessageIds.length > 0) {
@@ -433,7 +462,7 @@ async function loadConversationMessages(
       commentCountByMessage,
       reportedMessageIdSet,
     )
-    if (pollsByMessage[row.id]) {
+    if (!row.recalled_at && pollsByMessage[row.id]) {
       mapped.poll = pollsByMessage[row.id]
     }
     return mapped
@@ -498,10 +527,12 @@ async function loadConversationSummary(connection, conversationId, currentUserId
       last_messages.body AS last_message_body,
       last_messages.is_e2ee AS last_message_is_e2ee,
       last_messages.type AS last_message_type,
+      last_messages.recalled_at AS last_message_recalled_at,
       last_message_attachments.mime_type AS last_message_attachment_mime,
       last_messages.sender_id AS last_message_sender_id,
       last_message_sender.full_name AS last_message_sender_name,
       other_users.id AS direct_user_id,
+      other_users.public_id AS direct_public_id,
       other_users.full_name AS direct_name,
       other_users.avatar_url AS direct_avatar_url,
       other_users.role AS direct_user_role,
@@ -527,6 +558,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
         WHERE unread_msgs.conversation_id = conversations.id
           AND unread_msgs.sender_id <> participant_settings.user_id
           AND unread_msgs.deleted_at IS NULL
+          AND unread_msgs.recalled_at IS NULL
           AND unread_msgs.type <> 'system'
           AND unread_hidden.id IS NULL
           AND (participant_settings.joined_at IS NULL OR unread_msgs.created_at >= participant_settings.joined_at)
@@ -646,6 +678,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     lastMessageSenderName: row.last_message_sender_name || null,
     lastMessageIsAttachment: lastMessagePreview.isAttachment,
     lastMessageIsE2ee: Boolean(lastMessagePreview.isE2ee),
+    lastMessageRecalled: Boolean(lastMessagePreview.isRecalled),
     lastTime: formatRelativeTime(row.visible_last_message_at),
     lastMessageAt: row.visible_last_message_at || null,
     unread: computedUnread,
@@ -658,6 +691,7 @@ async function loadConversationSummary(connection, conversationId, currentUserId
     messageRequestStatus: row.message_request_status || 'none',
     contactId: row.direct_contact_id ? String(row.direct_contact_id) : null,
     userId: isDirect ? row.direct_user_id : undefined,
+    userPublicId: isDirect ? row.direct_public_id || null : null,
     nickname: isDirect ? row.direct_nickname || null : null,
     onlineSince: isDirect && directActivityVisible ? row.direct_online_since || null : null,
     lastSeenAt: isDirect && directActivityVisible ? row.direct_last_seen_at || null : null,
@@ -670,8 +704,50 @@ async function loadConversationSummary(connection, conversationId, currentUserId
   }
 }
 
+async function loadConversationPinnedMessages(connection, conversationId, currentUserId) {
+  await assertSchemaReady()
+
+  const [pinRows] = await connection.execute(
+    `SELECT
+      message_pins.message_id,
+      MAX(message_pins.created_at) AS latest_pinned_at
+    FROM message_pins
+    INNER JOIN messages
+      ON messages.id = message_pins.message_id
+      AND messages.conversation_id = ?
+      AND messages.deleted_at IS NULL
+      AND messages.recalled_at IS NULL
+    LEFT JOIN conversation_participants AS viewer_participant
+      ON viewer_participant.conversation_id = messages.conversation_id
+      AND viewer_participant.user_id = ?
+    LEFT JOIN message_hidden_entries
+      ON message_hidden_entries.message_id = messages.id
+      AND message_hidden_entries.user_id = ?
+    WHERE (message_pins.conversation_id = ? OR message_pins.conversation_id IS NULL)
+      AND message_hidden_entries.id IS NULL
+      AND (viewer_participant.cleared_at IS NULL OR messages.created_at > viewer_participant.cleared_at)
+    GROUP BY message_pins.message_id
+    ORDER BY latest_pinned_at DESC, message_pins.message_id DESC`,
+    [conversationId, currentUserId, currentUserId, conversationId],
+  )
+
+  const messageIds = pinRows.map((row) => Number(row.message_id)).filter((id) => Number.isInteger(id) && id > 0)
+  if (messageIds.length === 0) {
+    return []
+  }
+
+  const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, {
+    messageIds,
+  })
+  const orderMap = new Map(messageIds.map((id, idx) => [String(id), idx]))
+  return messages
+    .filter((msg) => msg.isPinned)
+    .sort((a, b) => (orderMap.get(a.id) ?? 9999) - (orderMap.get(b.id) ?? 9999))
+}
+
 module.exports = {
   loadConversationMessages,
+  loadConversationPinnedMessages,
   loadConversationSummary,
   touchDeliveredReceipts,
 }

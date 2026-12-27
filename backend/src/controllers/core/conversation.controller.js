@@ -53,6 +53,60 @@ async function ensureConversationSchemaOnce() {
   await assertSchemaReady()
 }
 
+async function deleteCallHistoryEntry(request, response, next) {
+  try {
+    await assertSchemaReady()
+    const currentUserId = Number(request.user.id)
+    const callPublicId = String(request.params.callId || '').trim()
+    if (!callPublicId) {
+      return response.status(400).json({ message: 'Mã cuộc gọi không hợp lệ!' })
+    }
+    const [rows] = await pool.execute(
+      `SELECT call_logs.id
+       FROM call_logs
+       INNER JOIN conversation_participants cp
+         ON cp.conversation_id = call_logs.conversation_id
+         AND cp.user_id = ?
+         AND cp.left_at IS NULL
+       WHERE call_logs.public_id = ?
+       LIMIT 1`,
+      [currentUserId, callPublicId],
+    )
+    if (!rows[0]) {
+      return response.status(404).json({ message: 'Không tìm thấy bản ghi cuộc gọi!' })
+    }
+    await pool.execute(
+      `INSERT INTO call_log_hidden_entries (call_log_id, user_id)
+       VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE created_at = created_at`,
+      [rows[0].id, currentUserId],
+    )
+    response.status(204).send()
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function clearAllCallHistory(request, response, next) {
+  try {
+    await assertSchemaReady()
+    const currentUserId = Number(request.user.id)
+    await pool.execute(
+      `INSERT IGNORE INTO call_log_hidden_entries (call_log_id, user_id)
+       SELECT call_logs.id, ?
+       FROM call_logs
+       INNER JOIN conversation_participants cp
+         ON cp.conversation_id = call_logs.conversation_id
+         AND cp.user_id = ?
+         AND cp.left_at IS NULL`,
+      [currentUserId, currentUserId],
+    )
+    response.json({ cleared: true, message: 'Đã xóa toàn bộ lịch sử cuộc gọi của bạn!' })
+  } catch (error) {
+    next(error)
+  }
+}
+
 async function listConversations(request, response, next) {
   try {
     const currentUserId = request.user.id
@@ -91,6 +145,7 @@ async function listConversations(request, response, next) {
         last_messages.body AS last_message_body,
         last_messages.is_e2ee AS last_message_is_e2ee,
         last_messages.type AS last_message_type,
+        last_messages.recalled_at AS last_message_recalled_at,
         last_messages.id AS last_message_id,
         last_message_attachments.mime_type AS last_message_attachment_mime,
         last_messages.sender_id AS last_message_sender_id,
@@ -172,6 +227,7 @@ async function listConversations(request, response, next) {
             AND message_hidden_entries.user_id = ?
           WHERE messages.conversation_id IN (${placeholders})
             AND messages.deleted_at IS NULL
+            AND messages.recalled_at IS NULL
             AND message_hidden_entries.id IS NULL
             AND (viewer_cp.cleared_at IS NULL OR messages.created_at > viewer_cp.cleared_at)
             AND (COALESCE(message_attachments.view_once, 0) = 0 OR message_attachments.viewed_at IS NULL)
@@ -188,6 +244,7 @@ async function listConversations(request, response, next) {
             ON messages.conversation_id = conversation_participants.conversation_id
             AND messages.sender_id <> conversation_participants.user_id
             AND messages.deleted_at IS NULL
+            AND messages.recalled_at IS NULL
             AND messages.type <> 'system'
             AND (conversation_participants.joined_at IS NULL OR messages.created_at >= conversation_participants.joined_at)
             AND (conversation_participants.cleared_at IS NULL OR messages.created_at > conversation_participants.cleared_at)
@@ -225,6 +282,7 @@ async function listConversations(request, response, next) {
             ON messages.conversation_id = conversation_participants.conversation_id
             AND messages.sender_id <> conversation_participants.user_id
             AND messages.deleted_at IS NULL
+            AND messages.recalled_at IS NULL
             AND messages.type <> 'system'
             AND (conversation_participants.joined_at IS NULL OR messages.created_at >= conversation_participants.joined_at)
             AND (conversation_participants.cleared_at IS NULL OR messages.created_at > conversation_participants.cleared_at)
@@ -254,6 +312,7 @@ async function listConversations(request, response, next) {
           `SELECT
             peer_cp.conversation_id,
             other_users.id AS direct_user_id,
+            other_users.public_id AS direct_public_id,
             other_users.full_name AS direct_name,
             other_users.avatar_url AS direct_avatar_url,
             other_users.role AS direct_user_role,
@@ -385,6 +444,7 @@ async function listConversations(request, response, next) {
         lastMessageSenderName: row.last_message_sender_name || null,
         lastMessageIsAttachment: lastMessagePreview.isAttachment,
         lastMessageIsE2ee: Boolean(lastMessagePreview.isE2ee),
+        lastMessageRecalled: Boolean(lastMessagePreview.isRecalled),
         lastTime: formatRelativeTime(row.visible_last_message_at),
         lastMessageAt: row.visible_last_message_at || null,
         unread: unreadCount,
@@ -397,6 +457,7 @@ async function listConversations(request, response, next) {
         messageRequestStatus: row.message_request_status || 'none',
         contactId: row.direct_contact_id ? String(row.direct_contact_id) : null,
         userId: isDirect ? row.direct_user_id : undefined,
+        userPublicId: isDirect ? row.direct_public_id || null : null,
         nickname: isDirect ? row.direct_nickname || null : null,
         onlineSince: isDirect && directActivityVisible ? row.direct_online_since || null : null,
         lastSeenAt: isDirect && directActivityVisible ? row.direct_last_seen_at || null : null,
@@ -534,6 +595,7 @@ async function listAllUserCalls(request, response, next) {
       'cp.left_at IS NULL',
       'cp.hidden_at IS NULL',
       'c.deleted_at IS NULL',
+      'hidden_call.id IS NULL',
       '(cp.cleared_at IS NULL OR call_logs.started_at > cp.cleared_at)',
     ]
     const params = [currentUserId]
@@ -576,6 +638,9 @@ async function listAllUserCalls(request, response, next) {
       LEFT JOIN call_participants AS current_participant
         ON current_participant.call_log_id = call_logs.id
         AND current_participant.user_id = ?
+      LEFT JOIN call_log_hidden_entries AS hidden_call
+        ON hidden_call.call_log_id = call_logs.id
+        AND hidden_call.user_id = ?
       LEFT JOIN conversation_participants AS peer_cp
         ON peer_cp.conversation_id = c.id
         AND c.type IN ('direct', 'secret')
@@ -583,7 +648,7 @@ async function listAllUserCalls(request, response, next) {
         AND peer_cp.left_at IS NULL
       LEFT JOIN users AS peer_user ON peer_user.id = peer_cp.user_id
     `
-    const joinParams = [currentUserId, currentUserId]
+    const joinParams = [currentUserId, currentUserId, currentUserId]
 
     const [[[countRow]], [rows]] = await Promise.all([
       pool.execute(
@@ -705,13 +770,22 @@ async function listConversationCalls(request, response, next) {
         current_participant.status AS participant_status
       FROM call_logs
       INNER JOIN users AS callers ON callers.id = call_logs.started_by
+      INNER JOIN conversation_participants AS cp_self
+        ON cp_self.conversation_id = call_logs.conversation_id
+        AND cp_self.user_id = ?
+        AND cp_self.left_at IS NULL
+      LEFT JOIN call_log_hidden_entries AS hidden_call
+        ON hidden_call.call_log_id = call_logs.id
+        AND hidden_call.user_id = ?
       LEFT JOIN call_participants AS current_participant
         ON current_participant.call_log_id = call_logs.id
         AND current_participant.user_id = ?
       WHERE call_logs.conversation_id = ?
+        AND hidden_call.id IS NULL
+        AND (cp_self.cleared_at IS NULL OR call_logs.started_at > cp_self.cleared_at)
       ORDER BY call_logs.started_at DESC, call_logs.id DESC
       LIMIT 30`,
-      [currentUserId, conversationId],
+      [currentUserId, currentUserId, currentUserId, conversationId],
     )
 
     const calls = rows.map((row) => {
@@ -1655,9 +1729,11 @@ async function markConversationUnread(request, response, next) {
 module.exports = {
   acceptMessageRequest,
   archiveConversation,
+  clearAllCallHistory,
   createDirectConversation,
   createSecretConversation,
   declineMessageRequest,
+  deleteCallHistoryEntry,
   ensureConversationSchemaOnce,
   getActiveConversationCall,
   getCallIceServers,

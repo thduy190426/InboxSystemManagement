@@ -27,12 +27,15 @@ const postMediaUpload = multer({
   storage: multer.memoryStorage(),
   fileFilter: (_req, file, cb) => {
     const name = String(file.originalname || '').toLowerCase();
+    const rawMime = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
+    const mime = rawMime === 'video/x-matroska' ? 'video/webm' : rawMime;
     const okExt = /\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4v)$/i.test(name);
-    if (!ALLOWED_POST_MIMES.has(file.mimetype) || !okExt) {
+    if (!ALLOWED_POST_MIMES.has(mime) || !okExt) {
       const err = new Error('Chỉ hỗ trợ ảnh hoặc video hợp lệ cho bài viết!');
       err.statusCode = 422;
       return cb(err);
     }
+    file.mimetype = mime;
     cb(null, true);
   },
   limits: { fileSize: 50 * 1024 * 1024, files: 10 },

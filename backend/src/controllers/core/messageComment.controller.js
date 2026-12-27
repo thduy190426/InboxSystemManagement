@@ -7,6 +7,7 @@ const {
   findActiveParticipant,
   hasBlockedDirectContact,
   hasUnavailableDirectPeer,
+  isGroupSendRestricted,
 } = require('../../services/conversations/conversationMembership.service')
 const { canManageGroup } = require('../../utils/groupRoles')
 const logger = require('../../utils/logger')
@@ -58,6 +59,7 @@ function mapCommentRow(row, context) {
     content: row.content || '',
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
     updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString(),
+    editedAt: row.edited_at ? new Date(row.edited_at).toISOString() : null,
     author: {
       id: String(row.author_public_id),
       fullName: row.author_full_name || authorName,
@@ -76,6 +78,7 @@ function mapCommentRow(row, context) {
     likesCount: Number(likeInfo.count || 0),
     likedByMe: Boolean(likeInfo.likedByMe),
     directReplyCount: Number(directRepliesByComment[row.id] || 0),
+    canEdit: Number(row.user_id) === Number(currentUserId),
     canDelete: Number(row.user_id) === Number(currentUserId) || Boolean(canModerateConversation),
   }
 }
@@ -100,6 +103,7 @@ async function assertReadableMessageContext(
         m.sender_id,
         m.type,
         m.is_e2ee,
+        m.recalled_at,
         m.created_at,
         c.type AS conversation_type,
         cp.cleared_at,
@@ -129,6 +133,9 @@ async function assertReadableMessageContext(
   if (message.type === 'system') {
     return { ok: false, status: 422, code: 'SYSTEM_MESSAGE_UNSUPPORTED', message: 'Không thể bình luận tin nhắn hệ thống!' }
   }
+  if (message.recalled_at) {
+    return { ok: false, status: 409, code: 'MESSAGE_RECALLED', message: 'Tin nhắn đã được thu hồi!' }
+  }
   if (Boolean(message.is_e2ee) || message.conversation_type === 'secret') {
     return { ok: false, status: 422, code: 'E2EE_COMMENTS_UNSUPPORTED', message: 'Không hỗ trợ bình luận cho tin nhắn mã hóa đầu cuối!' }
   }
@@ -139,6 +146,14 @@ async function assertReadableMessageContext(
     }
     if (await hasUnavailableDirectPeer(connection, conversationId, currentUserId)) {
       return { ok: false, status: 403, code: 'PEER_UNAVAILABLE', message: 'Người dùng hiện không khả dụng!' }
+    }
+    if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'ONLY_ADMINS_CAN_SEND',
+        message: 'Chỉ quản trị viên nhóm mới có thể gửi hoặc chỉnh sửa bình luận lúc này!',
+      }
     }
   }
 
@@ -781,6 +796,116 @@ async function deleteMessageComment(request, response, next) {
   }
 }
 
+async function updateMessageComment(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await assertSchemaReady()
+    const currentUserId = Number(request.user.id)
+    const conversationId = Number(request.params.conversationId)
+    const messageId = Number(request.params.messageId)
+    const commentId = String(request.params.commentId || '').trim()
+    const rawContent = typeof request.body?.content === 'string' ? request.body.content.trim() : ''
+
+    if (!Number.isInteger(conversationId) || !Number.isInteger(messageId) || !isValidCommentId(commentId)) {
+      return response.status(400).json({ code: 'INVALID_PARAMS', message: 'Tham số bình luận không hợp lệ!' })
+    }
+    if (!rawContent) {
+      return response.status(422).json({ code: 'CONTENT_REQUIRED', message: 'Nội dung bình luận là bắt buộc!' })
+    }
+    if (rawContent.length > MAX_COMMENT_LENGTH) {
+      return response.status(422).json({
+        code: 'COMMENT_TOO_LONG',
+        message: `Bình luận tối đa ${MAX_COMMENT_LENGTH} ký tự!`,
+      })
+    }
+
+    await connection.beginTransaction()
+    const access = await assertReadableMessageContext(connection, conversationId, messageId, currentUserId, {
+      requireWritable: true,
+    })
+    if (!access.ok) {
+      await connection.rollback()
+      return response.status(access.status).json({ code: access.code, message: access.message })
+    }
+
+    const [commentRows] = await connection.execute(
+      `SELECT id, conversation_id, message_id, user_id, deleted_at
+       FROM message_comments
+       WHERE id = ?
+       LIMIT 1`,
+      [commentId],
+    )
+    const comment = commentRows[0]
+    if (!comment || comment.deleted_at) {
+      await connection.rollback()
+      return response.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Không tìm thấy bình luận!' })
+    }
+    if (Number(comment.message_id) !== messageId || Number(comment.conversation_id) !== conversationId) {
+      await connection.rollback()
+      return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận không thuộc tin nhắn này!' })
+    }
+    if (Number(comment.user_id) !== currentUserId) {
+      await connection.rollback()
+      return response.status(403).json({ code: 'FORBIDDEN', message: 'Bạn chỉ có thể chỉnh sửa bình luận của chính mình!' })
+    }
+
+    const moderation = await applyTextModeration(rawContent, { isE2ee: false })
+    if (moderation.blocked) {
+      await connection.rollback()
+      return response.status(422).json({ code: 'MODERATION_BLOCKED', message: moderation.errorMessage })
+    }
+
+    await connection.execute(
+      `UPDATE message_comments
+       SET content = ?, edited_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [moderation.text, commentId],
+    )
+
+    const [updatedRows] = await connection.execute(
+      `SELECT c.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
+              u.display_name AS author_display_name, u.handle AS author_handle,
+              u.avatar_url AS author_avatar_url
+       FROM message_comments c
+       INNER JOIN users u ON u.id = c.user_id
+       WHERE c.id = ? LIMIT 1`,
+      [commentId],
+    )
+    const { userIds, actorPublicId } = await getConversationParticipantUserIds(
+      connection,
+      conversationId,
+      currentUserId,
+    )
+    await connection.commit()
+
+    try {
+      emitToUsers(userIds, 'message:comment:updated', {
+        conversationId: String(conversationId),
+        messageId: String(messageId),
+        commentId,
+        content: moderation.text,
+        editedAt: updatedRows[0]?.edited_at || new Date().toISOString(),
+        actorUserId: String(currentUserId),
+        ...(actorPublicId ? { actorPublicId } : {}),
+      })
+    } catch (emitError) {
+      logger.warn('Không thể phát sự kiện sửa bình luận tin nhắn:', emitError?.message)
+    }
+
+    return response.json({
+      success: true,
+      commentId,
+      content: moderation.text,
+      editedAt: updatedRows[0]?.edited_at || new Date().toISOString(),
+    })
+  } catch (error) {
+    await connection.rollback()
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
 module.exports = {
   ROOT_DEFAULT_LIMIT,
   REPLY_DEFAULT_LIMIT,
@@ -791,6 +916,7 @@ module.exports = {
   mapCommentRow,
   listMessageComments,
   createMessageComment,
+  updateMessageComment,
   toggleMessageCommentLike,
   deleteMessageComment,
 }

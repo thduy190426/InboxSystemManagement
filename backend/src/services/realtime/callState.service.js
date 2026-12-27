@@ -22,8 +22,8 @@ async function ensureCallLogsSchemaOnce() {
   await assertSchemaReady()
 }
 
-function pushWebNotificationToUsers(userIds, payload) {
-  sendWebPushToUsers(userIds, payload).catch((error) => {
+function pushWebNotificationToUsers(userIds, payload, options = undefined) {
+  sendWebPushToUsers(userIds, payload, options).catch((error) => {
     logger.error('Không thể gửi thông báo đẩy trên Web:', error)
   })
 }

@@ -2,6 +2,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
+const { deleteStoredMedia } = require('../../config/upload')
 const { emitToUsers } = require('../../realtime/socket')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { sanitizeClientLinkPreviewMetadata } = require('../../services/linkPreview.service')
@@ -72,7 +73,6 @@ async function searchConversationMessages(request, response, next) {
 
   try {
     await assertSchemaReady()
-    await assertSchemaReady()
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
 
@@ -100,16 +100,18 @@ async function searchConversationMessages(request, response, next) {
     const requestedLimit = Number(request.query.limit)
     const limit =
       Number.isInteger(requestedLimit) && requestedLimit > 0
-        ? Math.min(requestedLimit, 50)
-        : 30
+        ? Math.min(requestedLimit, 100)
+        : 50
 
     const filters = [
       'messages.conversation_id = ?',
       'messages.deleted_at IS NULL',
+      'messages.recalled_at IS NULL',
       'COALESCE(messages.is_e2ee, 0) = 0',
       'message_hidden_entries.id IS NULL',
+      '(viewer_participant.cleared_at IS NULL OR messages.created_at > viewer_participant.cleared_at)',
     ]
-    const params = [currentUserId, conversationId]
+    const params = [currentUserId, currentUserId, conversationId]
 
     if (foldedQuery) {
       const escapedPattern = `%${escapeLikePattern(foldedQuery)}%`
@@ -156,6 +158,21 @@ async function searchConversationMessages(request, response, next) {
       params.push(`${dateTo} 23:59:59`)
     }
 
+    const [[countRow]] = await connection.execute(
+      `SELECT COUNT(DISTINCT messages.id) AS total
+      FROM messages
+      LEFT JOIN conversation_participants AS viewer_participant
+        ON viewer_participant.conversation_id = messages.conversation_id
+        AND viewer_participant.user_id = ?
+      LEFT JOIN message_attachments ON message_attachments.message_id = messages.id
+      LEFT JOIN message_hidden_entries
+        ON message_hidden_entries.message_id = messages.id
+        AND message_hidden_entries.user_id = ?
+      WHERE ${filters.join('\n        AND ')}`,
+      params,
+    )
+    const totalMatches = Number(countRow?.total || 0)
+
     const [messageRows] = await connection.execute(
       `SELECT
         messages.id,
@@ -168,6 +185,7 @@ async function searchConversationMessages(request, response, next) {
         messages.e2ee_type,
         messages.status,
         messages.edited_at,
+        messages.recalled_at,
         messages.created_at,
         messages.updated_at,
         MIN(message_pins.created_at) AS pinned_at,
@@ -178,11 +196,15 @@ async function searchConversationMessages(request, response, next) {
         parent_messages.body AS parent_body,
         parent_messages.is_e2ee AS parent_is_e2ee,
         parent_messages.deleted_at AS parent_deleted_at,
+        parent_messages.recalled_at AS parent_recalled_at,
         parent_users.full_name AS parent_sender_name,
         MAX(message_receipts.delivered_at) AS latest_delivered_at,
         MAX(message_receipts.read_at) AS latest_read_at
       FROM messages
       INNER JOIN users ON users.id = messages.sender_id
+      LEFT JOIN conversation_participants AS viewer_participant
+        ON viewer_participant.conversation_id = messages.conversation_id
+        AND viewer_participant.user_id = ?
       LEFT JOIN messages AS parent_messages
         ON parent_messages.id = messages.parent_message_id
         AND parent_messages.conversation_id = messages.conversation_id
@@ -209,6 +231,7 @@ async function searchConversationMessages(request, response, next) {
         messages.e2ee_type,
         messages.status,
         messages.edited_at,
+        messages.recalled_at,
         messages.created_at,
         messages.updated_at,
         users.full_name,
@@ -218,6 +241,7 @@ async function searchConversationMessages(request, response, next) {
         parent_messages.body,
         parent_messages.is_e2ee,
         parent_messages.deleted_at,
+        parent_messages.recalled_at,
         parent_users.full_name
       ORDER BY messages.created_at DESC, messages.id DESC
       LIMIT ${limit}`,
@@ -263,6 +287,7 @@ async function searchConversationMessages(request, response, next) {
       messages: messageRows.map((row) =>
         mapMessage(row, currentUserId, attachmentsByMessage, {}, {}, {}, reportedMessageIdSet),
       ),
+      total: Math.max(totalMatches, messageRows.length),
     })
   } catch (error) {
     next(error)
@@ -1179,12 +1204,15 @@ async function markAttachmentViewedOnce(request, response, next) {
       return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
     }
     const [attRows] = await connection.execute(
-      `SELECT ma.id, ma.storage_url, ma.view_once, ma.viewed_at, m.sender_id
+      `SELECT ma.id, ma.storage_url, ma.mime_type, ma.view_once, ma.viewed_at,
+              m.sender_id, c.type AS conversation_type
        FROM message_attachments ma
        INNER JOIN messages m ON m.id = ma.message_id
+       INNER JOIN conversations c ON c.id = m.conversation_id
        WHERE ma.message_id = ?
          AND m.conversation_id = ?
          AND m.deleted_at IS NULL
+         AND m.recalled_at IS NULL
        LIMIT 1`,
       [messageId, conversationId],
     )
@@ -1193,34 +1221,80 @@ async function markAttachmentViewedOnce(request, response, next) {
       await connection.rollback()
       return response.status(404).json({ message: 'Không tìm thấy nội dung xem một lần!' })
     }
-    if (attachment.viewed_at) {
+    const isGroupChat = attachment.conversation_type === 'group'
+    const isSender = Number(attachment.sender_id) === currentUserId
+
+    if (isGroupChat && !isSender) {
+      const [seenRows] = await connection.execute(
+        `SELECT 1 FROM message_attachment_views
+         WHERE attachment_id = ? AND user_id = ? LIMIT 1`,
+        [attachment.id, currentUserId],
+      )
+      if (seenRows[0]) {
+        await connection.rollback()
+        return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng!' })
+      }
+    } else if (!isGroupChat && attachment.viewed_at) {
       await connection.rollback()
       return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng!' })
     }
+
     const revealUrl = attachment.storage_url
-    if (Number(attachment.sender_id) !== currentUserId) {
-      await connection.execute(
-        `UPDATE message_attachments
-         SET viewed_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND viewed_at IS NULL`,
-        [attachment.id],
-      )
+    let shouldDeleteMedia = false
+    if (!isSender) {
+      if (isGroupChat) {
+        await connection.execute(
+          `INSERT INTO message_attachment_views (attachment_id, user_id)
+           VALUES (?, ?)
+           ON DUPLICATE KEY UPDATE viewed_at = viewed_at`,
+          [attachment.id, currentUserId],
+        )
+        const [remainingRows] = await connection.execute(
+          `SELECT COUNT(*) AS remaining
+           FROM conversation_participants cp
+           WHERE cp.conversation_id = ?
+             AND cp.left_at IS NULL
+             AND cp.user_id <> ?
+             AND NOT EXISTS (
+               SELECT 1 FROM message_attachment_views mav
+               WHERE mav.attachment_id = ? AND mav.user_id = cp.user_id
+             )`,
+          [conversationId, attachment.sender_id, attachment.id],
+        )
+        if (Number(remainingRows[0]?.remaining || 0) === 0) {
+          await connection.execute(
+            `UPDATE message_attachments
+             SET viewed_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND viewed_at IS NULL`,
+            [attachment.id],
+          )
+          shouldDeleteMedia = true
+        }
+      } else {
+        await connection.execute(
+          `UPDATE message_attachments
+           SET viewed_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND viewed_at IS NULL`,
+          [attachment.id],
+        )
+        shouldDeleteMedia = true
+      }
     }
     const { messages } = await loadConversationMessages(connection, conversationId, currentUserId, { messageId })
     const updatedMessage = messages.find((m) => m.id === String(messageId))
     await connection.commit()
-    if (Number(attachment.sender_id) !== currentUserId) {
+    if (!isSender) {
       await emitConversationChanged(connection, conversationId, currentUserId, 'message:updated')
-      if (typeof revealUrl === 'string' && revealUrl.startsWith('/uploads/messages/')) {
-        const relativePath = revealUrl.replace(/^\/uploads\//, '')
-        const uploadsRoot = path.resolve(__dirname, '../../../uploads')
-        const resolvedFile = path.resolve(uploadsRoot, relativePath)
-        if (resolvedFile.startsWith(uploadsRoot + path.sep)) {
-          const cleanupTimer = setTimeout(() => {
-            fs.promises.unlink(resolvedFile).catch(() => undefined)
-          }, 45000)
-          if (cleanupTimer.unref) cleanupTimer.unref()
-        }
+      if (shouldDeleteMedia && typeof revealUrl === 'string' && revealUrl) {
+        const resourceType = String(attachment.mime_type || '').startsWith('video/')
+          ? 'video'
+          : String(attachment.mime_type || '').startsWith('image/')
+            ? 'image'
+            : 'raw'
+        const cleanupTimer = setTimeout(() => {
+          void deleteStoredMedia(revealUrl, null, resourceType).catch(() => undefined)
+        }, 45000)
+        if (cleanupTimer.unref) cleanupTimer.unref()
       }
     }
     response.json({ url: revealUrl, message: updatedMessage })
@@ -1229,6 +1303,184 @@ async function markAttachmentViewedOnce(request, response, next) {
     next(error)
   } finally {
     connection.release()
+  }
+}
+
+async function listConversationMedia(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    await assertSchemaReady()
+    const currentUserId = request.user.id
+    const conversationId = Number(request.params.conversationId)
+    if (!Number.isInteger(conversationId)) {
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+    }
+    const participant = await findActiveParticipant(connection, conversationId, currentUserId)
+    if (!participant) {
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+    }
+
+    const rawType = String(request.query?.type || 'all').trim().toLowerCase()
+    const mediaFilter = rawType === 'image' || rawType === 'file' ? rawType : 'all'
+    const search = String(request.query?.q || '').trim().toLowerCase().slice(0, 100)
+    const parsedLimit = Number.parseInt(String(request.query?.limit || '30'), 10)
+    const limit = Number.isInteger(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 60) : 30
+    const parsedOffset = Number.parseInt(String(request.query?.offset || '0'), 10)
+    const offset = Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0
+
+    const baseWhere = `
+      messages.conversation_id = ?
+      AND messages.deleted_at IS NULL
+      AND messages.recalled_at IS NULL
+      AND message_hidden_entries.id IS NULL
+      AND (viewer_cp.cleared_at IS NULL OR messages.created_at > viewer_cp.cleared_at)
+      AND (COALESCE(message_attachments.view_once, 0) = 0 OR message_attachments.viewed_at IS NULL)
+      AND LOWER(message_attachments.original_name) NOT LIKE '%gif%'
+      AND LOWER(message_attachments.original_name) NOT LIKE '%emoji%'
+      AND LOWER(message_attachments.original_name) NOT LIKE '%sticker%'
+    `
+    const baseJoins = `
+      FROM message_attachments
+      INNER JOIN messages ON messages.id = message_attachments.message_id
+      INNER JOIN users ON users.id = messages.sender_id
+      INNER JOIN conversation_participants AS viewer_cp
+        ON viewer_cp.conversation_id = messages.conversation_id
+        AND viewer_cp.user_id = ?
+      LEFT JOIN message_hidden_entries
+        ON message_hidden_entries.message_id = messages.id
+        AND message_hidden_entries.user_id = ?
+    `
+
+    const [countRows] = await connection.execute(
+      `SELECT
+        SUM(CASE WHEN message_attachments.mime_type LIKE 'image/%' OR message_attachments.mime_type LIKE 'video/%' THEN 1 ELSE 0 END) AS image_count,
+        SUM(CASE WHEN message_attachments.mime_type NOT LIKE 'image/%' AND message_attachments.mime_type NOT LIKE 'video/%' THEN 1 ELSE 0 END) AS file_count
+      ${baseJoins}
+      WHERE ${baseWhere}`,
+      [currentUserId, currentUserId, conversationId],
+    )
+    const imageCount = Number(countRows[0]?.image_count || 0)
+    const fileCount = Number(countRows[0]?.file_count || 0)
+
+    const conditions = [baseWhere]
+    const params = [currentUserId, currentUserId, conversationId]
+    if (mediaFilter === 'image') {
+      conditions.push("(message_attachments.mime_type LIKE 'image/%' OR message_attachments.mime_type LIKE 'video/%')")
+    } else if (mediaFilter === 'file') {
+      conditions.push("(message_attachments.mime_type NOT LIKE 'image/%' AND message_attachments.mime_type NOT LIKE 'video/%')")
+    }
+    if (search) {
+      conditions.push('(LOWER(message_attachments.original_name) LIKE ? OR LOWER(users.full_name) LIKE ?)')
+      const likePattern = `%${search}%`
+      params.push(likePattern, likePattern)
+    }
+
+    const whereSql = conditions.join(' AND ')
+    const [filteredCountRows] = await connection.execute(
+      `SELECT COUNT(*) AS total ${baseJoins} WHERE ${whereSql}`,
+      params,
+    )
+    const total = Number(filteredCountRows[0]?.total || 0)
+
+    const [rows] = await connection.execute(
+      `SELECT
+        message_attachments.id,
+        message_attachments.message_id,
+        message_attachments.original_name,
+        message_attachments.mime_type,
+        message_attachments.file_size_bytes,
+        message_attachments.storage_url,
+        message_attachments.created_at,
+        users.full_name AS sender_name
+      ${baseJoins}
+      WHERE ${whereSql}
+      ORDER BY message_attachments.created_at DESC, message_attachments.id DESC
+      LIMIT ${limit} OFFSET ${offset}`,
+      params,
+    )
+
+    const items = rows.map((row) => ({
+      id: String(row.id),
+      messageId: String(row.message_id),
+      ...mapAttachment(row),
+      senderName: row.sender_name || '',
+      createdAt: row.created_at,
+    }))
+
+    response.json({
+      items,
+      counts: { image: imageCount, file: fileCount },
+      total,
+      hasMore: offset + items.length < total,
+    })
+  } catch (error) {
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+function extractYouTubeThumbnailUrl(parsedUrl) {
+  try {
+    const host = parsedUrl.hostname.toLowerCase().replace(/^www\./, '')
+    let videoId = ''
+    if (host === 'youtu.be') {
+      videoId = parsedUrl.pathname.split('/').filter(Boolean)[0] || ''
+    } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      if (parsedUrl.pathname === '/watch') {
+        videoId = parsedUrl.searchParams.get('v') || ''
+      } else {
+        const match = parsedUrl.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/i)
+        videoId = match ? match[1] : ''
+      }
+    }
+    if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return null
+}
+
+function sanitizePreviewAssetUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return null
+}
+
+function parseLinkPreviewFromMetadata(rawMetadata) {
+  if (!rawMetadata) return null
+  let parsed = rawMetadata
+  if (typeof rawMetadata === 'string') {
+    try {
+      parsed = JSON.parse(rawMetadata)
+    } catch {
+      return null
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || parsed.linkPreviewDisabled === true) {
+    return null
+  }
+  const preview = parsed.linkPreview
+  if (!preview || typeof preview !== 'object') return null
+  const images = Array.isArray(preview.images) ? preview.images : []
+  const favicons = Array.isArray(preview.favicons) ? preview.favicons : []
+  return {
+    title: typeof preview.title === 'string' && preview.title.trim() ? preview.title.trim() : null,
+    siteName: typeof preview.siteName === 'string' && preview.siteName.trim() ? preview.siteName.trim() : null,
+    url: sanitizePreviewAssetUrl(preview.url),
+    thumbnailUrl: images.map(sanitizePreviewAssetUrl).find(Boolean) || null,
+    faviconUrl: favicons.map(sanitizePreviewAssetUrl).find(Boolean) || null,
   }
 }
 
@@ -1249,6 +1501,7 @@ async function listConversationLinks(request, response, next) {
       `SELECT
         messages.id,
         messages.body,
+        messages.metadata,
         messages.created_at,
         users.full_name AS sender_name
       FROM messages
@@ -1261,6 +1514,7 @@ async function listConversationLinks(request, response, next) {
         AND message_hidden_entries.user_id = ?
       WHERE messages.conversation_id = ?
         AND messages.deleted_at IS NULL
+        AND messages.recalled_at IS NULL
         AND message_hidden_entries.id IS NULL
         AND messages.type = 'text'
         AND COALESCE(messages.is_e2ee, 0) = 0
@@ -1274,7 +1528,9 @@ async function listConversationLinks(request, response, next) {
     const seen = new Set()
     const links = []
     for (const row of rows) {
+      const storedPreview = parseLinkPreviewFromMetadata(row.metadata)
       const matches = String(row.body || '').match(urlRegex) || []
+      let firstUrlInRow = true
       for (const rawUrl of matches) {
         const cleaned = rawUrl.replace(/[.,;:!?]+$/, '')
         if (seen.has(cleaned)) continue
@@ -1282,11 +1538,21 @@ async function listConversationLinks(request, response, next) {
           const parsed = new URL(cleaned)
           if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue
           seen.add(cleaned)
+          const matchesStored = storedPreview && (storedPreview.url === parsed.href || firstUrlInRow)
+          firstUrlInRow = false
+          const preview = matchesStored ? storedPreview : null
+          const youtubeThumb = extractYouTubeThumbnailUrl(parsed)
+          const thumbnailUrl = preview?.thumbnailUrl || youtubeThumb || null
+          const faviconUrl = preview?.faviconUrl || null
           links.push({
             id: `${row.id}-${links.length}`,
             messageId: String(row.id),
             url: cleaned,
             hostname: parsed.hostname.replace(/^www\./, ''),
+            title: preview?.title || null,
+            siteName: preview?.siteName || null,
+            thumbnailUrl,
+            faviconUrl,
             senderName: row.sender_name || '',
             createdAt: row.created_at,
             time: formatRelativeTime(row.created_at),
@@ -1324,6 +1590,7 @@ async function streamConversationAttachmentMedia(request, response, next) {
        WHERE ma.id = ?
          AND m.conversation_id = ?
          AND m.deleted_at IS NULL
+         AND m.recalled_at IS NULL
        LIMIT 1`,
       [attachmentId, conversationId],
     )
@@ -1367,6 +1634,7 @@ module.exports = {
   createMessage,
   getMessages,
   listConversationLinks,
+  listConversationMedia,
   markAttachmentViewedOnce,
   markConversationDelivered,
   markConversationRead,

@@ -7,6 +7,7 @@ const {
   isPrivilegedAccountRole,
 } = require('../../utils/adminAccessPolicy');
 const { sanitizeHttpsMediaUrl } = require('../../services/musicSearch.service');
+const { sendWebPushToUsers } = require('../../services/push.service');
 const logger = require('../../utils/logger');
 
 const NOTE_EXPIRATION_HOURS = 24;
@@ -257,6 +258,12 @@ exports.upsertNote = async (req, res, next) => {
       moderatedContent = mod.text;
     }
 
+    const [prevRows] = await pool.query(
+      'SELECT privacy FROM user_notes WHERE user_id = ? LIMIT 1',
+      [userId],
+    );
+    const prevPrivacy = prevRows[0]?.privacy || null;
+
     const noteId = crypto.randomUUID();
     const musicJson = cleanMusic ? JSON.stringify(cleanMusic) : null;
 
@@ -289,6 +296,14 @@ exports.upsertNote = async (req, res, next) => {
     if (io && note) {
       const audienceIds = await getNoteAudienceIds(userId, privacy);
       emitToUsers(audienceIds, 'note:updated', note);
+      if (prevPrivacy === 'friends' && privacy === 'close_friends') {
+        const oldAudienceIds = await getNoteAudienceIds(userId, 'friends');
+        const nextSet = new Set(audienceIds.map(String));
+        const removedIds = oldAudienceIds.filter((uid) => !nextSet.has(String(uid)));
+        if (removedIds.length > 0) {
+          emitToUsers(removedIds, 'note:deleted', { userId });
+        }
+      }
     }
 
     res.status(201).json({
@@ -377,8 +392,10 @@ exports.replyToNote = async (req, res, next) => {
     const [existingConv] = await pool.query(
       `SELECT c.id
        FROM conversations c
-       JOIN conversation_participants cp1 ON c.id = cp1.conversation_id AND cp1.user_id = ?
-       JOIN conversation_participants cp2 ON c.id = cp2.conversation_id AND cp2.user_id = ?
+       JOIN conversation_participants cp1
+         ON c.id = cp1.conversation_id AND cp1.user_id = ? AND cp1.left_at IS NULL
+       JOIN conversation_participants cp2
+         ON c.id = cp2.conversation_id AND cp2.user_id = ? AND cp2.left_at IS NULL
        WHERE c.type = 'direct' AND c.deleted_at IS NULL
        LIMIT 1`,
       [senderId, note.user_id],
@@ -387,14 +404,21 @@ exports.replyToNote = async (req, res, next) => {
     let conversationId = existingConv[0]?.id;
     if (!conversationId) {
       const [convInsert] = await pool.query(
-        `INSERT INTO conversations (public_id, type, title, created_by) VALUES (?, 'direct', ?, ?)`,
-        [crypto.randomUUID(), '', senderId],
+        `INSERT INTO conversations (public_id, type, title, created_by) VALUES (?, 'direct', NULL, ?)`,
+        [crypto.randomUUID(), senderId],
       );
       conversationId = convInsert.insertId;
       await pool.query(
         `INSERT INTO conversation_participants (conversation_id, user_id, role)
          VALUES (?, ?, 'member'), (?, ?, 'member')`,
         [conversationId, senderId, conversationId, note.user_id],
+      );
+    } else {
+      await pool.query(
+        `UPDATE conversation_participants
+         SET hidden_at = NULL, archived_at = NULL
+         WHERE conversation_id = ? AND user_id IN (?, ?)`,
+        [conversationId, senderId, note.user_id],
       );
     }
 
@@ -413,8 +437,43 @@ exports.replyToNote = async (req, res, next) => {
       [messageId, conversationId],
     );
 
+    const senderLabel = req.user.display_name || req.user.full_name || 'Ai đó';
+    try {
+      await pool.execute(
+        `INSERT INTO notifications (user_id, actor_id, conversation_id, message_id, type, title, body)
+         VALUES (?, ?, ?, ?, 'message', ?, ?)`,
+        [
+          note.user_id,
+          senderId,
+          conversationId,
+          messageId,
+          `${senderLabel} đã trả lời ghi chú của bạn`,
+          mod.text.slice(0, 180),
+        ],
+      );
+    } catch (notifErr) {
+      logger.debug('[note.controller] notification insert skipped:', notifErr?.message || notifErr);
+    }
+
+    void sendWebPushToUsers([Number(note.user_id)], {
+      type: 'message',
+      title: `${senderLabel} đã trả lời ghi chú của bạn`,
+      body: mod.text.slice(0, 180),
+      conversationId: String(conversationId),
+      url: `/chat/${conversationId}`,
+    }).catch(() => undefined);
+
     const io = getIO();
     if (io) {
+      emitToUsers([senderId, note.user_id], 'conversation:changed', {
+        conversationId: String(conversationId),
+        actorUserId: String(senderId),
+        eventType: 'message:created',
+      });
+      emitToUsers([Number(note.user_id)], 'notifications:changed', {
+        eventType: 'note:reply',
+        conversationId: String(conversationId),
+      });
       emitToUsers([senderId, note.user_id], 'realtime:refresh-conversations', {
         conversationId: String(conversationId),
       });

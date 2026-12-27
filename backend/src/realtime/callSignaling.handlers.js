@@ -2,6 +2,7 @@ const { randomUUID } = require('crypto')
 const { pool } = require('../config/db')
 const logger = require('../utils/logger')
 const { checkSocketRateLimit } = require('../middleware/rateLimit.middleware')
+const { hasUnavailableDirectPeer } = require('../services/conversations/conversationMembership.service')
 const { logSocketEvent } = require('./socketAuth')
 const {
   emitToConversation,
@@ -87,6 +88,11 @@ function registerCallSignalingHandlers(io, socket) {
             ack?.({ ok: false, message: 'Không thể bắt đầu cuộc gọi với người dùng này lúc này!' })
             return
           }
+          if (await hasUnavailableDirectPeer(connection, conversationId, socket.user.id)) {
+            await connection.rollback()
+            ack?.({ ok: false, code: 'PEER_UNAVAILABLE', message: 'Người dùng hiện không khả dụng!' })
+            return
+          }
         }
 
         const [blockedRows] = await connection.execute(
@@ -169,7 +175,7 @@ function registerCallSignalingHandlers(io, socket) {
               INNER JOIN call_logs ON call_logs.id = call_participants.call_log_id
               WHERE call_participants.user_id = ?
                 AND call_participants.status = 'joined'
-                AND call_logs.status = 'ongoing'
+                AND call_logs.status IN ('ringing', 'ongoing')
               LIMIT 1`,
               [otherParticipant.userId],
             )
@@ -405,6 +411,24 @@ function registerCallSignalingHandlers(io, socket) {
           return
         }
 
+        if (status === 'cancelled' && Number(call.started_by) !== Number(socket.user.id)) {
+          await connection.rollback()
+          ack?.({ ok: false, message: 'Chỉ người gọi mới có thể hủy cuộc gọi!' })
+          return
+        }
+
+        if (status === 'missed') {
+          const [cpRows] = await connection.execute(
+            `SELECT 1 FROM call_participants WHERE call_log_id = ? AND user_id = ? LIMIT 1`,
+            [call.id, socket.user.id],
+          )
+          if (!cpRows[0]) {
+            await connection.rollback()
+            ack?.({ ok: false, message: 'Bạn không thuộc cuộc gọi này!' })
+            return
+          }
+        }
+
         if (
           (call.status === 'ongoing' && status === 'completed') ||
           status === 'declined'
@@ -551,6 +575,75 @@ function registerCallSignalingHandlers(io, socket) {
       finishCall(String(payload.callId || ''), 'missed', 'left', ack)
     })
 
+    async function upgradeCallToVideo(callId, ack) {
+      const normalizedCallId = String(callId || '')
+      if (!normalizedCallId) {
+        ack?.({ ok: false, message: 'Cuộc gọi không hợp lệ!' })
+        return
+      }
+      const connection = await pool.getConnection()
+      try {
+        await connection.beginTransaction()
+        const call = await loadCall(connection, normalizedCallId)
+
+        if (!call || !['ringing', 'ongoing'].includes(call.status)) {
+          await connection.rollback()
+          ack?.({ ok: false, message: 'Cuộc gọi không khả dụng!' })
+          return
+        }
+
+        const participant = await findConversationParticipant(
+          connection,
+          call.conversation_id,
+          socket.user.id,
+        )
+        if (!participant) {
+          await connection.rollback()
+          ack?.({ ok: false, message: 'Bạn không thuộc cuộc gọi này!' })
+          return
+        }
+
+        if (call.type === 'video') {
+          await connection.commit()
+          ack?.({ ok: true, upgraded: false, type: 'video' })
+          return
+        }
+
+        await connection.execute(
+          `UPDATE call_logs
+          SET type = 'video'
+          WHERE id = ? AND type <> 'video'`,
+          [call.id],
+        )
+
+        const upgradedCall = { ...call, type: 'video' }
+        await connection.commit()
+        await emitCallChanged(connection, upgradedCall, 'call:upgraded', {
+          upgradedBy: {
+            id: String(socket.user.public_id),
+            userId: Number(socket.user.id),
+            fullName: socket.user.full_name,
+          },
+        })
+        ack?.({ ok: true, upgraded: true, type: 'video' })
+      } catch (error) {
+        await connection.rollback()
+        logger.error('Không thể nâng cấp cuộc gọi sang video:', error)
+        ack?.({ ok: false, message: 'Không thể cập nhật loại cuộc gọi!' })
+      } finally {
+        connection.release()
+      }
+    }
+
+    socket.on('call:upgrade-video', (payload = {}, ack) => {
+      ack = logSocketEvent(socket, 'call:upgrade-video', payload, ack)
+      if (!checkSocketRateLimit(`call:upgrade:${socket.user?.id || socket.id}`, 10, 30_000)) {
+        ack?.({ ok: false, message: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau!' })
+        return
+      }
+      upgradeCallToVideo(payload.callId, ack)
+    })
+
     socket.on('call:end', (payload = {}, ack) => {
       ack = logSocketEvent(socket, 'call:end', payload, ack)
       finishCall(String(payload.callId || ''), 'completed', 'left', ack)
@@ -568,6 +661,25 @@ function registerCallSignalingHandlers(io, socket) {
       if (!callId || !conversationId) return
 
       if (!socket.rooms.has(getConversationRoom(conversationId))) {
+        return
+      }
+
+      try {
+        const [activeCallRows] = await pool.execute(
+          `SELECT cl.id
+           FROM call_logs cl
+           INNER JOIN call_participants cp
+             ON cp.call_log_id = cl.id AND cp.user_id = ?
+           WHERE cl.public_id = ?
+             AND cl.conversation_id = ?
+             AND cl.status IN ('ringing', 'ongoing')
+           LIMIT 1`,
+          [socket.user.id, callId, Number(conversationId)],
+        )
+        if (!activeCallRows[0]) {
+          return
+        }
+      } catch {
         return
       }
 
@@ -603,6 +715,15 @@ function registerCallSignalingHandlers(io, socket) {
         } catch {
           return
         }
+      }
+
+      if (
+        payload.data &&
+        typeof payload.data === 'object' &&
+        payload.data.type === 'video-state' &&
+        payload.data.hasVideo === true
+      ) {
+        upgradeCallToVideo(callId).catch(() => undefined)
       }
 
       const signalPayload = {

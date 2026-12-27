@@ -35,7 +35,9 @@ const pool = {
     if (sql.includes('INSERT INTO conversations')) return [{ insertId: 70 }, []]
     if (sql.includes('INSERT INTO conversation_participants')) return [{ affectedRows: 2 }, []]
     if (sql.includes('INSERT INTO messages')) return [{ insertId: 80 }, []]
+    if (sql.includes('UPDATE conversation_participants')) return [{ affectedRows: 2 }, []]
     if (sql.includes('UPDATE conversations')) return [{ affectedRows: 1 }, []]
+    if (sql.includes('INSERT INTO notifications')) return [{ insertId: 90 }, []]
     throw new Error(`Unexpected mocked query: ${sql}`)
   },
 }
@@ -47,6 +49,7 @@ replaceModule('../src/services/platformSettings.service', {
     return state.moderation || { text, blocked: false }
   },
 })
+replaceModule('../src/services/push.service', { sendWebPushToUsers: async () => undefined })
 replaceModule('../src/utils/logger', { debug() {}, warn() {} })
 const controller = require('../src/controllers/core/note.controller')
 

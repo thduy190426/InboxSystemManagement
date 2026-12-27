@@ -67,4 +67,15 @@ describe('Upload security magic-byte and archive checks', () => {
     assert.equal(nextCalled, false)
     assert.equal(res.statusCode, 422)
   })
+
+  it('accepts MediaRecorder EBML webm video/audio with codec parameters and normalizes mimetype', () => {
+    const webmBuf = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81])
+    const req = { file: { mimetype: 'video/webm;codecs=vp9,opus', buffer: webmBuf } }
+    const res = makeRes()
+    let nextCalled = false
+    magicBytesMessageMiddleware(req, res, () => { nextCalled = true })
+    assert.equal(nextCalled, true)
+    assert.equal(res.statusCode, 200)
+    assert.equal(req.file.mimetype, 'video/webm')
+  })
 })

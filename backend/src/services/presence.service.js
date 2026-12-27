@@ -26,9 +26,10 @@ async function listPresencePeerUserIds(userId) {
 async function emitPresenceChanged(userId, presence) {
   try {
     const [userRows] = await pool.execute(
-      `SELECT show_activity_status FROM users WHERE id = ?`,
+      `SELECT public_id, show_activity_status FROM users WHERE id = ?`,
       [userId],
     )
+    const userPublicId = userRows[0]?.public_id ? String(userRows[0].public_id) : undefined
     const visiblePresence = userRows[0]?.show_activity_status === 0 ? 'offline' : presence
 
     const [rows] = await pool.execute(
@@ -54,11 +55,67 @@ async function emitPresenceChanged(userId, presence) {
       'presence:changed',
       {
         userId: String(userId),
+        ...(userPublicId ? { userPublicId } : {}),
         presence: visiblePresence,
       },
     )
   } catch (error) {
     logger.error('Không thể phát ra sự kiện hiện diện thời gian thực:', error)
+  }
+}
+
+async function markUserOnlineFromSocket(userId, options = {}) {
+  if (!userId) return
+  try {
+    await pool.execute(
+      `UPDATE users
+      SET presence = 'online',
+        last_seen_at = CURRENT_TIMESTAMP,
+        online_since = COALESCE(online_since, CURRENT_TIMESTAMP),
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [userId],
+    )
+    if (options.emit !== false) {
+      await emitPresenceChanged(userId, 'online')
+    }
+  } catch (error) {
+    logger.debug('markUserOnlineFromSocket note:', error?.message || error)
+  }
+}
+
+async function markUserOfflineFromSocket(userId) {
+  if (!userId) return
+  try {
+    await pool.execute(
+      `UPDATE users
+      SET presence = 'offline',
+        last_seen_at = CURRENT_TIMESTAMP,
+        online_since = NULL,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+      [userId],
+    )
+    await emitPresenceChanged(userId, 'offline')
+  } catch (error) {
+    logger.debug('markUserOfflineFromSocket note:', error?.message || error)
+  }
+}
+
+async function touchOnlineUsersLastSeen(userIds = []) {
+  const uniqueIds = [...new Set(userIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+  if (uniqueIds.length === 0) return
+  try {
+    const placeholders = uniqueIds.map(() => '?').join(', ')
+    await pool.execute(
+      `UPDATE users
+      SET last_seen_at = CURRENT_TIMESTAMP
+      WHERE id IN (${placeholders})
+        AND presence = 'online'`,
+      uniqueIds,
+    )
+  } catch (error) {
+    logger.debug('touchOnlineUsersLastSeen note:', error?.message || error)
   }
 }
 
@@ -122,5 +179,8 @@ async function updateUserPresenceFromSessions(userId, options = {}) {
 module.exports = {
   emitPresenceChanged,
   listPresencePeerUserIds,
+  markUserOfflineFromSocket,
+  markUserOnlineFromSocket,
+  touchOnlineUsersLastSeen,
   updateUserPresenceFromSessions,
 }

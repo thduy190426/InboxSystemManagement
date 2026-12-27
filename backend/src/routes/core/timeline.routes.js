@@ -9,6 +9,7 @@ const {
 const timelineController = require('../../controllers/core/timeline.controller')
 const postCommentController = require('../../controllers/core/postComment.controller')
 const followController = require('../../controllers/core/follow.controller')
+const contentReportsController = require('../../controllers/system/contentReports.controller')
 
 const router = express.Router()
 
@@ -21,9 +22,11 @@ router.patch('/posts/:postId', updateProfileRateLimit, postMediaUpload.array('me
 router.delete('/posts/:postId', updateProfileRateLimit, timelineController.deletePost)
 router.post('/posts/:postId/react', reactionRateLimit, timelineController.togglePostReaction)
 router.post('/posts/:postId/save', reactionRateLimit, timelineController.toggleSavePost)
+router.post('/posts/:postId/report', contactMutationRateLimit, contentReportsController.reportPost)
 router.get('/posts/:postId/comments', postCommentController.listPostComments)
 router.post('/posts/:postId/comments', commentRateLimit, postCommentController.addPostComment)
 router.post('/posts/:postId/comments/:commentId/like', reactionRateLimit, postCommentController.togglePostCommentLike)
+router.post('/posts/:postId/comments/:commentId/report', contactMutationRateLimit, contentReportsController.reportPostComment)
 router.patch('/posts/:postId/comments/:commentId', commentRateLimit, postCommentController.updatePostComment)
 router.delete('/posts/:postId/comments/:commentId', commentRateLimit, postCommentController.deletePostComment)
 

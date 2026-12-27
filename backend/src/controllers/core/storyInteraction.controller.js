@@ -203,12 +203,13 @@ exports.reactToStory = async (req, res, next) => {
         const actorName = req.user.display_name || req.user.full_name;
         const notifTitle = `${actorName} đã thả cảm xúc vào tin của bạn!`.slice(0, 160);
         await pool.execute(
-          `INSERT INTO notifications (user_id, actor_id, type, title, body)
-           VALUES (?, ?, 'story_reaction', ?, ?)`,
-          [story.user_id, userId, notifTitle, String(currentReaction || '').slice(0, 32)],
+          `INSERT INTO notifications (user_id, actor_id, type, action_type, story_id, title, body)
+           VALUES (?, ?, 'story_reaction', 'story_reaction', ?, ?, ?)`,
+          [story.user_id, userId, String(storyId), notifTitle, String(currentReaction || '').slice(0, 32)],
         );
         emitToUsers([story.user_id], 'notifications:changed', {
           eventType: 'story_reaction',
+          storyId: String(storyId),
           actorUserId: String(userId),
         });
         sendWebPushToUsers([story.user_id], {
@@ -216,7 +217,7 @@ exports.reactToStory = async (req, res, next) => {
           title: notifTitle,
           body: currentReaction || '❤️',
           tag: `story-reaction:${storyId}:${userId}`,
-          url: '/',
+          url: `/?story=${encodeURIComponent(String(storyId))}`,
         }).catch(() => undefined);
       } catch {
         // Non-fatal

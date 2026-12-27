@@ -79,9 +79,16 @@ function hasDangerousZipEntries(buffer) {
   return false
 }
 
+function normalizeMimeType(mimetype) {
+  const base = String(mimetype || '').split(';')[0].trim().toLowerCase()
+  if (base === 'video/x-matroska') return 'video/webm'
+  if (base === 'audio/x-matroska') return 'audio/webm'
+  return base
+}
+
 function validateMediaMagicBytes(buffer, mimetype) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false
-  const mime = String(mimetype || '').toLowerCase()
+  const mime = normalizeMimeType(mimetype)
   if (mime === 'image/jpeg' || mime === 'image/jpg') {
     return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
   }
@@ -102,8 +109,10 @@ function validateMediaMagicBytes(buffer, mimetype) {
   if (
     mime === 'image/avif' ||
     mime === 'video/mp4' ||
+    mime === 'video/x-m4v' ||
     mime === 'video/quicktime' ||
     mime === 'audio/mp4' ||
+    mime === 'audio/m4a' ||
     mime === 'audio/x-m4a'
   ) {
     return buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp'
@@ -116,7 +125,13 @@ function validateMediaMagicBytes(buffer, mimetype) {
     const isFrameSync = buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0
     return isId3 || isFrameSync
   }
-  if (mime === 'audio/ogg') {
+  if (mime === 'audio/aac' || mime === 'audio/x-aac') {
+    const isAdts = buffer[0] === 0xff && (buffer[1] & 0xf0) === 0xf0
+    const isId3 = buffer.subarray(0, 3).toString('ascii') === 'ID3'
+    const isFtyp = buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp'
+    return isAdts || isId3 || isFtyp
+  }
+  if (mime === 'audio/ogg' || mime === 'application/ogg') {
     return buffer.subarray(0, 4).toString('ascii') === 'OggS'
   }
   if (mime === 'audio/wav' || mime === 'audio/wave' || mime === 'audio/x-wav') {
@@ -147,14 +162,22 @@ function magicBytesMessageMiddleware(request, response, next) {
     next()
     return
   }
-  const mime = String(request.file.mimetype || '').toLowerCase()
+  const mime = normalizeMimeType(request.file.mimetype)
+  request.file.mimetype = mime
   const buffer = request.file.buffer
   if (hasDangerousHeaderBytes(buffer)) {
     return response.status(422).json({
       message: 'Tệp bị từ chối do phát hiện nội dung thực thi hoặc mã độc tiềm ẩn!',
     })
   }
-  if (mime === 'text/plain' || mime === 'text/csv') {
+  if (
+    mime === 'text/plain' ||
+    mime === 'text/csv' ||
+    mime === 'text/markdown' ||
+    mime === 'text/x-markdown' ||
+    mime === 'application/json' ||
+    mime === 'text/json'
+  ) {
     const sampleBuf = Buffer.isBuffer(buffer) ? buffer.subarray(0, Math.min(8192, buffer.length)) : Buffer.alloc(0)
     if (sampleBuf.includes(0x00) || ACTIVE_TEXT_PAYLOAD_RE.test(sampleBuf.toString('utf8'))) {
       return response.status(422).json({

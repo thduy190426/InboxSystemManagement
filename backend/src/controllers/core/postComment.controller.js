@@ -431,10 +431,18 @@ exports.addPostComment = async (req, res, next) => {
           return { targetId, isReplyTarget, notifTitle }
         })
 
-        const placeholders = targetList.map(() => "(?, ?, 'system', ?, ?)").join(', ')
-        const values = targetList.flatMap((item) => [item.targetId, userId, item.notifTitle, notifBody])
+        const placeholders = targetList.map(() => "(?, ?, 'system', ?, ?, ?, ?, ?)").join(', ')
+        const values = targetList.flatMap((item) => [
+          item.targetId,
+          userId,
+          item.isReplyTarget ? 'post_comment_reply' : 'post_comment',
+          postId,
+          commentId,
+          item.notifTitle,
+          notifBody,
+        ])
         await pool.execute(
-          `INSERT INTO notifications (user_id, actor_id, type, title, body)
+          `INSERT INTO notifications (user_id, actor_id, type, action_type, post_id, comment_id, title, body)
            VALUES ${placeholders}`,
           values,
         )
@@ -442,6 +450,8 @@ exports.addPostComment = async (req, res, next) => {
         for (const item of targetList) {
           emitToUsers([item.targetId], 'notifications:changed', {
             eventType: item.isReplyTarget ? 'post_comment_reply' : 'post_comment',
+            postId,
+            commentId,
             actorUserId: String(userId),
           })
           sendWebPushToUsers([item.targetId], {
@@ -450,7 +460,7 @@ exports.addPostComment = async (req, res, next) => {
             body: notifBody,
             tag: `post-comment:${postId}`,
             renotify: true,
-            url: authorPublicId ? `/?profile=${encodeURIComponent(authorPublicId)}` : '/profile',
+            url: `/post/${encodeURIComponent(postId)}?comment=${encodeURIComponent(commentId)}`,
           }).catch(() => undefined)
         }
       } catch {

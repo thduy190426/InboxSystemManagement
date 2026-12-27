@@ -49,6 +49,7 @@ describe('support.lookupSupportTicket', () => {
         if (name === '../../realtime/socket') return { emitToAdmins: () => {} }
         if (name === './admin.controller') return { invalidateAdminStatsCache: () => {} }
         if (name === '../../services/schemaReadiness.service') return { assertSchemaReady: async () => {} }
+        if (name === '../../services/subscriptions/subscriptionPlans') return { resolveEffectiveTier: (t) => t || 'free' }
         throw new Error(`Unexpected require: ${name}`)
       },
     })
@@ -67,7 +68,10 @@ describe('support.lookupSupportTicket', () => {
     assert.deepEqual(Object.keys(ok.out.body.ticket).sort(), [
       'adminReply',
       'category',
+      'closedAt',
       'createdAt',
+      'messages',
+      'priority',
       'repliedAt',
       'status',
       'subject',
