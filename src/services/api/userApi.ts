@@ -250,3 +250,66 @@ export async function uploadAvatar(file: File) {
 
   return body as AvatarResponse
 }
+
+export async function downloadMyDataExport(): Promise<void> {
+  const response = await apiFetch('/users/me/export', { method: 'GET' })
+  if (!response.ok) {
+    throw new Error(i18n.t('api.error', { defaultValue: 'Không thể xuất dữ liệu tài khoản!' }))
+  }
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = 'tduyymessage-data-export.json'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function requestEmailChange(email: string) {
+  return requestJson<{ message: string; channel: 'email'; expiresAt: string }>(
+    '/users/me/email/request-change',
+    { method: 'POST', body: JSON.stringify({ email }) },
+    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh email!' }),
+  )
+}
+
+export function confirmEmailChange(code: string) {
+  return requestJson<{ message: string; channel: 'email'; value: string }>(
+    '/users/me/email/confirm-change',
+    { method: 'POST', body: JSON.stringify({ code }) },
+    i18n.t('api.error', { defaultValue: 'Không thể xác minh email mới!' }),
+  )
+}
+
+export function requestPhoneChange(phone: string) {
+  return requestJson<{ message: string; channel: 'phone'; expiresAt: string }>(
+    '/users/me/phone/request-change',
+    { method: 'POST', body: JSON.stringify({ phone }) },
+    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh số điện thoại!' }),
+  )
+}
+
+export function confirmPhoneChange(code: string) {
+  return requestJson<{ message: string; channel: 'phone'; value: string }>(
+    '/users/me/phone/confirm-change',
+    { method: 'POST', body: JSON.stringify({ code }) },
+    i18n.t('api.error', { defaultValue: 'Không thể xác minh số điện thoại mới!' }),
+  )
+}
+
+export function listMyOauthAccounts() {
+  return requestJson<{
+    hasPassword: boolean
+    accounts: Array<{ provider: 'google' | 'facebook'; email: string | null; linkedAt: string }>
+  }>('/users/me/oauth-accounts', {}, i18n.t('api.error', { defaultValue: 'Không thể tải tài khoản liên kết!' }))
+}
+
+export function unlinkMyOauthAccount(provider: 'google' | 'facebook') {
+  return requestJson<{ message: string; provider: string }>(
+    `/users/me/oauth-accounts/${encodeURIComponent(provider)}`,
+    { method: 'DELETE' },
+    i18n.t('api.error', { defaultValue: 'Không thể hủy liên kết tài khoản!' }),
+  )
+}

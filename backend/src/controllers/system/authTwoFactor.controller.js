@@ -7,6 +7,7 @@ const { invalidateUserSessionCache } = require('../../middleware/auth.middleware
 const { getSystemSettings } = require('../../services/platformSettings.service')
 const { guardAccountLifecycleOnLogin } = require('../../services/user/accountLifecycle.service')
 const {
+  AUTH_USER_SELECT_COLUMNS,
   MAX_TWO_FACTOR_ATTEMPTS,
   TWO_FACTOR_SETUP_TTL_MS,
   cleanupExpiredTwoFactorChallenges,
@@ -306,13 +307,7 @@ async function login2FA(req, res, next) {
     }
 
     const [userRow] = await connection.execute(
-      `SELECT
-         id, public_id, full_name, display_name, email, phone, bio, avatar_url,
-         role, plan_tier, is_verified_badge, is_active, is_email_verified,
-         presence, last_seen_at, deactivated_at, deletion_scheduled_at,
-         two_factor_enabled, two_factor_secret, two_factor_backup_codes,
-         show_activity_status, show_typing_indicator, show_read_receipts,
-         (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired
+      `SELECT ${AUTH_USER_SELECT_COLUMNS}
        FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1 FOR UPDATE`,
       [cached.user_id],
     )

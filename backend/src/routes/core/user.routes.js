@@ -41,6 +41,15 @@ const {
   getClientState,
   patchClientState,
 } = require('../../controllers/core/clientState.controller')
+const {
+  confirmEmailChange,
+  confirmPhoneChange,
+  exportMyData,
+  listMyOauthAccounts,
+  requestEmailChange,
+  requestPhoneChange,
+  unlinkMyOauthAccount,
+} = require('../../controllers/core/accountExtras.controller')
 const timelineRoutes = require('./timeline.routes')
 
 const router = express.Router()
@@ -63,6 +72,13 @@ router.post('/me/security/login-activity/:eventId/reject', changePasswordRateLim
 router.post('/me/security/login-activity/:eventId/acknowledge', changePasswordRateLimit, acknowledgeLoginActivity)
 router.get('/me/security/trusted-devices', listTrustedDevices)
 router.delete('/me/security/trusted-devices/:deviceId', revokeTrustedDevice)
+router.post('/me/email/request-change', changePasswordRateLimit, requestEmailChange)
+router.post('/me/email/confirm-change', changePasswordRateLimit, confirmEmailChange)
+router.post('/me/phone/request-change', changePasswordRateLimit, requestPhoneChange)
+router.post('/me/phone/confirm-change', changePasswordRateLimit, confirmPhoneChange)
+router.get('/me/export', updateProfileRateLimit, exportMyData)
+router.get('/me/oauth-accounts', listMyOauthAccounts)
+router.delete('/me/oauth-accounts/:provider', changePasswordRateLimit, unlinkMyOauthAccount)
 router.post('/me/deactivate', changePasswordRateLimit, deactivateAccount)
 router.delete('/me', changePasswordRateLimit, deleteAccount)
 

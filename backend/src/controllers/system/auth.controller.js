@@ -867,7 +867,11 @@ async function logout(request, response, next) {
     }
 
     if (targetUserId && targetSessionId) {
-      disconnectUserSessions(targetUserId, [targetSessionId])
+      disconnectUserSessions(targetUserId, {
+        targetSessionIds: [targetSessionId],
+        reason: 'session_logged_out',
+        message: 'Phiên đăng nhập này đã được đăng xuất.',
+      })
       await deletePushSubscriptionsByUser(targetUserId, targetSessionId).catch(() => undefined)
     }
     const endpoint = typeof request.body?.endpoint === 'string' ? request.body.endpoint.trim() : ''

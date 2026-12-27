@@ -922,9 +922,9 @@ function buildSubscriptionRenewalReminderEmailHtml({
     { label: 'Tài khoản nhận', value: email || '—' },
     { label: 'Gói hiện tại', value: planName || '—' },
     { label: 'Chu kỳ thanh toán', value: billingCycleLabel || '—' },
-    { label: 'Ngày gia hạn dự kiến', value: renewalDate || '—' },
-    { label: 'Chi phí dự kiến', value: amountFormatted || '—' },
-    { label: 'Trạng thái gia hạn', value: 'Đang bật tự động gia hạn' },
+    { label: 'Ngày hết hạn chu kỳ', value: renewalDate || '—' },
+    { label: 'Chi phí gia hạn tham khảo', value: amountFormatted || '—' },
+    { label: 'Hình thức gia hạn', value: 'Gia hạn thủ công (không tự trừ tiền)' },
   ];
 
   const renderRows = detailRows
@@ -1001,13 +1001,13 @@ function buildSubscriptionRenewalReminderEmailHtml({
                         </table>
 
                         <p class="email-text" style="margin:0 0 16px 0;color:#475569;font-size:14.5px;line-height:22px;">
-                          Xin chào <strong>${escapeHtml(fullName || 'bạn')}</strong>, gói đăng ký <strong>${escapeHtml(planName || '')}</strong> của bạn sẽ tự động gia hạn vào ngày <strong>${escapeHtml(renewalDate || '—')}</strong> nếu bạn không hủy thủ công trước thời điểm đó.
+                          Xin chào <strong>${escapeHtml(fullName || 'bạn')}</strong>, gói đăng ký <strong>${escapeHtml(planName || '')}</strong> của bạn sẽ hết hạn vào ngày <strong>${escapeHtml(renewalDate || '—')}</strong>. Hệ thống không tự động trừ tiền — hãy gia hạn thủ công để tiếp tục sử dụng không gián đoạn.
                         </p>
 
                         <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:18px;">
                           <tr>
                             <td style="padding:11px 14px;border-radius:10px;background-color:#f0fdfa;border:1px solid #99f6e4;color:#0f766e;font-size:13px;line-height:19px;">
-                              Nếu bạn chủ động hủy gia hạn trước ngày <strong>${escapeHtml(renewalDate || '—')}</strong>, toàn bộ quyền lợi hiện tại của gói <strong>${escapeHtml(planName || '')}</strong> vẫn tiếp tục có hiệu lực cho đến hết chu kỳ đã thanh toán.
+                              Nếu bạn chưa gia hạn trước ngày <strong>${escapeHtml(renewalDate || '—')}</strong>, toàn bộ quyền lợi hiện tại của gói <strong>${escapeHtml(planName || '')}</strong> vẫn tiếp tục có hiệu lực cho đến hết chu kỳ đã thanh toán và sau đó sẽ chuyển về gói Miễn phí.
                             </td>
                           </tr>
                         </table>
@@ -1035,7 +1035,7 @@ function buildSubscriptionRenewalReminderEmailHtml({
                           <tr>
                             <td align="center">
                               <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:11px 24px;border-radius:10px;background-color:#0f9f8e;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">
-                                Quản lý / Hủy gia hạn
+                                Gia hạn hoặc quản lý gói
                               </a>
                             </td>
                           </tr>

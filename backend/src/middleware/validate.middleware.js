@@ -32,7 +32,7 @@ const supportTicketCreateSchema = {
   body: z.object({
     name: z.string().trim().min(2, 'Vui lòng nhập họ tên hợp lệ (2 - 120 ký tự)!').max(120, 'Vui lòng nhập họ tên hợp lệ (2 - 120 ký tự)!'),
     email: z.string().trim().toLowerCase().email('Vui lòng nhập địa chỉ email hợp lệ!').max(190, 'Vui lòng nhập địa chỉ email hợp lệ!'),
-    category: z.enum(['2fa_recovery', 'e2ee_verify', 'account_appeal', 'bug_report', 'other']).optional().default('other'),
+    category: z.enum(['2fa_recovery', 'e2ee_verify', 'account_appeal', 'bug_report', 'billing', 'other']).optional().default('other'),
     subject: z.string().trim().min(4, 'Tiêu đề cần có từ 4 đến 180 ký tự!').max(180, 'Tiêu đề cần có từ 4 đến 180 ký tự!'),
     message: z.string().trim().min(10, 'Nội dung chi tiết cần có từ 10 đến 4000 ký tự!').max(4000, 'Nội dung chi tiết cần có từ 10 đến 4000 ký tự!'),
   }),
@@ -61,7 +61,17 @@ const subscriptionCheckoutSchema = {
   body: z.object({
     planTier: z.enum(['plus', 'pro'], { message: 'Gói nâng cấp phải là plus hoặc pro!' }),
     billingCycle: z.enum(['monthly', 'yearly'], { message: 'Chu kỳ thanh toán phải là monthly hoặc yearly!' }).default('monthly'),
+    provider: z.enum(['sandbox', 'vnpay', 'momo', 'stripe']).optional().default('sandbox'),
+    couponCode: z.string().trim().max(40).optional(),
     idempotencyKey: z.string().trim().min(8).max(120).optional(),
+  }),
+}
+
+const subscriptionQuoteSchema = {
+  body: z.object({
+    planTier: z.enum(['plus', 'pro'], { message: 'Gói nâng cấp phải là plus hoặc pro!' }),
+    billingCycle: z.enum(['monthly', 'yearly'], { message: 'Chu kỳ thanh toán phải là monthly hoặc yearly!' }).default('monthly'),
+    couponCode: z.string().trim().max(40).optional(),
   }),
 }
 
@@ -72,4 +82,5 @@ module.exports = {
   supportTicketLookupSchema,
   adminAnnouncementSchema,
   subscriptionCheckoutSchema,
+  subscriptionQuoteSchema,
 }

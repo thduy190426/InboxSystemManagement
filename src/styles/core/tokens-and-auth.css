@@ -409,10 +409,9 @@ img {
 }
 
 .auth-input-row:focus-within {
-  border-color: #5eead4;
-  box-shadow: 0 0 15px rgba(94, 234, 212, 0.4);
   background: rgba(0, 0, 0, 0.3);
-  transform: translateY(-1px);
+  box-shadow: none;
+  transform: none;
 }
 
 .auth-input-row input,
@@ -426,6 +425,14 @@ img {
   font-family: inherit;
   font-size: inherit;
   font-weight: inherit;
+}
+
+.auth-input-row input:focus,
+.auth-input-row input:focus-visible,
+.auth-input-row select:focus,
+.auth-input-row select:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .auth-input-row select option {

@@ -41,9 +41,83 @@ function createFakeSecurityDb({ users = [], trustedDevices = [], knownLocations 
     async execute(sql, params = []) {
       const q = sql.replace(/\s+/g, ' ').trim()
 
-      if (q.startsWith('SELECT id FROM trusted_devices')) {
+      if (q.startsWith('SELECT id, revoked_at FROM trusted_devices')) {
+        const [userId, deviceKeyHash] = params
+        const found = trustedDevices.find((d) => d.user_id === userId && d.device_key_hash === deviceKeyHash)
+        return [found ? [{ id: found.id, revoked_at: found.revoked_at || null }] : []]
+      }
+
+      if (q.startsWith('SELECT id FROM trusted_devices WHERE user_id = ? AND device_key_hash = ?')) {
         const [userId, deviceKeyHash] = params
         const found = trustedDevices.find((d) => d.user_id === userId && d.device_key_hash === deviceKeyHash && !d.revoked_at)
+        return [found ? [{ id: found.id }] : []]
+      }
+
+      if (q.startsWith('SELECT id FROM trusted_devices WHERE user_id = ? LIMIT 1')) {
+        const [userId] = params
+        const found = trustedDevices.find((d) => d.user_id === userId)
+        return [found ? [{ id: found.id }] : []]
+      }
+
+      if (q.startsWith("SELECT resolution_status FROM login_activity_events WHERE user_id = ? AND device_key_hash = ? AND resolution_status IN ('confirmed', 'rejected')")) {
+        const [userId, deviceKeyHash] = params
+        const matching = events
+          .filter((e) => e.user_id === userId && e.device_key_hash === deviceKeyHash && (e.resolution_status === 'confirmed' || e.resolution_status === 'rejected'))
+          .sort((a, b) => b.id - a.id)
+        return [matching[0] ? [{ resolution_status: matching[0].resolution_status }] : []]
+      }
+
+      if (q.startsWith("SELECT id FROM login_activity_events WHERE user_id = ? AND outcome = 'success' LIMIT 1")) {
+        const [userId] = params
+        const found = events.find((e) => e.user_id === userId && e.outcome === 'success')
+        return [found ? [{ id: found.id }] : []]
+      }
+
+      if (q.startsWith("SELECT id FROM login_activity_events WHERE user_id = ? AND outcome = 'success' AND device_key_hash = ?")) {
+        const [userId, deviceKeyHash] = params
+        const found = events.find(
+          (e) => e.user_id === userId && e.outcome === 'success' && e.device_key_hash === deviceKeyHash && e.resolution_status !== 'rejected',
+        )
+        return [found ? [{ id: found.id }] : []]
+      }
+
+      if (q.startsWith("SELECT id FROM login_activity_events WHERE user_id = ? AND outcome = 'success' AND browser_name = ? AND os_name = ?")) {
+        const [userId, browserName, osName, ...ips] = params
+        const found = events.find(
+          (e) =>
+            e.user_id === userId &&
+            e.outcome === 'success' &&
+            e.browser_name === browserName &&
+            e.os_name === osName &&
+            ips.includes(e.ip_address) &&
+            e.resolution_status !== 'rejected',
+        )
+        return [found ? [{ id: found.id }] : []]
+      }
+
+      if (q.startsWith('SELECT id FROM user_sessions WHERE user_id = ? AND id <> ? LIMIT 1')) {
+        const [userId, excludeSessionId] = params
+        const found = sessions.find((s) => s.user_id === userId && s.id !== excludeSessionId)
+        return [found ? [{ id: found.id }] : []]
+      }
+
+      if (q.startsWith('SELECT id FROM user_sessions WHERE user_id = ? AND id <> ? AND device_key_hash = ?')) {
+        const [userId, excludeSessionId, deviceKeyHash] = params
+        const found = sessions.find((s) => s.user_id === userId && s.id !== excludeSessionId && s.device_key_hash === deviceKeyHash && !s.revoked_at)
+        return [found ? [{ id: found.id }] : []]
+      }
+
+      if (q.startsWith('SELECT id FROM user_sessions WHERE user_id = ? AND id <> ? AND browser_name = ? AND os_name = ?')) {
+        const [userId, excludeSessionId, browserName, osName, ...ips] = params
+        const found = sessions.find(
+          (s) =>
+            s.user_id === userId &&
+            s.id !== excludeSessionId &&
+            s.browser_name === browserName &&
+            s.os_name === osName &&
+            ips.includes(s.ip_address) &&
+            !s.revoked_at,
+        )
         return [found ? [{ id: found.id }] : []]
       }
 
@@ -365,7 +439,7 @@ test('geoIp ignores spoofed headers when proxy is untrusted and handles private 
   assert.equal(trusted.source, 'proxy_header')
 })
 
-test('first login triggers new_device; confirmed device + region with plain IP change does NOT alert', async () => {
+test('baseline first login seeds device & region cleanly; subsequent same-device/region IP change does NOT alert; new region or genuinely new device DOES alert', async () => {
   const db = createFakeSecurityDb()
   const req1 = makeRequest({
     ip: '1.2.3.4',
@@ -373,18 +447,14 @@ test('first login triggers new_device; confirmed device + region with plain IP c
   })
   const env = { TRUST_PROXY_HOPS: '1', NODE_ENV: 'production' }
 
+  // 1. First-ever login establishes baseline device & region without false alarm
   const first = await recordLoginAttempt({ userId: 7, sessionId: 101, authMethod: 'password', outcome: 'success', request: req1 }, { pool: db, env, emitToUsers: () => {} })
-  assert.equal(first.isAnomaly, true)
-  assert.ok(first.reasons.includes('new_device'))
-  assert.ok(first.reasons.includes('new_location'))
-  assert.equal(db.deliveries.length, 3)
+  assert.equal(first.isAnomaly, false)
+  assert.deepEqual(first.reasons, [])
+  assert.equal(db.trustedDevices.length, 1)
+  assert.equal(db.knownLocations.length, 1)
 
-  // Confirm device and location
-  const dev = extractDeviceInfo(7, req1)
-  db.trustedDevices.push({ id: 1, user_id: 7, device_key_hash: dev.deviceKeyHash, revoked_at: null })
-  db.knownLocations.push({ id: 1, user_id: 7, location_key: buildLocationKey('VN', 'Ho Chi Minh'), geo_country: 'VN', geo_region: 'Ho Chi Minh' })
-
-  // Different IP, same confirmed region & same device -> NO alert
+  // 2. Different IP, same confirmed region & same device -> NO alert
   const req2 = makeRequest({
     ip: '5.6.7.8',
     headers: { 'x-device-id': 'dev-11111111', 'cf-ipcountry': 'VN', 'cf-region': 'Ho Chi Minh' },
@@ -393,7 +463,7 @@ test('first login triggers new_device; confirmed device + region with plain IP c
   assert.equal(normal.isAnomaly, false)
   assert.deepEqual(normal.reasons, [])
 
-  // Same device, NEW province/region -> alerts new_location only
+  // 3. Same device, NEW province/region -> alerts new_location only
   const req3 = makeRequest({
     ip: '9.8.7.6',
     headers: { 'x-device-id': 'dev-11111111', 'cf-ipcountry': 'VN', 'cf-region': 'Ha Noi' },
@@ -401,6 +471,110 @@ test('first login triggers new_device; confirmed device + region with plain IP c
   const newRegion = await recordLoginAttempt({ userId: 7, sessionId: 103, authMethod: 'password', outcome: 'success', request: req3 }, { pool: db, env, emitToUsers: () => {} })
   assert.equal(newRegion.isAnomaly, true)
   assert.deepEqual(newRegion.reasons, ['new_location'])
+
+  // 4. Genuinely new device (different IP + new device ID) in new region -> alerts new_device + new_location
+  const req4 = makeRequest({
+    ip: '45.89.12.3',
+    headers: { 'x-device-id': 'dev-attacker-99', 'cf-ipcountry': 'SG', 'cf-region': 'Singapore' },
+  })
+  const stranger = await recordLoginAttempt({ userId: 7, sessionId: 104, authMethod: 'password', outcome: 'success', request: req4 }, { pool: db, env, emitToUsers: () => {} })
+  assert.equal(stranger.isAnomaly, true)
+  assert.ok(stranger.reasons.includes('new_device'))
+  assert.ok(stranger.reasons.includes('new_location'))
+  assert.ok(db.deliveries.length >= 3)
+})
+
+test('same account on same browser/OS and same IP (including IPv6 ::1 loopback or cleared localStorage) does NOT falsely alert new_device, while different browser/OS or revoked/rejected device DOES alert', async () => {
+  const db = createFakeSecurityDb()
+  const env = { TRUST_PROXY_HOPS: '0', NODE_ENV: 'development', LOGIN_ALERT_SUCCESS_THRESHOLD: '20' }
+  const chromeWinUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36'
+
+  // Login 1 on Chrome · Windows at 127.0.0.1
+  const login1 = await recordLoginAttempt(
+    {
+      userId: 55,
+      sessionId: 501,
+      authMethod: 'password',
+      outcome: 'success',
+      request: makeRequest({ ip: '127.0.0.1', ua: chromeWinUa, headers: { 'x-device-id': 'chrome-profile-a' } }),
+    },
+    { pool: db, env, emitToUsers: () => {} },
+  )
+  assert.equal(login1.isAnomaly, false)
+
+  // Login 2 on same Chrome · Windows at IPv6 ::1 with a NEW x-device-id (e.g. cleared localStorage / 2nd Chrome profile)
+  const login2 = await recordLoginAttempt(
+    {
+      userId: 55,
+      sessionId: 502,
+      authMethod: 'password',
+      outcome: 'success',
+      request: makeRequest({ ip: '::1', ua: chromeWinUa, headers: { 'x-device-id': 'chrome-profile-b' } }),
+    },
+    { pool: db, env, emitToUsers: () => {} },
+  )
+  assert.equal(login2.isAnomaly, false, 'Same account + same browser/OS + same loopback IP must NOT alert new_device')
+  assert.deepEqual(login2.reasons, [])
+
+  // Login 3 on DIFFERENT browser (Firefox) at the SAME IP -> MUST alert new_device
+  const firefoxWinUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0'
+  const login3 = await recordLoginAttempt(
+    {
+      userId: 55,
+      sessionId: 503,
+      authMethod: 'password',
+      outcome: 'success',
+      request: makeRequest({ ip: '127.0.0.1', ua: firefoxWinUa, headers: { 'x-device-id': 'firefox-profile-1' } }),
+    },
+    { pool: db, env, emitToUsers: () => {} },
+  )
+  assert.equal(login3.isAnomaly, true)
+  assert.deepEqual(login3.reasons, ['new_device'])
+
+  // Login 4 on Chrome · Windows from a DIFFERENT IP with a new x-device-id -> MUST alert new_device
+  const login4 = await recordLoginAttempt(
+    {
+      userId: 55,
+      sessionId: 504,
+      authMethod: 'password',
+      outcome: 'success',
+      request: makeRequest({ ip: '203.0.113.88', ua: chromeWinUa, headers: { 'x-device-id': 'remote-chrome-99' } }),
+    },
+    { pool: db, env, emitToUsers: () => {} },
+  )
+  assert.equal(login4.isAnomaly, true)
+  assert.deepEqual(login4.reasons, ['new_device'])
+
+  // Revoke baseline trusted device -> next login from that revoked device MUST alert new_device even on same IP
+  db.trustedDevices[0].revoked_at = new Date()
+  const login5 = await recordLoginAttempt(
+    {
+      userId: 55,
+      sessionId: 505,
+      authMethod: 'password',
+      outcome: 'success',
+      request: makeRequest({ ip: '127.0.0.1', ua: chromeWinUa, headers: { 'x-device-id': 'chrome-profile-a' } }),
+    },
+    { pool: db, env, emitToUsers: () => {} },
+  )
+  assert.equal(login5.isAnomaly, true)
+  assert.deepEqual(login5.reasons, ['new_device'])
+
+  // Mark login4's event as explicitly rejected -> re-login from that rejected device MUST still alert new_device
+  const login4Event = db.events.find((e) => e.session_id === 504)
+  login4Event.resolution_status = 'rejected'
+  const login6 = await recordLoginAttempt(
+    {
+      userId: 55,
+      sessionId: 506,
+      authMethod: 'password',
+      outcome: 'success',
+      request: makeRequest({ ip: '203.0.113.88', ua: chromeWinUa, headers: { 'x-device-id': 'remote-chrome-99' } }),
+    },
+    { pool: db, env, emitToUsers: () => {} },
+  )
+  assert.equal(login6.isAnomaly, true)
+  assert.deepEqual(login6.reasons, ['new_device'])
 })
 
 test('5 failed passwords across multiple IPs alert once and coalesce follow-ups; subsequent success escalates to critical', async () => {

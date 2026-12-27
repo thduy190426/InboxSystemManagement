@@ -55,6 +55,20 @@ export async function saveE2eePlaintext(userId: string | undefined, messageId: s
   setMemoryPlaintext(memoryKey(snapshot.accountId, snapshot.epoch, messageId), plaintext)
 }
 
+export async function removeE2eePlaintext(userId: string | undefined, messageId: string): Promise<void> {
+  if (!messageId || !vault.isUnlocked()) return
+  try {
+    const snapshot = snapshotFor(userId)
+    memoryCache.delete(memoryKey(snapshot.accountId, snapshot.epoch, messageId))
+    await vault.transaction(async (tx) => {
+      tx.remove('plaintext', messageId)
+      vault.assertSnapshot(snapshot)
+    })
+  } catch {
+    // Vault locked or account mismatch; ignore safely
+  }
+}
+
 export function clearE2eeMemoryCache() {
   memoryCache.clear()
 }

@@ -236,8 +236,14 @@ async function getPublicProfile(request, response, next) {
       const [[fCountRow]] = await pool.execute(
         `SELECT COUNT(*) AS cnt FROM contacts c
          JOIN users u ON u.id = c.contact_user_id
-         WHERE c.owner_user_id = ? AND c.status = 'accepted' AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL AND u.deletion_scheduled_at IS NULL`,
-        [targetId],
+         WHERE c.owner_user_id = ? AND c.status = 'accepted' AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL AND u.deletion_scheduled_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM contacts blk
+             WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = u.id)
+                 OR (blk.owner_user_id = u.id AND blk.contact_user_id = ?))
+               AND blk.status = 'blocked'
+           )`,
+        [targetId, viewerId, viewerId],
       )
       friendsCount = Number(fCountRow?.cnt || 0)
     } catch {
@@ -643,8 +649,8 @@ async function changePassword(request, response, next) {
 
     const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10)
     const passwordHash = await bcrypt.hash(newPassword, saltRounds)
-    const refreshToken = getTokenFromRequest(request)
-    const refreshTokenHash = refreshToken ? hashToken(refreshToken) : null
+    const currentSessionId = Number(request.user?.session_id)
+    const hasCurrentSessionId = Number.isSafeInteger(currentSessionId) && currentSessionId > 0
 
     await pool.execute(
       `UPDATE users
@@ -653,19 +659,19 @@ async function changePassword(request, response, next) {
       [passwordHash, request.user.id],
     )
 
-    if (refreshTokenHash) {
+    if (hasCurrentSessionId) {
       await pool.execute(
         `UPDATE user_sessions
         SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
         WHERE user_id = ?
-          AND refresh_token_hash <> ?
+          AND id <> ?
           AND revoked_at IS NULL`,
-        [request.user.id, refreshTokenHash],
+        [request.user.id, currentSessionId],
       )
       invalidateUserSessionCache(request.user.id)
       await deleteInactivePushSubscriptionsByUser(request.user.id)
       await disconnectUserSessions(request.user.id, {
-        excludeSessionId: request.user.session_id,
+        excludeSessionId: currentSessionId,
         reason: 'password_changed',
         message: 'Mật khẩu đã thay đổi trên thiết bị khác.',
       })

@@ -29,10 +29,31 @@ function formatLocationLabel({ country, region, city } = {}) {
   return parts.length ? parts.join(', ') : null
 }
 
+function normalizeIpAddress(raw) {
+  if (!raw || typeof raw !== 'string') return null
+  const trimmed = raw.replace(/^::ffff:/i, '').trim()
+  if (!trimmed) return null
+  if (trimmed === '::1' || trimmed === '0:0:0:0:0:0:0:1') {
+    return '127.0.0.1'
+  }
+  return trimmed.slice(0, 45)
+}
+
+function getComparableIpVariants(ip) {
+  const normalized = normalizeIpAddress(ip)
+  if (!normalized) return []
+  if (normalized === '127.0.0.1') {
+    return ['127.0.0.1', '::1', '::ffff:127.0.0.1']
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(normalized)) {
+    return [normalized, `::ffff:${normalized}`]
+  }
+  return [normalized]
+}
+
 function extractIpFromRequest(request) {
   const raw = request?.ip || request?.socket?.remoteAddress || null
-  if (!raw || typeof raw !== 'string') return null
-  return raw.replace(/^::ffff:/i, '').trim().slice(0, 45) || null
+  return normalizeIpAddress(raw)
 }
 
 function isProxyTrusted(env = process.env) {
@@ -167,7 +188,9 @@ module.exports = {
   buildLocationKey,
   extractIpFromRequest,
   formatLocationLabel,
+  getComparableIpVariants,
   isProxyTrusted,
+  normalizeIpAddress,
   readTrustedProxyGeoHeaders,
   resolveTrustedGeo,
 }

@@ -1,4 +1,3 @@
-const { createHash } = require('crypto')
 const { pool } = require('../../config/db')
 const { disconnectUserSessions } = require('../../realtime/socket')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
@@ -8,24 +7,18 @@ const {
 } = require('../../services/push.service')
 const { updateUserPresenceFromSessions } = require('../../services/presence.service')
 
-function hashToken(token) {
-  return createHash('sha256').update(token).digest('hex')
+function getCurrentSessionId(request) {
+  const sid = Number(request?.user?.session_id)
+  return Number.isSafeInteger(sid) && sid > 0 ? sid : null
 }
 
-function getTokenFromRequest(request) {
-  const authorization = request.get('authorization') || ''
-  const [scheme, token] = authorization.split(' ')
-
-  return scheme === 'Bearer' ? token : null
-}
-
-function toPublicSession(row, currentRefreshTokenHash) {
+function toPublicSession(row, currentSessionId) {
   return {
     id: String(row.id),
     deviceName: row.device_name,
     ipAddress: row.ip_address,
     userAgent: row.user_agent,
-    isCurrent: currentRefreshTokenHash ? row.refresh_token_hash === currentRefreshTokenHash : false,
+    isCurrent: currentSessionId !== null ? Number(row.id) === currentSessionId : false,
     expiresAt: row.expires_at,
     revokedAt: row.revoked_at,
     createdAt: row.created_at,
@@ -35,12 +28,10 @@ function toPublicSession(row, currentRefreshTokenHash) {
 
 async function listSessions(request, response, next) {
   try {
-    const refreshToken = getTokenFromRequest(request)
-    const refreshTokenHash = refreshToken ? hashToken(refreshToken) : null
+    const currentSessionId = getCurrentSessionId(request)
     const [rows] = await pool.execute(
       `SELECT
         id,
-        refresh_token_hash,
         device_name,
         ip_address,
         user_agent,
@@ -55,7 +46,7 @@ async function listSessions(request, response, next) {
     )
 
     response.json({
-      sessions: rows.map((row) => toPublicSession(row, refreshTokenHash)),
+      sessions: rows.map((row) => toPublicSession(row, currentSessionId)),
     })
   } catch (error) {
     next(error)
@@ -72,10 +63,9 @@ async function revokeSession(request, response, next) {
       })
     }
 
-    const refreshToken = getTokenFromRequest(request)
-    const refreshTokenHash = refreshToken ? hashToken(refreshToken) : null
+    const currentSessionId = getCurrentSessionId(request)
     const [rows] = await pool.execute(
-      `SELECT id, refresh_token_hash, revoked_at
+      `SELECT id, revoked_at
       FROM user_sessions
       WHERE id = ? AND user_id = ?
       LIMIT 1`,
@@ -111,8 +101,8 @@ async function revokeSession(request, response, next) {
     response.json({
       message: 'Đã thu hồi phiên đăng nhập!',
       revokedSessionId: String(session.id),
-      revokedCurrentSession: refreshTokenHash
-        ? session.refresh_token_hash === refreshTokenHash
+      revokedCurrentSession: currentSessionId !== null
+        ? Number(session.id) === currentSessionId
         : false,
     })
   } catch (error) {
@@ -122,10 +112,9 @@ async function revokeSession(request, response, next) {
 
 async function revokeOtherSessions(request, response, next) {
   try {
-    const refreshToken = getTokenFromRequest(request)
-    const refreshTokenHash = refreshToken ? hashToken(refreshToken) : null
+    const currentSessionId = getCurrentSessionId(request)
 
-    if (!refreshTokenHash) {
+    if (!currentSessionId) {
       return response.status(401).json({
         message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!',
       })
@@ -135,15 +124,15 @@ async function revokeOtherSessions(request, response, next) {
       `UPDATE user_sessions
       SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
       WHERE user_id = ?
-        AND refresh_token_hash <> ?
+        AND id <> ?
         AND revoked_at IS NULL`,
-      [request.user.id, refreshTokenHash],
+      [request.user.id, currentSessionId],
     )
 
     invalidateUserSessionCache(request.user.id)
     await deleteInactivePushSubscriptionsByUser(request.user.id)
     await disconnectUserSessions(request.user.id, {
-      excludeSessionId: request.user.session_id,
+      excludeSessionId: currentSessionId,
       reason: 'session_revoked',
       message: 'Phiên đăng nhập đã bị đăng xuất từ xa.',
     })

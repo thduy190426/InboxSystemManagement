@@ -11,6 +11,7 @@ const { invalidateAdminStatsCache } = require('../system/admin.controller')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
 const { deletePushSubscriptionsByUser } = require('../../services/push.service')
+const { cleanupSocialLinksOnBlock } = require('../../services/contact/contactRelationship.service')
 const { assertTargetUserAccess, isPrivilegedAccountRole } = require('../../utils/adminAccessPolicy')
 const { listPresencePeerUserIds } = require('../../services/presence.service')
 const {
@@ -324,23 +325,12 @@ async function blockUser(request, response, next) {
        ON DUPLICATE KEY UPDATE status = 'blocked', updated_at = CURRENT_TIMESTAMP`,
       [currentUserId, targetId, currentUserId],
     )
-    // Remove follow and close-friend relationships in both directions
-    try {
-      await pool.execute(
-        'DELETE FROM user_follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)',
-        [currentUserId, targetId, targetId, currentUserId],
-      )
-    } catch {
-      // user_follows may not exist yet
-    }
-    try {
-      await pool.execute(
-        'DELETE FROM story_close_friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)',
-        [currentUserId, targetId, targetId, currentUserId],
-      )
-    } catch {
-      // story_close_friends may not exist yet
-    }
+    await pool.execute(
+      `DELETE FROM contacts
+       WHERE owner_user_id = ? AND contact_user_id = ? AND status <> 'blocked'`,
+      [targetId, currentUserId],
+    )
+    await cleanupSocialLinksOnBlock(currentUserId, targetId)
     await pool.execute(
       `DELETE FROM notifications
        WHERE (user_id = ? AND actor_id = ?)

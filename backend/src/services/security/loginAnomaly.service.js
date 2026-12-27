@@ -2,7 +2,7 @@ const { randomUUID, createHash } = require('crypto')
 const { pool: defaultPool } = require('../../config/db')
 const { emitToUsers: defaultEmitToUsers } = require('../../realtime/socket')
 const { extractDeviceInfo } = require('./deviceFingerprint')
-const { resolveTrustedGeo, buildLocationKey } = require('./geoIp.service')
+const { resolveTrustedGeo, buildLocationKey, getComparableIpVariants } = require('./geoIp.service')
 const { getLoginAnomalyConfig } = require('./loginAnomalyConfig')
 const {
   enqueueAlertDeliveries,
@@ -35,15 +35,167 @@ async function resolveSessionContext(userId, request, options = {}) {
   return { device, geo }
 }
 
-async function isDeviceTrusted(userId, deviceKeyHash, dbPool = defaultPool) {
-  if (!userId || !deviceKeyHash) return false
+async function getDeviceTrustStatus(userId, deviceKeyHash, dbPool = defaultPool) {
+  if (!userId || !deviceKeyHash) return 'none'
   const [rows] = await dbPool.execute(
-    `SELECT id FROM trusted_devices
-     WHERE user_id = ? AND device_key_hash = ? AND revoked_at IS NULL
+    `SELECT id, revoked_at FROM trusted_devices
+     WHERE user_id = ? AND device_key_hash = ?
      LIMIT 1`,
     [userId, deviceKeyHash],
   )
-  return Boolean(rows[0])
+  if (!rows[0]) return 'none'
+  return rows[0].revoked_at ? 'revoked' : 'trusted'
+}
+
+async function isDeviceExplicitlyRejected(userId, deviceKeyHash, dbPool = defaultPool) {
+  if (!userId || !deviceKeyHash) return false
+  const [rows] = await dbPool.execute(
+    `SELECT resolution_status FROM login_activity_events
+     WHERE user_id = ?
+       AND device_key_hash = ?
+       AND resolution_status IN ('confirmed', 'rejected')
+     ORDER BY id DESC
+     LIMIT 1`,
+    [userId, deviceKeyHash],
+  )
+  return rows[0]?.resolution_status === 'rejected'
+}
+
+async function hasAnyPriorLoginHistory(userId, sessionId, dbPool = defaultPool) {
+  if (!userId) return false
+  const [trustedRows, eventRows, sessionRows] = await Promise.all([
+    dbPool.execute(
+      `SELECT id FROM trusted_devices WHERE user_id = ? LIMIT 1`,
+      [userId],
+    ),
+    dbPool.execute(
+      `SELECT id FROM login_activity_events
+       WHERE user_id = ? AND outcome = 'success'
+       LIMIT 1`,
+      [userId],
+    ),
+    dbPool.execute(
+      `SELECT id FROM user_sessions
+       WHERE user_id = ? AND id <> ?
+       LIMIT 1`,
+      [userId, sessionId || 0],
+    ),
+  ])
+  return Boolean(trustedRows[0]?.[0] || eventRows[0]?.[0] || sessionRows[0]?.[0])
+}
+
+async function hasPriorKnownDeviceLogin({ userId, sessionId, device, geo, dbPool = defaultPool }) {
+  if (!userId || !device) return false
+
+  // 1. Same user + exact device_key_hash already succeeded before (and was not rejected/revoked).
+  if (device.deviceKeyHash) {
+    const [priorEventByHash, priorSessionByHash] = await Promise.all([
+      dbPool.execute(
+        `SELECT id FROM login_activity_events
+         WHERE user_id = ?
+           AND outcome = 'success'
+           AND device_key_hash = ?
+           AND resolution_status <> 'rejected'
+         LIMIT 1`,
+        [userId, device.deviceKeyHash],
+      ),
+      dbPool.execute(
+        `SELECT id FROM user_sessions
+         WHERE user_id = ?
+           AND id <> ?
+           AND device_key_hash = ?
+           AND revoked_at IS NULL
+         LIMIT 1`,
+        [userId, sessionId || 0, device.deviceKeyHash],
+      ),
+    ])
+    if (priorEventByHash[0]?.[0] || priorSessionByHash[0]?.[0]) {
+      return true
+    }
+  }
+
+  // 2. Same user + same browser + same OS + same normalized IP (covers cleared localStorage,
+  // secondary browser profiles, or IPv4/IPv6 loopback on the exact same machine & network).
+  const hasKnownBrowser = Boolean(device.browserName && device.browserName !== 'Unknown browser')
+  const hasKnownOs = Boolean(device.osName && device.osName !== 'Unknown OS')
+  const ipVariants = getComparableIpVariants(geo?.ipAddress)
+
+  if (hasKnownBrowser && hasKnownOs && ipVariants.length > 0) {
+    const placeholders = ipVariants.map(() => '?').join(', ')
+    const [priorEventByMachine, priorSessionByMachine] = await Promise.all([
+      dbPool.execute(
+        `SELECT id FROM login_activity_events
+         WHERE user_id = ?
+           AND outcome = 'success'
+           AND browser_name = ?
+           AND os_name = ?
+           AND ip_address IN (${placeholders})
+           AND resolution_status <> 'rejected'
+         LIMIT 1`,
+        [userId, device.browserName, device.osName, ...ipVariants],
+      ),
+      dbPool.execute(
+        `SELECT id FROM user_sessions
+         WHERE user_id = ?
+           AND id <> ?
+           AND browser_name = ?
+           AND os_name = ?
+           AND ip_address IN (${placeholders})
+           AND revoked_at IS NULL
+         LIMIT 1`,
+        [userId, sessionId || 0, device.browserName, device.osName, ...ipVariants],
+      ),
+    ])
+    if (priorEventByMachine[0]?.[0] || priorSessionByMachine[0]?.[0]) {
+      return true
+    }
+  }
+
+  return false
+}
+
+async function seedBaselineDeviceAndLocation(userId, device, geo, dbPool = defaultPool) {
+  if (device?.deviceKeyHash) {
+    await dbPool
+      .execute(
+        `INSERT INTO trusted_devices (
+           user_id, device_key_hash, device_label, browser_name, os_name,
+           last_ip_address, last_geo_country, last_geo_region, last_geo_city,
+           last_seen_at, confirmed_at, revoked_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL)
+         ON DUPLICATE KEY UPDATE
+           last_seen_at = CURRENT_TIMESTAMP`,
+        [
+          userId,
+          device.deviceKeyHash,
+          device.deviceName || null,
+          device.browserName || null,
+          device.osName || null,
+          geo?.ipAddress || null,
+          geo?.country || null,
+          geo?.region || null,
+          geo?.city || null,
+        ],
+      )
+      .catch(() => undefined)
+  }
+
+  if (geo?.country) {
+    const locKey = geo.locationKey || buildLocationKey(geo.country, geo.region)
+    if (locKey) {
+      await dbPool
+        .execute(
+          `INSERT INTO user_known_locations (
+             user_id, location_key, geo_country, geo_region, geo_city,
+             first_confirmed_at, last_seen_at
+           ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+           ON DUPLICATE KEY UPDATE
+             last_seen_at = CURRENT_TIMESTAMP`,
+          [userId, locKey, geo.country, geo.region || '', geo.city || ''],
+        )
+        .catch(() => undefined)
+    }
+  }
 }
 
 async function isLocationKnown(userId, locationKey, dbPool = defaultPool) {
@@ -344,17 +496,39 @@ async function recordLoginAttempt({
 
   if (outcome === 'success') {
     const reasons = []
-    const [deviceTrusted, locationKnown, hadRecentFailedBurst, recentSuccesses] = await Promise.all([
-      isDeviceTrusted(userId, device.deviceKeyHash, dbPool),
+    const [trustStatus, explicitlyRejected, locationKnown, hadRecentFailedBurst, recentSuccesses] = await Promise.all([
+      getDeviceTrustStatus(userId, device.deviceKeyHash, dbPool),
+      isDeviceExplicitlyRejected(userId, device.deviceKeyHash, dbPool),
       geo.country ? isLocationKnown(userId, geo.locationKey || buildLocationKey(geo.country, geo.region), dbPool) : Promise.resolve(true),
       hasRecentFailedThreshold(userId, cfg.successAfterFailureWindowMinutes, cfg.failedThreshold, dbPool),
       countRecentOutcome(userId, 'success', cfg.successWindowMinutes, dbPool),
     ])
 
-    if (!deviceTrusted) {
+    let deviceTrusted = trustStatus === 'trusted'
+    let deviceRecognized = deviceTrusted
+    let effectiveLocationKnown = locationKnown
+
+    if (!deviceRecognized && trustStatus !== 'revoked' && !explicitlyRejected) {
+      const priorKnown = await hasPriorKnownDeviceLogin({ userId, sessionId, device, geo, dbPool })
+      if (priorKnown) {
+        deviceRecognized = true
+      } else if (!hadRecentFailedBurst) {
+        const hadAnyHistory = await hasAnyPriorLoginHistory(userId, sessionId, dbPool)
+        if (!hadAnyHistory) {
+          // Very first login on an account establishes the baseline device & region
+          // instead of firing a false-positive "new device" alarm on initial sign-in.
+          await seedBaselineDeviceAndLocation(userId, device, geo, dbPool)
+          deviceRecognized = true
+          deviceTrusted = true
+          effectiveLocationKnown = true
+        }
+      }
+    }
+
+    if (!deviceRecognized) {
       reasons.push('new_device')
     }
-    if (geo.country && !locationKnown) {
+    if (geo.country && !effectiveLocationKnown) {
       reasons.push('new_location')
     }
     if (hadRecentFailedBurst) {
@@ -388,7 +562,7 @@ async function recordLoginAttempt({
         [geo.ipAddress, geo.country, geo.region, geo.city, userId, device.deviceKeyHash],
       ).catch(() => undefined)
     }
-    if (geo.country && locationKnown) {
+    if (geo.country && effectiveLocationKnown) {
       const locKey = geo.locationKey || buildLocationKey(geo.country, geo.region)
       if (locKey) {
         dbPool.execute(

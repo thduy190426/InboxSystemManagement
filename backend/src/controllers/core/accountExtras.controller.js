@@ -1,0 +1,371 @@
+const crypto = require('node:crypto')
+const { pool } = require('../../config/db')
+const logger = require('../../utils/logger')
+const { sendEmailVerificationCode } = require('../../services/mail.service')
+const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const PHONE_RE = /^\+?[0-9]{8,15}$/
+const OTP_TTL_MS = 10 * 60 * 1000
+const MAX_OTP_ATTEMPTS = 5
+const ALLOWED_OAUTH_PROVIDERS = new Set(['google', 'facebook'])
+
+function hashOtp(code) {
+  return crypto.createHash('sha256').update(String(code || '')).digest('hex')
+}
+
+function generateSixDigitOtp() {
+  return String(crypto.randomInt(100000, 1000000))
+}
+
+function timingSafeHexEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8')
+  const bufB = Buffer.from(String(b || ''), 'utf8')
+  if (bufA.length !== bufB.length) return false
+  return crypto.timingSafeEqual(bufA, bufB)
+}
+
+async function requestContactChange(request, response, next, channel) {
+  try {
+    const userId = Number(request.user.id)
+    const rawValue = String(
+      channel === 'email' ? request.body?.email || '' : request.body?.phone || '',
+    ).trim()
+    const normalized = channel === 'email' ? rawValue.toLowerCase() : rawValue.replace(/\s+/g, '')
+
+    if (channel === 'email') {
+      if (!EMAIL_RE.test(normalized) || normalized.length > 190) {
+        return response.status(422).json({ message: 'Địa chỉ email mới không hợp lệ!' })
+      }
+      const [dupRows] = await pool.execute(
+        `SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
+        [normalized, userId],
+      )
+      if (dupRows[0]) {
+        return response.status(409).json({ message: 'Email này đã được sử dụng bởi tài khoản khác!' })
+      }
+    } else {
+      if (!PHONE_RE.test(normalized)) {
+        return response.status(422).json({ message: 'Số điện thoại mới không hợp lệ!' })
+      }
+      const [dupRows] = await pool.execute(
+        `SELECT id FROM users WHERE phone = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
+        [normalized, userId],
+      )
+      if (dupRows[0]) {
+        return response.status(409).json({ message: 'Số điện thoại này đã được sử dụng bởi tài khoản khác!' })
+      }
+    }
+
+    const code = generateSixDigitOtp()
+    const otpHash = hashOtp(code)
+    const expiresAt = new Date(Date.now() + OTP_TTL_MS)
+
+    await pool.execute(
+      `UPDATE contact_verification_requests
+       SET consumed_at = CURRENT_TIMESTAMP
+       WHERE user_id = ? AND channel = ? AND consumed_at IS NULL`,
+      [userId, channel],
+    )
+
+    await pool.execute(
+      `INSERT INTO contact_verification_requests (user_id, channel, new_value, otp_hash, attempts, expires_at)
+       VALUES (?, ?, ?, ?, 0, ?)`,
+      [userId, channel, normalized, otpHash, expiresAt],
+    )
+
+    if (channel === 'email') {
+      void sendEmailVerificationCode({
+        email: normalized,
+        fullName: request.user.full_name || 'Bạn',
+        code,
+      }).catch((err) => {
+        logger.warn('[CONTACT_VERIFY] Failed to send email OTP:', err?.message || err)
+      })
+    } else if (process.env.NODE_ENV !== 'production') {
+      logger.info(`[CONTACT_VERIFY] Dev phone OTP requested for user ${userId} (redacted)`)
+    }
+
+    return response.json({
+      message:
+        channel === 'email'
+          ? 'Đã gửi mã xác minh 6 chữ số tới địa chỉ email mới!'
+          : 'Đã tạo mã xác minh số điện thoại mới!',
+      channel,
+      expiresAt: expiresAt.toISOString(),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function confirmContactChange(request, response, next, channel) {
+  const connection = await pool.getConnection()
+  try {
+    const userId = Number(request.user.id)
+    const code = String(request.body?.code || '').trim()
+
+    if (!/^\d{6}$/.test(code)) {
+      return response.status(422).json({ message: 'Mã xác minh phải gồm đúng 6 chữ số!' })
+    }
+
+    await connection.beginTransaction()
+    const [rows] = await connection.execute(
+      `SELECT id, new_value, otp_hash, attempts, expires_at
+       FROM contact_verification_requests
+       WHERE user_id = ? AND channel = ? AND consumed_at IS NULL
+       ORDER BY id DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [userId, channel],
+    )
+    const reqRow = rows[0]
+    if (!reqRow) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Không tìm thấy yêu cầu xác minh đang chờ!' })
+    }
+    if (new Date(reqRow.expires_at).getTime() <= Date.now()) {
+      await connection.execute(
+        `UPDATE contact_verification_requests SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        [reqRow.id],
+      )
+      await connection.commit()
+      return response.status(410).json({ message: 'Mã xác minh đã hết hạn. Vui lòng gửi lại!' })
+    }
+    if (Number(reqRow.attempts) >= MAX_OTP_ATTEMPTS) {
+      await connection.execute(
+        `UPDATE contact_verification_requests SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        [reqRow.id],
+      )
+      await connection.commit()
+      return response.status(429).json({ message: 'Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã mới!' })
+    }
+
+    const expectedHash = reqRow.otp_hash
+    if (!timingSafeHexEqual(hashOtp(code), expectedHash)) {
+      await connection.execute(
+        `UPDATE contact_verification_requests SET attempts = attempts + 1 WHERE id = ?`,
+        [reqRow.id],
+      )
+      await connection.commit()
+      return response.status(422).json({
+        code: 'INVALID_OTP',
+        message: 'Mã xác minh không chính xác!',
+      })
+    }
+
+    if (channel === 'email') {
+      const [dupRows] = await connection.execute(
+        `SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
+        [reqRow.new_value, userId],
+      )
+      if (dupRows[0]) {
+        await connection.rollback()
+        return response.status(409).json({ message: 'Email này đã được sử dụng!' })
+      }
+      await connection.execute(
+        `UPDATE users SET email = ?, is_email_verified = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        [reqRow.new_value, userId],
+      )
+    } else {
+      const [dupRows] = await connection.execute(
+        `SELECT id FROM users WHERE phone = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
+        [reqRow.new_value, userId],
+      )
+      if (dupRows[0]) {
+        await connection.rollback()
+        return response.status(409).json({ message: 'Số điện thoại này đã được sử dụng!' })
+      }
+      await connection.execute(
+        `UPDATE users SET phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        [reqRow.new_value, userId],
+      )
+    }
+
+    await connection.execute(
+      `UPDATE contact_verification_requests SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [reqRow.id],
+    )
+    await connection.commit()
+    invalidateUserSessionCache(userId)
+
+    return response.json({
+      message: channel === 'email' ? 'Đã cập nhật và xác minh email mới!' : 'Đã cập nhật số điện thoại mới!',
+      channel,
+      value: reqRow.new_value,
+    })
+  } catch (error) {
+    await connection.rollback().catch(() => undefined)
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+async function requestEmailChange(request, response, next) {
+  return requestContactChange(request, response, next, 'email')
+}
+
+async function confirmEmailChange(request, response, next) {
+  return confirmContactChange(request, response, next, 'email')
+}
+
+async function requestPhoneChange(request, response, next) {
+  return requestContactChange(request, response, next, 'phone')
+}
+
+async function confirmPhoneChange(request, response, next) {
+  return confirmContactChange(request, response, next, 'phone')
+}
+
+async function exportMyData(request, response, next) {
+  try {
+    const userId = Number(request.user.id)
+
+    const [[profileRows], [contactRows], [postRows], [ticketRows], [sessionRows]] = await Promise.all([
+      pool.execute(
+        `SELECT public_id, full_name, display_name, handle, email, phone, bio, gender,
+                role, plan_tier, is_email_verified, two_factor_enabled,
+                show_bio, show_phone, show_email, created_at, updated_at
+         FROM users
+         WHERE id = ? AND deleted_at IS NULL
+         LIMIT 1`,
+        [userId],
+      ),
+      pool.execute(
+        `SELECT u.public_id, u.full_name, u.handle, c.status, c.nickname, c.created_at
+         FROM contacts c
+         INNER JOIN users u ON u.id = c.contact_user_id
+         WHERE c.owner_user_id = ?
+         ORDER BY c.created_at DESC
+         LIMIT 500`,
+        [userId],
+      ),
+      pool.execute(
+        `SELECT id, content, privacy, likes_count, comments_count, created_at, updated_at
+         FROM profile_posts
+         WHERE user_id = ? AND deleted_at IS NULL
+         ORDER BY created_at DESC
+         LIMIT 500`,
+        [userId],
+      ).catch(() => [[]]),
+      pool.execute(
+        `SELECT ticket_code, category, subject, message, status, priority, admin_reply, created_at
+         FROM support_tickets
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT 200`,
+        [userId],
+      ).catch(() => [[]]),
+      pool.execute(
+        `SELECT id, device_name, user_agent, created_at, updated_at, revoked_at
+         FROM user_sessions
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [userId],
+      ).catch(() => [[]]),
+    ])
+
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      account: profileRows[0] || null,
+      contacts: contactRows || [],
+      posts: postRows || [],
+      supportTickets: ticketRows || [],
+      sessions: sessionRows || [],
+    }
+
+    response.setHeader('Content-Type', 'application/json; charset=utf-8')
+    response.setHeader('Content-Disposition', 'attachment; filename="tduyymessage-data-export.json"')
+    response.setHeader('X-Content-Type-Options', 'nosniff')
+    return response.send(JSON.stringify(payload, null, 2))
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function listMyOauthAccounts(request, response, next) {
+  try {
+    const userId = Number(request.user.id)
+    const [[userRows], [oauthRows]] = await Promise.all([
+      pool.execute(`SELECT (password_hash IS NOT NULL AND password_hash <> '') AS has_password FROM users WHERE id = ? LIMIT 1`, [userId]),
+      pool.execute(
+        `SELECT provider, email, created_at, updated_at
+         FROM user_oauth_accounts
+         WHERE user_id = ?
+         ORDER BY provider ASC`,
+        [userId],
+      ),
+    ])
+    return response.json({
+      hasPassword: Boolean(userRows[0]?.has_password),
+      accounts: (oauthRows || []).map((row) => ({
+        provider: row.provider,
+        email: row.email || null,
+        linkedAt: row.created_at,
+      })),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function unlinkMyOauthAccount(request, response, next) {
+  const connection = await pool.getConnection()
+  try {
+    const userId = Number(request.user.id)
+    const provider = String(request.params.provider || '').trim().toLowerCase()
+    if (!ALLOWED_OAUTH_PROVIDERS.has(provider)) {
+      return response.status(400).json({ message: 'Nhà cung cấp OAuth không hợp lệ!' })
+    }
+
+    await connection.beginTransaction()
+    const [userRows] = await connection.execute(
+      `SELECT (password_hash IS NOT NULL AND password_hash <> '') AS has_password
+       FROM users WHERE id = ? LIMIT 1 FOR UPDATE`,
+      [userId],
+    )
+    const [oauthRows] = await connection.execute(
+      `SELECT id, provider FROM user_oauth_accounts WHERE user_id = ? FOR UPDATE`,
+      [userId],
+    )
+
+    const target = (oauthRows || []).find((r) => r.provider === provider)
+    if (!target) {
+      await connection.rollback()
+      return response.status(404).json({ message: 'Tài khoản chưa liên kết nhà cung cấp này!' })
+    }
+
+    const hasPassword = Boolean(userRows[0]?.has_password)
+    if (!hasPassword && (oauthRows || []).length <= 1) {
+      await connection.rollback()
+      return response.status(409).json({
+        code: 'LAST_AUTH_METHOD',
+        message: 'Bạn cần đặt mật khẩu trước khi hủy liên kết phương thức đăng nhập cuối cùng!',
+      })
+    }
+
+    await connection.execute(
+      `DELETE FROM user_oauth_accounts WHERE id = ? AND user_id = ?`,
+      [target.id, userId],
+    )
+    await connection.commit()
+    return response.json({ message: `Đã hủy liên kết ${provider}!`, provider })
+  } catch (error) {
+    await connection.rollback().catch(() => undefined)
+    next(error)
+  } finally {
+    connection.release()
+  }
+}
+
+module.exports = {
+  confirmEmailChange,
+  confirmPhoneChange,
+  exportMyData,
+  listMyOauthAccounts,
+  requestEmailChange,
+  requestPhoneChange,
+  unlinkMyOauthAccount,
+}

@@ -73,8 +73,12 @@ html:not(.dark) .auth-card--split .auth-mode-tab.is-active {
 }
 
 .auth-card--split .auth-input-row:focus-within {
-  border-color: var(--auth-accent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--auth-accent) 20%, transparent) !important;
+  box-shadow: none !important;
+}
+
+.auth-card--split .auth-input-row:not(.is-error):has(> input:focus, > select:focus) {
+  outline: 2px solid var(--auth-accent) !important;
+  outline-offset: 2px !important;
 }
 
 .auth-card--split .auth-input-row:focus-within > svg:first-child {

@@ -258,6 +258,22 @@ export class EncryptedVault {
     })
   }
 
+  async resetLocalVault(): Promise<void> {
+    const accountId = this.state.accountId
+    if (!accountId) throw new VaultError('account-missing')
+    await serialize(async () => {
+      if (this.storage.clearAccount) {
+        await this.storage.clearAccount(accountId)
+      }
+      this.ownerRelease?.()
+      this.ownerRelease = undefined
+      this.header = undefined
+      this.key = null
+      this.epoch += 1
+      this.publish('missing')
+    })
+  }
+
   async exportEncryptedBackup(deviceLabel?: string | null): Promise<EncryptedVaultBackupEnvelope> {
     const snapshot = this.snapshot()
     return serialize(async () => {

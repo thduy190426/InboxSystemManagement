@@ -248,6 +248,11 @@ function requireAdmin(request, response, next) {
     })
   }
 
+  const rawIp = request.ip || request.socket?.remoteAddress || null
+  if (rawIp) {
+    request.user._requestIp = String(rawIp).replace(/^::ffff:/, '').trim().slice(0, 45)
+  }
+
   next()
 }
 

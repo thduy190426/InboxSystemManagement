@@ -64,6 +64,19 @@ export class IndexedDbVaultStorage implements VaultStorage {
     return this.readRequest(RECORDS, store => store.getAll(range))
   }
 
+  async clearAccount(accountId: string): Promise<void> {
+    const db = await this.database()
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction([HEADERS, RECORDS], 'readwrite', { durability: 'strict' })
+      transaction.onabort = () => reject(new VaultError('storage-write-failed'))
+      transaction.onerror = () => reject(new VaultError('storage-write-failed'))
+      transaction.oncomplete = () => resolve()
+      transaction.objectStore(HEADERS).delete(accountId)
+      const range = IDBKeyRange.bound([accountId, '', ''], [accountId, '\uffff', '\uffff'])
+      transaction.objectStore(RECORDS).delete(range)
+    })
+  }
+
   async commit(accountId: string, changes: VaultChange[], header: VaultHeader | undefined, guard: VaultCommitGuard, createOnly = false): Promise<void> {
     const db = await this.database()
     guard.assertCurrent()

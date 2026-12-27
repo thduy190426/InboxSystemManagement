@@ -48,6 +48,7 @@ export interface VaultStorage {
   read(accountId: string, type: string, key: string): Promise<VaultRecord | undefined>
   records(accountId: string, type: string): Promise<VaultRecord[]>
   allRecords?(accountId: string): Promise<VaultRecord[]>
+  clearAccount?(accountId: string): Promise<void>
   commit(accountId: string, changes: VaultChange[], header: VaultHeader | undefined, guard: VaultCommitGuard, createOnly?: boolean): Promise<void>
 }
 export interface SerializedVaultHeader {

@@ -488,19 +488,19 @@ async function sendSubscriptionRenewalReminderEmail({
   const hoursLeft = Math.max(1, Math.ceil((endDate.getTime() - nowDate.getTime()) / (60 * 60 * 1000)));
   const daysRemainingLabel = hoursLeft <= 24 ? `Còn ${hoursLeft} giờ` : 'Còn 2 ngày';
 
-  const emailSubject = `[TDuyyMessage] Nhắc nhở gia hạn gói ${planName} vào ngày ${renewalDate}`;
+  const emailSubject = `[TDuyyMessage] Nhắc nhở gói ${planName} sắp hết hạn vào ngày ${renewalDate}`;
   const textLines = [
     emailSubject,
     '',
     `Xin chào ${fullName || 'bạn'},`,
-    `Gói đăng ký ${planName} (${billingCycleLabel}) của bạn sẽ tự động gia hạn vào ngày ${renewalDate || '—'} nếu bạn không thủ công hủy trước thời điểm đó.`,
-    `Nếu bạn hủy gia hạn thủ công, mọi quyền lợi vẫn tiếp tục đến hết ngày ${renewalDate || '—'}.`,
+    `Gói đăng ký ${planName} (${billingCycleLabel}) của bạn sẽ hết hạn vào ngày ${renewalDate || '—'}. Hệ thống không tự động trừ tiền — vui lòng gia hạn thủ công nếu bạn muốn tiếp tục sử dụng không gián đoạn.`,
+    `Nếu bạn không gia hạn trước thời điểm trên, mọi quyền lợi gói ${planName} vẫn tiếp tục có hiệu lực đến hết ngày ${renewalDate || '—'} trước khi tự động chuyển về gói Miễn phí (Free).`,
     '',
     `- Gói hiện tại: ${planName}`,
     `- Chu kỳ: ${billingCycleLabel}`,
-    `- Ngày gia hạn dự kiến: ${renewalDate || '—'}`,
-    `- Chi phí dự kiến: ${amountFormatted}`,
-    ...(billingUrl ? ['', `Quản lý / Hủy gia hạn: ${billingUrl}`] : []),
+    `- Ngày hết hạn: ${renewalDate || '—'}`,
+    `- Chi phí gia hạn tham khảo: ${amountFormatted}`,
+    ...(billingUrl ? ['', `Gia hạn hoặc quản lý gói: ${billingUrl}`] : []),
   ];
 
   return await sendMailWrapper(

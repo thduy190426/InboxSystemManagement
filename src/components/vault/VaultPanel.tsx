@@ -88,6 +88,17 @@ const copy = {
     cloudDeleted: 'Cloud backup deleted.',
     cloudNeedPassphrase: 'Enter your vault passphrase above to restore from cloud backup.',
     cloudNoBackup: 'No cloud backup found for this account.',
+    changePassTitle: 'Change vault passphrase',
+    oldPassLabel: 'Current vault passphrase',
+    newPassLabel: 'New vault passphrase (min 12 chars)',
+    confirmNewPassLabel: 'Confirm new vault passphrase',
+    changePassBtn: 'Update passphrase',
+    changePassSuccess: 'Vault passphrase updated successfully.',
+    changePassMin: 'New passphrase must be at least 12 characters.',
+    resetVaultTitle: 'Reset local vault',
+    resetVaultWarning: 'This permanently deletes the local vault and secret-chat keys in this browser. Cloud backups remain untouched unless deleted separately.',
+    resetVaultBtn: 'Reset local vault',
+    resetVaultSuccess: 'Local vault has been reset. You can create a new vault or restore from cloud backup.',
   },
   vi: {
     title: 'Kho mã hóa cục bộ',
@@ -127,6 +138,17 @@ const copy = {
     cloudDeleted: 'Đã xóa bản sao lưu đám mây.',
     cloudNeedPassphrase: 'Hãy nhập mật khẩu kho ở phía trên trước khi khôi phục từ đám mây.',
     cloudNoBackup: 'Chưa tìm thấy bản sao lưu nào cho tài khoản này.',
+    changePassTitle: 'Đổi mật khẩu kho mã hóa',
+    oldPassLabel: 'Mật khẩu kho hiện tại',
+    newPassLabel: 'Mật khẩu kho mới (tối thiểu 12 ký tự)',
+    confirmNewPassLabel: 'Nhập lại mật khẩu kho mới',
+    changePassBtn: 'Cập nhật mật khẩu kho',
+    changePassSuccess: 'Đã cập nhật mật khẩu kho mã hóa thành công.',
+    changePassMin: 'Mật khẩu kho mới phải có ít nhất 12 ký tự.',
+    resetVaultTitle: 'Đặt lại kho cục bộ',
+    resetVaultWarning: 'Thao tác này xóa vĩnh viễn kho cục bộ và khóa trò chuyện bí mật trên trình duyệt này. Bản sao lưu đám mây (nếu có) vẫn được giữ nguyên.',
+    resetVaultBtn: 'Đặt lại kho cục bộ',
+    resetVaultSuccess: 'Đã đặt lại kho cục bộ. Bạn có thể tạo kho mới hoặc khôi phục từ đám mây.',
   },
 }
 
@@ -166,6 +188,10 @@ export function VaultPanel({
   const [cleanupConsent, setCleanupConsent] = useState(false)
   const [cloudMeta, setCloudMeta] = useState<VaultBackupMeta | null>(null)
   const [cloudStatusMsg, setCloudStatusMsg] = useState('')
+  const [oldVaultPass, setOldVaultPass] = useState('')
+  const [newVaultPass, setNewVaultPass] = useState('')
+  const [confirmNewVaultPass, setConfirmNewVaultPass] = useState('')
+  const [changePassMsg, setChangePassMsg] = useState('')
   const [isExpanded, setIsExpanded] = useState(false)
   const [isHidden, setIsHidden] = useState(() => {
     try {
@@ -419,10 +445,129 @@ export function VaultPanel({
             </button>
           )}
           {unlocked && (
-            <button type="button" onClick={() => { setPassphrase(''); setConfirmation(''); vault.lock() }}>
-              <Lock size={15} aria-hidden="true" />
-              <span>{text.lock}</span>
-            </button>
+            <>
+              <button type="button" onClick={() => { setPassphrase(''); setConfirmation(''); vault.lock() }}>
+                <Lock size={15} aria-hidden="true" />
+                <span>{text.lock}</span>
+              </button>
+              <section className="vault-panel__migration" aria-labelledby={`${id}-changepass-title`}>
+                <h3 id={`${id}-changepass-title`} className="vault-panel__section-title">
+                  <KeyRound size={16} aria-hidden="true" />
+                  <span>{text.changePassTitle}</span>
+                </h3>
+                <form
+                  className="vault-panel__form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    setChangePassMsg('')
+                    if (newVaultPass.length < 12) {
+                      setError(text.changePassMin)
+                      return
+                    }
+                    if (newVaultPass !== confirmNewVaultPass) {
+                      setError(text.mismatch)
+                      return
+                    }
+                    const oldSecret = oldVaultPass
+                    const newSecret = newVaultPass
+                    setOldVaultPass('')
+                    setNewVaultPass('')
+                    setConfirmNewVaultPass('')
+                    void run(async () => {
+                      await vault.changePassphrase(oldSecret, newSecret)
+                      if (currentAccount.current === userId) {
+                        setChangePassMsg(text.changePassSuccess)
+                      }
+                    })
+                  }}
+                >
+                  <label htmlFor={`${id}-old-pass`} className="vault-panel__field-label">
+                    <span>{text.oldPassLabel}</span>
+                  </label>
+                  <input
+                    id={`${id}-old-pass`}
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={oldVaultPass}
+                    onChange={(event) => setOldVaultPass(event.target.value)}
+                    disabled={working}
+                  />
+                  <label htmlFor={`${id}-new-pass`} className="vault-panel__field-label">
+                    <span>{text.newPassLabel}</span>
+                  </label>
+                  <input
+                    id={`${id}-new-pass`}
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    value={newVaultPass}
+                    onChange={(event) => setNewVaultPass(event.target.value)}
+                    disabled={working}
+                  />
+                  <label htmlFor={`${id}-confirm-new-pass`} className="vault-panel__field-label">
+                    <span>{text.confirmNewPassLabel}</span>
+                  </label>
+                  <input
+                    id={`${id}-confirm-new-pass`}
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    value={confirmNewVaultPass}
+                    onChange={(event) => setConfirmNewVaultPass(event.target.value)}
+                    disabled={working}
+                  />
+                  {changePassMsg && (
+                    <p className="vault-panel__notice" role="status">
+                      <CheckCircle2 size={15} className="vault-inline-icon is-success" aria-hidden="true" />
+                      <span>{changePassMsg}</span>
+                    </p>
+                  )}
+                  <button type="submit" className="vault-panel__primary" disabled={working}>
+                    <KeyRound size={15} aria-hidden="true" />
+                    <span>{working ? text.busy : text.changePassBtn}</span>
+                  </button>
+                </form>
+              </section>
+            </>
+          )}
+          {accountReady && !missing && (
+            <section className="vault-panel__migration" aria-labelledby={`${id}-reset-title`}>
+              <h3 id={`${id}-reset-title`} className="vault-panel__section-title">
+                <Trash2 size={16} aria-hidden="true" />
+                <span>{text.resetVaultTitle}</span>
+              </h3>
+              <p className="vault-panel__muted">{text.resetVaultWarning}</p>
+              <button
+                type="button"
+                className="vault-panel__danger-btn"
+                disabled={working}
+                onClick={() => {
+                  setConfirmDialog({
+                    title: text.resetVaultTitle,
+                    description: text.resetVaultWarning,
+                    confirmLabel: text.resetVaultBtn,
+                    tone: 'danger',
+                    onConfirm: async () => {
+                      setConfirmDialog(null)
+                      await run(async () => {
+                        setCloudStatusMsg('')
+                        setChangePassMsg('')
+                        await vault.resetLocalVault()
+                        if (currentAccount.current === userId) {
+                          setCloudStatusMsg(text.resetVaultSuccess)
+                        }
+                      })
+                    },
+                  })
+                }}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+                <span>{text.resetVaultBtn}</span>
+              </button>
+            </section>
           )}
           {accountReady && (
             <section className="vault-panel__migration vault-panel__cloud" aria-labelledby={`${id}-cloud-title`}>

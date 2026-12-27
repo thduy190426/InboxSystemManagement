@@ -518,7 +518,11 @@ export function useAuthSessionActions({
     setIsSubmitting(true)
     setAuthError('')
     try {
-      const response = await login2FA({ tempToken: twoFactorToken, token: code })
+      const response = await login2FA({
+        tempToken: twoFactorToken,
+        token: code,
+        rememberLogin: twoFactorRememberRef.current,
+      })
       setTwoFactorToken(null)
       await handleAuthSuccess(response, twoFactorRememberRef.current)
     } catch (error) {

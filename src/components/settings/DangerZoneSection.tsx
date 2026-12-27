@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  Download,
   HelpCircle,
   Lock,
   PauseCircle,
@@ -10,8 +11,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { useState } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
-import type { DeactivateAccountPayload, DeleteAccountPayload } from '../../services/api/userApi'
+import {
+  downloadMyDataExport,
+  type DeactivateAccountPayload,
+  type DeleteAccountPayload,
+} from '../../services/api/userApi'
 import { AdminSelect } from '../views/admin/AdminSelect'
 import { Card } from './SettingsPrimitives'
 
@@ -70,6 +76,7 @@ export function DangerZoneSection({
   const hasPassword = currentUser?.hasPassword !== false
   const estimatedDeadline = formatEstimatedDeadline(lng)
   const isBusy = isDeactivatingAccount || isDeletingAccount
+  const [isExporting, setIsExporting] = useState(false)
   const isHighlighted =
     highlightedSection === 'deactivate-account' || highlightedSection === 'delete-account'
 
@@ -103,6 +110,19 @@ export function DangerZoneSection({
             <strong>{displayName}</strong>
             {currentUser?.email ? <small>{currentUser.email}</small> : null}
           </div>
+          <button
+            type="button"
+            className="sp-btn sp-btn--secondary"
+            style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            disabled={isExporting}
+            onClick={() => {
+              setIsExporting(true)
+              void downloadMyDataExport().finally(() => setIsExporting(false))
+            }}
+          >
+            <Download size={15} aria-hidden="true" />
+            <span>{t('exportMyDataBtn', { defaultValue: 'Tải dữ liệu cá nhân (JSON)' })}</span>
+          </button>
         </div>
 
         <div

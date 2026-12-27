@@ -309,7 +309,7 @@ export function loginWithFacebook(token: string) {
   return requestAuthJson<AuthResponse>('/auth/facebook', { token } as any)
 }
 
-export function login2FA(payload: { tempToken: string, token: string }) {
+export function login2FA(payload: { tempToken: string, token: string, rememberLogin?: boolean }) {
   return requestAuthJson<AuthResponse>('/auth/login-2fa', payload as any)
 }
 

@@ -110,6 +110,7 @@ async function getUserById(userId) {
       status_emoji,
       status_expires_at,
       role,
+      plan_tier,
       is_verified_badge,
       presence,
       is_email_verified,
@@ -163,6 +164,7 @@ const AUTH_USER_SELECT_COLUMNS = `
       status_emoji,
       status_expires_at,
       role,
+      plan_tier,
       is_verified_badge,
       presence,
       is_email_verified,
@@ -597,7 +599,11 @@ async function rotateRefreshSession(request, response) {
     invalidateSessionCacheById(sessionRow.session_id)
     try {
       const { disconnectUserSessions } = require('../../realtime/socket')
-      disconnectUserSessions(sessionRow.user_id, [sessionRow.session_id])
+      disconnectUserSessions(sessionRow.user_id, {
+        targetSessionIds: [sessionRow.session_id],
+        reason: 'refresh_token_reused',
+        message: 'Phát hiện sử dụng lại mã làm mới phiên. Phiên đã bị thu hồi.',
+      })
     } catch {}
     clearRefreshTokenCookie(response, request)
     logger.warn('[AUTH][REFRESH_TOKEN_REUSE_DETECTED]', {
@@ -744,6 +750,7 @@ function verifyBackupCodeAgainstList(rawListJson, inputCode) {
 }
 
 module.exports = {
+  AUTH_USER_SELECT_COLUMNS,
   MAX_OTP_ATTEMPTS,
   MAX_TWO_FACTOR_ATTEMPTS,
   OTP_RESEND_COOLDOWN_SECONDS,

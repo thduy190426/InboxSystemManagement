@@ -476,9 +476,20 @@ html:not(.dark) .auth-back-link {
 
 .auth-card--split .auth-input-row:focus-within {
   transform: none;
-  border-color: #2dd4bf;
   background: rgba(6, 12, 22, 0.72);
-  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.18);
+  box-shadow: none;
+}
+
+.auth-card--split .auth-input-row:has(> input:focus, > select:focus) {
+  outline: 2px solid #2dd4bf !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+
+html:not(.dark) .auth-card--split .auth-input-row:has(> input:focus, > select:focus) {
+  outline: 2px solid #0f9f8e !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
 }
 
 .auth-card--split .auth-input-row > svg:first-child {
@@ -493,13 +504,25 @@ html:not(.dark) .auth-back-link {
 .auth-card--split .auth-input-row.is-error,
 .auth-card--split .auth-gender-group.is-error {
   border-color: #fb7185 !important;
-  box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.16) !important;
+  box-shadow: none !important;
+}
+
+.auth-card--split .auth-input-row.is-error:has(> input:focus, > select:focus) {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  outline: 2px solid #fb7185 !important;
+  outline-offset: 2px !important;
 }
 
 html:not(.dark) .auth-card--split .auth-input-row.is-error,
 html:not(.dark) .auth-card--split .auth-gender-group.is-error {
   border-color: #e11d48 !important;
-  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.14) !important;
+  box-shadow: none !important;
+}
+
+html:not(.dark) .auth-card--split .auth-input-row.is-error:has(> input:focus, > select:focus) {
+  border-color: #cbd5e1 !important;
+  outline: 2px solid #e11d48 !important;
+  outline-offset: 2px !important;
 }
 
 html:not(.dark) .auth-card--split .auth-input-row:focus-within > svg:first-child {
@@ -578,8 +601,16 @@ html:not(.dark) .auth-gender-group {
   box-shadow: 0 2px 8px rgba(13, 118, 110, 0.35);
 }
 
+.auth-gender-input:focus,
+.auth-gender-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .auth-gender-option:has(.auth-gender-input:focus-visible) {
-  box-shadow: 0 0 0 2px #2dd4bf;
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 html:not(.dark) .auth-gender-option {
@@ -597,7 +628,9 @@ html:not(.dark) .auth-gender-option:has(.auth-gender-input:checked) {
 }
 
 html:not(.dark) .auth-gender-option:has(.auth-gender-input:focus-visible) {
-  box-shadow: 0 0 0 2px #0f9f8e;
+  outline: 2px solid #0f9f8e;
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 @media (max-width: 920px) {
