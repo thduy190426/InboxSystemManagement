@@ -50,6 +50,13 @@
   - Chuyển cấu hình hệ thống (`AdminSystemConfigPanel.tsx`) và phát thông báo toàn hệ thống (`AdminBroadcastPanel.tsx`) sang thẻ mở **modal `<dialog>` native** với hiệu ứng mượt, validation đầy đủ và hỗ trợ Dark/Light.
   - Bổ sung ngăn kéo **Chi tiết Nhật ký Audit** (`AdminAuditLogDetailDrawer.tsx`), tối ưu bảng người dùng (gỡ cột thừa, badge vai trò hiện đại có icon, hiệu ứng ẩn mượt `AdminUserDrawer`), đồng bộ thời gian thực **badge đỏ cảnh báo Admin** giữa `NavRail` và các tab con (`invalidateAdminStatsCache` + `admin:alerts-synced`).
   - Trang **Cài đặt** (`/settings`) mặc định thu gọn (collapse) các nhóm nhiều mục con kèm cuộn mượt + tự mở rộng khi tìm kiếm; chuẩn hóa `useFocusTrap` dùng chung cho toàn bộ modal/drawer, mốc responsive `767px/768px`, `100dvh` và hoàn thiện i18n Anh/Việt toàn dự án.
+- **Nhắn tin & Gọi thoại/Video kiểu Messenger:**
+  - Hỗ trợ **Thu hồi với mọi người** (`recalledAt`, placeholder viền nét đứt, không lộ nội dung ở trích dẫn/tìm kiếm/thông báo) và **Gỡ ở phía bạn** (`MessageRemoveModal.tsx`, migration `016`).
+  - Chuẩn hóa **giờ phút (`HH:MM`) hiển thị trên kế bên tên người gửi** và **dòng trạng thái (`Sent`/`Delivered`/`Seen`/`Edited`) nằm bên dưới bong bóng tin nhắn** (giống Messenger).
+  - **Xem trước trực tiếp tệp văn bản** (`.txt`, `.md`, `.csv`, `.json`, `.log`) trước và sau khi gửi (`TextFilePreviewModal.tsx`), thẻ tệp sạch bấm trực tiếp để xem trước/tải về, nút **Download** tích hợp trong menu `...` (kiểm tra trạng thái lưu trên thiết bị qua `localAttachmentRegistry.ts`), và chặn kéo thả ảnh/tệp sang tab khác (`preventAssetDrag.ts`).
+  - Đồng bộ thời gian thực **ghim/bỏ ghim tin nhắn**, **số thành viên & trạng thái hoạt động nhóm**, **3 tab Tệp gần đây** (`DetailPanel`) kèm trang xem tất cả (`/chat/:id/media`, `ConversationMediaPage.tsx`), portal dropdown có khóa cuộn (`ChatFloatingMenu.tsx`), và cải thiện tìm kiếm tin nhắn có điều hướng trước/sau (`messageSearchHighlight.ts`).
+  - Cải tiến **gọi thoại/video WebRTC**: phát hiện người đang nói theo thời gian thực (`useActiveSpeakers.ts`), vòng sáng xanh quanh avatar (đã bỏ badge `Speaking`), sửa nhận diện gọi thoại nâng cấp lên video, và sửa responsive + giới hạn kích thước tối thiểu cho cửa sổ **Document Picture-in-Picture**.
+- **Hoàn thiện nghiệp vụ cốt lõi (Đợt 1–3) & Bảo mật:** Vá toàn bộ các lỗ hổng phiên/phân quyền/dữ liệu (`phase1CriticalFixes`, `phase2HighFixes`, `phase3OpsAndBilling`, migrations `016–019`); khắc phục cảnh báo nhầm đăng nhập thiết bị mới (`loginAnomaly.service.js`); bổ sung báo cáo bài viết/bình luận/story (`contentReports.controller.js`), xuất CSV (`csvExport.js`), cổng thanh toán (`paymentGateways.service.js`), tùy chỉnh số dòng & ẩn/hiện cột bảng quản trị (`AdminColumnVisibilityMenu.tsx`), và lịch dọn dẹp nội dung tự động (`contentCleanupScheduler.service.js`).
 - **Hạ tầng mở rộng & Observability:** Tích hợp **Redis** tùy chọn (`backend/src/config/redis.js`) cho Socket.IO adapter & Rate Limit đa replica, graceful shutdown + health probes, **Zod validation middleware** (`validate.middleware.js`), Telemetry/Sentry hooks (`telemetry.service.js`, `telemetry.ts`), cùng cột `*_folded` có chỉ mục `FULLTEXT` tối ưu tìm kiếm tiếng Việt.
 
 ---
@@ -59,9 +66,9 @@
 | Bộ kiểm thử | Lệnh chạy | Trạng thái |
 | --- | --- | --- |
 | **i18n Parity (EN/VI)** | `npm run test:i18n` | PASS (`1/1`) |
-| **Frontend Unit Tests** | `npm run test:frontend` | PASS (`129/129`) |
-| **Backend Unit Tests** | `npm run test:backend` | PASS (`337/337`) |
-| **Backend Syntax Check** | `npm --prefix backend run lint:syntax` | PASS (`179/179` tệp JS/MJS) |
+| **Frontend Unit Tests** | `npm run test:frontend` | PASS (`163/163`) |
+| **Backend Unit Tests** | `npm run test:backend` | PASS (`370/370`) |
+| **Backend Syntax Check** | `npm --prefix backend run lint:syntax` | PASS (`189/189` tệp JS/MJS) |
 | **Production Typecheck & Build** | `npm run build` | PASS (`tsc && vite build` + PWA SW) |
 
 </details>
@@ -148,6 +155,12 @@
   - Refactored system configuration (`AdminSystemConfigPanel.tsx`) and system broadcast (`AdminBroadcastPanel.tsx`) into clean launcher cards opening animated native `<dialog>` modals with full validation and dark/light theme parity.
   - Added **Audit Log Detail Drawer** (`AdminAuditLogDetailDrawer.tsx`), streamlined Users table with modern role-icon pills and smooth drawer exit transitions (`AdminUserDrawer.tsx`), and real-time synchronized red alert counts between `NavRail` and Admin sub-tabs (`invalidateAdminStatsCache`, `admin:alerts-synced`).
   - Collapsible multi-item Settings cards with smooth scroll + auto-expand on search, shared `useFocusTrap` across all modals/drawers, standardized `767px/768px` responsive breakpoints + `100dvh`, and comprehensive EN/VI i18n coverage.
+- **Messenger-Style Chat, Realtime Sync & WebRTC Call Upgrades:**
+  - **Unsend for Everyone & Remove for You** (`recalledAt`, dashed placeholder, redacted across quotes/search/notifications, `MessageRemoveModal.tsx`, migration `016`).
+  - **External header timestamps (`HH:MM` beside sender name)** and **external status lines below message bubbles** (`Sent`/`Delivered`/`Seen`/`Edited`), plus clean clickable file cards with **in-chat text/Markdown/CSV/JSON/LOG preview** (`TextFilePreviewModal.tsx`), dropdown `Download` backed by per-device tracking (`localAttachmentRegistry.ts`), and asset drag-out blocking (`preventAssetDrag.ts`).
+  - Realtime sync for **pinned/unpinned messages**, **group member & active counts**, **DetailPanel 3-tab media/files/links** with a dedicated **View All Media page** (`/chat/:id/media`, `ConversationMediaPage.tsx`), portal floating menus with scroll lock (`ChatFloatingMenu.tsx`), and live message search with prev/next navigation (`messageSearchHighlight.ts`).
+  - Upgraded **WebRTC calls**: real-time active speaker ring detection (`useActiveSpeakers.ts`, avatar glow without `Speaking` pill), accurate voice-to-video upgrade logging, and responsive **Document Picture-in-Picture** min-size enforcement & container-query layouts.
+- **Core Business Hardening (Phases 1–3) & Security:** Resolved critical auth/session/RBAC gaps (`phase1CriticalFixes`, `phase2HighFixes`, `phase3OpsAndBilling`, migrations `016–019`), eliminated same-device/IP false-positive login anomaly alerts (`loginAnomaly.service.js`), added content reports (`contentReports.controller.js`) & CSV exports (`csvExport.js`), wired payment gateway flows (`paymentGateways.service.js`), added Admin table pagination & column visibility toggles (`AdminColumnVisibilityMenu.tsx`), and added automated content cleanup scheduling (`contentCleanupScheduler.service.js`).
 - **Horizontal Scaling & Production Infrastructure:** Optional **Redis** integration (`backend/src/config/redis.js`) for multi-replica Socket.IO adapter and rate limiting, graceful shutdown + liveness/readiness probes, **Zod request validation** (`validate.middleware.js`), Sentry/OTel telemetry hooks (`telemetry.service.js`, `telemetry.ts`), and `*_folded` `FULLTEXT` search indexes.
 
 ---
@@ -156,7 +169,7 @@
 
 ```text
 React 19 / Vite 8 Client (PWA + IndexedDB Offline Queue + Signal E2EE + A4 PDF Generator)
-  ├── REST API (/api/*) ──▶ Express 4 + Zod Validation ──▶ MySQL 8 Pool (Migrations 001–015)
+  ├── REST API (/api/*) ──▶ Express 4 + Zod Validation ──▶ MySQL 8 Pool (Migrations 001–019)
   ├── Socket.IO          ──▶ Realtime Broker (+ Redis)  ──▶ Presence, Typing, Receipts, Admin Alerts
   ├── Mail & PDF Engine  ──▶ PDFKit + Nodemailer/Resend ──▶ Branded A4 PDF Invoices via Gmail/SMTP
   └── WebRTC Peer Mesh   ──▶ Signaling Only             ──▶ Direct Browser Audio/Video/Screen Streams
@@ -186,7 +199,7 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 | --- | --- |
 | **Frontend** | React 19, TypeScript 6, Vite 8, Zustand, TanStack Query, `socket.io-client`, `react-virtuoso`, `i18next`, `lucide-react`, `sonner`, Recharts, `driver.js`, `vite-plugin-pwa` (Workbox), `browser-image-compression`, `react-easy-crop`, `qrcode`, `jsqr` |
 | **Backend** | Node.js 22, Express 4, MySQL 8 (`mysql2`), Redis (`ioredis`, `@socket.io/redis-adapter`), Socket.IO, Zod, `pdfkit`, `dejavu-fonts-ttf`, `qrcode`, Helmet, CORS, `bcryptjs`, `multer`, Cloudinary, Nodemailer (Gmail/SMTP), Resend, `web-push` (VAPID) |
-| **DevOps & QA** | `node --test` (i18n parity, 129 frontend tests, 337 backend tests), GitHub Actions CI, Docker, Docker Compose, Nginx 1.27 (unprivileged + hardened CSP) |
+| **DevOps & QA** | `node --test` (i18n parity, 163 frontend tests, 370 backend tests), GitHub Actions CI, Docker, Docker Compose, Nginx 1.27 (unprivileged + hardened CSP) |
 
 ---
 
@@ -200,7 +213,7 @@ InboxSystemManagement/
 ├── docs/screenshots/               # Live UI screenshots of core modules
 ├── database/
 │   ├── schema.sql                  # Base MySQL schema
-│   └── migrations/                 # Versioned SQL migrations (001–015) & contract.json
+│   └── migrations/                 # Versioned SQL migrations (001–019) & contract.json
 ├── backend/
 │   ├── scripts/                    # check-syntax.js, migrations.js, backup-restore.js, purge-deleted-accounts.js
 │   ├── src/
@@ -211,7 +224,7 @@ InboxSystemManagement/
 │   │   ├── routes/                 # communications/, core/, system/ API routers
 │   │   ├── services/               # admin/, auth/ (accessToken, refreshCookie), subscriptions/ (invoicePdf, renewalReminder), telemetry, mail, push, musicSearch
 │   │   └── utils/                  # logger (PII redaction), networkSafety, searchNormalization, uploadMagicBytes, adminAccessPolicy
-│   └── tests/                      # 337 backend unit & integration tests (node --test)
+│   └── tests/                      # 370 backend unit & integration tests (node --test)
 ├── src/
 │   ├── components/                 # auth/, chat/, contacts/, inbox/, layout/, media/, modals/, notifications/, panels/ (incl. GalleryViewer, ReportMessageModal), profile/ (incl. MediaTab), providers/, search/, settings/, story/, ui/, vault/, views/ (FeedPage, CallsHistoryPage, BillingHistoryPage, PostDetailPage, AdminPage/admin/)
 │   ├── hooks/                      # auth/, chat/, media/, story/, ui/ (useFocusTrap, useResizableColumns), views/
@@ -221,7 +234,7 @@ InboxSystemManagement/
 │   ├── services/                   # api/ (incl. clientStateApi, e2eeVaultApi), core/ (invoicePdfGenerator, telemetry, seo*), realtime/, storage/
 │   ├── styles/core/                # Layered design tokens, redesigns, new-pages-redesign.css, responsive breakpoints
 │   └── utils/                      # attachmentValidation, chatAutoScroll, invoicePdf, messageReportValidation, adminAuditSummary, adminSystemConfigValidation, moderationValidation, etc.
-└── tests/                          # 129 frontend unit tests + i18n parity check (node --test)
+└── tests/                          # 163 frontend unit tests + i18n parity check (node --test)
 ```
 
 ---
@@ -235,9 +248,9 @@ npm --prefix backend install
 
 # Run full verification suites
 npm run test:i18n                  # EN/VI translation key parity
-npm run test:frontend              # 129 frontend unit tests
-npm run test:backend               # 337 backend unit tests
-npm --prefix backend run lint:syntax # 179 backend JS/MJS syntax checks
+npm run test:frontend              # 163 frontend unit tests
+npm run test:backend               # 370 backend unit tests
+npm --prefix backend run lint:syntax # 189 backend JS/MJS syntax checks
 npm run build                      # TypeScript check + Vite production bundle + PWA SW
 ```
 
@@ -276,7 +289,7 @@ npm run build                      # TypeScript check + Vite production bundle +
 
 ---
 
-## Database Model (Migrations `001`–`015`)
+## Database Model (Migrations `001`–`019`)
 
 - **Identity, Security, Multi-Device & Sessions:** `users` (`*_folded` search columns with `FULLTEXT` indexes, `plan_tier`, `is_verified_badge`, lifecycle timestamps, 8 `show_*` privacy flags), `user_sessions` (rotating refresh token hashes & device/GeoIP metadata), `user_client_state`, `user_e2ee_vault_backups`, `trusted_devices`, `user_known_locations`, `login_activity_events`, `security_alert_deliveries`, `security_reauth_challenges`, `account_recovery_challenges`.
 - **Subscriptions & Billing:** `subscription_plan_configs`, `subscription_promotions`, `user_subscriptions`, `subscription_transactions`, `subscription_renewal_reminders`.
