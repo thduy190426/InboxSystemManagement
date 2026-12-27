@@ -536,7 +536,7 @@ html:not(.dark) .account-switcher-popover {
     z-index: 65;
   }
 
-  .reaction-picker {
+  .reaction-picker:not(.is-portal) {
     position: fixed !important;
     left: 12px !important;
     right: 12px !important;
@@ -784,8 +784,7 @@ html:not(.dark) .auth-card .auth-input-row {
 
 html:not(.dark) .auth-card .auth-input-row:focus-within {
   background: #ffffff !important;
-  border-color: #0f9f8e !important;
-  box-shadow: 0 0 0 3px rgba(15, 159, 142, 0.16) !important;
+  box-shadow: none !important;
 }
 
 html:not(.dark) .auth-card .auth-input-row input,
@@ -971,26 +970,26 @@ html.dark .auth-link-btn {
 }
 
 /* --- 3. Chat, Inbox, DetailPanel & Mutual Friends Modal in Light Mode --- */
-html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing) .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing) .message-bubble:not(.media-only):not(.is-jumbo-emoji):not(.is-recalled) {
   background: #ffffff !important;
   border: 1px solid rgba(15, 23, 42, 0.08) !important;
   color: #0f172a !important;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing) .message-bubble:not(.is-jumbo-emoji) p {
+html:not(.dark) .chat-panel:not(.has-custom-bg) .message-row:not(.outgoing) .message-bubble:not(.is-jumbo-emoji):not(.is-recalled) p {
   color: #0f172a !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg):not(.has-custom-theme) .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji) {
+html:not(.dark) .chat-panel:not(.has-custom-bg):not(.has-custom-theme) .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji):not(.is-recalled) {
   background: #0f9f8e !important;
   border: 1px solid rgba(15, 159, 142, 0.45) !important;
   box-shadow: 0 4px 16px rgba(15, 159, 142, 0.24) !important;
   color: #ffffff !important;
 }
 
-html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji),
-html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.is-jumbo-emoji) p {
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.media-only):not(.is-jumbo-emoji):not(.is-recalled),
+html:not(.dark) .chat-panel:not(.has-custom-bg) .outgoing .message-bubble:not(.is-jumbo-emoji):not(.is-recalled) p {
   color: #ffffff !important;
 }
 

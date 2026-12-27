@@ -118,6 +118,22 @@ export function useNotificationActions({
       return
     }
 
+    if (notification.postId) {
+      const commentQuery = notification.commentId
+        ? `?comment=${encodeURIComponent(notification.commentId)}`
+        : ''
+      window.history.pushState(null, '', `/post/${encodeURIComponent(notification.postId)}${commentQuery}`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      return
+    }
+
+    if (notification.storyId) {
+      window.history.pushState(null, '', `/?story=${encodeURIComponent(notification.storyId)}`)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      window.dispatchEvent(new CustomEvent('story:open', { detail: { storyId: notification.storyId } }))
+      return
+    }
+
     if (notification.conversationId && notification.messageId) {
       handleSelectConversationMessage(notification.conversationId, notification.messageId)
       return
@@ -146,6 +162,11 @@ export function useNotificationActions({
       notification.actor?.id &&
       (notification.type === 'contact_accepted' ||
         notification.type === 'reaction' ||
+        notification.type === 'post_reaction' ||
+        notification.type === 'post_comment' ||
+        notification.type === 'post_comment_reply' ||
+        notification.type === 'follow' ||
+        notification.type === 'note_reply' ||
         notification.type === 'story_reaction' ||
         notification.type === 'birthday' ||
         notification.type === 'friendship_anniversary' ||

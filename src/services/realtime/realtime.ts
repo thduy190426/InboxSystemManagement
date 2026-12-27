@@ -8,13 +8,34 @@ const API_BASE_URL =
 const SOCKET_URL = API_BASE_URL.startsWith('/') ? window.location.origin : API_BASE_URL.replace(/\/api\/?$/, '')
 
 let socket: Socket | null = null
-let socketToken: string | null = null
+let socketUserId: string | null = null
+const socketChangeListeners = new Set<() => void>()
+
+function notifySocketChanged() {
+  for (const listener of socketChangeListeners) {
+    listener()
+  }
+}
+
+export function subscribeRealtimeSocketChange(listener: () => void) {
+  socketChangeListeners.add(listener)
+  return () => {
+    socketChangeListeners.delete(listener)
+  }
+}
 
 export function getRealtimeSocket() {
   const session = captureAuthSnapshot()
   const token = getAccessToken()
   assertAuthSnapshot(session)
-  if (socket && socketToken !== token) disconnectRealtimeSocket()
+  const currentUserId = session?.accountId ?? null
+
+  // Only replace the live socket when the authenticated account changes.
+  // Same-account access token rotation must update auth in place so listeners
+  // attached by useChatRealtime (and other hooks) are never orphaned.
+  if (socket && socketUserId !== null && currentUserId !== null && socketUserId !== currentUserId) {
+    disconnectRealtimeSocket()
+  }
 
   if (!token) {
     return null
@@ -22,12 +43,13 @@ export function getRealtimeSocket() {
 
   if (socket) {
     socket.auth = { token }
-    if (socket.connected || socket.active) {
-      return socket
+    if (!socket.connected && !socket.active) {
+      socket.connect()
     }
+    return socket
   }
 
-  socketToken = token
+  socketUserId = currentUserId
   socket = io(SOCKET_URL, {
     auth: {
       token,
@@ -45,7 +67,6 @@ export function getRealtimeSocket() {
     if (!err || !/token|auth/i.test(String(err.message || ''))) return
     void refreshAccessToken(true).then((nextToken) => {
       if (nextToken && socket) {
-        socketToken = nextToken
         socket.auth = { token: nextToken }
         if (!socket.connected) {
           socket.connect()
@@ -54,13 +75,18 @@ export function getRealtimeSocket() {
     })
   })
 
+  notifySocketChanged()
   return socket
 }
 
 export function disconnectRealtimeSocket() {
+  const hadSocket = Boolean(socket)
   socket?.disconnect()
   socket = null
-  socketToken = null
+  socketUserId = null
+  if (hadSocket) {
+    notifySocketChanged()
+  }
 }
 
 export function emitTypingStart(conversationId: string) {

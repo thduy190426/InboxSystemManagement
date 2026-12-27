@@ -1,6 +1,7 @@
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../providers/ThemeProvider'
+import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 import {
   Archive,
   Bell,
@@ -40,6 +41,7 @@ export type DetailPanelProps = {
   hasActiveCall?: boolean
   onStartCall?: (type: CallType) => void
   onOpenAllCalls?: () => void
+  onOpenAllMedia?: (tab: 'image' | 'file' | 'link') => void
   currentUserId?: string
   currentUserNumericId?: number
   friends: ContactUser[]
@@ -129,6 +131,9 @@ export function DetailPanel(props: DetailPanelProps) {
     handlePointerUp,
     handlePointerCancel,
     imageAttachments,
+    imageCount,
+    fileCount,
+    linkCount,
     isAddMemberModalClosing,
     isAddMemberModalOpen,
     isEditGroupModalClosing,
@@ -191,14 +196,14 @@ export function DetailPanel(props: DetailPanelProps) {
     }
   }, [isMuteMenuOpen, isMoreMenuOpen, setIsMuteMenuOpen])
   const {
-    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, onOpenAllCalls, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
+    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, onOpenAllCalls, onOpenAllMedia, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
   } = props
   const localMember = members.find((member) => String(member.id) === String(currentUserId))
   const remoteMember = members.find((member) => String(member.id) !== String(currentUserId))
   const localNumericUserId = currentUserNumericId ?? localMember?.userId
   const remoteNumericUserId = activeConversation.userId || remoteMember?.userId
   const isDirectOrSecret = activeConversation.type === 'direct' || activeConversation.type === 'secret'
-  const peerRole = String(activeConversation.role || '').trim().toLocaleLowerCase('vi-VN')
+  const peerRole = String(activeConversation.userRole || '').trim().toLocaleLowerCase('vi-VN')
   const isProtectedPeer = [
     'owner',
     'chủ sở hữu',
@@ -208,16 +213,20 @@ export function DetailPanel(props: DetailPanelProps) {
     'quản trị',
     'quản trị viên',
   ].includes(peerRole)
-  const canReportPeer = Boolean(isDirectOrSecret && activeConversation.contactId && !isProtectedPeer)
+  const peerReportTargetId =
+    activeConversation.userPublicId ||
+    (remoteMember?.id ? String(remoteMember.id) : '') ||
+    (activeConversation.userId ? String(activeConversation.userId) : '')
+  const canReportPeer = Boolean(isDirectOrSecret && peerReportTargetId && !isProtectedPeer)
 
   useEffect(() => {
     setIsReportModalOpen(false)
   }, [activeConversation.id])
 
   const handleReportPeerSubmit = async (reason: string, notes: string) => {
-    if (!activeConversation.contactId || isProtectedPeer) return
+    if (!peerReportTargetId || isProtectedPeer) return
     try {
-      const response = await reportUser(String(activeConversation.contactId), { reason, notes })
+      const response = await reportUser(peerReportTargetId, { reason, notes })
       pushToast?.(
         response?.message ||
           t('reportSuccess', {
@@ -272,6 +281,7 @@ export function DetailPanel(props: DetailPanelProps) {
       inert={!isOpen}
       aria-label={t('detailHeader')}
       style={swipeStyle}
+      onDragStartCapture={handlePreventAssetDragStart}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -596,6 +606,7 @@ export function DetailPanel(props: DetailPanelProps) {
         busyAction={busyAction}
         localNumericUserId={localNumericUserId}
         remoteNumericUserId={remoteNumericUserId}
+        remotePublicId={remoteMember?.id ? String(remoteMember.id) : null}
         setIsSafetyNumberModalOpen={setIsSafetyNumberModalOpen}
         onResetE2eeSession={onResetE2eeSession}
         onStartSecretChat={onStartSecretChat}
@@ -654,11 +665,15 @@ export function DetailPanel(props: DetailPanelProps) {
         imageAttachments={imageAttachments}
         fileAttachments={fileAttachments}
         linkAttachments={linkAttachments}
+        imageCount={imageCount}
+        fileCount={fileCount}
+        linkCount={linkCount}
         currentTabAttachments={currentTabAttachments}
         isLoadingLinks={isLoadingLinks}
         getPinnedMessageText={getPinnedMessageText}
         getPinnedMessageAuthor={getPinnedMessageAuthor}
         onOpenPinnedMessage={onOpenPinnedMessage}
+        onOpenAllMedia={onOpenAllMedia}
         t={t}
       />
       </div>

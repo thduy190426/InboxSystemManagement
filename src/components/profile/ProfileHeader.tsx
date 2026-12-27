@@ -439,17 +439,19 @@ export function ProfileHeader({
         </button>
       </div>
 
-      <div className="profile-highlights-wrapper">
-        <div className="profile-highlights-label">
-          <Bookmark size={13} />
-          <span>{t('storyHighlights', { defaultValue: 'Tin nổi bật' })}</span>
+      {(isOwnProfile || ('userId' in user && Number(user.userId) > 0)) ? (
+        <div className="profile-highlights-wrapper">
+          <div className="profile-highlights-label">
+            <Bookmark size={13} />
+            <span>{t('storyHighlights', { defaultValue: 'Tin nổi bật' })}</span>
+          </div>
+          <StoryHighlightBar
+            isOwnProfile={isOwnProfile}
+            pushToast={pushToast}
+            userId={'userId' in user && user.userId ? Number(user.userId) : undefined}
+          />
         </div>
-        <StoryHighlightBar
-          isOwnProfile={isOwnProfile}
-          pushToast={pushToast}
-          userId={'userId' in user && user.userId ? Number(user.userId) : undefined}
-        />
-      </div>
+      ) : null}
     </div>
   )
 }

@@ -39,7 +39,16 @@ export function EditGroupModal({
   activeConversationAvatar,
 }: EditGroupModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const editModalRef = useRef<HTMLFormElement | null>(null)
   const [titleTouched, setTitleTouched] = useState(false)
+
+  useFocusTrap(editModalRef, isEditGroupModalOpen && !isEditGroupModalClosing, {
+    onEscape: () => {
+      if (!busyAction) {
+        closeEditGroupModal()
+      }
+    },
+  })
 
   useEffect(() => {
     if (isEditGroupModalOpen) {
@@ -89,15 +98,6 @@ export function EditGroupModal({
   const hasChanges = Boolean(groupAvatar) || trimmedTitle !== activeConversationName.trim()
   const canSave = !busyAction && hasChanges && !titleError && !avatarError && (hasValidTitleChange || hasValidAvatarChange)
   const displayAvatarSrc = previewUrl || activeConversationAvatar || null
-  const editModalRef = useRef<HTMLFormElement | null>(null)
-
-  useFocusTrap(editModalRef, isEditGroupModalOpen && !isEditGroupModalClosing, {
-    onEscape: () => {
-      if (!busyAction) {
-        closeEditGroupModal()
-      }
-    },
-  })
 
   return createPortal(
     <div

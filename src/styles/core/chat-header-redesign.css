@@ -349,10 +349,6 @@ html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-searc
   color: #64748b !important;
 }
 
-html:not(.dark) .chat-panel.has-custom-bg .message-search-capsule .message-search-field input::-webkit-search-cancel-button {
-  filter: none;
-}
-
 html.dark .message-search-capsule .message-search-field input {
   color: #f8fafc !important;
 }
@@ -361,14 +357,26 @@ html.dark .message-search-capsule .message-search-field input::placeholder {
   color: #94a3b8 !important;
 }
 
-.message-search-capsule .message-search-field input:focus:not(:focus-visible) {
+.message-search-capsule .message-search-field input::-webkit-search-decoration,
+.message-search-capsule .message-search-field input::-webkit-search-cancel-button,
+.message-search-capsule .message-search-field input::-webkit-search-results-button,
+.message-search-capsule .message-search-field input::-webkit-search-results-decoration {
+  display: none !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+}
+
+.message-search-capsule .message-search-field input:focus,
+.message-search-capsule .message-search-field input:focus-visible {
   outline: none !important;
   box-shadow: none !important;
+  border-color: transparent !important;
 }
 
 .message-search-capsule:has(:focus-visible) {
   outline: 2px solid var(--chat-theme-color, var(--primary, #14b8a6));
   outline-offset: 2px;
+  border-color: transparent;
 }
 
 /* Inline Filter & Search Buttons Inside Capsule */
@@ -511,13 +519,26 @@ html:not(.dark) .chat-panel.has-custom-bg .message-search-nav-tray {
 
 .message-search-nav-tray .message-search-count,
 html:not(.dark) .chat-panel.has-custom-bg .message-search-nav-tray .message-search-count {
-  min-width: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
   padding-right: 4px;
   font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: #475569 !important;
   text-shadow: none !important;
+}
+
+.message-search-nav-tray .message-search-count.is-empty {
+  color: #94a3b8 !important;
+  font-weight: 600;
+}
+
+.message-search-nav-tray .message-search-count.is-loading {
+  opacity: 0.78;
 }
 
 html.dark .message-search-nav-tray .message-search-count,

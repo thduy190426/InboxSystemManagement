@@ -777,7 +777,38 @@ html:not(.dark) .app-shell.has-custom-theme .detail-panel .detail-tab-pill.is-ac
   padding: 8px 10px;
   background: #f8fafc;
   border: 1px solid #f1f5f9;
+  text-decoration: none;
+  color: inherit;
   transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.detail-panel .attachment-row strong,
+.detail-panel .attachment-row small {
+  text-decoration: none;
+}
+
+.detail-panel .attachment-link-thumb-wrap {
+  border-radius: 10px;
+}
+
+.detail-panel .attachment-link-favicon-wrap {
+  display: grid;
+  place-items: center;
+}
+
+.detail-panel .attachment-link-favicon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  display: block;
+}
+
+.detail-media-view-all-btn {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
 .detail-panel .pinned-message-row:hover,

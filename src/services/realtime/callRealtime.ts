@@ -89,6 +89,17 @@ export function endRealtimeCall(callId: string) {
   getRealtimeSocket()?.emit('call:end', { callId })
 }
 
+export async function upgradeRealtimeCallToVideo(callId: string) {
+  const socket = getRealtimeSocket()
+  if (!socket) return false
+  const response = await emitWithAck<{ upgraded?: boolean; type?: CallType }>(
+    socket,
+    'call:upgrade-video',
+    { callId },
+  )
+  return Boolean(response?.ok && response?.type === 'video')
+}
+
 export function sendCallSignal(
   callId: string,
   conversationId: string,

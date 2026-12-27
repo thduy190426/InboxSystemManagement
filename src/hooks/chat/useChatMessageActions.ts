@@ -3,11 +3,23 @@ import { getErrorMessage } from '../../utils/errorMessage'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { isCallSystemText } from '../../utils/callFormatters'
 import {
+  RECALLED_MESSAGE_SENTINEL,
+  applyMessageRecalledToList,
+  isMessageRecalled,
+} from '../../utils/messageRecall'
+import { removeE2eePlaintext } from '../../lib/e2ee/e2eePlaintextCache'
+import { emitChatMediaChanged } from '../../utils/chatEvents'
+import { recordAttachmentLocal } from './useLocalAttachmentStatus'
+import {
+  removeMessageFromPinnedList,
+  upsertPinnedMessage,
+} from '../../utils/messagePinSync'
+import {
   fetchConversations,
   fetchConversationMembers,
   fetchMessagesPage,
   markAttachmentViewedOnce,
-  searchConversationMessages,
+  searchConversationMessagesPage,
   sendMessage,
   uploadMessageAttachment,
   sendGifMessage,
@@ -49,6 +61,10 @@ import {
 } from '../../lib/e2ee/secretOutbox'
 
 function getAttachmentPreview(message: Message | undefined, t: any) {
+  if (isMessageRecalled(message)) {
+    return RECALLED_MESSAGE_SENTINEL
+  }
+
   const attachment = message?.attachments?.[0]
   const attachmentType = attachment?.type
 
@@ -99,6 +115,7 @@ interface UseChatMessageActionsProps {
   setIsSending: (isSending: boolean) => void
   setIsUploadingAttachment: (isUploading: boolean) => void
   setMessagesByConversation: (updater: any) => void
+  setPinnedMessagesByConversation?: React.Dispatch<React.SetStateAction<Record<string, Message[]>>>
   setMessagePaginationByConversation: (updater: any) => void
   setReplyingTo: (updater: any) => void
   requestAutoScrollToLatest: (behavior?: import('../../utils/chatAutoScroll').ChatAutoScrollBehavior) => void
@@ -128,6 +145,7 @@ export function useChatMessageActions({
   setIsSending,
   setIsUploadingAttachment,
   setMessagesByConversation,
+  setPinnedMessagesByConversation,
   setMessagePaginationByConversation,
   setReplyingTo,
   requestAutoScrollToLatest,
@@ -190,10 +208,10 @@ export function useChatMessageActions({
 
   async function handleSearchMessages(filters: MessageSearchFilters) {
     if (!activeConversation) {
-      return []
+      return { messages: [], total: 0 }
     }
 
-    return searchConversationMessages(activeConversation.id, filters)
+    return searchConversationMessagesPage(activeConversation.id, filters)
   }
 
   async function handleJumpToMessage(messageId: string, overrideConversationId?: string) {
@@ -428,6 +446,9 @@ export function useChatMessageActions({
           ),
         ),
       }))
+      if (!isSecret && /https?:\/\//i.test(String(createdMessage?.text || text || ''))) {
+        emitChatMediaChanged(targetConversation.id, 'message:created')
+      }
       return true
     } catch (error) {
       if (isSecret) {
@@ -647,6 +668,10 @@ export function useChatMessageActions({
         onProgress: options?.onProgress,
       })
 
+      for (const att of createdMessage.attachments ?? []) {
+        recordAttachmentLocal(att, 'sent', currentUserIdRef.current)
+      }
+
       setMessagesByConversation((current: any) => ({
         ...current,
         [activeConversation.id]: dedupeMessagesById([...(current[activeConversation.id] ?? []), createdMessage]),
@@ -673,6 +698,7 @@ export function useChatMessageActions({
             : conversation,
         ),
       )
+      emitChatMediaChanged(activeConversation.id, 'message:created')
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         pushToast(t('uploadCancelled', { defaultValue: 'Đã hủy tải tệp lên.' }), 'info')
@@ -826,6 +852,10 @@ export function useChatMessageActions({
 
       const updatedMessage = await updateMessage(activeConversation.id, messageId, moderatedText)
 
+      if (/https?:\/\//i.test(String(targetMsg?.text || '')) || /https?:\/\//i.test(moderatedText)) {
+        emitChatMediaChanged(activeConversation.id, 'message:edited')
+      }
+
       setMessagesByConversation((current: any) => ({
         ...current,
         [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
@@ -857,47 +887,47 @@ export function useChatMessageActions({
     }
   }
 
-  async function handleDeleteMessage(messageId: string) {
-    if (!activeConversation || busyMessageId) return
+  async function handleDeleteMessage(
+    messageId: string,
+    options?: { skipBusyGuard?: boolean; skipRefresh?: boolean },
+  ) {
+    if (!activeConversation || (!options?.skipBusyGuard && busyMessageId)) return
+
+    const convId = activeConversation.id
+    const prevMessages: Message[] = messagesByConversation[convId] ?? []
+    const prevConversation: Conversation = activeConversation
+    const prevReplyingTo = replyingTo
+    const targetMessage = prevMessages.find((message: Message) => message.id === messageId)
+    const isDeletedCallMessage = Boolean(targetMessage && isCallSystemText(targetMessage.text || ''))
 
     try {
-      setBusyMessageId(messageId)
-      const targetMessage = (messagesByConversation[activeConversation.id] ?? []).find(
-        (message: Message) => message.id === messageId,
-      )
-      const isDeletedCallMessage = Boolean(targetMessage && isCallSystemText(targetMessage.text || ''))
-
-      await deleteMessage(activeConversation.id, messageId)
-
-      let nextLastMessageItem: Message | undefined
-      setMessagesByConversation((current: any) => {
-        const nextList = (current[activeConversation.id] ?? []).filter(
-          (message: Message) => message.id !== messageId,
-        )
-        nextLastMessageItem = nextList.at(-1)
-        return {
-          ...current,
-          [activeConversation.id]: nextList,
-        }
-      })
-      if (isDeletedCallMessage) {
-        pushToast(t('deleteCallSuccess'), 'info')
+      if (!options?.skipBusyGuard) {
+        setBusyMessageId(messageId)
       }
-      setReplyingTo((current: any) => (current?.id === messageId ? null : current))
 
+      const optimisticList = prevMessages.filter((message: Message) => message.id !== messageId)
+      const nextLastMessageItem = optimisticList.at(-1)
       const nextLastMessage = getAttachmentPreview(nextLastMessageItem, t)
       const nextLastTime = nextLastMessageItem?.time ?? ''
+      const nextLastRecalled = isMessageRecalled(nextLastMessageItem)
 
+      setMessagesByConversation((current: any) => ({
+        ...current,
+        [convId]: (current[convId] ?? []).filter((message: Message) => message.id !== messageId),
+      }))
+      setReplyingTo((current: any) => (current?.id === messageId ? null : current))
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
-          conversation.id === activeConversation.id
+          conversation.id === convId
             ? {
               ...conversation,
               lastMessage: nextLastMessage,
               lastMessageType: nextLastMessageItem?.type ?? null,
               lastMessageByMe: nextLastMessageItem?.author === 'me',
               lastMessageSenderName: nextLastMessageItem?.senderName ?? null,
-              lastMessageIsAttachment: Boolean(nextLastMessageItem?.attachments?.length),
+              lastMessageIsAttachment: !nextLastRecalled && Boolean(nextLastMessageItem?.attachments?.length),
+              lastMessageIsE2ee: !nextLastRecalled && Boolean(nextLastMessageItem?.isE2ee),
+              lastMessageRecalled: nextLastRecalled,
               lastMessageAt: nextLastMessageItem?.createdAt ?? null,
               lastTime: nextLastTime,
             }
@@ -905,76 +935,157 @@ export function useChatMessageActions({
         ),
       )
 
+      await deleteMessage(convId, messageId)
+      emitChatMediaChanged(convId, 'message:deleted')
+      setPinnedMessagesByConversation?.((current) => {
+        const list = current[convId]
+        if (!list) return current
+        const nextList = removeMessageFromPinnedList(list, messageId)
+        return nextList === list ? current : { ...current, [convId]: nextList }
+      })
+
+      if (isDeletedCallMessage && !options?.skipRefresh) {
+        pushToast(t('deleteCallSuccess'), 'info')
+      }
+
+      if (options?.skipRefresh) {
+        return
+      }
+
       const [serverMessagePage, nextConversations] = await Promise.all([
-        fetchMessagesPage(activeConversation.id, { limit: MESSAGE_PAGE_LIMIT }),
+        fetchMessagesPage(convId, { limit: MESSAGE_PAGE_LIMIT }),
         fetchConversations(),
       ])
 
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: mergeLatestMessages(current[activeConversation.id] ?? [], serverMessagePage.messages).filter(
+        [convId]: mergeLatestMessages(current[convId] ?? [], serverMessagePage.messages).filter(
           (message: Message) => message.id !== messageId,
         ),
       }))
       setMessagePaginationByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: {
-          hasMore: current[activeConversation.id]?.hasMore ?? serverMessagePage.hasMore,
+        [convId]: {
+          hasMore: current[convId]?.hasMore ?? serverMessagePage.hasMore,
           isLoadingOlder: false,
-          nextCursor: current[activeConversation.id]?.nextCursor ?? serverMessagePage.nextCursor,
+          nextCursor: current[convId]?.nextCursor ?? serverMessagePage.nextCursor,
         },
       }))
       setConversations(nextConversations)
     } catch (error) {
-      pushToast(getErrorMessage(error, t('deleteMsgErr')))
+      setMessagesByConversation((current: any) => ({
+        ...current,
+        [convId]: prevMessages,
+      }))
+      setConversations((current: Conversation[] = []) =>
+        current.map((conversation) =>
+          conversation.id === convId ? prevConversation : conversation,
+        ),
+      )
+      setReplyingTo(prevReplyingTo)
+      pushToast(getErrorMessage(error, t('deleteMsgErr')), 'error')
       throw error
     } finally {
-      setBusyMessageId('')
+      if (!options?.skipBusyGuard) {
+        setBusyMessageId('')
+      }
     }
   }
 
   async function handleRecallMessage(messageId: string) {
     if (!activeConversation || busyMessageId) return
 
+    const convId = activeConversation.id
+    const prevMessages: Message[] = messagesByConversation[convId] ?? []
+    const prevConversation: Conversation = activeConversation
+    const prevReplyingTo = replyingTo
+    const optimisticRecalledAt = new Date().toISOString()
+    const isLatestMessage = prevMessages.at(-1)?.id === messageId
+
     try {
       setBusyMessageId(messageId)
 
-      const updatedConversation = await recallMessage(activeConversation.id, messageId)
-
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: (current[activeConversation.id] ?? []).filter(
-          (message: Message) => message.id !== messageId,
+        [convId]: applyMessageRecalledToList(
+          current[convId] ?? [],
+          messageId,
+          optimisticRecalledAt,
         ),
       }))
       setReplyingTo((current: any) => (current?.id === messageId ? null : current))
+      if (isLatestMessage) {
+        setConversations((current: Conversation[] = []) =>
+          current.map((conversation) =>
+            conversation.id === convId
+              ? {
+                ...conversation,
+                lastMessage: RECALLED_MESSAGE_SENTINEL,
+                lastMessageType: 'text',
+                lastMessageByMe: true,
+                lastMessageIsAttachment: false,
+                lastMessageIsE2ee: false,
+                lastMessageRecalled: true,
+              }
+              : conversation,
+          ),
+        )
+      }
 
-      setConversations((current: Conversation[] = []) =>
-        current.map((conversation) =>
-          conversation.id === activeConversation.id
-            ? {
-              ...conversation,
-              ...updatedConversation,
-              attachments: conversation.attachments,
-            }
-            : conversation,
-        ),
-      )
+      const result = await recallMessage(convId, messageId)
+      void removeE2eePlaintext(currentUserIdRef.current, messageId)
+      emitChatMediaChanged(convId, 'message:recalled')
+      setPinnedMessagesByConversation?.((current) => {
+        const list = current[convId]
+        if (!list) return current
+        const nextList = removeMessageFromPinnedList(list, messageId)
+        return nextList === list ? current : { ...current, [convId]: nextList }
+      })
+
+      const serverRecalledAt = result.recalledAt || result.message?.recalledAt || optimisticRecalledAt
+      setMessagesByConversation((current: any) => {
+        const currentList: Message[] = current[convId] ?? []
+        const updatedList = applyMessageRecalledToList<Message>(
+          currentList,
+          messageId,
+          serverRecalledAt,
+        )
+        return {
+          ...current,
+          [convId]: result.message
+            ? updatedList.map((msg) =>
+                msg.id === messageId ? { ...msg, ...result.message, isRecalled: true } : msg,
+              )
+            : updatedList,
+        }
+      })
+
+      if (result.conversation) {
+        setConversations((current: Conversation[] = []) =>
+          current.map((conversation) =>
+            conversation.id === convId
+              ? {
+                ...conversation,
+                ...result.conversation,
+                attachments: conversation.attachments,
+              }
+              : conversation,
+          ),
+        )
+      }
 
       const [serverMessagePage, nextConversations] = await Promise.all([
-        fetchMessagesPage(activeConversation.id, { limit: MESSAGE_PAGE_LIMIT }),
+        fetchMessagesPage(convId, { limit: MESSAGE_PAGE_LIMIT }),
         fetchConversations(),
       ])
 
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: mergeLatestMessages(current[activeConversation.id] ?? [], serverMessagePage.messages).filter(
-          (message: Message) => message.id !== messageId,
-        ),
+        [convId]: mergeLatestMessages(current[convId] ?? [], serverMessagePage.messages),
       }))
       setMessagePaginationByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: {
+        [convId]: {
           hasMore: serverMessagePage.hasMore,
           isLoadingOlder: false,
           nextCursor: serverMessagePage.nextCursor,
@@ -982,37 +1093,60 @@ export function useChatMessageActions({
       }))
       setConversations(nextConversations)
     } catch (error) {
-      pushToast(getErrorMessage(error, t('recallMsgErr')))
+      setMessagesByConversation((current: any) => ({
+        ...current,
+        [convId]: prevMessages,
+      }))
+      setConversations((current: Conversation[] = []) =>
+        current.map((conversation) =>
+          conversation.id === convId ? prevConversation : conversation,
+        ),
+      )
+      setReplyingTo(prevReplyingTo)
+      pushToast(getErrorMessage(error, t('recallMsgErr')), 'error')
       throw error
     } finally {
       setBusyMessageId('')
     }
   }
 
-  async function handleToggleMessagePin(messageId: string) {
-    if (!activeConversation || busyMessageId) return
+  async function handleToggleMessagePin(messageId: string): Promise<Message | undefined> {
+    if (!activeConversation || busyMessageId) return undefined
 
+    const convId = activeConversation.id
     try {
       setBusyMessageId(messageId)
-      const updatedMessage = await toggleMessagePin(activeConversation.id, messageId)
+      const updatedMessage = await toggleMessagePin(convId, messageId)
       setMessagesByConversation((current: any) => ({
         ...current,
-        [activeConversation.id]: (current[activeConversation.id] ?? []).map((message: Message) =>
+        [convId]: (current[convId] ?? []).map((message: Message) =>
           message.id === messageId ? updatedMessage : message,
         ),
       }))
+      setPinnedMessagesByConversation?.((current) => ({
+        ...current,
+        [convId]: upsertPinnedMessage(current[convId] ?? [], updatedMessage),
+      }))
+      return updatedMessage
     } catch (error) {
       pushToast(getErrorMessage(error, t('pinMsgErr')))
+      return undefined
     } finally {
       setBusyMessageId('')
     }
   }
 
-  async function handleForwardMessage(messageId: string, targetConversationId: string) {
-    if (!activeConversation || busyMessageId) return
+  async function handleForwardMessage(
+    messageId: string,
+    targetConversationId: string,
+    options?: { skipBusyGuard?: boolean },
+  ) {
+    if (!activeConversation || (!options?.skipBusyGuard && busyMessageId)) return
 
     try {
-      setBusyMessageId(messageId)
+      if (!options?.skipBusyGuard) {
+        setBusyMessageId(messageId)
+      }
 
       const response = await forwardMessage(activeConversation.id, messageId, targetConversationId)
 
@@ -1047,7 +1181,9 @@ export function useChatMessageActions({
       setErrorMessage(error instanceof Error ? error.message : t('forwardMsgErr'))
       throw error
     } finally {
-      setBusyMessageId('')
+      if (!options?.skipBusyGuard) {
+        setBusyMessageId('')
+      }
     }
   }
 

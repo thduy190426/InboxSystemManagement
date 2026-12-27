@@ -1,8 +1,7 @@
-import { Phone, PhoneMissed, PhoneOff, RotateCcw, Video } from 'lucide-react'
+import { Phone, PhoneMissed, PhoneOff, RotateCcw, Video, VideoOff } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { Message } from '../../types'
 import { formatLocalizedCallDuration, parseCallSummaryText } from '../../utils/callFormatters'
-import { formatMessageTime } from '../../utils/messageDateFormatters'
 
 interface CallMessageCardProps {
   message: Message
@@ -29,7 +28,7 @@ export function CallMessageCard({
   const isDeclined = parsed.status === 'declined'
 
   let title = t('callTitle')
-  let subtitle = formatMessageTime(message, t as never, isEnglish ? 'en-US' : 'vi-VN')
+  let subtitle = ''
 
   if (isMissed) {
     title = t('missedCall', { type: typeLabel })
@@ -40,7 +39,18 @@ export function CallMessageCard({
     })
   } else if (isCanceled) {
     title = t('canceledCall', { type: typeLabel })
-  } else if (parsed.status === 'ongoing' || parsed.status === 'ended') {
+  } else if (parsed.status === 'ended') {
+    title = isVideo
+      ? t('videoCallEnded', {
+          defaultValue: isEnglish ? 'Video Call Ended' : 'Cuộc gọi video đã kết thúc',
+        })
+      : t('voiceCallEnded', {
+          defaultValue: isEnglish ? 'Voice Call Ended' : 'Cuộc gọi thoại đã kết thúc',
+        })
+    if (parsed.durationRaw) {
+      subtitle = formatLocalizedCallDuration(parsed.durationRaw, isEnglish)
+    }
+  } else if (parsed.status === 'ongoing') {
     title = t('callDurationTitle', { type: typeLabel })
     if (parsed.durationRaw) {
       subtitle = formatLocalizedCallDuration(parsed.durationRaw, isEnglish)
@@ -55,21 +65,23 @@ export function CallMessageCard({
     >
       <div className="call-card-header">
         <div className={`call-icon ${isFailed ? 'is-danger' : ''}`}>
-          {isMissed ? (
+          {isVideo ? (
+            isFailed ? (
+              <VideoOff size={18} />
+            ) : (
+              <Video size={18} />
+            )
+          ) : isMissed ? (
             <PhoneMissed size={18} />
-          ) : isDeclined ? (
+          ) : isDeclined || isCanceled ? (
             <PhoneOff size={18} />
-          ) : isCanceled ? (
-            <PhoneOff size={18} />
-          ) : isVideo ? (
-            <Video size={18} />
           ) : (
             <Phone size={18} />
           )}
         </div>
         <div className="call-info">
           <strong>{title}</strong>
-          <small>{subtitle}</small>
+          {subtitle ? <small>{subtitle}</small> : null}
         </div>
       </div>
       <button

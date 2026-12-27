@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Conversation, Message, TypingUser } from '../../types'
-import type { MessageSearchFilters } from '../../services/api/chatApi'
+import type { MessageSearchFilters, MessageSearchResponse } from '../../services/api/chatApi'
 import { type GifSearchResult } from '../../services/api/gifApi'
 import { AttachmentPreviewOverlay } from './AttachmentPreviewOverlay'
 import { MessageInput } from './MessageInput'
@@ -22,6 +22,9 @@ import { ChatHeader } from '../chat/ChatHeader'
 import { ChatOverlays } from '../chat/ChatOverlays'
 import type { MessageReportPayload } from '../../utils/messageReportValidation'
 import { THREAD_VIRTUOSO_COMPONENTS, type ThreadVirtuosoContext } from '../chat/ThreadVirtuosoSlots'
+import { useHasOpenChatDropdown } from '../../hooks/chat/useChatDropdownScrollLock'
+import { computeGroupMemberCounts } from '../../utils/groupPresence'
+import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 import { Virtuoso } from 'react-virtuoso'
 import {
   formatMessageTime,
@@ -63,11 +66,18 @@ export type ChatPanelProps = {
   }[]
   replyingTo?: Message | null
   onCancelReply: () => void
-  onDeleteMessage: (messageId: string) => Promise<void> | void
+  onDeleteMessage: (
+    messageId: string,
+    options?: { skipBusyGuard?: boolean; skipRefresh?: boolean },
+  ) => Promise<void> | void
   onRecallMessage: (messageId: string) => Promise<void> | void
   onDraftChange: (draft: string) => void
   onEditMessage: (messageId: string, text: string) => Promise<void> | void
-  onForwardMessage: (messageId: string, targetConversationId: string) => Promise<void> | void
+  onForwardMessage: (
+    messageId: string,
+    targetConversationId: string,
+    options?: { skipBusyGuard?: boolean },
+  ) => Promise<void> | void
   onReportMessage: (messageId: string, payload: MessageReportPayload) => Promise<void> | void
   onReplyMessage: (message: Message) => void
   onRemoveReaction: (messageId: string, emoji: string) => Promise<void> | void
@@ -79,10 +89,10 @@ export type ChatPanelProps = {
   onLoadOlderMessages: () => Promise<void> | void
   onSendQuickMessage: (text: string) => Promise<void> | void
   onAutoScrollComplete: () => void
-  onToggleMessagePin: (messageId: string) => Promise<void> | void
+  onToggleMessagePin: (messageId: string) => Promise<Message | undefined> | Promise<void> | void
   onToggleReaction: (messageId: string, emoji: string) => Promise<void> | void
   onUploadAttachment: (file: File, options?: { caption?: string; viewOnce?: boolean; signal?: AbortSignal; onProgress?: (percent: number) => void }) => Promise<void> | void
-  onSearchMessages: (filters: MessageSearchFilters) => Promise<Message[]>
+  onSearchMessages: (filters: MessageSearchFilters) => Promise<Message[] | MessageSearchResponse>
   onJumpToMessage: (messageId: string) => Promise<void> | void
   onToggleDetails: () => void
   onOpenContactProfile: () => void
@@ -129,6 +139,9 @@ export function ChatPanel(props: ChatPanelProps) {
     reportingMessage,
     setReportingMessage,
     handleSubmitReport,
+    removingMessage,
+    setRemovingMessage,
+    openRemoveMessageModal,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
@@ -144,6 +157,8 @@ export function ChatPanel(props: ChatPanelProps) {
     forwardQuery,
     forwardTargets,
     forwardingMessage,
+    forwardingMessages,
+    performBulkDeleteForMe,
     galleryImage,
     getDateDividerLabel,
     getMessageStateLabel,
@@ -173,6 +188,8 @@ export function ChatPanel(props: ChatPanelProps) {
     handleToggleReaction,
     handleUpdatePendingAttachment,
     hasSearchFilters,
+    hasPendingSearch,
+    hasCompletedSearch,
     insertMention,
     isComposerEmojiOpen,
     isConfirming,
@@ -201,11 +218,13 @@ export function ChatPanel(props: ChatPanelProps) {
     renderHighlightedText,
     renderReactions,
     renderReplyPreview,
+    resetSearchState,
     runAdvancedSearch,
     searchDateFrom,
     searchDateTo,
     searchMatches,
     searchSenderId,
+    searchTotal,
     searchType,
     setConfirmDialog,
     setEditingText,
@@ -224,7 +243,6 @@ export function ChatPanel(props: ChatPanelProps) {
     setPinnedSearchQuery,
     setSearchDateFrom,
     setSearchDateTo,
-    setSearchResults,
     setSearchSenderId,
     setSearchType,
     shouldRenderMessageText,
@@ -237,6 +255,7 @@ export function ChatPanel(props: ChatPanelProps) {
     handleVirtuosoScrollerRef
   } = useChatPanelController(props)
 
+  const hasOpenDropdown = useHasOpenChatDropdown()
   const {
     activeConversation, busyMessageId, draft, isBlocked, isDetailOpen, hasOlderMessages, isTyping, typingUsers = [], socketStatus = 'connected', unreadAnchorMessageId = '', canManageGroup = false, isLoadingOlderMessages, isUploadingAttachment, focusedMessageId, pinnedMessages, members, replyingTo, onCancelReply, onRetryMessage, onDiscardFailedMessage, onLoadOlderMessages, onUploadAttachment, onJumpToMessage, onToggleDetails, onOpenContactProfile, onOpenConversationList, onStartCall, hasActiveCall = false, activeConversationCall = null, onJoinActiveCall, onSubmit, currentUserId, onSendPoll, onVotePoll, onClosePoll, onAcceptMessageRequest, onDeclineMessageRequest, onSendSticker, composerLinkPreview, onResetE2eeSession, showReadReceipts = true
   } = props
@@ -271,7 +290,10 @@ export function ChatPanel(props: ChatPanelProps) {
   const isGroup = activeConversation.type === 'group'
   const isSendRestrictedByGroup = isGroup && Boolean(activeConversation.onlyAdminsCanSend) && !canManageGroup
   const groupMembers = (members as any[]) || []
-  const onlineMembersCount = groupMembers.filter((m) => m.presence === 'online').length
+  const { total: totalMembersCount, online: onlineMembersCount } = computeGroupMemberCounts(
+    groupMembers,
+    activeConversation.memberCount,
+  )
 
   const otherTypingUsers = useMemo(
     () =>
@@ -322,21 +344,17 @@ export function ChatPanel(props: ChatPanelProps) {
   )
 
   const handleBulkDeleteSelected = () => {
-    const ids = Array.from(selectedMessageIds)
-    if (ids.length === 0) return
-    ids.forEach((id) => {
-      const msg = displayMessages.find((m) => m.id === id)
-      if (msg) handleDeleteForMe(msg)
-    })
+    const selectedOrdered = displayMessages.filter((m) => selectedMessageIds.has(m.id))
+    if (selectedOrdered.length === 0) return
     setSelectedMessageIds(new Set())
     setIsMultiSelectMode(false)
+    void performBulkDeleteForMe(selectedOrdered)
   }
 
   const handleBulkForwardSelected = () => {
-    const firstId = Array.from(selectedMessageIds)[0]
-    const firstMsg = displayMessages.find((m) => m.id === firstId)
-    if (firstMsg) {
-      startForwarding(firstMsg)
+    const selectedOrdered = displayMessages.filter((m) => selectedMessageIds.has(m.id))
+    if (selectedOrdered.length > 0) {
+      startForwarding(selectedOrdered)
     }
   }
 
@@ -385,6 +403,7 @@ export function ChatPanel(props: ChatPanelProps) {
     startForwarding,
     handleDeleteForMe,
     handleRecall,
+    onRequestRemoveMessage: openRemoveMessageModal,
     handleReport,
     handleTogglePin,
     onRetryMessage,
@@ -407,6 +426,7 @@ export function ChatPanel(props: ChatPanelProps) {
     startForwarding,
     handleDeleteForMe,
     handleRecall,
+    onRequestRemoveMessage: openRemoveMessageModal,
     handleReport,
     handleTogglePin,
     onRetryMessage,
@@ -430,6 +450,7 @@ export function ChatPanel(props: ChatPanelProps) {
     startForwarding: (...args: Parameters<typeof startForwarding>) => actionHandlersRef.current.startForwarding(...args),
     handleDeleteForMe: (...args: Parameters<typeof handleDeleteForMe>) => actionHandlersRef.current.handleDeleteForMe(...args),
     handleRecall: (...args: Parameters<typeof handleRecall>) => actionHandlersRef.current.handleRecall(...args),
+    onRequestRemoveMessage: (...args: Parameters<typeof openRemoveMessageModal>) => actionHandlersRef.current.onRequestRemoveMessage(...args),
     handleReport: (...args: Parameters<typeof handleReport>) => actionHandlersRef.current.handleReport(...args),
     handleTogglePin: (...args: Parameters<typeof handleTogglePin>) => actionHandlersRef.current.handleTogglePin(...args),
     onRetryMessage: (...args: Parameters<NonNullable<typeof onRetryMessage>>) => actionHandlersRef.current.onRetryMessage?.(...args),
@@ -604,9 +625,11 @@ export function ChatPanel(props: ChatPanelProps) {
       <MessageActionContext.Provider value={messageActionValue}>
         <ChatUIContext.Provider value={chatUIValue}>
     <section
-      className={`chat-panel ui-view-enter ${activeConversation.backgroundImage ? 'has-custom-bg' : ''} ${activeConversation.themeColor ? 'has-custom-theme' : ''}`}
+      className={`chat-panel ui-view-enter ${activeConversation.backgroundImage ? 'has-custom-bg' : ''} ${activeConversation.themeColor ? 'has-custom-theme' : ''} ${hasOpenDropdown ? 'has-open-dropdown' : ''}`}
+      data-chat-dropdown-open={hasOpenDropdown ? 'true' : undefined}
       aria-label={t('chatAriaLabel', { name: activeConversation.name })}
       style={chatSectionStyle}
+      onDragStartCapture={handlePreventAssetDragStart}
       onDragEnter={(e) => {
         if (isBlocked || isSendRestrictedByGroup || activeConversation.type === 'secret') return
         if (e.dataTransfer?.types?.includes('Files')) {
@@ -653,6 +676,7 @@ export function ChatPanel(props: ChatPanelProps) {
         activeConversation={activeConversation}
         isGroup={isGroup}
         groupMembers={groupMembers}
+        totalMembersCount={totalMembersCount}
         onlineMembersCount={onlineMembersCount}
         isDetailOpen={isDetailOpen}
         canInitiateCall={canInitiateCall}
@@ -682,18 +706,14 @@ export function ChatPanel(props: ChatPanelProps) {
         setSearchType={setSearchType}
         hasSearchFilters={hasSearchFilters}
         isSearchingMessages={isSearchingMessages}
+        hasPendingSearch={hasPendingSearch}
+        hasCompletedSearch={hasCompletedSearch}
         runAdvancedSearch={runAdvancedSearch}
         searchMatchesLength={searchMatches.length}
+        searchTotalCount={searchTotal}
         activeSearchIndex={activeSearchIndex}
         moveSearchResult={moveSearchResult}
-        onClearSearch={() => {
-          setMessageSearch('')
-          setSearchDateFrom('')
-          setSearchDateTo('')
-          setSearchSenderId('')
-          setSearchType('all')
-          setSearchResults([])
-        }}
+        onClearSearch={resetSearchState}
       />
 
       {isMultiSelectMode ? (
@@ -866,6 +886,7 @@ export function ChatPanel(props: ChatPanelProps) {
 
       <ChatOverlays
         forwardingMessage={forwardingMessage}
+        forwardingCount={forwardingMessages.length}
         isForwardDialogClosing={isForwardDialogClosing}
         closeForwardDialog={closeForwardDialog}
         getReplyText={getReplyText}
@@ -908,6 +929,11 @@ export function ChatPanel(props: ChatPanelProps) {
         reportingMessage={reportingMessage}
         setReportingMessage={setReportingMessage}
         handleSubmitReport={handleSubmitReport}
+        removingMessage={removingMessage}
+        setRemovingMessage={setRemovingMessage}
+        busyMessageId={busyMessageId}
+        handleRecall={handleRecall}
+        handleDeleteForMe={handleDeleteForMe}
       />
           </section>
         </ChatUIContext.Provider>

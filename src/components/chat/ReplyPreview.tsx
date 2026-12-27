@@ -17,7 +17,7 @@ export function ReplyPreview({
 }: ReplyPreviewProps) {
   return (
     <button
-      className="message-reply-preview"
+      className={`message-reply-preview ${replyTo.isRecalled ? 'is-recalled' : ''}`}
       onClick={() => onScrollToMessage(replyTo.id)}
       title={title}
       type="button"

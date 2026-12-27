@@ -20,7 +20,7 @@ export type AttachmentValidationResult =
 
 export const IMAGE_ACCEPT_ATTR = 'image/jpeg,image/png,image/gif,image/webp,image/avif'
 export const FILE_ACCEPT_ATTR =
-  '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/webm,audio/aac,audio/x-m4a,video/mp4,video/webm,video/quicktime,video/x-m4v'
+  '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.markdown,.log,.csv,.json,.zip,.rar,audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/webm,audio/aac,audio/x-m4a,video/mp4,video/webm,video/quicktime,video/x-m4v'
 
 const BIDI_OR_CONTROL_RE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/
 
@@ -81,7 +81,11 @@ const ALLOWED_EXTENSION_RULES: Record<string, FileRule> = {
     mimes: ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
   },
   txt: { kind: 'file', signature: 'text', mimes: ['text/plain'] },
+  log: { kind: 'file', signature: 'text', mimes: ['text/plain'] },
+  md: { kind: 'file', signature: 'text', mimes: ['text/markdown', 'text/x-markdown', 'text/plain'] },
+  markdown: { kind: 'file', signature: 'text', mimes: ['text/markdown', 'text/x-markdown', 'text/plain'] },
   csv: { kind: 'file', signature: 'text', mimes: ['text/csv', 'application/vnd.ms-excel', 'text/plain'] },
+  json: { kind: 'file', signature: 'text', mimes: ['application/json', 'text/json', 'text/plain'] },
   zip: { kind: 'file', signature: 'zip', mimes: ['application/zip', 'application/x-zip-compressed'] },
   rar: { kind: 'file', signature: 'rar', mimes: ['application/x-rar-compressed', 'application/vnd.rar'] },
 }
@@ -287,7 +291,13 @@ export function validateAttachmentMetadata(
     return { ok: false, code: 'dangerous_ext', fileName }
   }
 
-  const normalizedMime = String(file.type || '').trim().toLowerCase()
+  const rawMime = String(file.type || '').split(';')[0].trim().toLowerCase()
+  const normalizedMime =
+    rawMime === 'video/x-matroska'
+      ? 'video/webm'
+      : rawMime === 'audio/x-matroska'
+        ? 'audio/webm'
+        : rawMime
   if (normalizedMime === 'image/svg+xml' || normalizedMime === 'text/html' || normalizedMime === 'application/xhtml+xml') {
     return { ok: false, code: 'dangerous_ext', fileName }
   }

@@ -2080,11 +2080,20 @@ html.dark .profile-field select {
   overflow-wrap: anywhere;
 }
 
-.message-bubble mark {
+.message-bubble mark,
+.message-bubble mark.chat-search-mark {
   border-radius: 4px;
   background: #fde68a;
-  color: inherit;
+  color: #0f172a;
   padding: 0 2px;
+  font-weight: 600;
+}
+
+.message-row.is-search-active .message-bubble mark.chat-search-mark,
+.message-bubble mark.chat-search-mark.is-active {
+  background: #f59e0b;
+  color: #0f172a;
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.45);
 }
 
 .message-bubble .mention-highlight {
@@ -3008,12 +3017,17 @@ html.dark .pinned-modal-btn--unpin:hover {
   align-items: center;
   justify-content: center;
   opacity: 0;
-  transition: opacity 160ms ease;
+  transition: opacity 150ms ease 220ms;
 }
 
 .message-row:hover .message-actions,
-.message-actions:focus-within {
+.message-actions:hover,
+.message-actions:focus-within,
+.message-actions.is-menu-open,
+.message-row.is-menu-open .message-actions {
   opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0ms;
 }
 
 .message-more-button {
@@ -3026,9 +3040,11 @@ html.dark .pinned-modal-btn--unpin:hover {
   color: var(--muted);
   cursor: pointer;
   box-shadow: 0 8px 18px rgba(22, 35, 43, 0.1);
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 
-.message-more-button:hover {
+.message-more-button:hover,
+.message-more-button.is-active {
   background: var(--surface-strong);
   color: var(--primary-strong);
 }
@@ -3085,15 +3101,14 @@ html.dark .pinned-modal-btn--unpin:hover {
 
 .message-action-menu {
   position: absolute;
-  top: calc(100% + 16px);
+  top: calc(100% + 6px);
   right: 0;
   z-index: 8;
   display: flex;
   min-width: 180px;
   flex-direction: column;
   min-height: 0;
-
-  padding: 8px;
+  padding: 6px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
@@ -3102,7 +3117,7 @@ html.dark .pinned-modal-btn--unpin:hover {
 
 .message-action-menu.open-upwards {
   top: auto;
-  bottom: calc(100% + 16px);
+  bottom: calc(100% + 6px);
 }
 
 .outgoing .message-action-menu {

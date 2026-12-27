@@ -4,6 +4,9 @@ import Cropper from 'react-easy-crop'
 import type { Area } from 'react-easy-crop'
 import { X, Crop, RotateCw, Send, EyeOff, Play, Trash2, Check, FileText, Music, ZoomIn } from 'lucide-react'
 import { getCroppedImg } from '../../utils/cropImage'
+import { MAX_TEXT_PREVIEW_BYTES, getTextPreviewMeta } from '../../utils/textFilePreview'
+import { TextPreviewContent } from '../chat/TextPreviewContent'
+import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 
 export type PendingAttachment = {
   id: string
@@ -43,6 +46,46 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   const [isPlaying, setIsPlaying] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [textPreviewState, setTextPreviewState] = useState<{
+    id: string
+    text: string
+    truncated: boolean
+  } | null>(null)
+  const activeTextPreviewMeta =
+    activeAttachment?.type === 'file'
+      ? getTextPreviewMeta(activeAttachment.file.name, activeAttachment.file.type)
+      : null
+
+  useEffect(() => {
+    if (!activeAttachment || activeAttachment.type !== 'file' || !activeTextPreviewMeta) {
+      setTextPreviewState(null)
+      return undefined
+    }
+    let cancelled = false
+    const file = activeAttachment.file
+    const isTruncated = file.size > MAX_TEXT_PREVIEW_BYTES
+    const slice = isTruncated ? file.slice(0, MAX_TEXT_PREVIEW_BYTES) : file
+
+    slice
+      .text()
+      .then((raw) => {
+        if (!cancelled) {
+          setTextPreviewState({
+            id: activeAttachment.id,
+            text: raw,
+            truncated: isTruncated,
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTextPreviewState(null)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeAttachment?.id, activeAttachment?.file, activeAttachment?.type, activeTextPreviewMeta?.kind])
   const [isCropMode, setIsCropMode] = useState(false)
   const [isCropRendered, setIsCropRendered] = useState(false)
   const [isCropExiting, setIsCropExiting] = useState(false)
@@ -260,6 +303,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
     <div
       aria-modal="true"
       className="attachment-preview-overlay"
+      onDragStartCapture={handlePreventAssetDragStart}
       role="dialog"
       style={{
         position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
@@ -476,13 +520,35 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
             <audio controls src={activeAttachment.url} style={{ width: '100%' }} />
           </div>
         ) : activeAttachment.type === 'file' ? (
-          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', maxWidth: '420px' }}>
-            <div style={{ width: '76px', height: '76px', borderRadius: '18px', background: 'rgba(255,255,255,0.12)', display: 'grid', placeItems: 'center' }}>
-              <FileText size={36} />
+          activeTextPreviewMeta && textPreviewState?.id === activeAttachment.id ? (
+            <div className="overlay-text-preview-card">
+              <div className="overlay-text-preview-head">
+                <span className={`text-file-ext-badge is-${activeTextPreviewMeta.kind}`}>
+                  {activeTextPreviewMeta.badge}
+                </span>
+                <div className="overlay-text-preview-title">
+                  <strong title={activeAttachment.file.name}>{activeAttachment.file.name}</strong>
+                  <small>
+                    {activeAttachment.file.type || t('attachment', { defaultValue: 'Tệp đính kèm' })} · {formatBytes(activeAttachment.size)}
+                  </small>
+                </div>
+              </div>
+              <TextPreviewContent
+                text={textPreviewState.text}
+                kind={activeTextPreviewMeta.kind}
+                truncated={textPreviewState.truncated}
+                surface="overlay"
+              />
             </div>
-            <h3 style={{ margin: 0, wordBreak: 'break-all', padding: '0 20px', fontSize: '16px' }}>{activeAttachment.file.name}</h3>
-            <span style={{ fontSize: '13px', opacity: 0.7 }}>{activeAttachment.file.type || t('attachment', { defaultValue: 'Tệp đính kèm' })}</span>
-          </div>
+          ) : (
+            <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', maxWidth: '420px' }}>
+              <div style={{ width: '76px', height: '76px', borderRadius: '18px', background: 'rgba(255,255,255,0.12)', display: 'grid', placeItems: 'center' }}>
+                <FileText size={36} />
+              </div>
+              <h3 style={{ margin: 0, wordBreak: 'break-all', padding: '0 20px', fontSize: '16px' }}>{activeAttachment.file.name}</h3>
+              <span style={{ fontSize: '13px', opacity: 0.7 }}>{activeAttachment.file.type || t('attachment', { defaultValue: 'Tệp đính kèm' })}</span>
+            </div>
+          )
         ) : null}
 
         <div className="preview-metadata" style={{

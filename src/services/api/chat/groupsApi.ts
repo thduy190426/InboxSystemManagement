@@ -72,15 +72,48 @@ export async function fetchGroupInvite(conversationId: string) {
   return response.token
 }
 
-export async function resetGroupInvite(conversationId: string) {
+export async function resetGroupInvite(
+  conversationId: string,
+  options?: { expiresInHours?: number | null; maxUses?: number | null },
+) {
   const response = await request<GroupInviteResponse>(
     `/conversations/${conversationId}/invite/reset`,
     {
       method: 'POST',
+      body: JSON.stringify(options || {}),
     },
   )
 
   return response.token
+}
+
+export async function revokeGroupInvite(conversationId: string) {
+  return request<{ revoked: boolean; message?: string }>(
+    `/conversations/${conversationId}/invite`,
+    { method: 'DELETE' },
+  )
+}
+
+export type GroupBannedUser = {
+  id: string
+  fullName: string
+  avatarUrl: string | null
+  reason: string | null
+  bannedAt: string
+}
+
+export async function fetchGroupBannedUsers(conversationId: string) {
+  const response = await request<{ bannedUsers: GroupBannedUser[] }>(
+    `/conversations/${conversationId}/bans`,
+  )
+  return response.bannedUsers || []
+}
+
+export async function unbanGroupUser(conversationId: string, userId: string) {
+  return request<{ unbanned: boolean; userId: string }>(
+    `/conversations/${conversationId}/bans/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  )
 }
 
 export type GroupInvitePreviewStatus =
@@ -187,11 +220,16 @@ export async function addGroupMember(conversationId: string, userId: string) {
   return response.members
 }
 
-export async function removeGroupMember(conversationId: string, userId: string) {
+export async function removeGroupMember(
+  conversationId: string,
+  userId: string,
+  options?: { ban?: boolean; reason?: string },
+) {
   const response = await request<ConversationMembersResponse>(
     `/conversations/${conversationId}/members/${userId}`,
     {
       method: 'DELETE',
+      body: options ? JSON.stringify(options) : undefined,
     },
   )
 
@@ -241,9 +279,10 @@ export async function transferGroupOwner(conversationId: string, userId: string)
   return response.members
 }
 
-export async function leaveGroupConversation(conversationId: string) {
+export async function leaveGroupConversation(conversationId: string, successorUserId?: string) {
   await request(`/conversations/${conversationId}/leave`, {
     method: 'POST',
+    ...(successorUserId ? { body: JSON.stringify({ successorUserId }) } : {}),
   })
 }
 

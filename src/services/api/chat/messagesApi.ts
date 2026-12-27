@@ -13,10 +13,6 @@ import { cacheMessages, getCachedMessages } from '../../core/indexedDB'
 import { conversationTypes, request } from './chatApiRequest'
 import { localizeServerMessage } from '../../../utils/localizeServerMessage'
 
-type ConversationResponse = {
-  conversation: Conversation
-}
-
 type MessagesResponse = {
   messages: Message[]
   hasMore?: boolean
@@ -117,10 +113,15 @@ export async function fetchMessagesPage(
   }
 }
 
-export async function searchConversationMessages(
+export type MessageSearchResponse = {
+  messages: Message[]
+  total: number
+}
+
+export async function searchConversationMessagesPage(
   conversationId: string,
   filters: MessageSearchFilters = {},
-) {
+): Promise<MessageSearchResponse> {
   const params = new URLSearchParams()
 
   if (filters.query?.trim()) {
@@ -148,10 +149,22 @@ export async function searchConversationMessages(
   }
 
   const query = params.toString()
-  const response = await request<MessagesResponse>(
+  const response = await request<MessagesResponse & { total?: number }>(
     `/conversations/${conversationId}/messages/search${query ? `?${query}` : ''}`,
   )
 
+  const messages = response.messages ?? []
+  return {
+    messages,
+    total: typeof response.total === 'number' ? Math.max(response.total, messages.length) : messages.length,
+  }
+}
+
+export async function searchConversationMessages(
+  conversationId: string,
+  filters: MessageSearchFilters = {},
+) {
+  const response = await searchConversationMessagesPage(conversationId, filters)
   return response.messages
 }
 
@@ -249,6 +262,43 @@ export async function markAttachmentViewedOnce(conversationId: string, messageId
   )
 
   return response
+}
+
+export type ConversationMediaItem = {
+  id: string
+  messageId: string
+  name: string
+  meta: string
+  type: 'image' | 'video' | 'audio' | 'file'
+  url: string | null
+  mimeType?: string
+  sizeBytes?: number
+  senderName?: string
+  createdAt?: string
+}
+
+export type ConversationMediaResponse = {
+  items: ConversationMediaItem[]
+  counts: { image: number; file: number }
+  total: number
+  hasMore: boolean
+}
+
+export async function fetchConversationMedia(
+  conversationId: string,
+  params?: { type?: 'all' | 'image' | 'file'; q?: string; limit?: number; offset?: number },
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams()
+  if (params?.type) query.set('type', params.type)
+  if (params?.q) query.set('q', params.q)
+  if (params?.limit) query.set('limit', String(params.limit))
+  if (typeof params?.offset === 'number') query.set('offset', String(params.offset))
+  const qs = query.toString()
+  return request<ConversationMediaResponse>(
+    `/conversations/${conversationId}/media${qs ? `?${qs}` : ''}`,
+    { signal },
+  )
 }
 
 export async function fetchConversationLinks(conversationId: string) {
@@ -390,15 +440,21 @@ export async function deleteMessage(conversationId: string, messageId: string) {
   })
 }
 
+type RecallMessageResponse = {
+  conversation: Conversation | null
+  message?: Message | null
+  messageId: string
+  recalledAt?: string
+  alreadyRecalled?: boolean
+}
+
 export async function recallMessage(conversationId: string, messageId: string) {
-  const response = await request<ConversationResponse>(
+  return request<RecallMessageResponse>(
     `/conversations/${conversationId}/messages/${messageId}/recall`,
     {
       method: 'DELETE',
     },
   )
-
-  return response.conversation
 }
 
 export async function toggleMessagePin(conversationId: string, messageId: string) {
@@ -410,6 +466,14 @@ export async function toggleMessagePin(conversationId: string, messageId: string
   )
 
   return response.message
+}
+
+export async function fetchPinnedMessages(conversationId: string) {
+  const response = await request<{ pinnedMessages: Message[] }>(
+    `/conversations/${conversationId}/pins`,
+  )
+
+  return response.pinnedMessages ?? []
 }
 
 export async function forwardMessage(
@@ -552,6 +616,21 @@ export async function toggleMessageCommentLike(
     `/conversations/${conversationId}/messages/${messageId}/comments/${encodeURIComponent(commentId)}/like`,
     {
       method: 'POST',
+    },
+  )
+}
+
+export async function updateMessageComment(
+  conversationId: string,
+  messageId: string,
+  commentId: string,
+  content: string,
+) {
+  return request<{ success: boolean; commentId: string; content: string; editedAt: string }>(
+    `/conversations/${conversationId}/messages/${messageId}/comments/${encodeURIComponent(commentId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
     },
   )
 }

@@ -23,6 +23,9 @@
   --call-accent-strong: var(--primary-strong, #0a756b);
   --call-accent-soft: color-mix(in srgb, var(--call-accent) 16%, transparent);
   --call-accent-border: color-mix(in srgb, var(--call-accent) 36%, transparent);
+  --call-speaking: var(--success-color, #22c55e);
+  --call-speaking-soft: color-mix(in srgb, var(--call-speaking) 18%, transparent);
+  --call-speaking-glow: color-mix(in srgb, var(--call-speaking) 42%, transparent);
   --call-window-bg: #ffffff;
   --call-chrome-bg: #f8fafc;
   --call-stage-audio-bg: #f1f5f9;
@@ -102,10 +105,15 @@ html.dark .call-overlay {
 .call-window {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(220px, 1fr) auto auto;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 100%;
   min-height: 410px;
+  box-sizing: border-box;
+  container-type: inline-size;
   overflow: hidden;
   border: 1px solid var(--call-border);
   border-radius: 18px;
@@ -142,6 +150,9 @@ html.dark .call-window {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 64px;
   padding: 12px 16px;
   background: var(--call-chrome-bg);
@@ -353,7 +364,11 @@ html.dark .call-group-chip.is-ringing {
 .call-stage {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
+  box-sizing: border-box;
   place-items: center;
   background: var(--call-stage-audio-bg);
   overflow: hidden;
@@ -530,8 +545,16 @@ html.dark .call-audio-muted-pill {
   min-height: 160px;
   overflow: hidden;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 2px solid rgba(255, 255, 255, 0.09);
   background: var(--call-tile-bg);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.remote-video-tile.is-speaking {
+  border-color: var(--call-speaking);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--call-speaking) 55%, transparent),
+    0 0 22px var(--call-speaking-glow);
 }
 
 .call-stage video {
@@ -570,6 +593,137 @@ html.dark .call-audio-muted-pill {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.remote-tile-badge.is-speaking {
+  background: rgba(10, 22, 18, 0.84);
+  border-color: color-mix(in srgb, var(--call-speaking) 72%, transparent);
+}
+
+.call-video-avatar-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 3px;
+  border: 2px solid transparent;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.call-video-avatar-ring.is-speaking {
+  border-color: var(--call-speaking);
+  box-shadow: 0 0 0 4px var(--call-speaking-soft), 0 0 18px var(--call-speaking-glow);
+}
+
+.audio-call-avatar-ring.is-speaking {
+  border-color: var(--call-speaking);
+  box-shadow: 0 0 0 5px var(--call-speaking-soft), 0 0 24px var(--call-speaking-glow);
+  animation: call-speaking-pulse 1.5s ease-in-out infinite;
+}
+
+.call-group-mini-avatar {
+  position: relative;
+  border-radius: 50%;
+  transition: box-shadow 180ms ease, transform 180ms ease;
+}
+
+.call-group-mini-avatar.is-speaking {
+  box-shadow: 0 0 0 2.5px var(--call-speaking), 0 0 12px var(--call-speaking-glow);
+  transform: scale(1.06);
+  z-index: 2;
+}
+
+.call-speaking-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--call-speaking-soft);
+  border: 1px solid color-mix(in srgb, var(--call-speaking) 48%, transparent);
+  color: #16a34a;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+html.dark .call-speaking-pill,
+.call-stage.is-grid .call-speaking-pill {
+  color: #86efac;
+}
+
+.call-local-speaking-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 7px;
+  border-radius: 999px;
+  background: rgba(10, 22, 18, 0.82);
+  border: 1px solid color-mix(in srgb, var(--call-speaking) 72%, transparent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.call-speaking-bars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.call-speaking-bars.is-compact {
+  height: 12px;
+}
+
+.call-speaking-bar {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--call-speaking);
+  transform-origin: center bottom;
+  animation: call-speaking-bar 720ms ease-in-out infinite;
+}
+
+.call-speaking-bars.is-compact .call-speaking-bar {
+  width: 2.5px;
+}
+
+.call-speaking-bar:nth-child(1) {
+  animation-delay: 0ms;
+}
+
+.call-speaking-bar:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.call-speaking-bar:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes call-speaking-bar {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes call-speaking-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 4px var(--call-speaking-soft), 0 0 16px color-mix(in srgb, var(--call-speaking) 30%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 9px color-mix(in srgb, var(--call-speaking) 10%, transparent), 0 0 26px var(--call-speaking-glow);
+  }
 }
 
 .call-video-avatar {
@@ -626,7 +780,15 @@ html.dark .call-audio-muted-pill {
   border-radius: 12px;
   background: var(--call-tile-bg);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
-  transition: transform 180ms ease, width 180ms ease;
+  transition: transform 180ms ease, width 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.local-video-frame.is-speaking {
+  border-color: var(--call-speaking);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--call-speaking) 60%, transparent),
+    0 0 20px var(--call-speaking-glow),
+    0 12px 28px rgba(0, 0, 0, 0.42);
 }
 
 .local-video {
@@ -664,6 +826,7 @@ html.dark .call-audio-muted-pill {
 
 /* Collapsible Device Selector Drawer */
 .call-device-drawer {
+  position: relative;
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
@@ -679,51 +842,156 @@ html.dark .call-audio-muted-pill {
   grid-template-rows: 1fr;
   opacity: 1;
   border-top-width: 1px;
+  z-index: 20;
 }
 
 .call-device-drawer-inner {
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 
+.call-device-drawer.is-open:has(.admin-toolbar-select-trigger.is-open) .call-device-drawer-inner {
+  overflow: visible;
+}
+
 .call-device-panel {
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
-  gap: 10px 12px;
-  padding: 12px 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px 14px;
   background: transparent;
+}
+
+.call-device-panel[data-device-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .call-device-panel .call-device-field {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
+  width: 100%;
 }
 
 .call-device-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
+  padding-inline: 2px;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1.2;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--call-muted);
   white-space: nowrap;
 }
 
-.call-device-panel select {
+.call-device-label svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.call-device-panel .call-device-select,
+.call-device-panel .admin-toolbar-select-picker {
+  display: block;
   width: 100%;
   min-width: 0;
-  height: 36px;
-  padding: 0 10px;
+  max-width: 100%;
+}
+
+.call-device-panel .call-device-select .admin-toolbar-select-trigger,
+.call-device-panel .admin-toolbar-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
+  box-sizing: border-box;
   border: 1px solid var(--call-border);
   border-radius: 10px;
   background: var(--call-input-bg);
   color: var(--call-text);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.call-device-panel .call-device-select .admin-toolbar-select-trigger:hover:not(:disabled) {
+  border-color: var(--call-accent-border);
+  background: color-mix(in srgb, var(--call-input-bg) 88%, var(--call-accent) 12%);
+  color: var(--call-text);
+}
+
+.call-device-panel .call-device-select .admin-toolbar-select-trigger:focus-visible,
+.call-device-panel .call-device-select .admin-toolbar-select-trigger.is-open {
+  outline: none;
+  border-color: var(--call-accent);
+  box-shadow: 0 0 0 3px var(--call-accent-soft);
+  color: var(--call-text);
+}
+
+.call-device-panel .call-device-select .admin-toolbar-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.call-device-panel .call-device-select .admin-toolbar-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.call-device-panel .call-device-select .composer-privacy-chevron {
+  flex-shrink: 0;
+  color: var(--call-muted);
+}
+
+.call-device-panel .call-device-select .admin-toolbar-select-menu {
+  width: 100%;
+  min-width: min(220px, 100%);
+  max-width: min(360px, calc(100vw - 48px));
+  z-index: 160;
+}
+
+.call-device-panel .call-device-select .composer-privacy-option {
+  align-items: flex-start;
+  line-height: 1.35;
+}
+
+.call-device-panel .call-device-select .composer-privacy-option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.call-device-panel select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--call-border);
+  border-radius: 10px;
+  background: var(--call-input-bg);
+  color: var(--call-text);
+  font-size: 13px;
+  font-weight: 500;
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
@@ -745,6 +1013,35 @@ html.dark .call-audio-muted-pill {
   color: var(--call-text);
 }
 
+@container (max-width: 620px) {
+  .call-device-panel[data-device-count='3'],
+  .call-device-panel[data-device-count='2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .call-device-panel[data-device-count='3'] .call-device-field:nth-child(2) .admin-toolbar-select-menu {
+    left: auto;
+    right: 0;
+  }
+
+  .call-device-panel[data-device-count='3'] .call-device-field:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 400px) {
+  .call-device-panel[data-device-count='3'],
+  .call-device-panel[data-device-count='2'] {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 12px 12px;
+    gap: 10px;
+  }
+
+  .call-device-panel[data-device-count='3'] .call-device-field:last-child {
+    grid-column: auto;
+  }
+}
+
 /* Bottom Controls Dock */
 .call-controls {
   display: flex;
@@ -752,6 +1049,9 @@ html.dark .call-audio-muted-pill {
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 14px 16px;
   background: var(--call-chrome-bg);
   border-top: 1px solid var(--call-border);
@@ -966,6 +1266,90 @@ html.dark .call-control.is-muted {
   }
 }
 
+/* Container-aware compact layout for PiP, resized desktop overlay, and narrow panes */
+@container (max-width: 520px) {
+  .call-header {
+    padding: 10px 12px;
+    gap: 8px;
+    min-height: 56px;
+  }
+
+  .call-header .call-header-avatar {
+    width: 34px;
+    height: 34px;
+  }
+
+  .call-header .call-header-meta {
+    gap: 9px;
+  }
+
+  .call-header .call-header-title-row strong {
+    font-size: 14px;
+  }
+
+  .call-header .call-type-pill {
+    display: none;
+  }
+
+  .call-header .call-header-actions {
+    gap: 6px;
+  }
+
+  .call-header .call-header-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .local-video-frame {
+    top: 12px;
+    right: 12px;
+    bottom: auto;
+    width: clamp(82px, 24%, 112px);
+    border-radius: 10px;
+  }
+
+  .call-controls {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .call-control,
+  .call-control.is-pill {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: 50%;
+    gap: 0;
+  }
+
+  .call-control.is-pill span {
+    display: none;
+  }
+}
+
+@container (max-width: 340px) {
+  .call-header {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .call-header .call-header-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .call-controls {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .call-control,
+  .call-control.is-pill {
+    width: 38px;
+    height: 38px;
+  }
+}
+
 @media (max-width: 600px) {
   .call-overlay {
     padding: 8px;
@@ -1018,22 +1402,37 @@ html.dark .call-control.is-muted {
     height: 44px;
   }
 
-  .call-device-panel {
-    grid-template-columns: 1fr;
-    padding: 10px 12px;
+  .call-device-panel,
+  .call-device-panel[data-device-count='3'],
+  .call-device-panel[data-device-count='2'] {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 12px 12px;
+    gap: 10px;
+  }
+
+  .call-device-panel[data-device-count='3'] .call-device-field:last-child {
+    grid-column: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .audio-call-avatar-ring.is-ringing::before {
+  .audio-call-avatar-ring.is-ringing::before,
+  .audio-call-avatar-ring.is-speaking,
+  .call-speaking-bar {
     animation: none;
   }
+  .call-speaking-bar:nth-child(1) { transform: scaleY(0.55); }
+  .call-speaking-bar:nth-child(2) { transform: scaleY(1); }
+  .call-speaking-bar:nth-child(3) { transform: scaleY(0.7); }
   .call-overlay,
   .call-window-shell,
   .call-device-drawer,
   .call-header-btn,
   .call-control,
-  .local-video-frame {
+  .local-video-frame,
+  .remote-video-tile,
+  .call-video-avatar-ring,
+  .call-group-mini-avatar {
     transition: none !important;
   }
 }

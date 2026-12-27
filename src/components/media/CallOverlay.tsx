@@ -16,12 +16,13 @@ import {
   SlidersHorizontal,
   Users,
 } from 'lucide-react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CallParticipant, CallSession } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { AdminSelect } from '../views/admin/AdminSelect'
 import { useCallOverlayController } from '../../hooks/media/useCallOverlayController'
+import { useActiveSpeakers } from '../../hooks/media/core/useActiveSpeakers'
 
 export type CallOverlayProps = {
   call: CallSession
@@ -85,11 +86,22 @@ const RemoteAudio = memo(function RemoteAudio({
   return <audio ref={audioRef} autoPlay hidden />
 })
 
-type RemoteVideoTileProps = {
-  remotePeer: RemotePeerState
+function SpeakingBars({ compact = false }: { compact?: boolean }) {
+  return (
+    <span className={`call-speaking-bars${compact ? ' is-compact' : ''}`} aria-hidden="true">
+      <span className="call-speaking-bar" />
+      <span className="call-speaking-bar" />
+      <span className="call-speaking-bar" />
+    </span>
+  )
 }
 
-const RemoteVideoTile = memo(function RemoteVideoTile({ remotePeer }: RemoteVideoTileProps) {
+type RemoteVideoTileProps = {
+  remotePeer: RemotePeerState
+  isSpeaking: boolean
+}
+
+const RemoteVideoTile = memo(function RemoteVideoTile({ remotePeer, isSpeaking }: RemoteVideoTileProps) {
   const { t } = useTranslation()
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
@@ -97,8 +109,13 @@ const RemoteVideoTile = memo(function RemoteVideoTile({ remotePeer }: RemoteVide
     attachStream(videoRef.current, remotePeer.stream)
   }, [remotePeer.stream])
 
+  const showSpeaking = isSpeaking && !remotePeer.isAudioMuted
+
   return (
-    <div className="remote-video-tile">
+    <div
+      className={`remote-video-tile${showSpeaking ? ' is-speaking' : ''}`}
+      data-speaking={showSpeaking ? 'true' : undefined}
+    >
       <video
         className={remotePeer.hasVideo ? 'remote-video' : 'remote-video is-hidden'}
         ref={videoRef}
@@ -108,19 +125,22 @@ const RemoteVideoTile = memo(function RemoteVideoTile({ remotePeer }: RemoteVide
       />
       {!remotePeer.hasVideo ? (
         <div className="call-video-avatar">
-          <AvatarFallback name={remotePeer.participant.fullName} src={remotePeer.participant.avatarUrl || null} />
+          <div className={`call-video-avatar-ring${showSpeaking ? ' is-speaking' : ''}`}>
+            <AvatarFallback name={remotePeer.participant.fullName} src={remotePeer.participant.avatarUrl || null} />
+          </div>
           <strong>{remotePeer.participant.fullName}</strong>
-          {remotePeer.isAudioMuted && (
+          {remotePeer.isAudioMuted ? (
             <div className="call-audio-muted-pill">
               <MicOff size={14} />
               <span>{t('micOff', { defaultValue: 'Đã tắt Mic' })}</span>
             </div>
-          )}
+          ) : null}
         </div>
       ) : (
-        <div className="remote-tile-badge">
+        <div className={`remote-tile-badge${showSpeaking ? ' is-speaking' : ''}`}>
+          {showSpeaking ? <SpeakingBars compact /> : null}
           <span>{remotePeer.participant.fullName}</span>
-          {remotePeer.isAudioMuted && <MicOff size={13} />}
+          {remotePeer.isAudioMuted ? <MicOff size={13} /> : null}
         </div>
       )}
     </div>
@@ -164,6 +184,7 @@ export function CallOverlay(props: CallOverlayProps) {
     isSpeakerOn,
     localAvatarName,
     localAvatarUrl,
+    localStreamRef,
     localVideoRef,
     overlaySize,
     primaryRemote,
@@ -193,6 +214,28 @@ export function CallOverlay(props: CallOverlayProps) {
   } = useCallOverlayController(props)
 
   const [showDevices, setShowDevices] = useState(false)
+
+  const speakerPeers = useMemo(
+    () =>
+      remotePeerList.map((peer) => ({
+        userId: peer.participant.userId,
+        stream: peer.stream,
+        isAudioMuted: peer.isAudioMuted,
+      })),
+    [remotePeerList],
+  )
+
+  const speakingIds = useActiveSpeakers({
+    enabled: !isEnded,
+    localStreamRef,
+    isLocalMicOn: isMicOn,
+    remotePeers: speakerPeers,
+  })
+
+  const isLocalSpeaking = isMicOn && speakingIds.has('local')
+  const isAnyRemoteSpeaking = remotePeerList.some(
+    (peer) => !peer.isAudioMuted && speakingIds.has(String(peer.participant.userId)),
+  )
 
   useEffect(() => {
     if (isEnded || isMinimized) {
@@ -417,7 +460,11 @@ export function CallOverlay(props: CallOverlayProps) {
                     <div className={videoGridClass}>
                       {remotePeerList.length ? (
                         remotePeerList.map((remotePeer) => (
-                          <RemoteVideoTile key={remotePeer.participant.userId} remotePeer={remotePeer} />
+                          <RemoteVideoTile
+                            key={remotePeer.participant.userId}
+                            remotePeer={remotePeer}
+                            isSpeaking={speakingIds.has(String(remotePeer.participant.userId))}
+                          />
                         ))
                       ) : (
                         <div className="remote-video-tile">
@@ -432,7 +479,10 @@ export function CallOverlay(props: CallOverlayProps) {
                       )}
                     </div>
 
-                    <div className="local-video-frame">
+                    <div
+                      className={`local-video-frame${isLocalSpeaking ? ' is-speaking' : ''}`}
+                      data-speaking={isLocalSpeaking ? 'true' : undefined}
+                    >
                       <video
                         className={[
                           'local-video',
@@ -451,11 +501,21 @@ export function CallOverlay(props: CallOverlayProps) {
                           <AvatarFallback name={localAvatarName} src={localAvatarUrl} />
                         </div>
                       )}
+                      {isLocalSpeaking ? (
+                        <span
+                          className="call-local-speaking-badge"
+                          aria-label={t('speakingLabel', { defaultValue: 'Đang nói' })}
+                        >
+                          <SpeakingBars compact />
+                        </span>
+                      ) : null}
                     </div>
                   </>
                 ) : (
                   <div className="audio-call-stage">
-                    <div className={`audio-call-avatar-ring ${callStatus === 'ringing' ? 'is-ringing' : ''}`}>
+                    <div
+                      className={`audio-call-avatar-ring${callStatus === 'ringing' ? ' is-ringing' : ''}${isAnyRemoteSpeaking || isLocalSpeaking ? ' is-speaking' : ''}`}
+                    >
                       <AvatarFallback name={remoteName} src={remoteAvatarUrl} />
                     </div>
                     <div className="audio-call-identity">
@@ -464,35 +524,48 @@ export function CallOverlay(props: CallOverlayProps) {
                     </div>
                     {isGroupCall && (
                       <div className="call-group-avatar-cluster">
-                        {call.participants.slice(0, 5).map((p) => (
-                          <div key={p.id} className="call-group-mini-avatar" title={p.fullName}>
-                            <AvatarFallback name={p.fullName} src={p.avatarUrl || null} />
-                          </div>
-                        ))}
+                        {call.participants.slice(0, 5).map((p) => {
+                          const memberSpeaking =
+                            p.userId === currentUserNumericId
+                              ? isLocalSpeaking
+                              : speakingIds.has(String(p.userId))
+                          return (
+                            <div
+                              key={p.id}
+                              className={`call-group-mini-avatar${memberSpeaking ? ' is-speaking' : ''}`}
+                              title={memberSpeaking ? `${p.fullName} · ${t('speakingLabel', { defaultValue: 'Đang nói' })}` : p.fullName}
+                            >
+                              <AvatarFallback name={p.fullName} src={p.avatarUrl || null} />
+                            </div>
+                          )
+                        })}
                         {call.participants.length > 5 && (
                           <span className="call-group-mini-more">+{call.participants.length - 5}</span>
                         )}
                       </div>
                     )}
-                    {primaryRemote?.isAudioMuted && (
+                    {primaryRemote?.isAudioMuted ? (
                       <div className="call-audio-muted-pill">
                         <MicOff size={14} />
                         <span>{t('micOff', { defaultValue: 'Đã tắt Mic' })}</span>
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 )}
               </div>
 
               <div className={`call-device-drawer ${showDevices ? 'is-open' : ''}`} aria-hidden={!showDevices}>
                 <div className="call-device-drawer-inner">
-                  <div className="call-device-panel">
+                  <div className="call-device-panel" data-device-count={canShowVideo ? 3 : 2}>
                     <div className="call-device-field">
                       <span className="call-device-label">
-                        <Mic size={12} />
+                        <Mic size={12} aria-hidden="true" />
                         <span>{t('micDeviceLabel', { defaultValue: 'Micro' })}</span>
                       </span>
                       <AdminSelect
+                        className="call-device-select"
+                        placement="top"
+                        align="left"
                         ariaLabel={t('micDeviceLabel', { defaultValue: 'Micro' })}
                         disabled={!showDevices}
                         value={selectedAudioInputId}
@@ -507,10 +580,13 @@ export function CallOverlay(props: CallOverlayProps) {
 
                     <div className="call-device-field">
                       <span className="call-device-label">
-                        <Volume2 size={12} />
+                        <Volume2 size={12} aria-hidden="true" />
                         <span>{t('speakerDeviceLabel', { defaultValue: 'Loa' })}</span>
                       </span>
                       <AdminSelect
+                        className="call-device-select"
+                        placement="top"
+                        align={canShowVideo ? 'left' : 'right'}
                         ariaLabel={t('speakerDeviceLabel', { defaultValue: 'Loa' })}
                         disabled={!showDevices || !canSelectAudioOutput}
                         value={selectedAudioOutputId}
@@ -525,10 +601,13 @@ export function CallOverlay(props: CallOverlayProps) {
                     {canShowVideo && (
                       <div className="call-device-field">
                         <span className="call-device-label">
-                          <Video size={12} />
+                          <Video size={12} aria-hidden="true" />
                           <span>{t('cameraDeviceLabel', { defaultValue: 'Camera' })}</span>
                         </span>
                         <AdminSelect
+                          className="call-device-select"
+                          placement="top"
+                          align="right"
                           ariaLabel={t('cameraDeviceLabel', { defaultValue: 'Camera' })}
                           disabled={!showDevices}
                           value={selectedVideoInputId}

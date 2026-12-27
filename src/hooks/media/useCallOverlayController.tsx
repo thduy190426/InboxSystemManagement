@@ -8,6 +8,7 @@ import {
   endRealtimeCall,
   markRealtimeCallMissed,
   sendCallSignal,
+  upgradeRealtimeCallToVideo,
 } from '../../services/realtime/callRealtime'
 import type { CallSignalPayload } from '../../services/realtime/callRealtime'
 import { loadRtcPeerConfig, rtcPeerConfig } from '../../services/realtime/rtcConfig'
@@ -43,6 +44,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
   const { t } = useTranslation()
   
   const [callStatus, setCallStatus] = useState(call.status)
+  const [effectiveCallType, setEffectiveCallType] = useState<'audio' | 'video'>(call.type)
   const [isMinimized, setIsMinimized] = useState(false)
   const [networkQuality, setNetworkQuality] = useState<'good' | 'fair' | 'poor' | 'unknown'>('unknown')
   const [remotePeers, setRemotePeers] = useState<Record<number, RemotePeerState>>({})
@@ -54,6 +56,8 @@ export function useCallOverlayController(props: CallOverlayProps) {
   const rtcConfigRef = useRef<RTCConfiguration>(rtcPeerConfig)
   const prevNetworkStatsRef = useRef<{ timestamp: number; packetsLost: number; packetsReceived: number } | null>(null)
   const finishedLocallyRef = useRef(false)
+  const hasUpgradedToVideoRef = useRef(call.type === 'video')
+  const upgradeInFlightRef = useRef(false)
   const closeOverlayTimerRef = useRef<number | null>(null)
   const removeOverlayTimerRef = useRef<number | null>(null)
 
@@ -274,6 +278,31 @@ export function useCallOverlayController(props: CallOverlayProps) {
     return isOffererRole(participantUserId) && !peersRef.current.has(participantUserId)
   }
 
+  function markCallUpgradedToVideo(syncServer = false) {
+    setEffectiveCallType((prev) => (prev === 'video' ? prev : 'video'))
+    if (!syncServer || hasUpgradedToVideoRef.current || upgradeInFlightRef.current) {
+      return
+    }
+    upgradeInFlightRef.current = true
+    upgradeRealtimeCallToVideo(call.callId)
+      .then((ok) => {
+        if (ok) {
+          hasUpgradedToVideoRef.current = true
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        upgradeInFlightRef.current = false
+      })
+  }
+
+  useEffect(() => {
+    if (call.type === 'video') {
+      hasUpgradedToVideoRef.current = true
+      setEffectiveCallType('video')
+    }
+  }, [call.type])
+
   function upsertRemotePeer(participant: CallParticipant, patch: Partial<RemotePeerState>) {
     setRemotePeers((current) => {
       const existing = current[participant.userId]
@@ -327,7 +356,10 @@ export function useCallOverlayController(props: CallOverlayProps) {
         if (track.kind === 'video') {
           upsertRemotePeer(participant, { stream, hasVideo: track.readyState === 'live' })
           track.onmute = () => upsertRemotePeer(participant, { hasVideo: false })
-          track.onunmute = () => upsertRemotePeer(participant, { hasVideo: true })
+          track.onunmute = () => {
+            upsertRemotePeer(participant, { hasVideo: true })
+            markCallUpgradedToVideo(false)
+          }
           track.onended = () => upsertRemotePeer(participant, { hasVideo: false })
         }
       })
@@ -460,7 +492,11 @@ export function useCallOverlayController(props: CallOverlayProps) {
         }
 
         if (payloadData.type === 'video-state') {
-          upsertRemotePeer(participant, { hasVideo: Boolean(payloadData.hasVideo) })
+          const hasVideo = Boolean(payloadData.hasVideo)
+          upsertRemotePeer(participant, { hasVideo })
+          if (hasVideo) {
+            markCallUpgradedToVideo(false)
+          }
           return
         }
 
@@ -605,6 +641,9 @@ export function useCallOverlayController(props: CallOverlayProps) {
   async function handleToggleCamera() {
     const nextEnabled = await mediaHooks.toggleCamera()
     sendCallSignal(call.callId, call.conversationId, { type: 'video-state', hasVideo: Boolean(nextEnabled) })
+    if (nextEnabled) {
+      markCallUpgradedToVideo(true)
+    }
   }
 
   function formatElapsed() {
@@ -653,6 +692,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
 
   const isEnded = ['declined', 'missed', 'completed', 'cancelled', 'timeout', 'left', 'failed'].includes(callStatus)
   const canShowVideo =
+    effectiveCallType === 'video' ||
     call.type === 'video' ||
     mediaHooks.isCameraOn ||
     mediaHooks.isScreenSharing ||
@@ -665,6 +705,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
     toggleCamera: handleToggleCamera,
     activeParticipants,
     canShowVideo,
+    effectiveCallType,
     callShellRef,
     callStatus,
     currentUser,

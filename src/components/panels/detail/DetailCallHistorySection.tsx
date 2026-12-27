@@ -38,6 +38,13 @@ export function DetailCallHistorySection({
         {visibleCallHistory.map((item) => {
           const isVideo = item.type === 'video'
           const isMissedOrFailed = item.isMissed || item.status === 'declined' || item.status === 'cancelled'
+          const endedLabel = isVideo
+            ? t('chat:videoCallEnded', {
+                defaultValue: isEnglishLocale ? 'Video Call Ended' : 'Cuộc gọi video đã kết thúc',
+              })
+            : t('chat:voiceCallEnded', {
+                defaultValue: isEnglishLocale ? 'Voice Call Ended' : 'Cuộc gọi thoại đã kết thúc',
+              })
           const statusText =
             item.isMissed
               ? t('missedCallShort', { defaultValue: 'Cuộc gọi nhỡ' })
@@ -46,8 +53,8 @@ export function DetailCallHistorySection({
                 : item.status === 'cancelled'
                   ? t('inboxCanceled', { defaultValue: 'Đã hủy!' })
                   : item.durationSeconds > 0
-                    ? formatLocalizedCallDuration(item.durationLabel, isEnglishLocale)
-                    : item.statusLabel
+                    ? `${endedLabel} · ${formatLocalizedCallDuration(item.durationLabel, isEnglishLocale)}`
+                    : endedLabel
 
           return (
             <div className={`detail-call-history-row ${isMissedOrFailed ? 'is-missed' : ''}`} key={item.id}>

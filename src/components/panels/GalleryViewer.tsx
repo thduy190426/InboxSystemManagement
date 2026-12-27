@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { MessageAttachment } from '../../types'
 import { useTranslation } from 'react-i18next'
+import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 import {
   ChevronLeft,
   ChevronRight,
@@ -87,6 +88,7 @@ export function GalleryViewer({
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [thumbFailed, setThumbFailed] = useState(false)
 
   const galleryList = useMemo(() => {
     if (!galleryImage) return []
@@ -113,6 +115,7 @@ export function GalleryViewer({
 
   useEffect(() => {
     resetTransform()
+    setThumbFailed(false)
   }, [galleryImage?.url, resetTransform])
 
   useEffect(() => {
@@ -369,6 +372,7 @@ export function GalleryViewer({
       ref={dialogRef}
       className="gallery-dialog"
       aria-label={t('gallery.imageLabel', { defaultValue: 'Trình xem ảnh' })}
+      onDragStartCapture={handlePreventAssetDragStart}
       onCancel={(e) => {
         e.preventDefault()
         void closeAnimated()
@@ -379,7 +383,18 @@ export function GalleryViewer({
         <header className="gallery-topbar">
           <div className="gallery-meta-group">
             <span className="gallery-file-icon" aria-hidden="true">
-              <ImageIcon size={18} />
+              {galleryImage.url && !thumbFailed ? (
+                <img
+                  src={galleryImage.url}
+                  alt=""
+                  className="gallery-file-thumb"
+                  decoding="async"
+                  draggable={false}
+                  onError={() => setThumbFailed(true)}
+                />
+              ) : (
+                <ImageIcon size={18} />
+              )}
             </span>
             <div className="gallery-file-info">
               <div className="gallery-title-line">
@@ -583,7 +598,7 @@ export function GalleryViewer({
                     aria-label={`${idx + 1} / ${galleryList.length}: ${img.name}`}
                     aria-current={isActive ? 'true' : undefined}
                   >
-                    <img src={img.url} alt="" decoding="async" loading="lazy" />
+                    <img src={img.url} alt="" decoding="async" loading="lazy" draggable={false} />
                   </button>
                 )
               })}

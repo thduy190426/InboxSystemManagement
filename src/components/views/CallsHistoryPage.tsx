@@ -11,11 +11,18 @@ import {
   PhoneOutgoing,
   RefreshCw,
   Search,
+  Trash2,
   Video,
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { fetchAllCallHistory, type GlobalCallHistoryItem } from '../../services/api/chat/callsApi'
+import {
+  clearAllCallHistory,
+  deleteCallHistoryEntry,
+  fetchAllCallHistory,
+  type GlobalCallHistoryItem,
+} from '../../services/api/chat/callsApi'
+import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { formatLocalizedCallDuration } from '../../utils/callFormatters'
@@ -112,12 +119,21 @@ function resolveCallStatusText(
   if (item.status === 'ringing') {
     return t('callsPage.statusRinging', { defaultValue: 'Đang đổ chuông' })
   }
+  const endedLabel =
+    item.type === 'video'
+      ? t('callsPage.videoCallEnded', {
+          defaultValue: isEnglish ? 'Video Call Ended' : 'Cuộc gọi video đã kết thúc',
+        })
+      : t('callsPage.voiceCallEnded', {
+          defaultValue: isEnglish ? 'Voice Call Ended' : 'Cuộc gọi thoại đã kết thúc',
+        })
   if (item.durationSeconds > 0) {
-    return item.durationLabel
+    const durationText = item.durationLabel
       ? formatLocalizedCallDuration(item.durationLabel, isEnglish)
       : formatTotalDuration(item.durationSeconds, isEnglish)
+    return `${endedLabel} · ${durationText}`
   }
-  return t('callsPage.statusEnded', { defaultValue: 'Đã kết thúc' })
+  return endedLabel
 }
 
 export function CallsHistoryPage({
@@ -138,6 +154,9 @@ export function CallsHistoryPage({
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
+  const [deletingCallId, setDeletingCallId] = useState<string | null>(null)
+  const [isClearingAll, setIsClearingAll] = useState(false)
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const scrollContainerRef = useRef<HTMLElement | null>(null)
   const requestSeqRef = useRef(0)
   const isLoadingMoreRef = useRef(false)
@@ -278,6 +297,53 @@ export function CallsHistoryPage({
     return groups
   }, [calls, t])
 
+  const handleDeleteCall = useCallback(async (callId: string) => {
+    if (deletingCallId) return
+    setDeletingCallId(callId)
+    try {
+      await deleteCallHistoryEntry(callId)
+      setCalls((prev) => {
+        const next = prev.filter((item) => item.id !== callId)
+        callsRef.current = next
+        return next
+      })
+      setTotal((prev) => Math.max(0, prev - 1))
+      pushToast(t('callsPage.deleteOneSuccess', { defaultValue: 'Đã xóa bản ghi cuộc gọi!' }), 'info')
+    } catch (err) {
+      pushToast(
+        err instanceof Error && err.message
+          ? localizeServerMessage(err.message, i18n.language)
+          : t('callsPage.deleteOneError', { defaultValue: 'Không thể xóa bản ghi cuộc gọi!' }),
+        'error',
+      )
+    } finally {
+      setDeletingCallId(null)
+    }
+  }, [deletingCallId, i18n.language, pushToast, t])
+
+  const handleConfirmClearAll = useCallback(async () => {
+    if (isClearingAll) return
+    setIsClearingAll(true)
+    try {
+      await clearAllCallHistory()
+      callsRef.current = []
+      setCalls([])
+      setTotal(0)
+      setHasMore(false)
+      setConfirmDialog(null)
+      pushToast(t('callsPage.clearAllSuccess', { defaultValue: 'Đã xóa toàn bộ lịch sử cuộc gọi!' }), 'info')
+    } catch (err) {
+      pushToast(
+        err instanceof Error && err.message
+          ? localizeServerMessage(err.message, i18n.language)
+          : t('callsPage.clearAllError', { defaultValue: 'Không thể xóa lịch sử cuộc gọi!' }),
+        'error',
+      )
+    } finally {
+      setIsClearingAll(false)
+    }
+  }, [i18n.language, isClearingAll, pushToast, t])
+
   const hasActiveFilters = filter !== 'all' || Boolean(debouncedSearch)
 
   const filterTabs: Array<{ id: CallsFilter; label: string; icon: typeof PhoneCall }> = [
@@ -315,17 +381,41 @@ export function CallsHistoryPage({
               </div>
             </div>
 
-            <button
-              type="button"
-              className="feed-refresh-btn feed-header-refresh-btn"
-              disabled={isLoading}
-              onClick={() => void loadCalls()}
-              title={t('feed.refreshShort', { defaultValue: 'Làm mới' })}
-              aria-label={t('feed.refreshShort', { defaultValue: 'Làm mới' })}
-            >
-              <RefreshCw size={15} className={isLoading ? 'animate-spin' : undefined} />
-              <span className="feed-refresh-label">{t('feed.refreshShort', { defaultValue: 'Làm mới' })}</span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {total > 0 ? (
+                <button
+                  type="button"
+                  className="feed-refresh-btn is-danger"
+                  disabled={isLoading || isClearingAll}
+                  onClick={() =>
+                    setConfirmDialog({
+                      title: t('callsPage.clearAllConfirmTitle', { defaultValue: 'Xóa toàn bộ lịch sử cuộc gọi?' }),
+                      description: t('callsPage.clearAllConfirmDesc', {
+                        defaultValue: 'Thao tác này chỉ ẩn lịch sử cuộc gọi ở phía bạn và không ảnh hưởng tới người khác.',
+                      }),
+                      confirmLabel: t('callsPage.clearAllBtn', { defaultValue: 'Xóa tất cả' }),
+                      cancelLabel: t('cancel', { defaultValue: 'Hủy' }),
+                      tone: 'danger',
+                      onConfirm: handleConfirmClearAll,
+                    })
+                  }
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  <span className="feed-refresh-label">{t('callsPage.clearAllBtn', { defaultValue: 'Xóa tất cả' })}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="feed-refresh-btn feed-header-refresh-btn"
+                disabled={isLoading}
+                onClick={() => void loadCalls()}
+                title={t('feed.refreshShort', { defaultValue: 'Làm mới' })}
+                aria-label={t('feed.refreshShort', { defaultValue: 'Làm mới' })}
+              >
+                <RefreshCw size={15} className={isLoading ? 'animate-spin' : undefined} />
+                <span className="feed-refresh-label">{t('feed.refreshShort', { defaultValue: 'Làm mới' })}</span>
+              </button>
+            </div>
           </header>
 
           <div className="calls-toolbar-row">
@@ -534,6 +624,16 @@ export function CallsHistoryPage({
                             <button
                               type="button"
                               className="calls-row__action-btn"
+                              disabled={deletingCallId === item.id}
+                              onClick={() => void handleDeleteCall(item.id)}
+                              title={t('callsPage.deleteCall', { defaultValue: 'Xóa khỏi lịch sử' })}
+                              aria-label={t('callsPage.deleteCall', { defaultValue: 'Xóa khỏi lịch sử' })}
+                            >
+                              {deletingCallId === item.id ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                            </button>
+                            <button
+                              type="button"
+                              className="calls-row__action-btn"
                               onClick={() => onOpenConversation(item.conversationId)}
                               title={t('callsPage.openChat', { defaultValue: 'Mở cuộc trò chuyện' })}
                               aria-label={t('callsPage.openChat', { defaultValue: 'Mở cuộc trò chuyện' })}
@@ -605,6 +705,12 @@ export function CallsHistoryPage({
           ) : null}
         </div>
       </div>
+      <ConfirmDialog
+        dialog={confirmDialog}
+        isWorking={isClearingAll}
+        onCancel={() => setConfirmDialog(null)}
+        onConfirm={() => void handleConfirmClearAll()}
+      />
     </section>
   )
 }

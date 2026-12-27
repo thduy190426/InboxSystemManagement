@@ -70,6 +70,10 @@ export function parseCallSummaryText(text: string | null | undefined): ParsedCal
     return { isVideo, status: 'canceled', durationRaw: null }
   }
 
+  if (lower.includes('đã kết thúc') || lower.includes('ended')) {
+    return { isVideo, status: 'ended', durationRaw: null }
+  }
+
   if (isCallSystemText(normalized)) {
     return { isVideo, status: 'generic', durationRaw: null }
   }

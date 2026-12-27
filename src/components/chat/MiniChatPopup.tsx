@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 import {
   ArrowDown,
   Ban,
@@ -20,6 +21,7 @@ import type { Conversation, ConversationMember, Message, TypingUser } from '../.
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { VerifiedBadge } from '../ui/VerifiedBadge'
 import { formatConversationActivityStatus } from '../../utils/presenceFormatters'
+import { formatRecalledMessagePlaceholder, isMessageRecalled } from '../../utils/messageRecall'
 import {
   getCachedE2eePlaintext,
   getCachedE2eePlaintextSync,
@@ -46,9 +48,19 @@ export type MiniChatPopupProps = {
   onMarkRead: (conversationId: string) => void
 }
 
-function getCompactMessagePreview(message: Message, t: (key: string, opts?: any) => string): string {
-  if (message.metadata?.recalled) {
-    return t('messageRecalled', { defaultValue: 'Tin nhắn đã được thu hồi' })
+function getCompactMessagePreview(
+  message: Message,
+  t: (key: string, opts?: any) => string,
+  fallbackSenderName?: string,
+): string {
+  if (isMessageRecalled(message) || message.metadata?.recalled) {
+    return formatRecalledMessagePlaceholder(
+      {
+        isOwnMessage: message.author === 'me',
+        senderName: message.senderName || fallbackSenderName,
+      },
+      (key, opts) => t(key, opts),
+    )
   }
   if (message.text?.trim()) {
     return message.text
@@ -93,8 +105,10 @@ function MiniChatMessageBubble({
   showStatusMeta: boolean
   t: (key: string, opts?: any) => string
 }) {
+  const recalled = isMessageRecalled(msg) || Boolean(msg.metadata?.recalled)
   const lockedLabel = t('translation:e2eeLocked', { defaultValue: '[Tin nhắn được mã hóa]' })
   const [resolvedText, setResolvedText] = useState<string>(() => {
+    if (recalled) return ''
     if (!msg.isE2ee) return msg.text
     if (!isSecretUnlocked) return lockedLabel
     return (
@@ -104,6 +118,10 @@ function MiniChatMessageBubble({
   })
 
   useEffect(() => {
+    if (recalled) {
+      setResolvedText('')
+      return
+    }
     if (!msg.isE2ee) {
       setResolvedText(msg.text)
       return
@@ -167,11 +185,13 @@ function MiniChatMessageBubble({
     }
   }, [msg, currentUserId, isSecretUnlocked, lockedLabel, t])
 
-  const effectiveMessage = msg.isE2ee
-    ? { ...msg, text: isSecretUnlocked ? resolvedText : lockedLabel }
-    : msg
-  const content = getCompactMessagePreview(effectiveMessage, t)
-  const hasAttachment = Boolean(effectiveMessage.attachments && effectiveMessage.attachments.length > 0)
+  const effectiveMessage = recalled
+    ? { ...msg, text: '', isRecalled: true, attachments: [] }
+    : msg.isE2ee
+      ? { ...msg, text: isSecretUnlocked ? resolvedText : lockedLabel }
+      : msg
+  const content = getCompactMessagePreview(effectiveMessage, t, resolvedSenderName)
+  const hasAttachment = !recalled && Boolean(effectiveMessage.attachments && effectiveMessage.attachments.length > 0)
 
   return (
     <div
@@ -194,7 +214,7 @@ function MiniChatMessageBubble({
           </span>
         ) : null}
         <div
-          className={`fch-msg-bubble ${effectiveMessage.metadata?.recalled ? 'is-recalled' : ''}`}
+          className={`fch-msg-bubble ${recalled ? 'is-recalled' : ''}`}
           title={msg.time}
         >
           {effectiveMessage.metadata?.callId || effectiveMessage.metadata?.callType ? (
@@ -405,6 +425,7 @@ export function MiniChatPopup({
       className="fch-popup"
       style={popupThemeStyle}
       role="dialog"
+      onDragStartCapture={handlePreventAssetDragStart}
       aria-label={t('miniChatDialogLabel', {
         name: conversation.name,
         defaultValue: `Trò chuyện nhanh với ${conversation.name}`,

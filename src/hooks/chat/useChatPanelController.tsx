@@ -16,9 +16,11 @@ import { isCallSystemText } from '../../utils/callFormatters'
 import { ReactionBar } from '../../components/chat/ReactionBar'
 import { ReplyPreview } from '../../components/chat/ReplyPreview'
 import { splitTextWithUrls } from '../../utils/urlExtract'
+import { splitTextByFoldedQuery } from '../../utils/messageSearchHighlight'
 import { foldVietnamese } from '../../utils/searchUtils'
 import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
 import { collapseConsecutiveSystemMessages } from '../../utils/messageGrouping'
+import { formatRecalledMessagePlaceholder, isMessageRecalled } from '../../utils/messageRecall'
 import type { Message, MessageAttachment } from '../../types'
 import { useModerationSettings } from '../useModerationSettings'
 import { useAttachmentDrafts } from './useAttachmentDrafts'
@@ -127,6 +129,8 @@ export function useChatPanelController(props: ChatPanelProps) {
   const {
     activeSearchIndex,
     activeSearchMessageId,
+    hasCompletedSearch,
+    hasPendingSearch,
     hasSearchFilters,
     isSearchFilterOpen,
     isSearchingMessages,
@@ -134,12 +138,14 @@ export function useChatPanelController(props: ChatPanelProps) {
     messageSearch,
     moveSearchResult,
     normalizedSearch,
+    resetSearchState,
     runAdvancedSearch,
     searchDateFrom,
     searchDateTo,
     searchMatches,
     searchResults,
     searchSenderId,
+    searchTotal,
     searchType,
     setActiveSearchIndex,
     setIsSearchFilterOpen,
@@ -168,7 +174,11 @@ export function useChatPanelController(props: ChatPanelProps) {
   const [isLoadingGifs, setIsLoadingGifs] = useState(false)
   const [gifError, setGifError] = useState('')
   const [openReactionPickerId, setOpenReactionPickerId] = useState('')
-  const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null)
+  const [forwardingMessages, setForwardingMessages] = useState<Message[]>([])
+  const forwardingMessage = forwardingMessages[0] ?? null
+  const setForwardingMessage = useCallback((message: Message | null) => {
+    setForwardingMessages(message ? [message] : [])
+  }, [])
   const [isForwardDialogClosing, setIsForwardDialogClosing] = useState(false)
   const [forwardQuery, setForwardQuery] = useState('')
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
@@ -204,9 +214,11 @@ export function useChatPanelController(props: ChatPanelProps) {
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(new Set())
   const [reactionDetailsMessage, setReactionDetailsMessage] = useState<Message | null>(null)
   const [reportingMessage, setReportingMessage] = useState<Message | null>(null)
+  const [removingMessage, setRemovingMessage] = useState<Message | null>(null)
 
   useEffect(() => {
     setReportingMessage(null)
+    setRemovingMessage(null)
   }, [activeConversation.id])
   const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; x: number; rotation: number }[]>([])
   const prevFirstMessageIdRef = useRef<string | null>(null)
@@ -647,11 +659,18 @@ export function useChatPanelController(props: ChatPanelProps) {
 
   useEffect(() => {
     if (!activeSearchMessageId) {
-      return
+      return undefined
     }
 
-    scrollToMessageById(activeSearchMessageId)
-  }, [activeSearchMessageId, scrollToMessageById])
+    if (scrollToMessageById(activeSearchMessageId)) {
+      return undefined
+    }
+
+    const rafId = window.requestAnimationFrame(() => {
+      scrollToMessageById(activeSearchMessageId)
+    })
+    return () => window.cancelAnimationFrame(rafId)
+  }, [activeSearchMessageId, displayMessages.length, scrollToMessageById])
 
   useEffect(() => {
     if (!focusedMessageId) {
@@ -1026,9 +1045,11 @@ export function useChatPanelController(props: ChatPanelProps) {
     setOpenReactionPickerId('')
   }
 
-  function startForwarding(message: Message) {
+  function startForwarding(messageOrList: Message | Message[]) {
+    const list = Array.isArray(messageOrList) ? messageOrList : [messageOrList]
+    if (list.length === 0) return
     setIsForwardDialogClosing(false)
-    setForwardingMessage(message)
+    setForwardingMessages(list)
     setForwardQuery('')
     setOpenActionMenuId('')
     setOpenReactionPickerId('')
@@ -1037,7 +1058,7 @@ export function useChatPanelController(props: ChatPanelProps) {
   function closeForwardDialog() {
     setIsForwardDialogClosing(true)
     window.setTimeout(() => {
-      setForwardingMessage(null)
+      setForwardingMessages([])
       setForwardQuery('')
       setIsForwardDialogClosing(false)
     }, 140)
@@ -1100,6 +1121,34 @@ export function useChatPanelController(props: ChatPanelProps) {
     })
   }
 
+  async function performBulkDeleteForMe(targetMessages: Message[]) {
+    if (!targetMessages.length) return
+    if (targetMessages.some((m) => editingMessageId === m.id)) {
+      cancelEditing()
+    }
+    setOpenActionMenuId('')
+    const targetIds = targetMessages.map((m) => m.id)
+    setOptimisticHiddenMessageIds((prev) => {
+      const next = new Set(prev)
+      for (const id of targetIds) next.add(id)
+      return next
+    })
+
+    for (let i = 0; i < targetMessages.length; i += 1) {
+      const msg = targetMessages[i]
+      const isLast = i === targetMessages.length - 1
+      try {
+        await onDeleteMessage(msg.id, { skipBusyGuard: true, skipRefresh: !isLast })
+      } catch {
+        setOptimisticHiddenMessageIds((prev) => {
+          const next = new Set(prev)
+          next.delete(msg.id)
+          return next
+        })
+      }
+    }
+  }
+
   function handleDeleteForMe(message: Message) {
     if (isCallSystemText(message.text || '')) {
       setConfirmDialog({
@@ -1118,33 +1167,30 @@ export function useChatPanelController(props: ChatPanelProps) {
     void performDeleteForMe(message)
   }
 
+  function openRemoveMessageModal(message: Message) {
+    setOpenActionMenuId('')
+    setOpenReactionPickerId('')
+    setRemovingMessage(message)
+  }
+
   function handleRecall(message: Message) {
     if (editingMessageId === message.id) {
       cancelEditing()
     }
 
     setOpenActionMenuId('')
-    setOptimisticHiddenMessageIds((prev) => new Set(prev).add(message.id))
+    setOpenReactionPickerId('')
 
     Promise.resolve(onRecallMessage(message.id)).catch(() => {
-      setOptimisticHiddenMessageIds((prev) => {
-        const next = new Set(prev)
-        next.delete(message.id)
-        return next
-      })
+      // Optimistic rollback and error toast are handled by useChatMessageActions
     })
   }
 
   async function handleTogglePin(messageId: string) {
     setOpenActionMenuId('')
-    const message = messages.find((m) => m.id === messageId)
-    await onToggleMessagePin(messageId)
-    if (message) {
-      if (message.isPinned) {
-        void onSendQuickMessage(t('msgUnpinned'))
-      } else {
-        void onSendQuickMessage(t('msgPinned'))
-      }
+    const updatedMessage = await onToggleMessagePin(messageId)
+    if (updatedMessage && typeof updatedMessage.isPinned === 'boolean') {
+      void onSendQuickMessage(updatedMessage.isPinned ? t('msgPinned') : t('msgUnpinned'))
     }
   }
 
@@ -1161,22 +1207,23 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   async function handleForward(targetConversationId: string) {
-    if (!forwardingMessage) {
+    const batch =
+      forwardingMessages.length > 0
+        ? forwardingMessages
+        : isMultiSelectMode && selectedMessageIds.size > 0
+          ? displayMessages.filter((m) => selectedMessageIds.has(m.id))
+          : []
+    if (batch.length === 0) {
       return
     }
 
-    if (isMultiSelectMode && selectedMessageIds.size > 0) {
-      const selectedOrdered = displayMessages.filter((m) => selectedMessageIds.has(m.id))
-      for (const msg of selectedOrdered) {
-        await onForwardMessage(msg.id, targetConversationId)
-      }
+    for (const msg of batch) {
+      await onForwardMessage(msg.id, targetConversationId, { skipBusyGuard: true })
+    }
+    if (isMultiSelectMode) {
       setSelectedMessageIds(new Set())
       setIsMultiSelectMode(false)
-      closeForwardDialog()
-      return
     }
-
-    await onForwardMessage(forwardingMessage.id, targetConversationId)
     closeForwardDialog()
   }
 
@@ -1362,23 +1409,23 @@ export function useChatPanelController(props: ChatPanelProps) {
       })
     }
 
-    const lowerText = displayText.toLocaleLowerCase('vi-VN')
-    const matchIndex = lowerText.indexOf(normalizedSearch)
-
-    if (matchIndex === -1) {
+    const segments = splitTextByFoldedQuery(displayText, messageSearch)
+    if (!segments.some((seg) => seg.matched)) {
       return linkifyText(displayText)
     }
 
-    const before = displayText.slice(0, matchIndex)
-    const match = displayText.slice(matchIndex, matchIndex + normalizedSearch.length)
-    const after = displayText.slice(matchIndex + normalizedSearch.length)
-
-    return (
-      <>
-        {linkifyText(before)}
-        <mark>{match}</mark>
-        {linkifyText(after)}
-      </>
+    const isActiveMatch = activeSearchMessageId === message.id
+    return segments.map((segment, index) =>
+      segment.matched ? (
+        <mark
+          className={`chat-search-mark${isActiveMatch ? ' is-active' : ''}`}
+          key={`search-${message.id}-${index}`}
+        >
+          {segment.text}
+        </mark>
+      ) : (
+        <span key={`plain-${message.id}-${index}`}>{linkifyText(segment.text)}</span>
+      ),
     )
   }
 
@@ -1391,6 +1438,16 @@ export function useChatPanelController(props: ChatPanelProps) {
   }
 
   function getReplyText(message: Message | NonNullable<Message['replyTo']>) {
+    if (isMessageRecalled(message)) {
+      return formatRecalledMessagePlaceholder(
+        {
+          isOwnMessage: message.author === 'me',
+          senderName: message.senderName || activeConversation.name,
+        },
+        (key, opts) => t(key, opts),
+      )
+    }
+
     const isEncryptedMessage = ('isE2ee' in message && Boolean(message.isE2ee)) || activeConversation.type === 'secret'
     if (isEncryptedMessage) {
       const cached = getCachedE2eePlaintextSync(currentUserId, message.id)
@@ -1571,6 +1628,9 @@ export function useChatPanelController(props: ChatPanelProps) {
     reportingMessage,
     setReportingMessage,
     handleSubmitReport,
+    removingMessage,
+    setRemovingMessage,
+    openRemoveMessageModal,
     activeSearchIndex,
     activeSearchMessageId,
     attachmentError,
@@ -1586,6 +1646,8 @@ export function useChatPanelController(props: ChatPanelProps) {
     forwardQuery,
     forwardTargets,
     forwardingMessage,
+    forwardingMessages,
+    performBulkDeleteForMe,
     galleryImage,
     getDateDividerLabel,
     getDisplayMessageText,
@@ -1627,6 +1689,8 @@ export function useChatPanelController(props: ChatPanelProps) {
     isPinnedModalOpen,
     isPollModalOpen,
     isSameMessageGroup,
+    hasCompletedSearch,
+    hasPendingSearch,
     isSearchFilterOpen,
     isSearchingMessages,
     isSharingLocation,
@@ -1656,6 +1720,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     renderImageGallery,
     renderReactions,
     renderReplyPreview,
+    resetSearchState,
     rotateImageFile,
     runAdvancedSearch,
     scrollToMessage,
@@ -1664,6 +1729,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     searchMatches,
     searchResults,
     searchSenderId,
+    searchTotal,
     searchType,
     setActiveSearchIndex,
     setAttachmentError,

@@ -44,6 +44,8 @@ const feedPageLoader = createLazyLoader(() => import('./FeedPage').then(m => ({ 
 const FeedPage = feedPageLoader.Component
 const callsHistoryPageLoader = createLazyLoader(() => import('./CallsHistoryPage').then(m => ({ default: m.CallsHistoryPage })))
 const CallsHistoryPage = callsHistoryPageLoader.Component
+const conversationMediaPageLoader = createLazyLoader(() => import('./ConversationMediaPage').then(m => ({ default: m.ConversationMediaPage })))
+const ConversationMediaPage = conversationMediaPageLoader.Component
 const postDetailPageLoader = createLazyLoader(() => import('./PostDetailPage').then(m => ({ default: m.PostDetailPage })))
 const PostDetailPage = postDetailPageLoader.Component
 const billingHistoryPageLoader = createLazyLoader(() => import('./BillingHistoryPage').then(m => ({ default: m.BillingHistoryPage })))
@@ -303,6 +305,25 @@ export function ChatApp(props: ChatAppProps) {
       )
     }
 
+    if (ctrl.activeView === 'conversation-media' && ctrl.activeId) {
+      const targetConv = ctrl.conversations.find((c) => c.id === ctrl.activeId)
+      return (
+        <main className={`${shellClassName} profile-shell`} style={shellStyle}>
+          {renderNavRail()}
+          <Suspense fallback={<CallsSkeleton />}>
+            <ConversationMediaPage
+              conversationId={ctrl.activeId}
+              conversationName={targetConv?.name}
+              initialTab={ctrl.routeMediaTab}
+              onBack={() => ctrl.handleSelectConversation(ctrl.activeId)}
+              onTabChange={(tab) => ctrl.handleChangeConversationMediaTab(tab)}
+              pushToast={ctrl.pushToast}
+            />
+          </Suspense>
+        </main>
+      )
+    }
+
     if (ctrl.activeView === 'calls') {
       return (
         <main className={`${shellClassName} profile-shell`} style={shellStyle}>
@@ -551,19 +572,19 @@ export function ChatApp(props: ChatAppProps) {
           {renderNavRail()}
           {renderInboxPanel()}
           <section className="loading-panel ui-view-enter">
-            <div
+            <article
               key={`${ctrl.conversationFilter}-${ctrl.conversations.length}-${Boolean(ctrl.pageErrorMessage)}`}
               className="empty-chat-card ui-tab-pane-enter"
             >
               <div className="empty-chat-icon" aria-hidden="true">
                 {ctrl.pageErrorMessage ? (
-                  <ShieldAlert size={24} />
+                  <ShieldAlert size={32} />
                 ) : isEmptyFiltered && ctrl.conversationFilter === 'secret' ? (
-                  <Lock size={24} />
+                  <Lock size={32} />
                 ) : isEmptyFiltered ? (
-                  <FilterX size={24} />
+                  <FilterX size={32} />
                 ) : (
-                  <MessageSquare size={24} />
+                  <MessageSquare size={32} />
                 )}
               </div>
 
@@ -583,10 +604,10 @@ export function ChatApp(props: ChatAppProps) {
                 <p className="empty-chat-desc">{ctrl.t('selectConversationPrompt')}</p>
               )}
 
-              <div className="empty-chat-actions">
+              <footer className="empty-chat-actions">
                 {ctrl.pageErrorMessage ? (
                   <button type="button" className="primary-btn" onClick={() => window.location.reload()}>
-                    <RotateCcw size={16} />
+                    <RotateCcw size={18} />
                     <span>{ctrl.t('retryAction')}</span>
                   </button>
                 ) : null}
@@ -600,7 +621,7 @@ export function ChatApp(props: ChatAppProps) {
                       ctrl.setQuery('')
                     }}
                   >
-                    <FilterX size={16} />
+                    <FilterX size={18} />
                     <span>{ctrl.t('showAllConversations')}</span>
                   </button>
                 ) : null}
@@ -610,7 +631,7 @@ export function ChatApp(props: ChatAppProps) {
                   className={ctrl.pageErrorMessage || (isEmptyFiltered && ctrl.conversations.length > 0) ? 'secondary-btn' : 'primary-btn'}
                   onClick={() => ctrl.handleChangeView('contacts')}
                 >
-                  <Users size={16} />
+                  <Users size={18} />
                   <span>{ctrl.t('openContacts')}</span>
                 </button>
 
@@ -623,12 +644,12 @@ export function ChatApp(props: ChatAppProps) {
                       ctrl.setQuery('')
                     }}
                   >
-                    <FilterX size={16} />
+                    <FilterX size={18} />
                     <span>{ctrl.t('showAllConversations')}</span>
                   </button>
                 ) : null}
-              </div>
-            </div>
+              </footer>
+            </article>
           </section>
         </main>
       )
@@ -754,6 +775,7 @@ export function ChatApp(props: ChatAppProps) {
           hasActiveCall={Boolean(ctrl.activeCall)}
           onStartCall={ctrl.handleStartCall}
           onOpenAllCalls={() => ctrl.handleChangeView('calls')}
+          onOpenAllMedia={(tab) => ctrl.handleOpenConversationMedia(ctrl.activeConversation?.id, tab)}
           currentUserId={props.currentUser?.id}
           friends={ctrl.friends}
           groupInviteToken={ctrl.activeGroupInviteToken}

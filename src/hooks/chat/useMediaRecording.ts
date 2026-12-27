@@ -69,11 +69,29 @@ export function useMediaRecording() {
     return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate)) || ''
   }, [])
 
+  const normalizeRecordedMimeType = useCallback((rawType: string, kind: 'audio' | 'video') => {
+    const base = String(rawType || '').split(';')[0].trim().toLowerCase()
+    if (!base) {
+      return kind === 'audio' ? 'audio/webm' : 'video/webm'
+    }
+    if (base === 'video/x-matroska') {
+      return 'video/webm'
+    }
+    if (base === 'audio/x-matroska') {
+      return 'audio/webm'
+    }
+    return base
+  }, [])
+
   const getMediaFileExtension = useCallback((type: string, kind: 'audio' | 'video') => {
-    if (type.includes('mp4')) {
+    const base = String(type || '').split(';')[0].trim().toLowerCase()
+    if (base.includes('quicktime')) {
+      return 'mov'
+    }
+    if (base.includes('mp4')) {
       return kind === 'audio' ? 'm4a' : 'mp4'
     }
-    if (type.includes('ogg')) {
+    if (base.includes('ogg')) {
       return 'ogg'
     }
     return 'webm'
@@ -126,10 +144,11 @@ export function useMediaRecording() {
       }
 
       recorder.onstop = () => {
-        const type = recorder.mimeType || mimeType || (kind === 'audio' ? 'audio/webm' : 'video/webm')
-        const blob = new Blob(recordingChunksRef.current, { type })
-        const extension = getMediaFileExtension(type, kind)
-        const file = new File([blob], `${kind}-message-${Date.now()}.${extension}`, { type })
+        const rawType = recorder.mimeType || mimeType || (kind === 'audio' ? 'audio/webm' : 'video/webm')
+        const baseMime = normalizeRecordedMimeType(rawType, kind)
+        const blob = new Blob(recordingChunksRef.current, { type: rawType })
+        const extension = getMediaFileExtension(baseMime, kind)
+        const file = new File([blob], `${kind}-message-${Date.now()}.${extension}`, { type: baseMime })
         const url = URL.createObjectURL(blob)
 
         if (!isUnmountedRef.current) {
@@ -157,7 +176,7 @@ export function useMediaRecording() {
         setRecordingError(i18n.t('chatapp.mediaRecAccessErr', { defaultValue: 'Không thể truy cập micro/camera!' }))
       }
     }
-  }, [clearRecordedMedia, getSupportedAudioMimeType, getSupportedVideoMimeType, getMediaFileExtension])
+  }, [clearRecordedMedia, getSupportedAudioMimeType, getSupportedVideoMimeType, getMediaFileExtension, normalizeRecordedMimeType])
 
   const stopMediaRecording = useCallback(() => {
     if (recordingTimerRef.current) {

@@ -33,6 +33,7 @@ import {
   deleteMessageComment,
   fetchMessageComments,
   toggleMessageCommentLike,
+  updateMessageComment,
 } from '../../services/api/chat/messagesApi'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import {
@@ -134,6 +135,9 @@ export function MessageCommentsPanel({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [pendingLikeIds, setPendingLikeIds] = useState<Record<string, boolean>>({})
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Record<string, boolean>>({})
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
+  const [editingContent, setEditingContent] = useState('')
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const scrollBodyRef = useRef<HTMLDivElement | null>(null)
@@ -293,6 +297,22 @@ export function MessageCommentsPanel({
             [targetMsgId]: applyLikeUpdateToState(existing, detail.commentId, detail.likesCount, {
               ...(isFromMe ? { likedByMe: detail.likedByActor } : {}),
             }),
+          }
+        }
+        if (detail.type === 'updated') {
+          const patchComment = (c: MessageComment) =>
+            c.id === detail.commentId ? { ...c, content: detail.content, editedAt: detail.editedAt } : c
+          const nextBranches: Record<string, CommentBranchState> = {}
+          for (const [k, b] of Object.entries(existing.branches)) {
+            nextBranches[k] = { ...b, items: b.items.map(patchComment) }
+          }
+          return {
+            ...prev,
+            [targetMsgId]: {
+              ...existing,
+              roots: existing.roots.map(patchComment),
+              branches: nextBranches,
+            },
           }
         }
         if (detail.type === 'deleted') {
@@ -611,10 +631,44 @@ export function MessageCommentsPanel({
     return getMessagePreviewText ? getMessagePreviewText(message) : getPreviewFallback(message, isEnglish)
   }, [getMessagePreviewText, isEnglish, message])
 
+  const handleSaveEditComment = useCallback(async (comment: MessageComment) => {
+    const trimmed = editingContent.trim()
+    if (!trimmed || !messageId || isSavingEdit) return
+    setIsSavingEdit(true)
+    try {
+      const res = await updateMessageComment(conversationId, messageId, comment.id, trimmed)
+      setThreadsByMessage((prev) => {
+        const curr = prev[messageId]
+        if (!curr) return prev
+        const patchComment = (c: MessageComment) =>
+          c.id === comment.id ? { ...c, content: res.content, editedAt: res.editedAt } : c
+        const nextBranches: Record<string, CommentBranchState> = {}
+        for (const [k, b] of Object.entries(curr.branches)) {
+          nextBranches[k] = { ...b, items: b.items.map(patchComment) }
+        }
+        return {
+          ...prev,
+          [messageId]: {
+            ...curr,
+            roots: curr.roots.map(patchComment),
+            branches: nextBranches,
+          },
+        }
+      })
+      setEditingCommentId(null)
+      setEditingContent('')
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : t('comments.editError', { defaultValue: 'Không thể sửa bình luận!' }))
+    } finally {
+      setIsSavingEdit(false)
+    }
+  }, [conversationId, editingContent, isSavingEdit, messageId, t])
+
   const renderCommentCard = (comment: MessageComment, visualLevel: number) => {
     const showMention = shouldShowReplyMention(comment)
     const isLiking = Boolean(pendingLikeIds[comment.id])
     const isDeleting = Boolean(pendingDeleteIds[comment.id])
+    const isEditing = editingCommentId === comment.id
     const timeLabel = formatCommentTime(comment.createdAt, locale)
 
     return (
@@ -635,15 +689,60 @@ export function MessageCommentsPanel({
                 </span>
               ) : null}
             </div>
-            <p className="mc-bubble-text">
-              {showMention && comment.replyTo ? (
-                <span className="mc-reply-mention">@{comment.replyTo.fullName} </span>
-              ) : null}
-              <span>{comment.content}</span>
-            </p>
+            {isEditing ? (
+              <div className="mc-edit-inline" style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <input
+                  type="text"
+                  value={editingContent}
+                  maxLength={MAX_COMMENT_LENGTH}
+                  onChange={(e) => setEditingContent(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      void handleSaveEditComment(comment)
+                    } else if (e.key === 'Escape') {
+                      setEditingCommentId(null)
+                      setEditingContent('')
+                    }
+                  }}
+                  disabled={isSavingEdit}
+                  autoFocus
+                  style={{ flex: 1, fontSize: 13, padding: '4px 8px', borderRadius: 8, border: '1px solid var(--border, #cbd5e1)', background: 'transparent', color: 'inherit' }}
+                />
+                <button
+                  type="button"
+                  className="mc-action-link"
+                  disabled={!editingContent.trim() || isSavingEdit}
+                  onClick={() => void handleSaveEditComment(comment)}
+                >
+                  {t('comments.saveEdit', { defaultValue: 'Lưu' })}
+                </button>
+                <button
+                  type="button"
+                  className="mc-action-link"
+                  disabled={isSavingEdit}
+                  onClick={() => {
+                    setEditingCommentId(null)
+                    setEditingContent('')
+                  }}
+                >
+                  {t('comments.cancelReply', { defaultValue: 'Hủy' })}
+                </button>
+              </div>
+            ) : (
+              <p className="mc-bubble-text">
+                {showMention && comment.replyTo ? (
+                  <span className="mc-reply-mention">@{comment.replyTo.fullName} </span>
+                ) : null}
+                <span>{comment.content}</span>
+              </p>
+            )}
           </div>
           <div className="mc-actions-row">
-            <span className="mc-time">{timeLabel}</span>
+            <span className="mc-time">
+              {timeLabel}
+              {comment.editedAt ? ` · ${t('comments.edited', { defaultValue: 'đã sửa' })}` : ''}
+            </span>
             <button
               className={`mc-action-link ${comment.likedByMe ? 'is-liked' : ''}`}
               disabled={isLiking || isBlocked}
@@ -672,6 +771,21 @@ export function MessageCommentsPanel({
                 </span>
                 <span>{comment.likesCount}</span>
               </span>
+            ) : null}
+            {(comment.canEdit ?? (Boolean(currentUserId) && String(comment.author.id) === String(currentUserId))) && !isEditing ? (
+              <button
+                aria-label={t('comments.edit', { defaultValue: 'Chỉnh sửa bình luận' })}
+                className="mc-action-link"
+                disabled={isBlocked}
+                onClick={() => {
+                  setEditingCommentId(comment.id)
+                  setEditingContent(comment.content)
+                }}
+                title={t('comments.edit', { defaultValue: 'Chỉnh sửa bình luận' })}
+                type="button"
+              >
+                <PenLine size={12} />
+              </button>
             ) : null}
             {comment.canDelete ? (
               <button

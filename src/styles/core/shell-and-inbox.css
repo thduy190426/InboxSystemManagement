@@ -1669,8 +1669,9 @@ html.dark .conversation-context-menu button.is-danger:hover {
 }
 
 .empty-chat-shell .loading-panel {
+  container-type: inline-size;
   min-width: 0;
-  padding: 24px clamp(24px, 8vw, 96px);
+  padding: clamp(20px, 4vw, 40px) clamp(20px, 6vw, 72px);
   font-size: 16px;
   line-height: 1.5;
 }
@@ -1679,22 +1680,32 @@ html.dark .conversation-context-menu button.is-danger:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  max-width: 420px;
-  padding: 28px 24px;
-  border-radius: 18px;
+  gap: 16px;
+  width: min(100%, 540px);
+  padding: clamp(32px, 5cqi, 48px) clamp(24px, 5cqi, 44px);
+  border-radius: 24px;
   background: var(--surface-soft);
   border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .empty-chat-card {
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
 }
 
 .empty-chat-icon {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
+  width: clamp(64px, 9cqi, 76px);
+  height: clamp(64px, 9cqi, 76px);
+  border-radius: 20px;
   background: var(--primary-soft);
   color: var(--primary-strong);
+}
+
+.empty-chat-icon svg {
+  width: clamp(28px, 4.5cqi, 34px);
+  height: clamp(28px, 4.5cqi, 34px);
 }
 
 html.dark .empty-chat-icon {
@@ -1704,25 +1715,54 @@ html.dark .empty-chat-icon {
 
 .empty-chat-title {
   margin: 0;
-  font-size: 18px;
+  font-size: clamp(1.25rem, 1.05rem + 0.9cqi, 1.5rem);
   font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
 .empty-chat-desc {
   margin: 0;
-  font-size: 14px;
+  max-width: 40ch;
+  font-size: clamp(0.9375rem, 0.875rem + 0.35cqi, 1.0625rem);
   font-weight: 500;
   color: var(--muted);
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .empty-chat-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 10px;
-  margin-top: 4px;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.empty-chat-actions .primary-btn,
+.empty-chat-actions .secondary-btn {
+  min-height: 46px;
+  padding: 0 24px;
+  border-radius: 14px;
+  font-size: 15px;
+  gap: 9px;
+}
+
+@container (max-width: 420px) {
+  .empty-chat-card {
+    padding: 28px 20px;
+    border-radius: 20px;
+    gap: 14px;
+  }
+
+  .empty-chat-actions {
+    width: 100%;
+  }
+
+  .empty-chat-actions .primary-btn,
+  .empty-chat-actions .secondary-btn {
+    width: 100%;
+  }
 }
 
 .contacts-shell {

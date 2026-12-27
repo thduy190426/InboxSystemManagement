@@ -20,7 +20,7 @@ import {
   getNotificationPrefs,
   subscribeNotificationPrefs,
 } from '../../services/storage/notificationPrefs'
-import { fetchActiveConversationCall, fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, markConversationDelivered, markConversationRead, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
+import { fetchActiveConversationCall, fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, fetchPinnedMessages, markConversationDelivered, markConversationRead, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
 import { fetchNotifications, markConversationNotificationsRead } from '../../services/api/notificationApi'
 import { disconnectRealtimeSocket, emitTypingStart, emitTypingStop } from '../../services/realtime/realtime'
 import { playAlertSound, flashDocumentTitle, playCallRing } from '../../services/core/alertNotifier'
@@ -39,6 +39,7 @@ import { useComposerLinkPreview } from '../../hooks/chat/useComposerLinkPreview'
 import { getClientEntitlements } from '../../utils/subscriptionPlans'
 import type { SearchTab } from '../../utils/searchUtils'
 import { buildPostShareUrl } from '../../utils/postShare'
+import { sortPinnedMessagesDesc } from '../../utils/messagePinSync'
 import { getQueuedMessagesForUser, isQueueItemFlushing, mergeQueuedMessages, mergeLatestMessages, getInitialCompactLayoutState, MESSAGE_PAGE_LIMIT, CONVERSATION_FILTERS } from '../../services/core/offlineQueue'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import type { ConversationFilter } from '../../components/panels/InboxPanel'
@@ -116,6 +117,9 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   )
   const [routeSearchTab, setRouteSearchTab] = useState<SearchTab>(
     initialRoute.view === 'search' ? (initialRoute.searchTab ?? 'all') : 'all',
+  )
+  const [routeMediaTab, setRouteMediaTab] = useState<'image' | 'file' | 'link'>(
+    initialRoute.view === 'conversation-media' ? (initialRoute.mediaTab ?? 'image') : 'image',
   )
   const [activeId, setActiveId] = useState(initialRoute.conversationId ?? '')
   const [query, setQuery] = useState(initialRoute.view === 'chat' ? initialChatQueryParams.query : '')
@@ -215,11 +219,15 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const [groupInviteTokensByConversation, setGroupInviteTokensByConversation] = useState<Record<string, string>>({})
   const [groupJoinRequestsByConversation, setGroupJoinRequestsByConversation] = useState<Record<string, GroupJoinRequest[]>>({})
   const [messagesByConversation, setMessagesByConversation] = useState<Record<string, Message[]>>({})
+  const [pinnedMessagesByConversation, setPinnedMessagesByConversation] = useState<Record<string, Message[]>>({})
   useEffect(() => vault.subscribe(() => {
     if (vault.isUnlocked()) return
     const secretIds = new Set(conversationsRef.current.filter(c => c.type === 'secret').map(c => c.id))
     setReplyingByConversation({})
     setMessagesByConversation(current => Object.fromEntries(Object.entries(current).filter(([id, items]) =>
+      !secretIds.has(id) && !items.some(m => m.isE2ee),
+    )))
+    setPinnedMessagesByConversation(current => Object.fromEntries(Object.entries(current).filter(([id, items]) =>
       !secretIds.has(id) && !items.some(m => m.isE2ee),
     )))
     setMessagePaginationByConversation(current => Object.fromEntries(Object.entries(current).filter(([id]) => !secretIds.has(id))))
@@ -792,6 +800,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     locallyDisbandedConversationIdsRef,
     setConversations,
     setMessagesByConversation,
+    setPinnedMessagesByConversation,
     setMessagePaginationByConversation,
     setMembersByConversation,
     setActiveId,
@@ -867,6 +876,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       setRoutePostId(route.view === 'post' ? (route.postId ?? null) : null)
       setRouteSearchQuery(route.view === 'search' ? (route.searchQuery ?? '') : '')
       setRouteSearchTab(route.view === 'search' ? (route.searchTab ?? 'all') : 'all')
+      setRouteMediaTab(route.view === 'conversation-media' ? (route.mediaTab ?? 'image') : 'image')
       setActiveId(route.conversationId ?? '')
       setQuery(route.view === 'chat' ? params.query : '')
       setConversationFilter(route.view === 'chat' ? params.filter : 'all')
@@ -1015,7 +1025,16 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       }
       loadingMessageIdsRef.current.add(conversationId)
       try {
-        const messagePage = await fetchMessagesPage(conversationId, { limit: MESSAGE_PAGE_LIMIT })
+        const [messagePage, serverPinnedMessages] = await Promise.all([
+          fetchMessagesPage(conversationId, { limit: MESSAGE_PAGE_LIMIT }),
+          fetchPinnedMessages(conversationId).catch(() => null),
+        ])
+        if (serverPinnedMessages !== null) {
+          setPinnedMessagesByConversation((current) => ({
+            ...current,
+            [conversationId]: sortPinnedMessagesDesc(serverPinnedMessages),
+          }))
+        }
         const queued = await getQueuedMessagesForUser(currentUserIdRef.current)
         const queuedMessages = queued
           .filter((queuedItem) => queuedItem.conversationId === conversationId)
@@ -1111,10 +1130,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const activeMessagePagination = activeId ? messagePaginationByConversation[activeId] : undefined
   const hasOlderMessages = Boolean(activeMessagePagination?.hasMore)
   const isLoadingOlderMessages = Boolean(activeMessagePagination?.isLoadingOlder)
-  const pinnedMessages = useMemo(
-    () => messages.filter((message) => message.isPinned),
-    [messages],
-  )
+  const pinnedMessages = useMemo(() => {
+    if (activeId && Object.prototype.hasOwnProperty.call(pinnedMessagesByConversation, activeId)) {
+      return pinnedMessagesByConversation[activeId]
+    }
+    return sortPinnedMessagesDesc(messages.filter((message) => message.isPinned))
+  }, [activeId, messages, pinnedMessagesByConversation])
   const activeMembers = activeId ? membersByConversation[activeId] ?? [] : []
   const activeGroupInviteToken = activeId ? groupInviteTokensByConversation[activeId] || '' : ''
   const activeGroupJoinRequests = activeId ? groupJoinRequestsByConversation[activeId] ?? [] : []
@@ -1498,7 +1519,34 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   useEffect(() => {
     window.dispatchEvent(new Event('app:route-changed'))
-  }, [activeView, activeId, routeProfileId, routePostId, routeSearchQuery, routeSearchTab])
+  }, [activeView, activeId, routeProfileId, routePostId, routeSearchQuery, routeSearchTab, routeMediaTab])
+
+  function handleOpenConversationMedia(
+    conversationId?: string | null,
+    tab: 'image' | 'file' | 'link' = 'image',
+  ) {
+    const targetId = (conversationId || activeIdRef.current || '').trim()
+    if (!targetId) return
+    setActiveId(targetId)
+    setRouteMediaTab(tab)
+    setActiveView('conversation-media')
+    window.history.pushState(
+      null,
+      '',
+      toAppPath({ view: 'conversation-media', conversationId: targetId, mediaTab: tab }),
+    )
+  }
+
+  function handleChangeConversationMediaTab(tab: 'image' | 'file' | 'link') {
+    setRouteMediaTab(tab)
+    const targetId = activeIdRef.current || activeId
+    if (!targetId) return
+    window.history.replaceState(
+      null,
+      '',
+      toAppPath({ view: 'conversation-media', conversationId: targetId, mediaTab: tab }),
+    )
+  }
 
   function handleOpenProfile(profileUserId?: string | null) {
     setProfileContactToOpen(null)
@@ -1919,6 +1967,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         setIsSending,
         setIsUploadingAttachment,
         setMessagesByConversation,
+        setPinnedMessagesByConversation,
         setMessagePaginationByConversation,
         setReplyingTo,
         requestAutoScrollToLatest,
@@ -1982,7 +2031,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
 
   return {
     filteredConversations,
-    activeView, setActiveView, routeProfileId, setRouteProfileId, routePostId, setRoutePostId, routeSearchQuery, routeSearchTab, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
+    activeView, setActiveView, routeProfileId, setRouteProfileId, routePostId, setRoutePostId, routeSearchQuery, routeSearchTab, routeMediaTab, activeId, setActiveId, query, setQuery, conversationFilter, setConversationFilter,
     draft, setDraft, replyingTo, setReplyingTo, focusedMessageId, setFocusedMessageId,
     isSidebarOpen, setIsSidebarOpen, inboxWidth, setInboxWidth, isResizing, setIsResizing, isInboxOpen, setIsInboxOpen, isDetailOpen, setIsDetailOpen,
     conversations, isConversationsLoading, setConversations, archivedConversations, setArchivedConversations, friends, setFriends, friendRequests, setFriendRequests, notifications, notificationsHasMore, isNotificationsLoading, isNotificationsError, refetchNotifications, isLoadingMoreNotifications, setNotifications,
@@ -1993,7 +2042,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     activeConversation, messages, activeMessagePagination, hasOlderMessages, isLoadingOlderMessages, pinnedMessages, activeMembers, activeGroupInviteToken, activeGroupJoinRequests, activeMemberRole, canManageActiveGroup,
     activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
     isLoading, notificationBadgeCount, navBadgeCounts,
-    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenProfile, handleOpenPostFromSearch, handleOpenPostDetail, handleOpenSearch, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
+    handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenConversationMedia, handleChangeConversationMediaTab, handleOpenProfile, handleOpenPostFromSearch, handleOpenPostDetail, handleOpenSearch, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
     handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage, handleSendBubbleMessage,

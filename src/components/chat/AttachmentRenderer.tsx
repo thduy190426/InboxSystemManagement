@@ -1,9 +1,16 @@
-import type { MutableRefObject } from 'react'
+import { useState, type MutableRefObject } from 'react'
 import type { TFunction } from 'i18next'
-import { Download, Eye, EyeOff, FileText } from 'lucide-react'
+import { CheckCircle2, Download, Eye, EyeOff } from 'lucide-react'
 import type { Message, MessageAttachment } from '../../types'
 import { AudioAttachmentPlayer } from '../panels/AudioAttachmentPlayer'
 import { toSafeUrl } from '../../utils/urlExtract'
+import { isTextPreviewableFile } from '../../utils/textFilePreview'
+import {
+  recordAttachmentLocal,
+  useLocalAttachmentStatus,
+} from '../../hooks/chat/useLocalAttachmentStatus'
+import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
+import { FileExtensionIconBadge, TextFilePreviewModal } from './TextFilePreviewModal'
 
 export function isPdfAttachment(attachment: MessageAttachment) {
   return attachment.mimeType === 'application/pdf'
@@ -18,16 +25,36 @@ interface AttachmentDownloadLinkProps {
   label: string
 }
 
-export function AttachmentDownloadLink({ attachment, label }: AttachmentDownloadLinkProps) {
+export function AttachmentDownloadLink({
+  attachment,
+  label,
+  savedLabel,
+  savedTitle,
+}: AttachmentDownloadLinkProps & { savedLabel?: string; savedTitle?: string }) {
   const safeUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true })
+  const localOrigin = useLocalAttachmentStatus(attachment)
   if (!safeUrl) {
     return null
+  }
+  if (localOrigin) {
+    return (
+      <span
+        className="attachment-saved-badge"
+        title={savedTitle || savedLabel || label}
+      >
+        <CheckCircle2 size={14} aria-hidden="true" />
+        <span>{savedLabel || 'Đã lưu'}</span>
+      </span>
+    )
   }
   return (
     <a
       className="attachment-download-button"
       download={attachment.name}
+      draggable={false}
       href={safeUrl}
+      onClick={() => recordAttachmentLocal(attachment, 'downloaded')}
+      onDragStart={(e) => e.preventDefault()}
       rel="noopener noreferrer"
       target="_blank"
       title={label}
@@ -59,6 +86,7 @@ export function AttachmentPreviewItem({
   onSelectGalleryImage,
   onMarkAttachmentViewedOnce,
 }: AttachmentPreviewItemProps) {
+  const [isTextPreviewOpen, setIsTextPreviewOpen] = useState(false)
   if (attachment.viewOnce) {
     const isOpened = Boolean(attachment.viewedAt)
     return (
@@ -106,7 +134,7 @@ export function AttachmentPreviewItem({
           title={attachment.name}
           type="button"
         >
-          <img alt={attachment.name} src={safeImageUrl} decoding="async" />
+          <img alt={attachment.name} src={safeImageUrl} decoding="async" draggable={false} />
         </button>
       </div>
     )
@@ -127,16 +155,23 @@ export function AttachmentPreviewItem({
   }
 
   const downloadLabel = t('downloadBtn')
+  const savedLabel = t('savedOnDeviceLabel', { defaultValue: 'Đã lưu' })
+  const savedTitle = t('savedOnDeviceTitle', { defaultValue: 'Tệp đã có sẵn trên thiết bị này' })
 
   if (isVideoAttachment(attachment)) {
     const safeVideoUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true }) || ''
     if (!safeVideoUrl) return null
     return (
       <div className="message-video-attachment" key={attachment.url}>
-        <video controls preload="metadata" src={safeVideoUrl} />
+        <video controls preload="metadata" src={safeVideoUrl} draggable={false} />
         <div className="attachment-toolbar">
           <span>{attachment.name}</span>
-          <AttachmentDownloadLink attachment={attachment} label={downloadLabel} />
+          <AttachmentDownloadLink
+            attachment={attachment}
+            label={downloadLabel}
+            savedLabel={savedLabel}
+            savedTitle={savedTitle}
+          />
         </div>
       </div>
     )
@@ -152,25 +187,95 @@ export function AttachmentPreviewItem({
         <div className="attachment-toolbar">
           <span>{attachment.name}</span>
           {safeUrl ? (
-            <a href={safeUrl} rel="noopener noreferrer" target="_blank">
+            <a href={safeUrl} draggable={false} onDragStart={(e) => e.preventDefault()} rel="noopener noreferrer" target="_blank">
               Xem PDF
             </a>
           ) : null}
-          <AttachmentDownloadLink attachment={attachment} label={downloadLabel} />
+          <AttachmentDownloadLink
+            attachment={attachment}
+            label={downloadLabel}
+            savedLabel={savedLabel}
+            savedTitle={savedTitle}
+          />
         </div>
       </div>
     )
   }
 
+  const canPreviewText = isTextPreviewableFile(attachment.name, attachment.mimeType)
+  const previewLabel = t('previewFileBtn', { defaultValue: 'Xem trước' })
+  const safeFileUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true })
+  const isLocalFileAvailable = Boolean(useLocalAttachmentStatus(attachment))
+  const fileTooltip = canPreviewText
+    ? `${attachment.name} · ${previewLabel}`
+    : isLocalFileAvailable
+      ? `${attachment.name} · ${savedTitle}`
+      : `${attachment.name} · ${downloadLabel}`
+
   return (
-    <div className="message-file-link" key={attachment.url}>
-      <FileText size={17} />
-      <span>
-        <strong>{attachment.name}</strong>
-        <small>{attachment.meta}</small>
-      </span>
-      <AttachmentDownloadLink attachment={attachment} label={downloadLabel} />
-    </div>
+    <>
+      {canPreviewText ? (
+        <button
+          aria-label={fileTooltip}
+          className="message-file-link is-clickable is-previewable"
+          draggable={false}
+          key={attachment.url}
+          onClick={(event) => {
+            if (event.currentTarget.closest('[role="checkbox"]')) return
+            setIsTextPreviewOpen(true)
+          }}
+          onDragStart={handlePreventAssetDragStart}
+          title={fileTooltip}
+          type="button"
+        >
+          <FileExtensionIconBadge fileName={attachment.name} mimeType={attachment.mimeType} />
+          <span className="message-file-meta">
+            <strong>{attachment.name}</strong>
+            <small>{attachment.meta}</small>
+          </span>
+        </button>
+      ) : safeFileUrl ? (
+        <a
+          aria-label={fileTooltip}
+          className="message-file-link is-clickable"
+          download={attachment.name}
+          draggable={false}
+          href={safeFileUrl}
+          key={attachment.url}
+          onClick={(event) => {
+            if (event.currentTarget.closest('[role="checkbox"]')) {
+              event.preventDefault()
+              return
+            }
+            recordAttachmentLocal(attachment, 'downloaded')
+          }}
+          onDragStart={handlePreventAssetDragStart}
+          rel="noopener noreferrer"
+          target="_blank"
+          title={fileTooltip}
+        >
+          <FileExtensionIconBadge fileName={attachment.name} mimeType={attachment.mimeType} />
+          <span className="message-file-meta">
+            <strong>{attachment.name}</strong>
+            <small>{attachment.meta}</small>
+          </span>
+        </a>
+      ) : (
+        <div className="message-file-link" key={attachment.url}>
+          <FileExtensionIconBadge fileName={attachment.name} mimeType={attachment.mimeType} />
+          <span className="message-file-meta">
+            <strong>{attachment.name}</strong>
+            <small>{attachment.meta}</small>
+          </span>
+        </div>
+      )}
+      {isTextPreviewOpen ? (
+        <TextFilePreviewModal
+          attachment={attachment}
+          onClose={() => setIsTextPreviewOpen(false)}
+        />
+      ) : null}
+    </>
   )
 }
 
@@ -225,7 +330,7 @@ export function AttachmentGallery({
             title={img.name}
             type="button"
           >
-            <img alt={img.name} src={safeGalleryUrl} decoding="async" />
+            <img alt={img.name} src={safeGalleryUrl} decoding="async" draggable={false} />
           </button>
         )
       })}

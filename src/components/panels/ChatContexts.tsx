@@ -7,6 +7,7 @@ export type MessageActionContextType = {
   startForwarding: (message: Message) => void
   handleDeleteForMe: (message: Message) => void
   handleRecall: (message: Message) => void
+  onRequestRemoveMessage: (message: Message) => void
   handleReport: (message: Message) => void
   handleTogglePin: (messageId: string) => void
   onRetryMessage: (message: Message) => void

@@ -4,6 +4,7 @@ import { AlertCircle, Film, Image, Loader2, Lock, MapPin, Mic, MoreHorizontal, P
 import { FILE_ACCEPT_ATTR, IMAGE_ACCEPT_ATTR } from '../../utils/attachmentValidation'
 import { useMediaRecording } from '../../hooks/chat/useMediaRecording'
 import { useSmoothCaret } from '../../hooks/chat/useSmoothCaret'
+import { useChatDropdownScrollLock } from '../../hooks/chat/useChatDropdownScrollLock'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '../providers/ThemeProvider'
@@ -40,6 +41,9 @@ export function MessageInput({}: MessageInputProps) {
     : undefined
   const [isStickerPickerOpen, setIsStickerPickerOpen] = useState(false)
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false)
+  useChatDropdownScrollLock(
+    Boolean(isComposerEmojiOpen || isMoreActionsOpen || isGifPickerOpen || isStickerPickerOpen),
+  )
   const [stickerPacks, setStickerPacks] = useState<import('../../services/api/stickerApi').StickerPack[]>([])
   const [localDraft, setLocalDraft] = useState(draft)
   const localDraftRef = useRef(draft)
@@ -592,7 +596,7 @@ export function MessageInput({}: MessageInputProps) {
                   <Smile size={19} />
                 </button>
                 {isComposerEmojiOpen ? (
-                  <span className="composer-emoji-picker">
+                  <span className="composer-emoji-picker" data-chat-dropdown-scroll="true">
                     <Suspense fallback={<span className="composer-emoji-loading">{t('loadingTxtShort')}</span>}>
                       <EmojiPicker
                         emojiStyle={'native' as EmojiStyle}
@@ -659,7 +663,7 @@ export function MessageInput({}: MessageInputProps) {
                     <MoreHorizontal size={19} />
                   </button>
                   {isMoreActionsOpen ? (
-                    <span className="composer-more-menu">
+                    <span className="composer-more-menu" data-chat-dropdown-scroll="true">
                       <span className="composer-more-actions">
                         <button
                           className={isGifPickerOpen ? 'is-active' : ''}
@@ -743,7 +747,7 @@ export function MessageInput({}: MessageInputProps) {
                       </span>
 
                       {isGifPickerOpen ? (
-                        <span className="composer-gif-picker">
+                        <span className="composer-gif-picker" data-chat-dropdown-scroll="true">
                           <label className="gif-search-field">
                             <Search size={16} />
                             <input
@@ -789,7 +793,7 @@ export function MessageInput({}: MessageInputProps) {
                       ) : null}
 
                       {isStickerPickerOpen ? (
-                        <span className="composer-sticker-picker">
+                        <span className="composer-sticker-picker" data-chat-dropdown-scroll="true">
                           <div className="sticker-packs-header">
                             {stickerPacks.map(pack => (
                               <img key={pack.id} src={pack.icon} alt={pack.name} className="sticker-pack-icon" title={pack.name} loading="lazy" decoding="async" />

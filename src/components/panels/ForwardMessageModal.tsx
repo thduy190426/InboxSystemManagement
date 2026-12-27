@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 
 export type ForwardMessageModalProps = {
   forwardingMessage: Message | null
+  forwardingCount?: number
   isForwardDialogClosing: boolean
   closeForwardDialog: () => void
   getReplyText: (message: Message) => string
@@ -19,6 +20,7 @@ export type ForwardMessageModalProps = {
 
 export function ForwardMessageModal({
   forwardingMessage,
+  forwardingCount = 1,
   isForwardDialogClosing,
   closeForwardDialog,
   getReplyText,
@@ -46,7 +48,13 @@ export function ForwardMessageModal({
 
   if (!forwardingMessage) return null
 
-  const previewText = getReplyText(forwardingMessage)
+  const previewText =
+    forwardingCount > 1
+      ? t('forwardMultiPreview', {
+          count: forwardingCount,
+          defaultValue: `Đang chuyển tiếp ${forwardingCount} tin nhắn đã chọn`,
+        })
+      : getReplyText(forwardingMessage)
 
   async function onForwardClick(conversationId: string) {
     if (sendingId) return

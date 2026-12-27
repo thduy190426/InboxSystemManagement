@@ -48,3 +48,15 @@ export async function fetchActiveConversationCall(conversationId: string) {
 
   return response.activeCall
 }
+
+export async function deleteCallHistoryEntry(callId: string) {
+  await request(`/conversations/calls/history/${encodeURIComponent(callId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function clearAllCallHistory() {
+  return request<{ cleared: boolean; message?: string }>('/conversations/calls/history', {
+    method: 'DELETE',
+  })
+}

@@ -2,6 +2,7 @@ export type AuthScreen = 'login' | 'register' | 'verify-account' | 'forgot-passw
 
 export type AppView =
   | 'chat'
+  | 'conversation-media'
   | 'feed'
   | 'calls'
   | 'post'
@@ -25,6 +26,8 @@ export type Message = {
   readAt?: string | null
   seenAt?: string
   isEdited?: boolean
+  isRecalled?: boolean
+  recalledAt?: string | null
   isPinned?: boolean
   reportedByMe?: boolean
   pinnedBy?: string
@@ -50,6 +53,9 @@ export type MessageReply = {
   text: string
   type?: 'text' | 'image' | 'file' | 'audio' | 'video' | 'system' | 'poll'
   senderName?: string | null
+  isRecalled?: boolean
+  recalledAt?: string | null
+  isE2ee?: boolean
 }
 
 export type MessageMention = {
@@ -84,11 +90,13 @@ export type MessageComment = {
   content: string
   createdAt: string
   updatedAt: string
+  editedAt?: string | null
   author: MessageCommentAuthor
   replyTo: MessageCommentReplyTo | null
   likesCount: number
   likedByMe: boolean
   directReplyCount: number
+  canEdit?: boolean
   canDelete: boolean
 }
 
@@ -120,6 +128,16 @@ export type MessageCommentRealtimeEvent =
       commentId: string
       likesCount: number
       likedByActor: boolean
+      actorUserId?: string
+      actorPublicId?: string
+    }
+  | {
+      type: 'updated'
+      conversationId: string
+      messageId: string
+      commentId: string
+      content: string
+      editedAt: string
       actorUserId?: string
       actorPublicId?: string
     }
@@ -163,12 +181,20 @@ export type AppNotification = {
     | 'contact_accepted'
     | 'story_reply'
     | 'story_reaction'
+    | 'post_comment'
+    | 'post_comment_reply'
+    | 'post_reaction'
+    | 'follow'
+    | 'note_reply'
     | 'call'
     | 'system'
     | 'birthday'
     | 'friendship_anniversary'
     | 'login_alert'
   securityEventId?: string | null
+  postId?: string | null
+  commentId?: string | null
+  storyId?: string | null
   milestoneYear?: number | null
   leadDays?: number | null
   eventDate?: string | null
@@ -297,6 +323,10 @@ export type ConversationLink = {
   messageId: string
   url: string
   hostname: string
+  title?: string | null
+  siteName?: string | null
+  thumbnailUrl?: string | null
+  faviconUrl?: string | null
   senderName: string
   createdAt: string
   time: string
@@ -312,6 +342,8 @@ export type Attachment = {
   meta: string
   type: 'image' | 'file' | 'audio' | 'video' | 'link'
   url?: string
+  thumbnailUrl?: string | null
+  faviconUrl?: string | null
 }
 
 export type Conversation = {
@@ -333,6 +365,8 @@ export type Conversation = {
   lastMessageByMe?: boolean
   lastMessageSenderName?: string | null
   lastMessageIsAttachment?: boolean
+  lastMessageIsE2ee?: boolean
+  lastMessageRecalled?: boolean
   lastTime: string
   lastMessageAt?: string | null
   unread: number
@@ -344,6 +378,7 @@ export type Conversation = {
   messageRequestStatus?: 'none' | 'pending'
   contactId: string | null
   userId?: number
+  userPublicId?: string | null
   nickname?: string | null
   onlineSince?: string | null
   lastSeenAt?: string | null

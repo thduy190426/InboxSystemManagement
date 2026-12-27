@@ -2,7 +2,6 @@ import type { AuthUser } from './authApi'
 import { apiFetch, requestJson } from './apiClient'
 import i18n from '../../i18n'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
-import { fetchPublicProfile, uploadCover } from './userApi'
 import type { ContactUser } from '../../types'
 import type {
   TimelinePost,
@@ -332,19 +331,5 @@ export const timelineApi = {
       i18n.t('api.friendsLoadErr', { defaultValue: 'Không thể tải danh sách bạn bè!' }),
     )
     return res.friends || []
-  },
-
-  async uploadCoverPhoto(file: File, _userId?: string): Promise<string> {
-    const res = await uploadCover(file)
-    return res.coverUrl || res.user?.coverUrl || ''
-  },
-
-  async getCoverPhoto(userId: string): Promise<string | null> {
-    try {
-      const res = await fetchPublicProfile(userId)
-      return res.user?.coverUrl || null
-    } catch {
-      return null
-    }
   },
 }

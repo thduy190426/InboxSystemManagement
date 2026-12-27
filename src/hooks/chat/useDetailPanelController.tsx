@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { ConversationLink, ConversationMember, Message } from '../../types'
 import { fetchConversationLinks } from '../../services/api/chatApi'
+import { fetchConversationMedia, type ConversationMediaItem } from '../../services/api/chat/messagesApi'
+import { CHAT_MEDIA_CHANGED_EVENT, type ChatMediaChangedDetail } from '../../utils/chatEvents'
 import { getCachedE2eePlaintextSync } from '../../lib/e2ee/e2eePlaintextCache'
 import {
   computeDetailDragProgress,
@@ -206,7 +208,11 @@ export function useDetailPanelController(props: DetailPanelProps) {
   const [memberSearchQuery, setMemberSearchQuery] = useState('')
   const [isMuteMenuOpen, setIsMuteMenuOpen] = useState(false)
   const [sharedLinks, setSharedLinks] = useState<ConversationLink[]>([])
+  const [sharedImages, setSharedImages] = useState<ConversationMediaItem[]>([])
+  const [sharedFiles, setSharedFiles] = useState<ConversationMediaItem[]>([])
+  const [sharedCounts, setSharedCounts] = useState<{ image: number; file: number; link: number } | null>(null)
   const [isLoadingLinks, setIsLoadingLinks] = useState(false)
+  const mediaFetchSeqRef = useRef(0)
   const [isMembersModalOpen, setIsMembersModalOpen] = useState(false)
   const [isMembersModalClosing, setIsMembersModalClosing] = useState(false)
   const [actionMenuMemberId, setActionMenuMemberId] = useState<string | null>(null)
@@ -298,19 +304,55 @@ export function useDetailPanelController(props: DetailPanelProps) {
     })
   }, [activeConversation.attachments])
 
-  const imageAttachments = validAttachments.filter(a => a.type === 'image' || a.type === 'video')
-  const fileAttachments = validAttachments.filter(a => a.type === 'file' || a.type === 'audio')
-  const linkAttachments = useMemo(() => {
-    if (sharedLinks.length > 0) {
-      return sharedLinks.map((item) => ({
-        name: item.hostname || item.url,
-        meta: `${item.senderName}${item.time ? ` · ${item.time}` : ''}`,
-        type: 'link' as const,
-        url: item.url,
+  const imageAttachments = useMemo(() => {
+    if (sharedCounts !== null) {
+      return sharedImages.map((item) => ({
+        name: item.name,
+        meta: item.meta,
+        type: item.type,
+        url: item.url || undefined,
       }))
     }
+    return validAttachments.filter(a => a.type === 'image' || a.type === 'video')
+  }, [sharedCounts, sharedImages, validAttachments])
+
+  const fileAttachments = useMemo(() => {
+    if (sharedCounts !== null) {
+      return sharedFiles.map((item) => ({
+        name: item.name,
+        meta: item.meta,
+        type: item.type,
+        url: item.url || undefined,
+      }))
+    }
+    return validAttachments.filter(a => a.type === 'file' || a.type === 'audio')
+  }, [sharedCounts, sharedFiles, validAttachments])
+
+  const linkAttachments = useMemo(() => {
+    if (sharedCounts !== null || sharedLinks.length > 0) {
+      return sharedLinks.map((item) => {
+        const displayTitle = item.title || item.siteName || item.hostname || item.url
+        const metaParts = [
+          item.title ? item.hostname : '',
+          item.senderName,
+          item.time || '',
+        ].filter(Boolean)
+        return {
+          name: displayTitle,
+          meta: metaParts.join(' · '),
+          type: 'link' as const,
+          url: item.url,
+          thumbnailUrl: item.thumbnailUrl || null,
+          faviconUrl: item.faviconUrl || null,
+        }
+      })
+    }
     return validAttachments.filter(a => a.type === 'link')
-  }, [sharedLinks, validAttachments])
+  }, [sharedCounts, sharedLinks, validAttachments])
+
+  const imageCount = sharedCounts !== null ? sharedCounts.image : imageAttachments.length
+  const fileCount = sharedCounts !== null ? sharedCounts.file : fileAttachments.length
+  const linkCount = sharedCounts !== null ? sharedCounts.link : linkAttachments.length
 
   const filteredMembers = useMemo(() => {
     const kw = memberSearchQuery.trim().toLocaleLowerCase('vi-VN')
@@ -338,24 +380,91 @@ export function useDetailPanelController(props: DetailPanelProps) {
     return linkAttachments
   }, [attachmentTab, imageAttachments, fileAttachments, linkAttachments])
 
+  const refreshSharedMediaPreview = useCallback(
+    async (convId: string, showInitialLoading = false) => {
+      if (!convId) return
+      const seq = ++mediaFetchSeqRef.current
+      if (showInitialLoading) {
+        setIsLoadingLinks(true)
+      }
+      try {
+        const [imgRes, fileRes, links] = await Promise.all([
+          fetchConversationMedia(convId, { type: 'image', limit: 3, offset: 0 }),
+          fetchConversationMedia(convId, { type: 'file', limit: 3, offset: 0 }),
+          fetchConversationLinks(convId),
+        ])
+        if (mediaFetchSeqRef.current !== seq) return
+        const safeLinks = Array.isArray(links) ? links : []
+        setSharedImages(Array.isArray(imgRes.items) ? imgRes.items : [])
+        setSharedFiles(Array.isArray(fileRes.items) ? fileRes.items : [])
+        setSharedLinks(safeLinks)
+        setSharedCounts({
+          image: Number(imgRes.counts?.image ?? 0),
+          file: Number(fileRes.counts?.file ?? 0),
+          link: safeLinks.length,
+        })
+      } catch {
+        // Keep existing preview state on transient errors
+      } finally {
+        if (mediaFetchSeqRef.current === seq) {
+          setIsLoadingLinks(false)
+        }
+      }
+    },
+    [],
+  )
+
   useEffect(() => {
-    if (!props.isOpen || attachmentTab !== 'link') return
-    let mounted = true
-    setIsLoadingLinks(true)
-    fetchConversationLinks(activeConversation.id)
-      .then((links) => {
-        if (mounted) setSharedLinks(links)
-      })
-      .catch(() => {
-        if (mounted) setSharedLinks([])
-      })
-      .finally(() => {
-        if (mounted) setIsLoadingLinks(false)
-      })
-    return () => {
-      mounted = false
+    setSharedImages([])
+    setSharedFiles([])
+    setSharedLinks([])
+    setSharedCounts(null)
+  }, [activeConversation.id])
+
+  useEffect(() => {
+    if (!props.isOpen || !activeConversation.id) return undefined
+    void refreshSharedMediaPreview(activeConversation.id, sharedCounts === null)
+    return undefined
+  }, [props.isOpen, activeConversation.id, refreshSharedMediaPreview])
+
+  useEffect(() => {
+    if (!props.isOpen || !activeConversation.id) return undefined
+    let debounceTimer: number | null = null
+
+    const scheduleRefresh = () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer)
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null
+        void refreshSharedMediaPreview(activeConversation.id, false)
+      }, 120)
     }
-  }, [props.isOpen, attachmentTab, activeConversation.id])
+
+    const handleMediaChanged = (event: Event) => {
+      const detail = (event as CustomEvent<ChatMediaChangedDetail>).detail
+      if (!detail || String(detail.conversationId) === String(activeConversation.id)) {
+        scheduleRefresh()
+      }
+    }
+
+    const handleRecalled = (event: Event) => {
+      const detail = (event as CustomEvent<{ conversationId?: string }>).detail
+      if (!detail?.conversationId || String(detail.conversationId) === String(activeConversation.id)) {
+        scheduleRefresh()
+      }
+    }
+
+    window.addEventListener(CHAT_MEDIA_CHANGED_EVENT, handleMediaChanged)
+    window.addEventListener('chat:message-recalled', handleRecalled)
+    return () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer)
+      }
+      window.removeEventListener(CHAT_MEDIA_CHANGED_EVENT, handleMediaChanged)
+      window.removeEventListener('chat:message-recalled', handleRecalled)
+    }
+  }, [props.isOpen, activeConversation.id, refreshSharedMediaPreview])
 
   useEffect(() => {
     setGroupTitle(activeConversation.name)
@@ -606,6 +715,9 @@ export function useDetailPanelController(props: DetailPanelProps) {
     handlePointerUp: finishPointerDrag,
     handlePointerCancel: finishPointerDrag,
     imageAttachments,
+    imageCount,
+    fileCount,
+    linkCount,
     isAddMemberModalClosing,
     isAddMemberModalOpen,
     isEditGroupModalClosing,

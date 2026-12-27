@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react'
 import type { ConversationMember } from '../../types'
 import type { MessageSearchType } from '../../services/api/chatApi'
-import { Search, Filter, ChevronUp, ChevronDown, X } from 'lucide-react'
+import { Search, Filter, ChevronUp, ChevronDown, X, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AdminSelect } from '../views/admin/AdminSelect'
+import { useChatDropdownScrollLock } from '../../hooks/chat/useChatDropdownScrollLock'
+import { formatSearchMatchCounter } from '../../utils/messageSearchHighlight'
 
 export type MessageSearchUiProps = {
   messageSearch: string
@@ -21,8 +23,11 @@ export type MessageSearchUiProps = {
   members: ConversationMember[]
   hasSearchFilters: boolean
   isSearchingMessages: boolean
+  hasPendingSearch?: boolean
+  hasCompletedSearch?: boolean
   runAdvancedSearch: () => Promise<void>
   searchMatchesLength: number
+  searchTotalCount?: number
   activeSearchIndex: number
   moveSearchResult: (direction: 'next' | 'previous') => Promise<void>
   clearSearch: () => void
@@ -44,17 +49,29 @@ export function MessageSearchUi({
   members,
   hasSearchFilters,
   isSearchingMessages,
+  hasPendingSearch = false,
+  hasCompletedSearch = false,
   runAdvancedSearch,
   searchMatchesLength,
+  searchTotalCount,
   activeSearchIndex,
   moveSearchResult,
   clearSearch
 }: MessageSearchUiProps) {
   const { t } = useTranslation('panels')
   const filterWrapRef = useRef<HTMLSpanElement>(null)
+  useChatDropdownScrollLock(isSearchFilterOpen)
   const hasAdvancedFilterValues = Boolean(
     searchDateFrom || searchDateTo || searchSenderId || searchType !== 'all',
   )
+  const showSearchingState = isSearchingMessages || (hasPendingSearch && !hasCompletedSearch)
+  const counterLabel = showSearchingState
+    ? ''
+    : searchMatchesLength > 0
+      ? formatSearchMatchCounter(activeSearchIndex, searchMatchesLength, searchTotalCount)
+      : hasCompletedSearch
+        ? t('noSearchResultCount')
+        : ''
 
   useEffect(() => {
     if (!isSearchFilterOpen) return undefined
@@ -87,9 +104,32 @@ export function MessageSearchUi({
             aria-label={t('messageSearchAria')}
             onChange={(event) => setMessageSearch(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && hasSearchFilters && !isSearchingMessages) {
+              if (event.key === 'Escape') {
+                if (isSearchFilterOpen) {
+                  setIsSearchFilterOpen(() => false)
+                } else if (hasSearchFilters) {
+                  event.preventDefault()
+                  clearSearch()
+                }
+                return
+              }
+              if (event.key === 'ArrowUp' && searchMatchesLength > 0 && !isSearchingMessages) {
                 event.preventDefault()
-                runAdvancedSearch().catch(() => undefined)
+                moveSearchResult('previous').catch(() => undefined)
+                return
+              }
+              if (event.key === 'ArrowDown' && searchMatchesLength > 0 && !isSearchingMessages) {
+                event.preventDefault()
+                moveSearchResult('next').catch(() => undefined)
+                return
+              }
+              if (event.key === 'Enter' && hasSearchFilters) {
+                event.preventDefault()
+                if (!hasPendingSearch && hasCompletedSearch && searchMatchesLength > 0 && !isSearchingMessages) {
+                  moveSearchResult(event.shiftKey ? 'next' : 'previous').catch(() => undefined)
+                } else if (!isSearchingMessages) {
+                  runAdvancedSearch().catch(() => undefined)
+                }
               }
             }}
             placeholder={t('messageSearchPlaceholder')}
@@ -111,7 +151,7 @@ export function MessageSearchUi({
               <Filter size={15} />
             </button>
             {isSearchFilterOpen ? (
-              <span className="message-search-filter-popover" role="dialog" aria-label={t('filterTitle')}>
+              <span className="message-search-filter-popover" role="dialog" aria-label={t('filterTitle')} data-chat-dropdown-scroll="true">
                 <div className="message-search-filter-header">
                   <span>{t('filterTitle')}</span>
                   {hasAdvancedFilterValues ? (
@@ -199,17 +239,27 @@ export function MessageSearchUi({
         </div>
       </div>
       {hasSearchFilters ? (
-        <div className="message-search-nav-tray">
-          <span className="message-search-count">
-            {searchMatchesLength
-              ? `${activeSearchIndex + 1}/${searchMatchesLength}`
-              : t('noSearchResultCount')}
+        <div className="message-search-nav-tray" aria-live="polite">
+          <span
+            className={`message-search-count${showSearchingState ? ' is-loading' : ''}${searchMatchesLength === 0 && hasCompletedSearch && !showSearchingState ? ' is-empty' : ''}`}
+            title={
+              searchTotalCount && searchTotalCount > searchMatchesLength
+                ? `${searchMatchesLength}/${searchTotalCount}`
+                : undefined
+            }
+          >
+            {showSearchingState ? (
+              <Loader2 size={13} className="spin" aria-label={t('searchTitle')} />
+            ) : (
+              counterLabel
+            )}
           </span>
           <button
             className="message-search-button"
             disabled={searchMatchesLength === 0 || isSearchingMessages}
             onClick={() => moveSearchResult('previous').catch(() => undefined)}
             title={t('prevResultTitle')}
+            aria-label={t('prevResultTitle')}
             type="button"
           >
             <ChevronUp size={15} />
@@ -219,6 +269,7 @@ export function MessageSearchUi({
             disabled={searchMatchesLength === 0 || isSearchingMessages}
             onClick={() => moveSearchResult('next').catch(() => undefined)}
             title={t('nextResultTitle')}
+            aria-label={t('nextResultTitle')}
             type="button"
           >
             <ChevronDown size={15} />
@@ -227,6 +278,7 @@ export function MessageSearchUi({
             className="message-search-button"
             onClick={clearSearch}
             title={t('clearSearchTitle')}
+            aria-label={t('clearSearchTitle')}
             type="button"
           >
             <X size={15} />

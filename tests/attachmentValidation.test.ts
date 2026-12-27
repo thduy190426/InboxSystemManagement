@@ -123,3 +123,27 @@ test('scanZipBufferForDangerousEntries: flags archives containing executables', 
     fileName: 'bundle.zip',
   })
 })
+
+test('validateAttachmentMetadata: accepts live-recorded MediaRecorder MIME types with codec parameters', () => {
+  assert.deepEqual(
+    validateAttachmentMetadata(
+      { name: 'video-message-1700000000.webm', type: 'video/webm;codecs=vp9,opus', size: 128000 },
+      { mode: 'any', maxBytes: MAX, isFileBlocked: neverBlocked },
+    ),
+    { ok: true, kind: 'video' },
+  )
+  assert.deepEqual(
+    validateAttachmentMetadata(
+      { name: 'audio-message-1700000000.webm', type: 'audio/webm;codecs=opus', size: 64000 },
+      { mode: 'any', maxBytes: MAX, isFileBlocked: neverBlocked },
+    ),
+    { ok: true, kind: 'video' },
+  )
+  assert.deepEqual(
+    validateAttachmentMetadata(
+      { name: 'video-message-1700000001.webm', type: 'video/x-matroska;codecs=avc1,opus', size: 128000 },
+      { mode: 'any', maxBytes: MAX, isFileBlocked: neverBlocked },
+    ),
+    { ok: true, kind: 'video' },
+  )
+})

@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getRealtimeSocket } from '../../services/realtime/realtime'
+import { getRealtimeSocket, subscribeRealtimeSocketChange } from '../../services/realtime/realtime'
 import { expireSession } from '../../services/api/apiClient'
-import { fetchConversations, fetchMessagesPage, fetchConversationMembers, markConversationRead } from '../../services/api/chatApi'
+import { fetchConversations, fetchMessagesPage, fetchConversationMembers, fetchPinnedMessages, markConversationRead } from '../../services/api/chatApi'
 import { mergeLatestMessages, removeQueuedMessagesForConversation } from '../../services/core/offlineQueue'
 import { fetchFriends, fetchIncomingRequests } from '../../services/api/contactApi'
 import { fetchNotifications } from '../../services/api/notificationApi'
@@ -13,6 +13,19 @@ import type { CallSignalPayload } from '../../services/realtime/callRealtime'
 import { declineRealtimeCall } from '../../services/realtime/callRealtime'
 import { MESSAGE_PAGE_LIMIT } from '../../services/core/offlineQueue'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
+import {
+  RECALLED_MESSAGE_SENTINEL,
+  applyMessageRecalledToList,
+} from '../../utils/messageRecall'
+import { removeE2eePlaintext } from '../../lib/e2ee/e2eePlaintextCache'
+import { emitChatMediaChanged } from '../../utils/chatEvents'
+import { applyPresenceToMembers } from '../../utils/groupPresence'
+import {
+  applyPinStateToMessages,
+  removeMessageFromPinnedList,
+  sortPinnedMessagesDesc,
+  type MessagePinChangePayload,
+} from '../../utils/messagePinSync'
 
 const FINISHED_CALL_STATUSES: CallSession['status'][] = ['declined', 'missed', 'cancelled', 'completed', 'failed']
 const ROOM_MEMBERSHIP_SYNC_EVENTS = new Set([
@@ -20,6 +33,13 @@ const ROOM_MEMBERSHIP_SYNC_EVENTS = new Set([
   'group:members',
   'group:join:reviewed',
   'message_request:accepted',
+])
+const MEMBER_SYNC_EVENTS = new Set([
+  'group:members',
+  'group:join:reviewed',
+  'group:member:role',
+  'group:member:nickname',
+  'group:owner:transferred',
 ])
 
 export type UseChatRealtimeProps = {
@@ -31,6 +51,7 @@ export type UseChatRealtimeProps = {
   locallyDisbandedConversationIdsRef: React.MutableRefObject<Set<string>>
   setConversations: React.Dispatch<React.SetStateAction<Conversation[]>>
   setMessagesByConversation: React.Dispatch<React.SetStateAction<Record<string, Message[]>>>
+  setPinnedMessagesByConversation?: React.Dispatch<React.SetStateAction<Record<string, Message[]>>>
   setMessagePaginationByConversation: React.Dispatch<React.SetStateAction<Record<string, { hasMore: boolean; isLoadingOlder: boolean; nextCursor: string | null }>>>
   setMembersByConversation: React.Dispatch<React.SetStateAction<Record<string, ConversationMember[]>>>
   setActiveId: (id: string) => void
@@ -67,6 +88,7 @@ export function useChatRealtime({
   locallyDisbandedConversationIdsRef,
   setConversations,
   setMessagesByConversation,
+  setPinnedMessagesByConversation,
   setMessagePaginationByConversation,
   setMembersByConversation,
   setActiveId,
@@ -96,6 +118,15 @@ export function useChatRealtime({
   const { t } = useTranslation('chatapp')
   const onAdminAlertsChangedRef = useRef(onAdminAlertsChanged)
   onAdminAlertsChangedRef.current = onAdminAlertsChanged
+  const wasDisconnectedRef = useRef(false)
+  const [socketVersion, setSocketVersion] = useState(0)
+
+  useEffect(() => {
+    return subscribeRealtimeSocketChange(() => {
+      setSocketVersion((v) => v + 1)
+    })
+  }, [])
+
   useEffect(() => {
     const socket = getRealtimeSocket()
 
@@ -104,14 +135,63 @@ export function useChatRealtime({
     }
 
     const realtimeSocket = socket
+    const pinnedFetchSeqMap = new Map<string, number>()
+
+    async function refreshPinnedMessages(conversationId: string) {
+      if (!conversationId || !setPinnedMessagesByConversation) return
+      const nextSeq = (pinnedFetchSeqMap.get(conversationId) ?? 0) + 1
+      pinnedFetchSeqMap.set(conversationId, nextSeq)
+      try {
+        const serverPinned = await fetchPinnedMessages(conversationId)
+        if (pinnedFetchSeqMap.get(conversationId) !== nextSeq) return
+        setPinnedMessagesByConversation((current) => ({
+          ...current,
+          [conversationId]: sortPinnedMessagesDesc(serverPinned),
+        }))
+        const pinnedById = new Map(serverPinned.map((m) => [m.id, m]))
+        setMessagesByConversation((current) => {
+          const list = current[conversationId]
+          if (!list || list.length === 0) return current
+          let changed = false
+          const nextList = list.map((msg) => {
+            const matchedPin = pinnedById.get(msg.id)
+            if (matchedPin) {
+              if (
+                msg.isPinned &&
+                msg.pinnedAt === matchedPin.pinnedAt &&
+                msg.pinnedBy === matchedPin.pinnedBy
+              ) {
+                return msg
+              }
+              changed = true
+              return {
+                ...msg,
+                isPinned: true,
+                pinnedAt: matchedPin.pinnedAt,
+                pinnedBy: matchedPin.pinnedBy,
+              }
+            }
+            if (msg.isPinned) {
+              changed = true
+              return { ...msg, isPinned: false, pinnedAt: undefined, pinnedBy: undefined }
+            }
+            return msg
+          })
+          return changed ? { ...current, [conversationId]: nextList } : current
+        })
+      } catch {
+        // Ignore transient network errors; next event or conversation open will resync.
+      }
+    }
 
     async function refreshActiveConversation(
       conversationId: string,
       notifyBubbleOnUpdate = false,
     ) {
-      const [nextConversations, nextMessagePage] = await Promise.all([
+      const [nextConversations, nextMessagePage, members] = await Promise.all([
         fetchConversations(),
         fetchMessagesPage(conversationId, { limit: MESSAGE_PAGE_LIMIT }),
+        fetchConversationMembers(conversationId),
       ])
 
       setConversations(nextConversations)
@@ -131,9 +211,6 @@ export function useChatRealtime({
           nextCursor: current[conversationId]?.nextCursor ?? nextMessagePage.nextCursor,
         },
       }))
-
-      const members = await fetchConversationMembers(conversationId)
-
       setMembersByConversation((current) => ({
         ...current,
         [conversationId]: members,
@@ -166,6 +243,12 @@ export function useChatRealtime({
         delete next[conversationId]
         return next
       })
+      setPinnedMessagesByConversation?.((current) => {
+        if (!(conversationId in current)) return current
+        const next = { ...current }
+        delete next[conversationId]
+        return next
+      })
       setMessagePaginationByConversation((current) => {
         const next = { ...current }
         delete next[conversationId]
@@ -183,6 +266,7 @@ export function useChatRealtime({
       actorPublicId?: string
       conversationId?: string
       eventType?: string
+      memberCount?: number
     }) {
       if (payload.eventType && ROOM_MEMBERSHIP_SYNC_EVENTS.has(payload.eventType)) {
         realtimeSocket.emit('realtime:refresh-conversations')
@@ -269,12 +353,59 @@ export function useChatRealtime({
         return
       }
 
+      if (conversationId && typeof payload.memberCount === 'number') {
+        const nextMemberCount = payload.memberCount
+        setConversations((current: Conversation[] = []) =>
+          current.map((conversation) =>
+            conversation.id === conversationId && conversation.memberCount !== nextMemberCount
+              ? { ...conversation, memberCount: nextMemberCount }
+              : conversation,
+          ),
+        )
+      }
+
+      if (conversationId && payload.eventType === 'message:pinned') {
+        void refreshPinnedMessages(conversationId)
+        return
+      }
+
+      if (conversationId && payload.eventType === 'message:deleted') {
+        void refreshPinnedMessages(conversationId)
+      }
+
+      if (conversationId && payload.eventType) {
+        if (
+          payload.eventType === 'message:created' ||
+          payload.eventType === 'message:forwarded' ||
+          payload.eventType === 'message:edited' ||
+          payload.eventType === 'message:deleted' ||
+          payload.eventType === 'message:recalled'
+        ) {
+          emitChatMediaChanged(conversationId, payload.eventType)
+        }
+      }
+
       if (conversationId && conversationId === activeIdRef.current) {
         const shouldNotifyBubble =
           !isFromCurrentUser &&
           (payload.eventType === 'message:created' || payload.eventType === 'message:forwarded')
         refreshActiveConversation(conversationId, shouldNotifyBubble).catch(() => undefined)
         return
+      }
+
+      if (
+        conversationId &&
+        payload.eventType &&
+        MEMBER_SYNC_EVENTS.has(payload.eventType)
+      ) {
+        fetchConversationMembers(conversationId)
+          .then((nextMembers) => {
+            setMembersByConversation((current) => ({
+              ...current,
+              [conversationId]: nextMembers,
+            }))
+          })
+          .catch(() => undefined)
       }
 
       fetchConversations()
@@ -305,16 +436,23 @@ export function useChatRealtime({
       onContactsRealtimeEvent?.(payload)
     }
 
-    function handlePresenceChanged(payload: { userId: string; presence: string }) {
+    function handlePresenceChanged(payload: { userId: string; userPublicId?: string; presence: string }) {
       setFriends((current) =>
         current?.map((f) =>
-          String(f.userId) === String(payload.userId) ? { ...f, presence: payload.presence as any } : f
+          String(f.userId) === String(payload.userId) ||
+          (payload.userPublicId && String(f.id) === String(payload.userPublicId))
+            ? { ...f, presence: payload.presence as any }
+            : f
         )
       )
 
       setConversations((current) =>
         current?.map((c) => {
-          if ((c.type === 'direct' || c.type === 'secret') && String(c.userId) === String(payload.userId)) {
+          if (
+            (c.type === 'direct' || c.type === 'secret') &&
+            (String(c.userId) === String(payload.userId) ||
+              (payload.userPublicId && String(c.userPublicId) === String(payload.userPublicId)))
+          ) {
             const nextLastSeenAt =
               payload.presence === 'offline' ? new Date().toISOString() : c.lastSeenAt
             const nextOnlineSince =
@@ -327,12 +465,8 @@ export function useChatRealtime({
             }
           }
           if (c.type === 'group' && c.members) {
-            return {
-              ...c,
-              members: c.members.map((m) =>
-                String(m.userId) === String(payload.userId) ? { ...m, presence: payload.presence as any } : m
-              ),
-            }
+            const updatedMembers = applyPresenceToMembers(c.members, payload)
+            return updatedMembers === c.members ? c : { ...c, members: updatedMembers }
           }
           return c
         })
@@ -342,15 +476,8 @@ export function useChatRealtime({
         let changed = false
         const next: Record<string, ConversationMember[]> = {}
         for (const [convId, members] of Object.entries(current)) {
-          let listChanged = false
-          const updated = members.map((m) => {
-            if (String(m.userId) === String(payload.userId) && m.presence !== payload.presence) {
-              listChanged = true
-              return { ...m, presence: payload.presence as any }
-            }
-            return m
-          })
-          if (listChanged) {
+          const updated = applyPresenceToMembers(members, payload)
+          if (updated !== members) {
             changed = true
             next[convId] = updated
           } else {
@@ -481,6 +608,22 @@ export function useChatRealtime({
             ...payload,
             status: 'ongoing',
           }
+          : current,
+      )
+    }
+
+    function handleUpgradedCall(payload: Omit<CallSession, 'direction'>) {
+      if (payload.conversationId === activeIdRef.current) {
+        setActiveConversationCall?.((current) =>
+          current?.callId === payload.callId
+            ? { ...current, ...payload, type: 'video' }
+            : current,
+        )
+      }
+
+      setActiveCall((current) =>
+        current?.callId === payload.callId
+          ? { ...current, ...payload, type: 'video' }
           : current,
       )
     }
@@ -633,9 +776,144 @@ export function useChatRealtime({
       )
     }
 
+    function handleMessageCommentUpdated(payload: {
+      conversationId?: string
+      messageId?: string
+      commentId?: string
+      content?: string
+      editedAt?: string
+      actorUserId?: string
+      actorPublicId?: string
+    }) {
+      if (!payload?.conversationId || !payload?.messageId || !payload?.commentId) return
+      window.dispatchEvent(
+        new CustomEvent('message-comments:event', {
+          detail: {
+            type: 'updated',
+            conversationId: String(payload.conversationId),
+            messageId: String(payload.messageId),
+            commentId: String(payload.commentId),
+            content: String(payload.content ?? ''),
+            editedAt: String(payload.editedAt || new Date().toISOString()),
+            actorUserId: payload.actorUserId,
+            actorPublicId: payload.actorPublicId,
+          },
+        }),
+      )
+    }
+
+    function handleMessageRecalled(payload: {
+      conversationId?: string
+      messageId?: string
+      recalledAt?: string
+      senderId?: number | string
+      senderName?: string
+    }) {
+      const conversationId = payload?.conversationId ? String(payload.conversationId) : ''
+      const messageId = payload?.messageId ? String(payload.messageId) : ''
+      if (!conversationId || !messageId) return
+
+      const recalledAt = payload.recalledAt || new Date().toISOString()
+      void removeE2eePlaintext(currentUserIdRef.current, messageId)
+
+      let wasLatestInConversation = false
+      setMessagesByConversation((current) => {
+        const list = current[conversationId]
+        if (!list || list.length === 0) return current
+        if (list.at(-1)?.id === messageId) {
+          wasLatestInConversation = true
+        }
+        const nextList = applyMessageRecalledToList(list, messageId, recalledAt, payload.senderName)
+        if (nextList === list) return current
+        return {
+          ...current,
+          [conversationId]: nextList,
+        }
+      })
+
+      if (wasLatestInConversation) {
+        const numericUserId = currentUserNumericIdRef?.current
+        const recalledByMe = Boolean(
+          payload.senderId != null &&
+            ((numericUserId != null && String(payload.senderId) === String(numericUserId)) ||
+              String(payload.senderId) === String(currentUserIdRef.current)),
+        )
+        setConversations((current: Conversation[] = []) =>
+          current.map((conversation) =>
+            conversation.id === conversationId
+              ? {
+                  ...conversation,
+                  lastMessage: RECALLED_MESSAGE_SENTINEL,
+                  lastMessageType: 'text',
+                  lastMessageByMe: recalledByMe,
+                  lastMessageSenderName: payload.senderName || conversation.lastMessageSenderName,
+                  lastMessageIsAttachment: false,
+                  lastMessageIsE2ee: false,
+                  lastMessageRecalled: true,
+                }
+              : conversation,
+          ),
+        )
+      }
+
+      emitChatMediaChanged(conversationId, 'message:recalled')
+      setPinnedMessagesByConversation?.((current) => {
+        const list = current[conversationId]
+        if (!list) return current
+        const nextList = removeMessageFromPinnedList(list, messageId)
+        return nextList === list ? current : { ...current, [conversationId]: nextList }
+      })
+
+      window.dispatchEvent(
+        new CustomEvent('chat:message-recalled', {
+          detail: {
+            conversationId,
+            messageId,
+            recalledAt,
+            senderId: payload.senderId,
+            senderName: payload.senderName,
+          },
+        }),
+      )
+    }
+
+    function handleMessagePinned(payload: MessagePinChangePayload) {
+      const conversationId = payload?.conversationId ? String(payload.conversationId) : ''
+      const messageId = payload?.messageId ? String(payload.messageId) : ''
+      if (!conversationId) return
+
+      if (messageId && typeof payload.isPinned === 'boolean') {
+        const isPinned = payload.isPinned
+        setMessagesByConversation((current) => {
+          const list = current[conversationId]
+          if (!list || list.length === 0) return current
+          const nextList = applyPinStateToMessages(list, {
+            messageId,
+            isPinned,
+            pinnedAt: payload.pinnedAt,
+            pinnedBy: payload.pinnedBy,
+          })
+          return nextList === list ? current : { ...current, [conversationId]: nextList }
+        })
+        if (!isPinned && setPinnedMessagesByConversation) {
+          setPinnedMessagesByConversation((current) => {
+            const list = current[conversationId]
+            if (!list) return current
+            const nextList = removeMessageFromPinnedList(list, messageId)
+            return nextList === list ? current : { ...current, [conversationId]: nextList }
+          })
+        }
+      }
+
+      void refreshPinnedMessages(conversationId)
+    }
+
     realtimeSocket.on('conversation:changed', handleConversationChanged)
+    realtimeSocket.on('message:pinned', handleMessagePinned)
+    realtimeSocket.on('message:recalled', handleMessageRecalled)
     realtimeSocket.on('message:comment:created', handleMessageCommentCreated)
     realtimeSocket.on('message:comment:liked', handleMessageCommentLiked)
+    realtimeSocket.on('message:comment:updated', handleMessageCommentUpdated)
     realtimeSocket.on('message:comment:deleted', handleMessageCommentDeleted)
     realtimeSocket.on('contacts:changed', handleContactsChanged)
     realtimeSocket.on('presence:changed', handlePresenceChanged)
@@ -645,6 +923,7 @@ export function useChatRealtime({
     realtimeSocket.on('call:incoming', handleIncomingCall)
     realtimeSocket.on('call:ringing', handleRingingCall)
     realtimeSocket.on('call:accepted', handleAcceptedCall)
+    realtimeSocket.on('call:upgraded', handleUpgradedCall)
     realtimeSocket.on('call:declined', handleFinishedCall)
     realtimeSocket.on('call:missed', handleFinishedCall)
     realtimeSocket.on('call:cancelled', handleFinishedCall)
@@ -717,14 +996,14 @@ export function useChatRealtime({
       }
     }
 
-    let wasDisconnected = false
     function handleSocketConnect() {
       onSocketStatusChange?.('connected')
-      if (wasDisconnected) {
-        wasDisconnected = false
+      if (wasDisconnectedRef.current) {
+        wasDisconnectedRef.current = false
         realtimeSocket.emit('realtime:refresh-conversations')
         if (activeIdRef.current) {
           refreshActiveConversation(activeIdRef.current).catch(() => undefined)
+          void refreshPinnedMessages(activeIdRef.current)
         } else {
           fetchConversations().then(setConversations).catch(() => undefined)
         }
@@ -733,12 +1012,12 @@ export function useChatRealtime({
     }
 
     function handleSocketDisconnect() {
-      wasDisconnected = true
+      wasDisconnectedRef.current = true
       onSocketStatusChange?.('reconnecting')
     }
 
     function handleSocketConnectError() {
-      wasDisconnected = true
+      wasDisconnectedRef.current = true
       onSocketStatusChange?.('disconnected')
     }
 
@@ -789,8 +1068,11 @@ export function useChatRealtime({
       realtimeSocket.off('subscription:plans_updated', handlePlansCatalogUpdated)
       realtimeSocket.off('system:settings-updated', handleSystemSettingsUpdated)
       realtimeSocket.off('conversation:changed', handleConversationChanged)
+      realtimeSocket.off('message:pinned', handleMessagePinned)
+      realtimeSocket.off('message:recalled', handleMessageRecalled)
       realtimeSocket.off('message:comment:created', handleMessageCommentCreated)
       realtimeSocket.off('message:comment:liked', handleMessageCommentLiked)
+      realtimeSocket.off('message:comment:updated', handleMessageCommentUpdated)
       realtimeSocket.off('message:comment:deleted', handleMessageCommentDeleted)
       realtimeSocket.off('contacts:changed', handleContactsChanged)
       realtimeSocket.off('presence:changed', handlePresenceChanged)
@@ -800,6 +1082,7 @@ export function useChatRealtime({
       realtimeSocket.off('call:incoming', handleIncomingCall)
       realtimeSocket.off('call:ringing', handleRingingCall)
       realtimeSocket.off('call:accepted', handleAcceptedCall)
+      realtimeSocket.off('call:upgraded', handleUpgradedCall)
       realtimeSocket.off('call:declined', handleFinishedCall)
       realtimeSocket.off('call:missed', handleFinishedCall)
       realtimeSocket.off('call:cancelled', handleFinishedCall)
@@ -815,6 +1098,7 @@ export function useChatRealtime({
     locallyDisbandedConversationIdsRef,
     setConversations,
     setMessagesByConversation,
+    setPinnedMessagesByConversation,
     setMessagePaginationByConversation,
     setMembersByConversation,
     setActiveId,
@@ -836,5 +1120,6 @@ export function useChatRealtime({
     onIncomingConversationMessage,
     onSocketStatusChange,
     isChatAtBottomRef,
+    socketVersion,
   ])
 }

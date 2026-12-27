@@ -11,10 +11,12 @@ const GalleryViewer = lazy(() => import('../panels/GalleryViewer').then((m) => (
 const ForwardMessageModal = lazy(() => import('../panels/ForwardMessageModal').then((m) => ({ default: m.ForwardMessageModal })))
 const PinnedMessagesDrawer = lazy(() => import('../panels/PinnedMessagesDrawer').then((m) => ({ default: m.PinnedMessagesDrawer })))
 const ReportMessageModal = lazy(() => import('../panels/ReportMessageModal').then((m) => ({ default: m.ReportMessageModal })))
+const MessageRemoveModal = lazy(() => import('../panels/MessageRemoveModal').then((m) => ({ default: m.MessageRemoveModal })))
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })))
 
 export type ChatOverlaysProps = {
   forwardingMessage: Message | null
+  forwardingCount?: number
   isForwardDialogClosing: boolean
   closeForwardDialog: () => void
   getReplyText: (message: Message) => string
@@ -47,10 +49,16 @@ export type ChatOverlaysProps = {
   reportingMessage: Message | null
   setReportingMessage: (message: Message | null) => void
   handleSubmitReport: (messageId: string, payload: MessageReportPayload) => Promise<void>
+  removingMessage: Message | null
+  setRemovingMessage: (message: Message | null) => void
+  busyMessageId?: string
+  handleRecall: (message: Message) => void
+  handleDeleteForMe: (message: Message) => void
 }
 
 export function ChatOverlays({
   forwardingMessage,
+  forwardingCount = 1,
   isForwardDialogClosing,
   closeForwardDialog,
   getReplyText,
@@ -83,6 +91,11 @@ export function ChatOverlays({
   reportingMessage,
   setReportingMessage,
   handleSubmitReport,
+  removingMessage,
+  setRemovingMessage,
+  busyMessageId,
+  handleRecall,
+  handleDeleteForMe,
 }: ChatOverlaysProps) {
   const { t } = useTranslation('panels')
 
@@ -100,6 +113,7 @@ export function ChatOverlays({
         <Suspense fallback={null}>
           <ForwardMessageModal
             forwardingMessage={forwardingMessage}
+            forwardingCount={forwardingCount}
             isForwardDialogClosing={isForwardDialogClosing}
             closeForwardDialog={closeForwardDialog}
             getReplyText={getReplyText}
@@ -143,6 +157,15 @@ export function ChatOverlays({
           senderLabel={reportingMessage ? getReplyAuthorLabel(reportingMessage) : ''}
           onClose={() => setReportingMessage(null)}
           onSubmit={handleSubmitReport}
+        />
+      </Suspense>
+      <Suspense fallback={null}>
+        <MessageRemoveModal
+          message={removingMessage}
+          busyMessageId={busyMessageId}
+          onClose={() => setRemovingMessage(null)}
+          onRecallForEveryone={handleRecall}
+          onRemoveForYou={handleDeleteForMe}
         />
       </Suspense>
       <ConfirmDialog

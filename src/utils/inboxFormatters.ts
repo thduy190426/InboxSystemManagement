@@ -2,6 +2,10 @@ import type { TFunction } from 'i18next'
 import type { Conversation } from '../types'
 import { formatLocalizedCallDuration, parseCallSummaryText } from './callFormatters'
 import { translateSystemMessageText } from './systemMessageFormatters'
+import {
+  RECALLED_MESSAGE_SENTINEL,
+  formatRecalledMessagePlaceholder,
+} from './messageRecall'
 
 function getStartOfDay(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -142,6 +146,16 @@ export function translateConversationPreviewText(
 
 export function getConversationPreview(conversation: Conversation, t: TFunction, localeLanguage?: string) {
   const normalizedLastMessage = conversation.lastMessage.trim().replace(/\s+/g, ' ')
+  if (conversation.lastMessageRecalled || normalizedLastMessage === RECALLED_MESSAGE_SENTINEL) {
+    return formatRecalledMessagePlaceholder(
+      {
+        isOwnMessage: Boolean(conversation.lastMessageByMe),
+        senderName: conversation.lastMessageSenderName || conversation.name,
+      },
+      (key, options) => t(key, options),
+    )
+  }
+
   const systemActorName =
     conversation.lastMessageType === 'system' || conversation.lastMessageType == null
       ? conversation.lastMessageSenderName

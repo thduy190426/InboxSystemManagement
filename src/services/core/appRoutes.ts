@@ -3,6 +3,7 @@ import type { AppView, AuthScreen } from '../../types'
 export type AppRoute = {
   view: AppView
   conversationId?: string
+  mediaTab?: 'image' | 'file' | 'link'
   profileUserId?: string
   postId?: string
   searchQuery?: string
@@ -54,7 +55,7 @@ export function readAuthScreenFromLocation(location: RouteLocation = window.loca
 }
 
 export function readAppRouteFromLocation(location: RouteLocation = window.location): AppRoute {
-  const [firstSegment, secondSegment] = getPathSegments(location)
+  const [firstSegment, secondSegment, thirdSegment] = getPathSegments(location)
   const legacyHash = getLegacyHash(location)
 
   if (firstSegment === 'feed' || legacyHash === 'feed') {
@@ -110,9 +111,20 @@ export function readAppRouteFromLocation(location: RouteLocation = window.locati
   }
 
   if (firstSegment === 'chat') {
+    const conversationId = secondSegment ? safeDecodeSegment(secondSegment) : undefined
+    if (conversationId && thirdSegment === 'media') {
+      const rawTab = (new URLSearchParams(location.search || '').get('tab') || '').trim().toLowerCase()
+      const mediaTab: 'image' | 'file' | 'link' =
+        rawTab === 'file' || rawTab === 'link' ? rawTab : 'image'
+      return {
+        view: 'conversation-media',
+        conversationId,
+        mediaTab,
+      }
+    }
     return {
       view: 'chat',
-      conversationId: secondSegment ? decodeURIComponent(secondSegment) : undefined,
+      conversationId,
     }
   }
 
@@ -271,7 +283,11 @@ export function isKnownRoute(location: RouteLocation = window.location) {
     return segments.length === 2 && Boolean(segments[1]?.trim())
   }
 
-  if (firstSegment === 'chat' || firstSegment === 'profile') {
+  if (firstSegment === 'chat') {
+    return segments.length <= 2 || (segments.length === 3 && segments[2] === 'media')
+  }
+
+  if (firstSegment === 'profile') {
     return segments.length <= 2
   }
 
@@ -344,6 +360,11 @@ export function toAppPath(route: AppRoute) {
 
   if (route.view === 'admin') {
     return '/admin'
+  }
+
+  if (route.view === 'conversation-media' && route.conversationId) {
+    const base = `/chat/${encodeURIComponent(route.conversationId)}/media`
+    return route.mediaTab && route.mediaTab !== 'image' ? `${base}?tab=${route.mediaTab}` : base
   }
 
   if (route.conversationId) {

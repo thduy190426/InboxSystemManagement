@@ -34,7 +34,7 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
 
   function getOverlaySizeLimits(isVideoCall: boolean) {
     const padding = 12
-    const minWidth = isVideoCall ? 640 : 440
+    const minWidth = isVideoCall ? 640 : 460
     let minHeight = isVideoCall ? 560 : 460
 
     const windowEl = callShellRef.current?.querySelector('.call-window')
@@ -233,11 +233,35 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
     }
 
     try {
+      const pipMinWidth = canShowVideo ? 360 : 320
+      const pipMinHeight = canShowVideo ? 420 : 360
       const pipWindow = await (window as any).documentPictureInPicture.requestWindow({
-        width: canShowVideo ? 420 : 380,
-        height: canShowVideo ? 540 : 420,
+        width: canShowVideo ? 480 : 400,
+        height: canShowVideo ? 560 : 440,
       })
       pipWindowRef.current = pipWindow
+
+      let pipResizeRaf = 0
+      const enforcePipMinSize = () => {
+        if (pipResizeRaf) {
+          pipWindow.cancelAnimationFrame(pipResizeRaf)
+        }
+        pipResizeRaf = pipWindow.requestAnimationFrame(() => {
+          pipResizeRaf = 0
+          try {
+            const currentW = pipWindow.outerWidth || pipWindow.innerWidth
+            const currentH = pipWindow.outerHeight || pipWindow.innerHeight
+            const nextW = Math.max(pipMinWidth, currentW)
+            const nextH = Math.max(pipMinHeight, currentH)
+            if (nextW > currentW + 2 || nextH > currentH + 2) {
+              pipWindow.resizeTo(nextW, nextH)
+            }
+          } catch {
+            // Some browsers restrict programmatic resizeTo; CSS container rules still prevent broken UI.
+          }
+        })
+      }
+      pipWindow.addEventListener('resize', enforcePipMinSize)
 
       // Sync theme classes, data-theme, and CSS custom properties from the opener document
       const srcRoot = document.documentElement
@@ -316,8 +340,12 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
         }
         .call-window {
           width: 100% !important;
+          max-width: 100% !important;
+          min-width: 0 !important;
           height: 100% !important;
           min-height: 100% !important;
+          grid-template-columns: minmax(0, 1fr) !important;
+          box-sizing: border-box !important;
           border-radius: 0 !important;
           border: none !important;
           box-shadow: none !important;
@@ -336,6 +364,11 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
       setIsPiPMode(true)
 
       pipWindow.addEventListener('pagehide', () => {
+        pipWindow.removeEventListener('resize', enforcePipMinSize)
+        if (pipResizeRaf) {
+          pipWindow.cancelAnimationFrame(pipResizeRaf)
+          pipResizeRaf = 0
+        }
         setPipContainer(null)
         setIsPiPMode(false)
         pipWindowRef.current = null

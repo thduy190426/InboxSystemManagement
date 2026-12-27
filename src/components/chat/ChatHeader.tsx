@@ -11,6 +11,7 @@ export type ChatHeaderProps = {
   activeConversation: Conversation
   isGroup: boolean
   groupMembers: ConversationMember[]
+  totalMembersCount?: number
   onlineMembersCount: number
   isDetailOpen?: boolean
   canInitiateCall: boolean
@@ -40,8 +41,11 @@ export type ChatHeaderProps = {
   setSearchType: (s: MessageSearchType) => void
   hasSearchFilters: boolean
   isSearchingMessages: boolean
+  hasPendingSearch?: boolean
+  hasCompletedSearch?: boolean
   runAdvancedSearch: () => Promise<void>
   searchMatchesLength: number
+  searchTotalCount?: number
   activeSearchIndex: number
   moveSearchResult: (direction: 'next' | 'previous') => Promise<void>
   onClearSearch: () => void
@@ -51,6 +55,7 @@ export function ChatHeader({
   activeConversation,
   isGroup,
   groupMembers,
+  totalMembersCount,
   onlineMembersCount,
   isDetailOpen,
   canInitiateCall,
@@ -80,8 +85,11 @@ export function ChatHeader({
   setSearchType,
   hasSearchFilters,
   isSearchingMessages,
+  hasPendingSearch,
+  hasCompletedSearch,
   runAdvancedSearch,
   searchMatchesLength,
+  searchTotalCount,
   activeSearchIndex,
   moveSearchResult,
   onClearSearch,
@@ -135,8 +143,11 @@ export function ChatHeader({
               {isGroup ? (
                 <p>
                   {onlineMembersCount > 0
-                    ? t('groupMembersSubtitle', { total: groupMembers.length, online: onlineMembersCount })
-                    : t('membersCount', { count: groupMembers.length })}
+                    ? t('groupMembersSubtitle', {
+                        total: totalMembersCount ?? groupMembers.length,
+                        online: onlineMembersCount,
+                      })
+                    : t('membersCount', { count: totalMembersCount ?? groupMembers.length })}
                 </p>
               ) : activeConversation.type === 'secret' ? (
                 <p className="chat-secret-subtitle">
@@ -166,8 +177,11 @@ export function ChatHeader({
           members={groupMembers}
           hasSearchFilters={hasSearchFilters}
           isSearchingMessages={isSearchingMessages}
+          hasPendingSearch={hasPendingSearch}
+          hasCompletedSearch={hasCompletedSearch}
           runAdvancedSearch={runAdvancedSearch}
           searchMatchesLength={searchMatchesLength}
+          searchTotalCount={searchTotalCount}
           activeSearchIndex={activeSearchIndex}
           moveSearchResult={moveSearchResult}
           clearSearch={onClearSearch}

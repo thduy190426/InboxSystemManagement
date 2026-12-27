@@ -6,6 +6,7 @@ type DetailSecuritySectionProps = {
   busyAction?: string
   localNumericUserId?: number
   remoteNumericUserId?: number | string
+  remotePublicId?: string | null
   setIsSafetyNumberModalOpen: (open: boolean) => void
   onResetE2eeSession?: (peerNumericId?: string | number) => Promise<void> | void
   onStartSecretChat?: (
@@ -19,6 +20,7 @@ export function DetailSecuritySection({
   busyAction,
   localNumericUserId,
   remoteNumericUserId,
+  remotePublicId,
   setIsSafetyNumberModalOpen,
   onResetE2eeSession,
   onStartSecretChat,
@@ -65,9 +67,11 @@ export function DetailSecuritySection({
     )
   }
 
+  const peerPublicId = activeConversation.userPublicId || remotePublicId || ''
+
   if (
     activeConversation.type === 'direct' &&
-    activeConversation.contactId &&
+    peerPublicId &&
     onStartSecretChat &&
     !activeConversation.blocked
   ) {
@@ -83,9 +87,9 @@ export function DetailSecuritySection({
             className="secondary-btn"
             disabled={Boolean(busyAction)}
             onClick={() => {
-              if (!activeConversation.contactId) return
+              if (!peerPublicId) return
               void onStartSecretChat({
-                id: activeConversation.contactId,
+                id: peerPublicId,
                 fullName: activeConversation.name,
                 friendshipStatus: activeConversation.friendshipStatus ?? 'none',
                 contactId: activeConversation.contactId,

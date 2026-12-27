@@ -36,6 +36,7 @@ const SEO_COPY = {
     searchTitle: 'Tìm kiếm · TDuyyMessage',
     feedTitle: 'Bảng tin · TDuyyMessage',
     callsTitle: 'Lịch sử cuộc gọi · TDuyyMessage',
+    mediaTitle: 'Tệp, ảnh & liên kết · TDuyyMessage',
     postTitle: 'Chi tiết bài viết · TDuyyMessage',
     billingTitle: 'Hóa đơn & Gói đăng ký · TDuyyMessage',
     ticketsTitle: 'Theo dõi phiếu hỗ trợ · TDuyyMessage',
@@ -63,6 +64,7 @@ const SEO_COPY = {
     searchTitle: 'Search · TDuyyMessage',
     feedTitle: 'Newsfeed · TDuyyMessage',
     callsTitle: 'Call History · TDuyyMessage',
+    mediaTitle: 'Media, Files & Links · TDuyyMessage',
     postTitle: 'Post Details · TDuyyMessage',
     billingTitle: 'Billing & Invoices · TDuyyMessage',
     ticketsTitle: 'Support Tickets · TDuyyMessage',
@@ -140,6 +142,16 @@ export function resolveRouteSeo({
   if (cleanPath === '/feed' || legacyHash === 'feed') {
     return {
       title: copy.feedTitle,
+      description: copy.defaultDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
+      lang,
+    }
+  }
+
+  if (/^\/chat\/[^/]+\/media\/?$/.test(cleanPath)) {
+    return {
+      title: copy.mediaTitle,
       description: copy.defaultDesc,
       robots: 'noindex, nofollow',
       canonicalPath: null,

@@ -1,6 +1,6 @@
 import { useChatState, useMessageActions, useChatUI } from './ChatContexts'
 
-import { Suspense, lazy, memo, useState, useEffect } from 'react'
+import { Suspense, lazy, memo, useState, useEffect, useRef, type TouchEvent } from 'react'
 import { useTheme } from '../providers/ThemeProvider'
 import {
   MoreHorizontal, RefreshCw, Reply, Pencil, Copy, Pin, Trash2, Check, CheckCheck, Clock,
@@ -13,12 +13,24 @@ import { VerifiedBadge } from '../ui/VerifiedBadge'
 import { LikeIcon, isDefaultLikeEmoji } from '../ui/LikeIcon'
 import type { EmojiStyle, Theme } from 'emoji-picker-react'
 import { PollMessage } from './PollMessage'
+import { ChatFloatingMenu } from '../chat/ChatFloatingMenu'
 import { useTranslation } from 'react-i18next'
 import { LinkPreview } from '../ui/LinkPreview'
 import { StoryReplyCard } from '../chat/StoryReplyCard'
 import { isCallSystemText } from '../../utils/callFormatters'
-import { extractFirstUrl } from '../../utils/urlExtract'
+import { extractFirstUrl, toSafeUrl } from '../../utils/urlExtract'
 import { classifySystemMessageVisual, type SystemMessageKind } from '../../utils/systemMessageFormatters'
+import {
+  recordAttachmentLocal,
+  resolveActiveDeviceUserId,
+  useLocalAttachmentVersion,
+} from '../../hooks/chat/useLocalAttachmentStatus'
+import { getLocalAttachmentStatus } from '../../utils/localAttachmentRegistry'
+import {
+  canRemoveMessageForSelf,
+  formatRecalledMessagePlaceholder,
+  isMessageRecalled,
+} from '../../utils/messageRecall'
 import {
   clearE2eeMemoryCache,
   getCachedE2eePlaintext,
@@ -105,13 +117,15 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   } = useChatState()
 
   const { 
-    startReplying, startForwarding, handleDeleteForMe, handleRecall, handleReport, 
+    startReplying, startForwarding, handleDeleteForMe, onRequestRemoveMessage, handleReport, 
     handleTogglePin, onRetryMessage, onDiscardFailedMessage, handleToggleReaction, startEditing, cancelEditing, 
     setEditingText, handleEditSubmit, onVotePoll, onClosePoll, onToggleSelectMessage, onStartMultiSelect, onOpenComments, onResetE2eeSession
   } = useMessageActions()
 
+  const isRecalled = isMessageRecalled(originalMessage)
   const vaultState = useVaultState()
-  const secretMessage = Boolean(originalMessage.isE2ee || activeConversation?.type === 'secret')
+  const localAttachmentVersion = useLocalAttachmentVersion()
+  const secretMessage = Boolean(!isRecalled && (originalMessage.isE2ee || activeConversation?.type === 'secret'))
   const vaultOpen = vaultState.status === 'unlocked' && vaultState.accountId === String(currentUserId)
   const lockedText = t('e2eeLockedPlaceholder', {
     defaultValue: '[Mở kho cục bộ để đọc tin nhắn bí mật]',
@@ -119,14 +133,38 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
   const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false)
   const [isDecryptFailed, setIsDecryptFailed] = useState(false)
   const [decryptRetryKey, setDecryptRetryKey] = useState(0)
+  const longPressTimerRef = useRef<number | null>(null)
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null)
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null)
+  const recalledMoreButtonRef = useRef<HTMLButtonElement | null>(null)
+  const reactionButtonRef = useRef<HTMLButtonElement | null>(null)
+  const isActionMenuOpen = openActionMenuId === originalMessage.id
+  const isReactionPickerOpen = openReactionPickerId === originalMessage.id
+  const hasOpenMessageMenu = isActionMenuOpen || isReactionPickerOpen
   const [decryptedText, setDecryptedText] = useState(() =>
-    originalMessage.isE2ee
-      ? (getCachedE2eePlaintextSync(currentUserId, originalMessage.id)
-        ?? t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
-      : originalMessage.text,
+    isRecalled
+      ? ''
+      : originalMessage.isE2ee
+        ? (getCachedE2eePlaintextSync(currentUserId, originalMessage.id)
+          ?? t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
+        : originalMessage.text,
   )
 
   useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current)
+        longPressTimerRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isRecalled) {
+      setIsDecryptFailed(false)
+      setDecryptedText('')
+      return
+    }
     if (secretMessage && !vaultOpen) {
       setIsDecryptFailed(false)
       setDecryptedText(lockedText)
@@ -198,30 +236,45 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     return () => {
       cancelled = true
     }
-  }, [originalMessage, currentUserId, decryptRetryKey, t, vaultState, secretMessage, vaultOpen, lockedText])
+  }, [originalMessage, currentUserId, decryptRetryKey, t, vaultState, secretMessage, vaultOpen, lockedText, isRecalled])
 
   // Mask synchronously: effect cleanup alone can render one stale plaintext frame.
-  const message = { ...originalMessage,
-    text: secretMessage && !vaultOpen ? lockedText : decryptedText,
-    replyTo: secretMessage ? undefined : originalMessage.replyTo,
-    attachments: secretMessage ? undefined : originalMessage.attachments,
-    metadata: secretMessage ? undefined : originalMessage.metadata,
-    poll: secretMessage ? undefined : originalMessage.poll,
-  }
-  const isSecretOrE2ee = Boolean(originalMessage.isE2ee || activeConversation?.type === 'secret')
+  const message = isRecalled
+    ? {
+        ...originalMessage,
+        text: '',
+        isRecalled: true,
+        replyTo: null,
+        attachments: [],
+        reactions: [],
+        mentions: [],
+        metadata: undefined,
+        poll: undefined,
+      }
+    : {
+        ...originalMessage,
+        text: secretMessage && !vaultOpen ? lockedText : decryptedText,
+        replyTo: secretMessage ? undefined : originalMessage.replyTo,
+        attachments: secretMessage ? undefined : originalMessage.attachments,
+        metadata: secretMessage ? undefined : originalMessage.metadata,
+        poll: secretMessage ? undefined : originalMessage.poll,
+      }
+  const isSecretOrE2ee = Boolean(!isRecalled && (originalMessage.isE2ee || activeConversation?.type === 'secret'))
   const isPlaceholderSecretText =
+    !isRecalled &&
     originalMessage.isE2ee &&
     (decryptedText === t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }) ||
       decryptedText === t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
-  const canCopyText = Boolean(message.text) && !isDecryptFailed && !isPlaceholderSecretText && (!secretMessage || vaultOpen)
+  const canCopyText = !isRecalled && Boolean(message.text) && !isDecryptFailed && !isPlaceholderSecretText && (!secretMessage || vaultOpen)
   
   const canShowRead = showReadReceipts && !activeConversation?.restricted
   const seenByMembers = (canShowRead ? (members || []) : []).filter(
     (m) => String(m.lastReadMessageId) === String(message.id) && String(m.userId) !== String(currentUserId) && m.id !== currentUserId
   )
-  const hasSeenReceipts = seenByMembers.length > 0
+  const hasSeenReceipts = !isRecalled && seenByMembers.length > 0
   const isSelectedForMulti = Boolean(isMultiSelectMode && selectedMessageIds?.has(message.id))
   const isJumboEmoji =
+    !isRecalled &&
     message.type !== 'poll' &&
     !message.replyTo &&
     (!message.attachments || message.attachments.length === 0) &&
@@ -265,10 +318,101 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
               isSameMessageGroup(message, nextMessage) &&
               effectiveAuthor === nextEffectiveAuthor
             const shouldShowAvatar = effectiveAuthor === 'them' && !isGroupedWithNext
-            const shouldShowSenderName = effectiveAuthor === 'them' && !isGroupedWithPrevious
 
             const isSystem = effectiveAuthor === 'system'
             const systemGroupCount = isSystem ? systemGroupCountProp : 1
+            const hasOnlyImageAttachments =
+              !isRecalled &&
+              Boolean(message.attachments && message.attachments.length > 0) &&
+              message.attachments!.every((att) => att.type === 'image' && !att.viewOnce)
+            const isImageOnlyMessage =
+              !isRecalled &&
+              !isCallMessage &&
+              !(message.type === 'poll' && Boolean(message.poll)) &&
+              !shouldRenderMessageText(message) &&
+              editingMessageId !== message.id &&
+              hasOnlyImageAttachments
+            const isSendingOrFailedImage =
+              isImageOnlyMessage &&
+              effectiveAuthor === 'me' &&
+              (message.state === 'sending' || message.state === 'failed')
+
+            const shouldShowExternalHeader = !isImageOnlyMessage
+            const hasReactions = Boolean(message.reactions && message.reactions.length > 0)
+            const showEditedLabel = Boolean(message.isEdited && !isCallMessage && !isImageOnlyMessage)
+            const showOutgoingStatus = Boolean(
+              effectiveAuthor === 'me' && !isCallMessage && (!isImageOnlyMessage || isSendingOrFailedImage),
+            )
+            const showFooterRow = !isRecalled && hasReactions
+            const showExternalStatus = !isRecalled && (showEditedLabel || showOutgoingStatus)
+            const activeDeviceUserId = resolveActiveDeviceUserId(currentUserId)
+            void localAttachmentVersion
+            const menuDownloadAttachments =
+              !isRecalled && message.attachments?.length
+                ? message.attachments.filter((att) => {
+                    if (att.viewOnce) return false
+                    const safeUrl = toSafeUrl(att.url, { allowRelativeUploads: true })
+                    if (!safeUrl) return false
+                    if (att.type === 'image') return true
+                    return !getLocalAttachmentStatus(activeDeviceUserId, att)
+                  })
+                : []
+
+            const canLongPressRemove =
+              !isSystem &&
+              !isCallMessage &&
+              !isMultiSelectMode &&
+              editingMessageId !== message.id &&
+              !busyMessageId &&
+              canRemoveMessageForSelf(message)
+
+            const cancelLongPress = () => {
+              if (longPressTimerRef.current !== null) {
+                window.clearTimeout(longPressTimerRef.current)
+                longPressTimerRef.current = null
+              }
+              longPressOriginRef.current = null
+            }
+
+            const handleBubbleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+              if (!canLongPressRemove || event.touches.length !== 1) return
+              const touch = event.touches[0]
+              longPressOriginRef.current = { x: touch.clientX, y: touch.clientY }
+              cancelLongPress()
+              longPressOriginRef.current = { x: touch.clientX, y: touch.clientY }
+              longPressTimerRef.current = window.setTimeout(() => {
+                longPressTimerRef.current = null
+                longPressOriginRef.current = null
+                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                  navigator.vibrate(15)
+                }
+                onRequestRemoveMessage(message)
+              }, 450)
+            }
+
+            const handleBubbleTouchMove = (event: TouchEvent<HTMLDivElement>) => {
+              if (!longPressOriginRef.current || longPressTimerRef.current === null) return
+              const touch = event.touches[0]
+              if (!touch) {
+                cancelLongPress()
+                return
+              }
+              const dx = Math.abs(touch.clientX - longPressOriginRef.current.x)
+              const dy = Math.abs(touch.clientY - longPressOriginRef.current.y)
+              if (dx > 10 || dy > 10) {
+                cancelLongPress()
+              }
+            }
+
+            const recalledPlaceholderText = isRecalled
+              ? formatRecalledMessagePlaceholder(
+                  {
+                    isOwnMessage: effectiveAuthor === 'me',
+                    senderName: message.senderName || activeConversation.name,
+                  },
+                  (key, opts) => t(key, opts),
+                )
+              : ''
 
             const systemVisual = isSystem ? classifySystemMessageVisual(message.text) : null
             const isCompactSpacing = isGroupedWithPrevious || (isSystem && prevEffectiveAuthor === 'system')
@@ -318,6 +462,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                     focusedMessageId === message.id ? 'is-focused-message' : '',
                     activeCommentMessageId === message.id ? 'has-active-comments' : '',
                     isSelectedForMulti ? 'is-multi-selected' : '',
+                    hasOpenMessageMenu ? 'is-menu-open' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -377,21 +522,44 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                           )}
                         </span>
                       ) : null}
-                      <div 
-                        className={`message-bubble ${((!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll))) ? 'media-only' : ''} ${isCallMsg(message) ? 'call-only' : ''} ${message.type === 'poll' && Boolean(message.poll) ? 'poll-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
-                        style={isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)) ? { padding: 0, background: 'transparent', border: 'none', boxShadow: 'none' } : undefined}
-                      >
-                        {shouldShowSenderName ? (
-                          <span className="message-sender-name">
-                            <span>{message.senderName || activeConversation.name}</span>
-                            <VerifiedBadge
-                              verified={message.senderVerifiedBadge}
-                              role={activeConversation.type === 'group' ? undefined : activeConversation.userRole}
-                              size="xs"
-                            />
+                      <div className="message-bubble-stack">
+                        {shouldShowExternalHeader ? (
+                          <span
+                            className={`message-sender-name is-external${effectiveAuthor === 'me' ? ' is-outgoing' : ''}`}
+                          >
+                            {effectiveAuthor === 'me' ? (
+                              <>
+                                <span className="message-header-time">{formatMessageTime(message)}</span>
+                                <span className="message-header-time-sep" aria-hidden="true">·</span>
+                                <span>{t('comments.you', { defaultValue: isEnglish ? 'You' : 'Bạn' })}</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>{message.senderName || activeConversation.name}</span>
+                                <VerifiedBadge
+                                  verified={message.senderVerifiedBadge}
+                                  role={activeConversation.type === 'group' ? undefined : activeConversation.userRole}
+                                  size="xs"
+                                />
+                                <span className="message-header-time-sep" aria-hidden="true">·</span>
+                                <span className="message-header-time">{formatMessageTime(message)}</span>
+                              </>
+                            )}
                           </span>
                         ) : null}
-                        {editingMessageId === message.id ? (
+                        <div className="message-bubble-line">
+                      <div 
+                        className={`message-bubble ${isRecalled ? 'is-recalled' : ''} ${(!isRecalled && ((!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)))) ? 'media-only' : ''} ${isImageOnlyMessage ? 'image-only' : ''} ${isCallMsg(message) ? 'call-only' : ''} ${!isRecalled && message.type === 'poll' && Boolean(message.poll) ? 'poll-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
+                        style={!isRecalled && (isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)) || isImageOnlyMessage) ? { padding: 0, background: 'transparent', border: 'none', boxShadow: 'none' } : undefined}
+                        title={isImageOnlyMessage ? formatMessageTime(message) : undefined}
+                        onTouchStart={handleBubbleTouchStart}
+                        onTouchMove={handleBubbleTouchMove}
+                        onTouchEnd={cancelLongPress}
+                        onTouchCancel={cancelLongPress}
+                      >
+                        {isRecalled ? (
+                          <p className="message-recalled-text">{recalledPlaceholderText}</p>
+                        ) : editingMessageId === message.id ? (
                           <form
                             className="message-edit-form"
                             onSubmit={(event) => handleEditSubmit(event, message)}
@@ -491,67 +659,56 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                             {renderAttachments(message)}
                           </>
                         )}
+                        {showFooterRow ? (
                         <div className="message-footer-row">
                           {renderReactions(message)}
-                          {!isCallMessage ? (
-                            <span className="message-time">
-                              {!(effectiveAuthor === 'me' && message.state === 'seen' && canShowRead)
-                                ? formatMessageTime(message)
-                                : null}
-                            {message.isEdited ? <span>{t('editedLabel')}</span> : null}
-                            {effectiveAuthor === 'me' ? (
-                              <span className="message-status-badge" title={getMessageStateLabel(message)}>
-                                {message.state === 'sending' ? (
-                                  <>
-                                    <Clock className="message-status-icon message-status-sending" size={12} aria-label={t('sending')} />
-                                    <span>{t('sending')}</span>
-                                  </>
-                                ) : message.state === 'failed' ? (
-                                  <>
-                                    <span className="message-status-failed">{t('sendError', { defaultValue: 'Gửi lỗi!' })}</span>
-                                    <button
-                                      className="message-retry-button"
-                                      onClick={() => onRetryMessage(message)}
-                                      title={t('retryTitle')}
-                                      type="button"
-                                    >
-                                      {t('retryBtn')}
-                                    </button>
-                                    {onDiscardFailedMessage ? (
-                                      <button
-                                        className="message-discard-button"
-                                        onClick={() => onDiscardFailedMessage(message.id)}
-                                        title={t('discardFailedTitle', { defaultValue: 'Xóa tin nhắn lỗi' })}
-                                        type="button"
-                                      >
-                                        <X size={12} />
-                                      </button>
-                                    ) : null}
-                                  </>
-                                ) : message.state === 'seen' && canShowRead ? (
-                                  <>
-                                    <CheckCheck className="message-status-icon message-status-seen" size={14} aria-label={getMessageStateLabel(message)} />
-                                    <span className="message-status-seen-label">{getMessageStateLabel(message)}</span>
-                                  </>
-                                ) : message.state === 'seen' || message.state === 'delivered' ? (
-                                  <>
-                                    <CheckCheck className="message-status-icon message-status-delivered" size={14} aria-label={t('statusReceived')} />
-                                    <span>{t('statusReceived')}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Check className="message-status-icon message-status-sent" size={14} aria-label={t('statusSent')} />
-                                    <span>{t('statusSent')}</span>
-                                  </>
-                                )}
-                              </span>
-                            ) : null}
-                            </span>
-                          ) : null}
                         </div>
+                        ) : null}
                       </div>
 
-                      {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && isCallMessage && effectiveAuthor === 'me' && !isMultiSelectMode ? (
+                      {isRecalled && !isMultiSelectMode && canRemoveMessageForSelf(message) ? (
+                        <span className={`message-actions${isActionMenuOpen ? ' is-menu-open' : ''}`}>
+                          <button
+                            ref={recalledMoreButtonRef}
+                            className={`message-more-button${isActionMenuOpen ? ' is-active' : ''}`}
+                            aria-haspopup="menu"
+                            aria-expanded={isActionMenuOpen}
+                            disabled={Boolean(busyMessageId)}
+                            onClick={() => {
+                              setOpenReactionPickerId('')
+                              setOpenActionMenuId((current) =>
+                                current === message.id ? '' : message.id,
+                              )
+                            }}
+                            title={t('messageOptionsTitle')}
+                            aria-label={t('messageOptionsTitle')}
+                            type="button"
+                          >
+                            <MoreHorizontal size={18} />
+                          </button>
+                          <ChatFloatingMenu
+                            isOpen={isActionMenuOpen}
+                            anchorRef={recalledMoreButtonRef}
+                            onClose={() => setOpenActionMenuId('')}
+                            className="message-action-menu"
+                            ariaLabel={t('messageOptionsTitle')}
+                            align={effectiveAuthor === 'me' ? 'end' : 'start'}
+                            gap={6}
+                          >
+                            <button
+                              className="is-danger"
+                              disabled={Boolean(busyMessageId)}
+                              onClick={() => onRequestRemoveMessage(message)}
+                              type="button"
+                            >
+                              <Trash2 size={14} />
+                              <span>{t('removeForYouTitle', { defaultValue: 'Gỡ ở phía bạn' })}</span>
+                            </button>
+                          </ChatFloatingMenu>
+                        </span>
+                      ) : null}
+
+                      {!isRecalled && editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && isCallMessage && effectiveAuthor === 'me' && !isMultiSelectMode ? (
                         <span className="message-actions message-call-actions">
                           <button
                             className="message-more-button message-call-delete-btn"
@@ -566,8 +723,8 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         </span>
                       ) : null}
 
-                      {editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && !isCallMessage ? (
-                        <span className="message-actions">
+                      {!isRecalled && editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && !isCallMessage ? (
+                        <span className={`message-actions${hasOpenMessageMenu ? ' is-menu-open' : ''}`}>
                           <button
                             className="message-more-button"
                             disabled={Boolean(busyMessageId)}
@@ -589,7 +746,10 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                             </button>
                           ) : null}
                           <button
-                            className="message-more-button"
+                            ref={reactionButtonRef}
+                            className={`message-more-button${isReactionPickerOpen ? ' is-active' : ''}`}
+                            aria-haspopup="dialog"
+                            aria-expanded={isReactionPickerOpen}
                             disabled={Boolean(busyMessageId)}
                             onClick={() => {
                               setOpenActionMenuId('')
@@ -603,59 +763,72 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                           >
                             <Smile size={17} />
                           </button>
-                          {openReactionPickerId === message.id ? (
-                            <span
-                              className={[
-                                'reaction-picker',
-                                message.author !== 'me' ? 'reaction-picker-incoming' : '',
-                                isNearBottom ? 'open-upwards' : ''
-                              ].filter(Boolean).join(' ')}
-                            >
-                              <span className="quick-reaction-bar">
-                                {QUICK_REACTIONS.map((emoji) => (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    className="quick-reaction-btn"
-                                    onClick={() => {
-                                      setShowFullEmojiPicker(false)
-                                      handleToggleReaction(message.id, emoji)
-                                    }}
-                                  >
-                                    {emoji}
-                                  </button>
-                                ))}
+                          <ChatFloatingMenu
+                            isOpen={isReactionPickerOpen}
+                            anchorRef={reactionButtonRef}
+                            onClose={() => {
+                              setShowFullEmojiPicker(false)
+                              setOpenReactionPickerId('')
+                            }}
+                            className={[
+                              'reaction-picker',
+                              effectiveAuthor !== 'me' ? 'reaction-picker-incoming' : '',
+                              isNearBottom ? 'open-upwards' : '',
+                            ].filter(Boolean).join(' ')}
+                            role="dialog"
+                            ariaLabel="Reaction"
+                            side={effectiveAuthor === 'me' ? 'inline-start' : 'inline-end'}
+                            preferredVertical="center"
+                            gap={8}
+                            enableMenuKeyboardNav={false}
+                          >
+                            <span className="quick-reaction-bar">
+                              {QUICK_REACTIONS.map((emoji) => (
                                 <button
+                                  key={emoji}
                                   type="button"
-                                  className="quick-reaction-btn quick-reaction-more"
-                                  onClick={() => setShowFullEmojiPicker((prev) => !prev)}
-                                  title={t('moreEmojiTitle', { defaultValue: 'Thêm biểu cảm' })}
+                                  className="quick-reaction-btn"
+                                  onClick={() => {
+                                    setShowFullEmojiPicker(false)
+                                    handleToggleReaction(message.id, emoji)
+                                  }}
                                 >
-                                  <Plus size={15} />
+                                  {emoji}
                                 </button>
-                              </span>
-                              {showFullEmojiPicker ? (
-                                <Suspense fallback={<span className="reaction-picker-loading">...</span>}>
-                                  <EmojiPicker
-                                    emojiStyle={'native' as EmojiStyle}
-                                    height={300}
-                                    lazyLoadEmojis
-                                    onEmojiClick={(emojiData) => {
-                                      setShowFullEmojiPicker(false)
-                                      handleToggleReaction(message.id, emojiData.emoji)
-                                    }}
-                                    previewConfig={{ showPreview: false }}
-                                    searchPlaceHolder={t('emojiSearchPlaceholder')}
-                                    skinTonesDisabled
-                                    theme={appTheme as Theme}
-                                    width={292}
-                                  />
-                                </Suspense>
-                              ) : null}
+                              ))}
+                              <button
+                                type="button"
+                                className="quick-reaction-btn quick-reaction-more"
+                                onClick={() => setShowFullEmojiPicker((prev) => !prev)}
+                                title={t('moreEmojiTitle', { defaultValue: 'Thêm biểu cảm' })}
+                              >
+                                <Plus size={15} />
+                              </button>
                             </span>
-                          ) : null}
+                            {showFullEmojiPicker ? (
+                              <Suspense fallback={<span className="reaction-picker-loading">...</span>}>
+                                <EmojiPicker
+                                  emojiStyle={'native' as EmojiStyle}
+                                  height={300}
+                                  lazyLoadEmojis
+                                  onEmojiClick={(emojiData) => {
+                                    setShowFullEmojiPicker(false)
+                                    handleToggleReaction(message.id, emojiData.emoji)
+                                  }}
+                                  previewConfig={{ showPreview: false }}
+                                  searchPlaceHolder={t('emojiSearchPlaceholder')}
+                                  skinTonesDisabled
+                                  theme={appTheme as Theme}
+                                  width={typeof window !== 'undefined' ? Math.min(292, window.innerWidth - 24) : 292}
+                                />
+                              </Suspense>
+                            ) : null}
+                          </ChatFloatingMenu>
                           <button
-                            className="message-more-button"
+                            ref={moreButtonRef}
+                            className={`message-more-button${isActionMenuOpen ? ' is-active' : ''}`}
+                            aria-haspopup="menu"
+                            aria-expanded={isActionMenuOpen}
                             disabled={Boolean(busyMessageId)}
                             onClick={() => {
                               setOpenReactionPickerId('')
@@ -668,21 +841,29 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                           >
                             <MoreHorizontal size={18} />
                           </button>
-                          {openActionMenuId === message.id ? (
-                            <span className={`message-action-menu ${isNearBottom ? 'open-upwards' : ''}`}>
-                              {message.attachments && message.attachments.some(a => a.type === 'image') && (
+                          <ChatFloatingMenu
+                            isOpen={isActionMenuOpen}
+                            anchorRef={moreButtonRef}
+                            onClose={() => setOpenActionMenuId('')}
+                            className="message-action-menu"
+                            ariaLabel={t('messageOptionsTitle')}
+                            align={effectiveAuthor === 'me' ? 'end' : 'start'}
+                            gap={6}
+                          >
+                              {menuDownloadAttachments.length > 0 && (
                                 <button
                                   disabled={Boolean(busyMessageId)}
                                   onClick={() => {
-                                    message.attachments?.forEach(attachment => {
-                                      if (attachment.type === 'image') {
-                                        const a = document.createElement('a')
-                                        a.href = attachment.url
-                                        a.download = attachment.name || 'image'
-                                        a.target = '_blank'
-                                        a.rel = 'noreferrer'
-                                        a.click()
-                                      }
+                                    menuDownloadAttachments.forEach((attachment) => {
+                                      const safeUrl = toSafeUrl(attachment.url, { allowRelativeUploads: true })
+                                      if (!safeUrl) return
+                                      const a = document.createElement('a')
+                                      a.href = safeUrl
+                                      a.download = attachment.name || 'download'
+                                      a.target = '_blank'
+                                      a.rel = 'noopener noreferrer'
+                                      a.click()
+                                      recordAttachmentLocal(attachment, 'downloaded', currentUserId)
                                     })
                                     setOpenActionMenuId('')
                                   }}
@@ -759,20 +940,11 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                   <button
                                     className="is-danger"
                                     disabled={Boolean(busyMessageId)}
-                                    onClick={() => handleDeleteForMe(message)}
+                                    onClick={() => onRequestRemoveMessage(message)}
                                     type="button"
                                   >
                                     <Trash2 size={14} />
-                                    <span>{t('deleteForMeBtn')}</span>
-                                  </button>
-                                  <button
-                                    className="is-danger"
-                                    disabled={Boolean(busyMessageId)}
-                                    onClick={() => handleRecall(message)}
-                                    type="button"
-                                  >
-                                    <Trash2 size={14} />
-                                    <span>{t('recallBtn')}</span>
+                                    <span>{t('removeOrRecallBtn', { defaultValue: 'Gỡ / Thu hồi' })}</span>
                                   </button>
                                 </>
                               ) : (
@@ -801,18 +973,75 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                 <button
                                   className="is-danger"
                                   disabled={Boolean(busyMessageId)}
-                                  onClick={() => handleDeleteForMe(message)}
+                                  onClick={() => onRequestRemoveMessage(message)}
                                   type="button"
                                 >
                                   <Trash2 size={14} />
-                                  <span>{t('deleteForMeBtn')}</span>
+                                  <span>{t('removeMsgBtn', { defaultValue: 'Gỡ' })}</span>
                                 </button>
                                 </>
                               )}
-                            </span>
-                          ) : null}
+                          </ChatFloatingMenu>
                         </span>
                       ) : null}
+                        </div>
+                        {showExternalStatus ? (
+                          <div
+                            className={`message-external-status${effectiveAuthor === 'me' ? ' is-outgoing' : ''}`}
+                          >
+                            {showEditedLabel ? (
+                              <span className="message-edited-label">{t('editedLabel')}</span>
+                            ) : null}
+                            {showOutgoingStatus ? (
+                              <span className="message-status-badge" title={getMessageStateLabel(message)}>
+                                {message.state === 'sending' ? (
+                                  <>
+                                    <Clock className="message-status-icon message-status-sending" size={12} aria-label={t('sending')} />
+                                    <span>{t('sending')}</span>
+                                  </>
+                                ) : message.state === 'failed' ? (
+                                  <>
+                                    <span className="message-status-failed">{t('sendError', { defaultValue: 'Gửi lỗi!' })}</span>
+                                    <button
+                                      className="message-retry-button"
+                                      onClick={() => onRetryMessage(message)}
+                                      title={t('retryTitle')}
+                                      type="button"
+                                    >
+                                      {t('retryBtn')}
+                                    </button>
+                                    {onDiscardFailedMessage ? (
+                                      <button
+                                        className="message-discard-button"
+                                        onClick={() => onDiscardFailedMessage(message.id)}
+                                        title={t('discardFailedTitle', { defaultValue: 'Xóa tin nhắn lỗi' })}
+                                        type="button"
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    ) : null}
+                                  </>
+                                ) : message.state === 'seen' && canShowRead ? (
+                                  <>
+                                    <CheckCheck className="message-status-icon message-status-seen" size={14} aria-label={getMessageStateLabel(message)} />
+                                    <span className="message-status-seen-label">{getMessageStateLabel(message)}</span>
+                                  </>
+                                ) : message.state === 'seen' || message.state === 'delivered' ? (
+                                  <>
+                                    <CheckCheck className="message-status-icon message-status-delivered" size={14} aria-label={t('statusReceived')} />
+                                    <span>{t('statusReceived')}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="message-status-icon message-status-sent" size={14} aria-label={t('statusSent')} />
+                                    <span>{t('statusSent')}</span>
+                                  </>
+                                )}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     </>
                   )}
                 </div>
@@ -855,7 +1084,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                     ) : null}
                   </div>
                 ) : null}
-                {!isSystem && !isCallMessage && !isSecretOrE2ee && !['sending', 'failed'].includes(message.state ?? '') && (message.commentCount ?? 0) > 0 && onOpenComments ? (
+                {!isSystem && !isRecalled && !isCallMessage && !isSecretOrE2ee && !['sending', 'failed'].includes(message.state ?? '') && (message.commentCount ?? 0) > 0 && onOpenComments ? (
                   <button
                     className={`message-comments-trigger ${effectiveAuthor === 'me' ? 'is-outgoing' : 'is-incoming'} ${activeCommentMessageId === message.id ? 'is-active' : ''}`}
                     onClick={(event) => {
