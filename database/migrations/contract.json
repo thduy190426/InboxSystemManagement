@@ -75,6 +75,26 @@
       "version": 15,
       "file": "015_support_ticket_replies.sql",
       "checksum": "d7966f010e3494502ed186c56fffc8c71dce680dfd72348c2482a0593d176476"
+    },
+    {
+      "version": 16,
+      "file": "016_message_recall_recalled_at.sql",
+      "checksum": "faa9ba94acb26d32f5b0045aeceabacb9120d761c8e27017d3931d5fa608f973"
+    },
+    {
+      "version": 17,
+      "file": "017_phase3_billing_groups_calls_ops.sql",
+      "checksum": "93a73c540a69bf284cd6dae6cb4178fd04055bde9dc732475fafb39793ffed3b"
+    },
+    {
+      "version": 18,
+      "file": "018_phase2_high_business_gaps.sql",
+      "checksum": "0f964b0fc635787e8dbdaad3dfb19afc827700e9e14d83ccd93f39746fb8fa3c"
+    },
+    {
+      "version": 19,
+      "file": "019_phase1_notifications_social_deeplinks.sql",
+      "checksum": "5177962b85908080eb5d13fd16afd9244ba50abe387d6782866ade2d1547478d"
     }
   ]
 }
