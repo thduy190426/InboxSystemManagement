@@ -33,6 +33,8 @@ export type AuthUser = {
   showActivityStatus: boolean
   showTypingIndicator?: boolean
   showReadReceipts?: boolean
+  allowPostTagging?: boolean
+  reviewTaggedPosts?: boolean
   showPhone?: boolean
   showAddress?: boolean
   showGender?: boolean

@@ -1,12 +1,103 @@
 export type PostPrivacy = 'public' | 'friends' | 'only_me'
 
+export type PostLocation = {
+  name: string
+  address?: string | null
+  lat?: number | null
+  lng?: number | null
+  placeId?: string | null
+  url?: string | null
+}
+
+export type PostTagStatus = 'approved' | 'pending' | 'rejected'
+
+export type PostTag = {
+  id: string
+  userId: string
+  userName: string
+  userHandle?: string | null
+  userAvatar?: string | null
+  userRole?: string | null
+  userVerifiedBadge?: boolean
+  mediaId?: number | null
+  mediaUrl?: string | null
+  posX?: number | null
+  posY?: number | null
+  status: PostTagStatus
+  isHiddenFromProfile?: boolean
+  createdAt?: string
+}
+
+export type PostMyTag = {
+  id: string
+  status: PostTagStatus
+  isHiddenFromProfile: boolean
+  mediaId?: number | null
+  mediaUrl?: string | null
+}
+
+export type TaggableUser = {
+  userId: string
+  userName: string
+  userHandle?: string | null
+  userAvatar?: string | null
+  userRole?: string | null
+  userVerifiedBadge?: boolean
+  isFriend?: boolean
+  requiresReview?: boolean
+}
+
+export type PostTagDraft = {
+  userId: string
+  userName: string
+  userHandle?: string | null
+  userAvatar?: string | null
+  userRole?: string | null
+  userVerifiedBadge?: boolean
+  mediaId?: number | null
+  mediaUrl?: string | null
+  mediaIndex?: number | null
+  posX?: number | null
+  posY?: number | null
+  status?: PostTagStatus
+}
+
+export type TaggedPostsPage = {
+  posts: TimelinePost[]
+  total: number
+  pendingCount: number
+  hasMore: boolean
+}
+
+export type PlacesSearchResponse = {
+  places: PostLocation[]
+  source: 'nominatim' | 'coordinates' | 'unavailable' | 'empty'
+  canUseCustom: boolean
+}
+
 export type PostReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'angry'
 
 export type PostReaction = {
   userId: string
   userName: string
+  userAvatar?: string | null
+  userHandle?: string | null
+  userRole?: string | null
+  userVerifiedBadge?: boolean
   type: PostReactionType
   createdAt: string
+}
+
+export type PostReactionSummary = Partial<Record<PostReactionType, number>>
+
+export type PostReactionsPage = {
+  postId: string
+  filter: 'all' | PostReactionType
+  totalCount: number
+  totalFiltered: number
+  summary: PostReactionSummary
+  reactions: PostReaction[]
+  hasMore: boolean
 }
 
 export type PostCommentReplyTo = {
@@ -59,7 +150,12 @@ export type TimelinePost = {
   content: string
   mediaUrls: string[]
   privacy: PostPrivacy
+  location?: PostLocation | null
+  tags?: PostTag[]
+  myTag?: PostMyTag | null
   reactions: PostReaction[]
+  reactionsCount?: number
+  reactionSummary?: PostReactionSummary
   comments: PostComment[]
   commentsCount?: number
   isSaved?: boolean
@@ -78,4 +174,6 @@ export type CreatePostPayload = {
   mediaUrls?: string[]
   files?: File[]
   privacy?: PostPrivacy
+  location?: PostLocation | null
+  tags?: PostTagDraft[]
 }

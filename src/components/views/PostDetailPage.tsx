@@ -11,7 +11,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
 import { timelineApi } from '../../services/api/timelineApi'
-import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
+import type { PostLocation, PostPrivacy, PostReactionType, PostTagDraft, TimelinePost } from '../../types/timeline'
 import { useTimelineTabController } from '../../hooks/views/useTimelineTabController'
 import { buildPostShareUrl, copyTextWithFallback } from '../../utils/postShare'
 import { PostCard } from '../profile/PostCard'
@@ -80,7 +80,17 @@ export function PostDetailPage({
     currentUser,
     isOwnProfile: Boolean(post && String(post.userId) === String(currentUser?.id)),
     onCreatePost: async () => {},
-    onUpdatePost: async (id, updates: { content?: string; privacy?: PostPrivacy; mediaUrls?: string[]; newFiles?: File[] }) => {
+    onUpdatePost: async (
+      id,
+      updates: {
+        content?: string
+        privacy?: PostPrivacy
+        mediaUrls?: string[]
+        newFiles?: File[]
+        location?: PostLocation | null
+        tags?: PostTagDraft[]
+      },
+    ) => {
       if (!currentUser) return
       const updated = await timelineApi.updatePost(id, currentUser.id, updates)
       setPost(updated)
@@ -249,6 +259,27 @@ export function PostDetailPage({
             }}
             handleSendComment={ctrl.handleSendComment}
             handleSaveCommentEdit={ctrl.handleSaveCommentEdit}
+            onManageMyTag={async (id, action) => {
+              const updated = await ctrl.handleManageMyTag(id, action)
+              if (updated) setPost(updated)
+              pushToast(
+                action === 'approve'
+                  ? t('tagApprovedToast', { defaultValue: 'Đã duyệt thẻ bài viết' })
+                  : action === 'reject'
+                    ? t('tagRejectedToast', { defaultValue: 'Đã từ chối thẻ bài viết' })
+                    : action === 'hide'
+                      ? t('tagHiddenToast', { defaultValue: 'Đã ẩn bài viết khỏi trang cá nhân' })
+                      : t('tagShownToast', { defaultValue: 'Đã hiện lại bài viết trên trang cá nhân' }),
+                'info',
+              )
+              return updated
+            }}
+            onRemoveMyTag={async (id) => {
+              const updated = await ctrl.handleRemoveMyTag(id)
+              if (updated) setPost(updated)
+              pushToast(t('tagRemovedToast', { defaultValue: 'Đã gỡ thẻ khỏi bài viết' }), 'info')
+              return updated
+            }}
             t={t}
           />
         )}
@@ -267,6 +298,10 @@ export function PostDetailPage({
           setEditPrivacy={ctrl.setEditPrivacy}
           editMediaUrls={ctrl.editMediaUrls}
           editNewMedia={ctrl.editNewMedia}
+          editTags={ctrl.editTags}
+          setEditTags={ctrl.setEditTags}
+          editLocation={ctrl.editLocation}
+          setEditLocation={ctrl.setEditLocation}
           editImageInputRef={ctrl.editImageInputRef}
           isUpdatingPost={ctrl.isUpdatingPost}
           editError={ctrl.editError}
@@ -287,6 +322,7 @@ export function PostDetailPage({
         <PostMediaLightbox
           images={ctrl.lightboxState.images}
           initialIndex={ctrl.lightboxState.initialIndex}
+          tagsByUrl={ctrl.lightboxState.tagsByUrl}
           onClose={() => ctrl.setLightboxState(null)}
         />
       ) : null}

@@ -28,6 +28,8 @@ export const EMPTY_NAV_BADGE_COUNTS: NavBadgeCounts = {
 const PROFILE_EVENT_TYPES = new Set([
   'post_comment',
   'post_reaction',
+  'post_tag',
+  'post_tag_review',
   'story_reply',
   'story_reaction',
   'note_reply',

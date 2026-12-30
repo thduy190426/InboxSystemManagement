@@ -71,6 +71,8 @@ export type PrivacyPayload = {
   showActivityStatus?: boolean
   showTypingIndicator?: boolean
   showReadReceipts?: boolean
+  allowPostTagging?: boolean
+  reviewTaggedPosts?: boolean
   showPhone?: boolean
   showAddress?: boolean
   showGender?: boolean
@@ -271,10 +273,13 @@ export async function downloadMyDataExport(): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function requestEmailChange(email: string) {
+export function requestEmailChange(
+  email: string,
+  stepUp: { currentPassword?: string; totpToken?: string } = {},
+) {
   return requestJson<{ message: string; channel: 'email'; expiresAt: string }>(
     '/users/me/email/request-change',
-    { method: 'POST', body: JSON.stringify({ email }) },
+    { method: 'POST', body: JSON.stringify({ email, ...stepUp }) },
     i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh email' }),
   )
 }

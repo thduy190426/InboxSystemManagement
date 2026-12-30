@@ -4,6 +4,8 @@ const notificationTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
 const notificationDateTimeFormatCache = new Map<string, Intl.DateTimeFormat>()
 
 const POST_LIKE_TITLE_RE = /^(.*?)\s+(?:đã thích bài viết của bạn!?|liked your post!?)$/i
+const POST_TAG_TITLE_RE = /^(.*?)\s+(?:đã gắn thẻ bạn trong một bài viết|tagged you in a post)$/i
+const POST_TAG_REVIEW_TITLE_RE = /^(.*?)\s+(?:đã gắn thẻ bạn \(chờ duyệt\)|tagged you \(pending review\))$/i
 const POST_COMMENT_TITLE_RE = /^(.*?)\s+(?:đã bình luận bài viết của bạn!?|commented on your post!?)$/i
 const POST_COMMENT_REPLY_TITLE_RE = /^(.*?)\s+(?:đã phản hồi bình luận của bạn!?|replied to your comment!?)$/i
 const SUPPORT_TICKET_TITLE_RE = /^(?:Cập nhật phiếu hỗ trợ|Support ticket update)\s+([A-Z0-9-]+)$/i
@@ -89,6 +91,8 @@ export function formatNotificationDisplay(
   const rawBody = (notification.body || '').trim()
 
   const postLikeMatch = rawTitle.match(POST_LIKE_TITLE_RE)
+  const postTagMatch = rawTitle.match(POST_TAG_TITLE_RE)
+  const postTagReviewMatch = rawTitle.match(POST_TAG_REVIEW_TITLE_RE)
   const postCommentMatch = rawTitle.match(POST_COMMENT_TITLE_RE)
   const postCommentReplyMatch = rawTitle.match(POST_COMMENT_REPLY_TITLE_RE)
   const supportTicketTitleMatch = rawTitle.match(SUPPORT_TICKET_TITLE_RE)
@@ -113,6 +117,8 @@ export function formatNotificationDisplay(
     actorName = normalizeExtractedActor(
       missedCallMatch?.[1] ||
         postLikeMatch?.[1] ||
+        postTagReviewMatch?.[1] ||
+        postTagMatch?.[1] ||
         postCommentReplyMatch?.[1] ||
         postCommentMatch?.[1] ||
         noteReplyMatch?.[1] ||
@@ -127,6 +133,10 @@ export function formatNotificationDisplay(
   const isMention = notification.type === 'mention'
   const isPostReaction =
     Boolean(postLikeMatch) || (notification.type === 'reaction' && !notification.conversationId)
+  const isPostTagReview =
+    notification.type === 'post_tag_review' || Boolean(postTagReviewMatch)
+  const isPostTag =
+    !isPostTagReview && (notification.type === 'post_tag' || Boolean(postTagMatch))
   const isMessageReaction = notification.type === 'reaction' && !isPostReaction
   const isPostCommentReply = Boolean(postCommentReplyMatch)
   const isPostComment = Boolean(postCommentMatch)
@@ -169,6 +179,20 @@ export function formatNotificationDisplay(
           defaultValue: `${actorName} đã thích bài viết của bạn`,
         })
       : t('postReactionGenericTitle', { defaultValue: 'Ai đó đã thích bài viết của bạn' })
+  } else if (isPostTagReview) {
+    title = actorName
+      ? t('postTagReviewTitle', {
+          name: actorName,
+          defaultValue: `${actorName} đã gắn thẻ bạn (chờ duyệt)`,
+        })
+      : t('postTagReviewGenericTitle', { defaultValue: 'Bạn có một thẻ bài viết đang chờ duyệt' })
+  } else if (isPostTag) {
+    title = actorName
+      ? t('postTagTitle', {
+          name: actorName,
+          defaultValue: `${actorName} đã gắn thẻ bạn trong một bài viết`,
+        })
+      : t('postTagGenericTitle', { defaultValue: 'Bạn đã được gắn thẻ trong một bài viết' })
   } else if (isMessageReaction) {
     title = actorName
       ? t('reactionTitle', { name: actorName })
@@ -567,7 +591,7 @@ export function formatNotificationDisplay(
     category = t('contactRequestNotificationLabel')
   } else if (isStoryReply || isStoryReaction) {
     category = t('storyCategoryLabel', { defaultValue: 'Tin 24h' })
-  } else if (!notification.conversationId && (isPostReaction || isPostComment || isPostCommentReply)) {
+  } else if (!notification.conversationId && (isPostReaction || isPostComment || isPostCommentReply || isPostTag || isPostTagReview)) {
     category = t('profileActivityCategory', { defaultValue: 'Trang cá nhân' })
   } else if (resolvedConversationName) {
     category = resolvedConversationName

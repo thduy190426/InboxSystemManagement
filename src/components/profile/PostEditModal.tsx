@@ -1,7 +1,5 @@
 import '../../styles/core/post-composer-redesign.css'
 import {
-  lazy,
-  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -21,21 +19,20 @@ import {
   Film,
   Image as ImageIcon,
   Loader2,
+  MapPin,
   Plus,
   RotateCcw,
   Save,
   Search,
-  Smile,
   SmilePlus,
   Trash2,
   UploadCloud,
+  UserPlus,
   X,
 } from 'lucide-react'
-import { EmojiStyle, Theme } from 'emoji-picker-react'
 import { useTranslation } from 'react-i18next'
-import type { PostPrivacy, TimelinePost } from '../../types/timeline'
+import type { PostLocation, PostPrivacy, PostTagDraft, TimelinePost } from '../../types/timeline'
 import type { PendingMediaItem } from '../../hooks/views/useTimelineTabController'
-import { useTheme } from '../providers/ThemeProvider'
 import { useSubscription } from '../providers/SubscriptionProvider'
 import { PROFILE_LIMITS } from '../../utils/profileValidation'
 import {
@@ -43,21 +40,23 @@ import {
   extractClipboardMediaFiles,
   extractDroppedMediaFiles,
   formatMediaFileSize,
-  getComposerMaxBodyLength,
   getEffectivePostLength,
   haveSameMediaUrls,
-  insertTextAtCursor,
   POST_COMPOSER_FEELINGS,
-  QUICK_POST_EMOJIS,
   type PostFeelingId,
   type PostFeelingOption,
 } from '../../utils/postComposer'
+import {
+  buildDraftTagsFromPost,
+  haveSamePostLocation,
+  haveSamePostTags,
+} from '../../utils/postTagsAndLocation'
 import { isTimelineVideo } from '../../services/api/timelineMediaClient'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { TimelineProtectedMedia } from './TimelineProtectedMedia'
 import { PostPrivacySelect } from './PostPrivacySelect'
-
-const EmojiPicker = lazy(() => import('emoji-picker-react'))
+import { PostTagPickerPanel } from './PostTagPickerPanel'
+import { PostLocationPickerPanel } from './PostLocationPickerPanel'
 
 type PostEditModalProps = {
   editingPost: TimelinePost
@@ -71,6 +70,10 @@ type PostEditModalProps = {
   setEditPrivacy: (value: PostPrivacy) => void
   editMediaUrls: string[]
   editNewMedia: PendingMediaItem[]
+  editTags?: PostTagDraft[]
+  setEditTags?: (value: PostTagDraft[]) => void
+  editLocation?: PostLocation | null
+  setEditLocation?: (value: PostLocation | null) => void
   editImageInputRef: RefObject<HTMLInputElement | null>
   isUpdatingPost: boolean
   editError: string | null
@@ -98,6 +101,10 @@ export function PostEditModal({
   setEditPrivacy,
   editMediaUrls,
   editNewMedia,
+  editTags = [],
+  setEditTags,
+  editLocation = null,
+  setEditLocation,
   editImageInputRef,
   isUpdatingPost,
   editError,
@@ -113,7 +120,6 @@ export function PostEditModal({
   t,
 }: PostEditModalProps) {
   const { t: tCommon } = useTranslation('common')
-  const { theme: appTheme } = useTheme()
   const { entitlements, effectiveTier, openUpgradeModal } = useSubscription()
   const maxPostMedia = Math.min(PROFILE_LIMITS.POST_MAX_MEDIA, entitlements.maxPostMedia)
   const maxPostLength = Math.min(PROFILE_LIMITS.POST_CONTENT_MAX, entitlements.maxPostLength)
@@ -123,7 +129,8 @@ export function PostEditModal({
     () => editingPost.mediaUrls.length > 0,
   )
   const [isFeelingOpen, setIsFeelingOpen] = useState(false)
-  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
+  const [isTagOpen, setIsTagOpen] = useState(false)
+  const [isLocationOpen, setIsLocationOpen] = useState(false)
   const [feelingSearch, setFeelingSearch] = useState('')
   const [feelingCategory, setFeelingCategory] = useState<'all' | 'feeling' | 'activity'>('all')
   const [isDragOverDock, setIsDragOverDock] = useState(false)
@@ -135,7 +142,6 @@ export function PostEditModal({
 
   const totalMediaCount = editMediaUrls.length + editNewMedia.length
   const effectiveLength = getEffectivePostLength(editContent, editFeelingSubmissionTag)
-  const maxBodyLength = getComposerMaxBodyLength(editFeelingSubmissionTag)
   const isOverLimit = effectiveLength > maxPostLength
   const isNearLimit = !isOverLimit && effectiveLength >= maxPostLength - 150
   const isMediaOverLimit = totalMediaCount > maxPostMedia
@@ -145,12 +151,15 @@ export function PostEditModal({
     return editingPost.mediaUrls.filter((url) => !kept.has(url))
   }, [editingPost.mediaUrls, editMediaUrls])
 
+  const initialTags = useMemo(() => buildDraftTagsFromPost(editingPost), [editingPost])
   const finalAssembledContent = buildPostSubmissionContent(editContent, editFeelingSubmissionTag)
   const isDirty =
     finalAssembledContent !== (editingPost.content || '').trim() ||
     editPrivacy !== editingPost.privacy ||
     !haveSameMediaUrls(editMediaUrls, editingPost.mediaUrls) ||
-    editNewMedia.length > 0
+    editNewMedia.length > 0 ||
+    (setEditTags ? !haveSamePostTags(editTags, initialTags) : false) ||
+    (setEditLocation ? !haveSamePostLocation(editLocation, editingPost.location) : false)
 
   const hasContentOrMedia =
     Boolean(editContent.trim()) || totalMediaCount > 0 || Boolean(editFeelingOption)
@@ -198,10 +207,10 @@ export function PostEditModal({
     const el = textareaRef.current
     if (!el) return
     el.style.height = 'auto'
-    const minH = isMediaDockOpen || isFeelingOpen || isEmojiPickerOpen ? 104 : 140
+    const minH = isMediaDockOpen || isFeelingOpen || isTagOpen || isLocationOpen ? 104 : 140
     const nextHeight = Math.min(280, Math.max(minH, el.scrollHeight))
     el.style.height = `${nextHeight}px`
-  }, [editContent, isMediaDockOpen, isFeelingOpen, isEmojiPickerOpen])
+  }, [editContent, isMediaDockOpen, isFeelingOpen, isTagOpen, isLocationOpen])
 
   function performAnimatedClose() {
     if (isUpdatingPost || isExiting) return
@@ -234,27 +243,6 @@ export function PostEditModal({
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   })
-
-  function handleInsertEmoji(emoji: string) {
-    const el = textareaRef.current
-    const start = el?.selectionStart ?? editContent.length
-    const end = el?.selectionEnd ?? editContent.length
-    const { nextValue, nextCursor } = insertTextAtCursor(
-      editContent,
-      emoji,
-      start,
-      end,
-      maxBodyLength,
-    )
-    setEditContent(nextValue)
-    if (editError) setEditError(null)
-    window.requestAnimationFrame(() => {
-      if (textareaRef.current) {
-        textareaRef.current.focus()
-        textareaRef.current.setSelectionRange(nextCursor, nextCursor)
-      }
-    })
-  }
 
   function handleFormSubmit(event?: FormEvent) {
     if (event) event.preventDefault()
@@ -402,6 +390,32 @@ export function PostEditModal({
                       </button>
                     </span>
                   )}
+                  {editTags.length > 0 && setEditTags && (
+                    <span className="post-composer-feeling-badge is-tag">
+                      <UserPlus size={12} />
+                      <span>
+                        {t('composerWithTagsCount', {
+                          count: editTags.length,
+                          defaultValue: `cùng với ${editTags.length} người`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+                  {editLocation && setEditLocation && (
+                    <span className="post-composer-feeling-badge is-location">
+                      <MapPin size={12} />
+                      <span>{editLocation.name}</span>
+                      <button
+                        aria-label={t('locationRemove', { defaultValue: 'Gỡ địa điểm' })}
+                        className="post-composer-feeling-badge__remove"
+                        disabled={isUpdatingPost}
+                        onClick={() => setEditLocation(null)}
+                        type="button"
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  )}
                 </div>
 
                 <div className="post-composer-dialog__privacy-row">
@@ -431,25 +445,7 @@ export function PostEditModal({
                 value={editContent}
               />
 
-              <div className="post-composer-dialog__writing-bar">
-                <div
-                  className="post-composer-quick-emojis"
-                  aria-label={t('composerQuickEmojis', { defaultValue: 'Biểu tượng nhanh' })}
-                >
-                  {QUICK_POST_EMOJIS.map((emoji) => (
-                    <button
-                      aria-label={emoji}
-                      className="post-composer-quick-emoji-btn"
-                      disabled={isUpdatingPost}
-                      key={emoji}
-                      onClick={() => handleInsertEmoji(emoji)}
-                      type="button"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-
+              <div className="post-composer-dialog__writing-bar is-counter-only">
                 <div className="post-composer-writing-meta">
                   <span
                     className={`post-composer-char-counter${isOverLimit ? ' is-over' : isNearLimit ? ' is-near' : ''}`}
@@ -474,47 +470,32 @@ export function PostEditModal({
               </div>
             </div>
 
-            {isEmojiPickerOpen && (
-              <div className="post-composer-subpanel post-composer-emoji-tray">
-                <div className="post-composer-subpanel__header">
-                  <span>
-                    {t('composerEmojiPanelTitle', { defaultValue: 'Chọn biểu tượng cảm xúc' })}
-                  </span>
-                  <button
-                    aria-label={t('close', { defaultValue: 'Đóng' })}
-                    className="post-composer-subpanel__close"
-                    onClick={() => setIsEmojiPickerOpen(false)}
-                    type="button"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-                <div className="post-composer-emoji-picker-wrap">
-                  <Suspense
-                    fallback={
-                      <div className="post-composer-emoji-loading">
-                        <Loader2 className="spin" size={16} />
-                        <span>
-                          {t('composerLoadingEmojis', { defaultValue: 'Đang tải biểu tượng' })}
-                        </span>
-                      </div>
-                    }
-                  >
-                    <EmojiPicker
-                      emojiStyle={EmojiStyle.NATIVE}
-                      height={270}
-                      lazyLoadEmojis
-                      onEmojiClick={(emojiData) => handleInsertEmoji(emojiData.emoji)}
-                      previewConfig={{ showPreview: false }}
-                      searchPlaceHolder={t('composerSearchEmojiPlaceholder', {
-                        defaultValue: 'Tìm biểu tượng cảm xúc',
-                      })}
-                      theme={appTheme === 'dark' ? Theme.DARK : Theme.LIGHT}
-                      width="100%"
-                    />
-                  </Suspense>
-                </div>
-              </div>
+            {isTagOpen && setEditTags && (
+              <PostTagPickerPanel
+                disabled={isUpdatingPost}
+                existingMediaUrls={editMediaUrls}
+                newMediaItems={editNewMedia}
+                onChange={(next) => {
+                  setEditTags(next)
+                  if (editError) setEditError(null)
+                }}
+                onClose={() => setIsTagOpen(false)}
+                t={t}
+                tags={editTags}
+              />
+            )}
+
+            {isLocationOpen && setEditLocation && (
+              <PostLocationPickerPanel
+                disabled={isUpdatingPost}
+                location={editLocation}
+                onChange={(next) => {
+                  setEditLocation(next)
+                  if (editError) setEditError(null)
+                }}
+                onClose={() => setIsLocationOpen(false)}
+                t={t}
+              />
             )}
 
             {isFeelingOpen && (
@@ -814,6 +795,45 @@ export function PostEditModal({
                   )}
                 </button>
 
+                {setEditTags && (
+                  <button
+                    aria-label={t('composerActionTag', { defaultValue: 'Gắn thẻ' })}
+                    aria-pressed={isTagOpen || editTags.length > 0}
+                    className={`post-composer-addon-btn is-tag${isTagOpen || editTags.length > 0 ? ' is-active' : ''}`}
+                    disabled={isUpdatingPost}
+                    onClick={() => {
+                      setIsTagOpen((prev) => !prev)
+                      setIsFeelingOpen(false)
+                      setIsLocationOpen(false)
+                    }}
+                    title={t('composerActionTag', { defaultValue: 'Gắn thẻ' })}
+                    type="button"
+                  >
+                    <UserPlus size={18} />
+                    {editTags.length > 0 && (
+                      <span className="post-composer-addon-badge is-tag">{editTags.length}</span>
+                    )}
+                  </button>
+                )}
+
+                {setEditLocation && (
+                  <button
+                    aria-label={t('composerActionLocation', { defaultValue: 'Check-in' })}
+                    aria-pressed={isLocationOpen || Boolean(editLocation)}
+                    className={`post-composer-addon-btn is-location${isLocationOpen || editLocation ? ' is-active' : ''}`}
+                    disabled={isUpdatingPost}
+                    onClick={() => {
+                      setIsLocationOpen((prev) => !prev)
+                      setIsFeelingOpen(false)
+                      setIsTagOpen(false)
+                    }}
+                    title={t('composerActionLocation', { defaultValue: 'Check-in' })}
+                    type="button"
+                  >
+                    <MapPin size={18} />
+                  </button>
+                )}
+
                 <button
                   aria-label={t('composerActionFeeling', { defaultValue: 'Cảm xúc / Hoạt động' })}
                   aria-pressed={isFeelingOpen || Boolean(editFeelingOption)}
@@ -821,27 +841,13 @@ export function PostEditModal({
                   disabled={isUpdatingPost}
                   onClick={() => {
                     setIsFeelingOpen((prev) => !prev)
-                    setIsEmojiPickerOpen(false)
+                    setIsTagOpen(false)
+                    setIsLocationOpen(false)
                   }}
                   title={t('composerActionFeeling', { defaultValue: 'Cảm xúc / Hoạt động' })}
                   type="button"
                 >
                   <SmilePlus size={18} />
-                </button>
-
-                <button
-                  aria-label={t('composerEmojiPanelTitle', { defaultValue: 'Chọn biểu tượng cảm xúc' })}
-                  aria-pressed={isEmojiPickerOpen}
-                  className={`post-composer-addon-btn is-emoji${isEmojiPickerOpen ? ' is-active' : ''}`}
-                  disabled={isUpdatingPost}
-                  onClick={() => {
-                    setIsEmojiPickerOpen((prev) => !prev)
-                    setIsFeelingOpen(false)
-                  }}
-                  title={t('composerEmojiPanelTitle', { defaultValue: 'Chọn biểu tượng cảm xúc' })}
-                  type="button"
-                >
-                  <Smile size={18} />
                 </button>
 
                 {isDirty && (
@@ -901,34 +907,23 @@ export function PostEditModal({
                       defaultValue: 'Nhấn Ctrl + Enter để lưu nhanh',
                     })}
               </span>
-              <div className="post-edit-footer-actions">
-                <button
-                  className="post-edit-cancel-btn"
-                  disabled={isUpdatingPost}
-                  onClick={requestClose}
-                  type="button"
-                >
-                  <X size={15} />
-                  <span>{t('cancelEdit', { defaultValue: 'Hủy' })}</span>
-                </button>
-                <button
-                  className="profile-btn profile-btn--primary post-composer-submit-btn"
-                  disabled={!canSave}
-                  type="submit"
-                >
-                  {isUpdatingPost ? (
-                    <>
-                      <Loader2 className="spin" size={16} />
-                      <span>{t('saving', { defaultValue: 'Đang lưu' })}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save size={15} />
-                      <span>{t('savePost', { defaultValue: 'Lưu thay đổi' })}</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              <button
+                className="profile-btn profile-btn--primary post-composer-submit-btn"
+                disabled={!canSave}
+                type="submit"
+              >
+                {isUpdatingPost ? (
+                  <>
+                    <Loader2 className="spin" size={16} />
+                    <span>{t('saving', { defaultValue: 'Đang lưu' })}</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={15} />
+                    <span>{t('savePost', { defaultValue: 'Lưu thay đổi' })}</span>
+                  </>
+                )}
+              </button>
             </footer>
           )}
         </form>

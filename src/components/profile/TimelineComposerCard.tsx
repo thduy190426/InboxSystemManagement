@@ -1,9 +1,9 @@
 import '../../styles/core/post-composer-redesign.css'
 import { useRef, useState, type DragEvent } from 'react'
-import { FileText, Image as ImageIcon, SmilePlus } from 'lucide-react'
+import { FileText, Image as ImageIcon, MapPin, SmilePlus, UserPlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
-import type { PostPrivacy } from '../../types/timeline'
+import type { PostLocation, PostPrivacy, PostTagDraft } from '../../types/timeline'
 import type { ComposerFocusSection, PendingMediaItem } from '../../hooks/views/useTimelineTabController'
 import { PROFILE_LIMITS } from '../../utils/profileValidation'
 import { useSubscription } from '../providers/SubscriptionProvider'
@@ -21,6 +21,8 @@ type TimelineComposerCardProps = {
   selectedMedia: PendingMediaItem[]
   selectedFeelingOption: PostFeelingOption | null
   feelingSubmissionTag: string | null
+  selectedTags?: PostTagDraft[]
+  selectedLocation?: PostLocation | null
   privacy: PostPrivacy
   onChangePrivacy: (value: PostPrivacy) => void
   onOpenComposer: (section?: ComposerFocusSection) => void
@@ -34,6 +36,8 @@ export function TimelineComposerCard({
   selectedMedia,
   selectedFeelingOption,
   feelingSubmissionTag,
+  selectedTags = [],
+  selectedLocation = null,
   privacy,
   onChangePrivacy,
   onOpenComposer,
@@ -48,7 +52,13 @@ export function TimelineComposerCard({
 
   const shortAuthor = getShortAuthorLabel(currentUser.displayName, currentUser.fullName)
   const trimmedDraft = content.trim()
-  const hasDraft = Boolean(trimmedDraft || selectedMedia.length > 0 || selectedFeelingOption)
+  const hasDraft = Boolean(
+    trimmedDraft ||
+      selectedMedia.length > 0 ||
+      selectedFeelingOption ||
+      selectedTags.length > 0 ||
+      selectedLocation,
+  )
 
   const feelingButtonLabel = selectedFeelingOption
     ? `${selectedFeelingOption.emoji} ${t(selectedFeelingOption.i18nKey, {
@@ -178,6 +188,39 @@ export function TimelineComposerCard({
               <SmilePlus size={18} />
             </span>
             <span className="composer-shortcut-label">{feelingButtonLabel}</span>
+          </button>
+
+          <button
+            className={`composer-shortcut-btn is-tag${selectedTags.length > 0 ? ' is-selected' : ''}`}
+            disabled={isSubmitting}
+            onClick={() => onOpenComposer('tag')}
+            type="button"
+          >
+            <span className="composer-shortcut-icon">
+              <UserPlus size={17} />
+            </span>
+            <span className="composer-shortcut-label">
+              {t('composerActionTag', { defaultValue: 'Gắn thẻ' })}
+            </span>
+            {selectedTags.length > 0 && (
+              <span className="composer-shortcut-count is-accent">{selectedTags.length}</span>
+            )}
+          </button>
+
+          <button
+            className={`composer-shortcut-btn is-location${selectedLocation ? ' is-selected' : ''}`}
+            disabled={isSubmitting}
+            onClick={() => onOpenComposer('location')}
+            type="button"
+          >
+            <span className="composer-shortcut-icon">
+              <MapPin size={17} />
+            </span>
+            <span className="composer-shortcut-label">
+              {selectedLocation
+                ? selectedLocation.name
+                : t('composerActionLocation', { defaultValue: 'Check-in' })}
+            </span>
           </button>
         </div>
 

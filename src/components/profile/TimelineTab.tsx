@@ -1,8 +1,8 @@
 import { lazy, Suspense, type RefObject } from 'react'
-import { Bookmark, LayoutGrid, Loader2, RotateCcw } from 'lucide-react'
+import { Bookmark, LayoutGrid, Loader2, RotateCcw, Tag } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
-import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
+import type { PostLocation, PostPrivacy, PostReactionType, PostTagDraft, TimelinePost } from '../../types/timeline'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PostCard } from './PostCard'
@@ -29,6 +29,8 @@ type TimelineTabProps = {
     mediaUrls: string[]
     files?: File[]
     privacy: PostPrivacy
+    location?: PostLocation | null
+    tags?: PostTagDraft[]
   }) => Promise<void>
   onDeletePost: (postId: string) => Promise<void>
   onUpdatePost?: (
@@ -38,6 +40,8 @@ type TimelineTabProps = {
       privacy: PostPrivacy
       mediaUrls: string[]
       newFiles?: File[]
+      location?: PostLocation | null
+      tags?: PostTagDraft[]
     },
   ) => Promise<void>
   onToggleReaction: (postId: string, type: PostReactionType) => Promise<void>
@@ -80,6 +84,10 @@ export function TimelineTab({
     setSelectedFeelingId,
     selectedFeelingOption,
     feelingSubmissionTag,
+    selectedTags,
+    setSelectedTags,
+    selectedLocation,
+    setSelectedLocation,
     isComposerOpen,
     composerSection,
     openComposer,
@@ -115,6 +123,10 @@ export function TimelineTab({
     setEditPrivacy,
     editMediaUrls,
     editNewMedia,
+    editTags,
+    setEditTags,
+    editLocation,
+    setEditLocation,
     editImageInputRef,
     isUpdatingPost,
     editError,
@@ -126,11 +138,20 @@ export function TimelineTab({
     isLoadingSaved,
     isLoadingMoreSaved,
     savedLoadMoreError,
+    taggedPosts,
+    taggedHasMore,
+    pendingTagsCount,
+    isLoadingTagged,
+    isLoadingMoreTagged,
+    taggedLoadMoreError,
     copiedPostId,
     confirmDialog,
     setConfirmDialog,
     isConfirmWorking,
     handleLoadMoreSaved,
+    handleLoadMoreTagged,
+    handleManageMyTag,
+    handleRemoveMyTag,
     startEditingPost,
     cancelEditingPost,
     handleResetEdit,
@@ -164,14 +185,37 @@ export function TimelineTab({
     t,
   })
 
-  const visiblePosts = feedFilter === 'saved' ? savedPosts : posts
-  const activeHasMore = feedFilter === 'saved' ? savedHasMore : Boolean(hasMore && onLoadMore)
-  const activeIsLoadingInitial = feedFilter === 'saved' ? isLoadingSaved : isLoading
-  const activeIsLoadingMore = feedFilter === 'saved' ? isLoadingMoreSaved : isLoadingMore
-  const activeLoadMoreError = feedFilter === 'saved' ? savedLoadMoreError : loadMoreError
+  const visiblePosts =
+    feedFilter === 'saved' ? savedPosts : feedFilter === 'tagged' ? taggedPosts : posts
+  const activeHasMore =
+    feedFilter === 'saved'
+      ? savedHasMore
+      : feedFilter === 'tagged'
+        ? taggedHasMore
+        : Boolean(hasMore && onLoadMore)
+  const activeIsLoadingInitial =
+    feedFilter === 'saved'
+      ? isLoadingSaved
+      : feedFilter === 'tagged'
+        ? isLoadingTagged
+        : isLoading
+  const activeIsLoadingMore =
+    feedFilter === 'saved'
+      ? isLoadingMoreSaved
+      : feedFilter === 'tagged'
+        ? isLoadingMoreTagged
+        : isLoadingMore
+  const activeLoadMoreError =
+    feedFilter === 'saved'
+      ? savedLoadMoreError
+      : feedFilter === 'tagged'
+        ? taggedLoadMoreError
+        : loadMoreError
   const triggerLoadMore = () => {
     if (feedFilter === 'saved') {
       void handleLoadMoreSaved()
+    } else if (feedFilter === 'tagged') {
+      void handleLoadMoreTagged()
     } else if (onLoadMore) {
       void onLoadMore()
     }
@@ -200,7 +244,9 @@ export function TimelineTab({
           onOpenComposer={openComposer}
           privacy={privacy}
           selectedFeelingOption={selectedFeelingOption}
+          selectedLocation={selectedLocation}
           selectedMedia={selectedMedia}
+          selectedTags={selectedTags}
         />
       )}
 
@@ -226,11 +272,28 @@ export function TimelineTab({
             <Bookmark size={14} />
             <span>{t('savedPostsTab', { defaultValue: 'Bài viết đã lưu' })}</span>
           </button>
+          <button
+            aria-selected={feedFilter === 'tagged'}
+            className={`timeline-filter-pill${feedFilter === 'tagged' ? ' is-active' : ''}`}
+            onClick={() => setFeedFilter('tagged')}
+            role="tab"
+            type="button"
+          >
+            <Tag size={14} />
+            <span>{t('taggedPostsTab', { defaultValue: 'Được gắn thẻ' })}</span>
+            {pendingTagsCount > 0 && (
+              <span className="timeline-filter-badge">{pendingTagsCount}</span>
+            )}
+          </button>
         </div>
       )}
 
       <div className="timeline-posts-feed">
-        {(feedFilter === 'saved' ? isLoadingSaved && savedPosts.length === 0 : isLoading && posts.length === 0) ? (
+        {(feedFilter === 'saved'
+          ? isLoadingSaved && savedPosts.length === 0
+          : feedFilter === 'tagged'
+            ? isLoadingTagged && taggedPosts.length === 0
+            : isLoading && posts.length === 0) ? (
           <div className="empty-tab-state">
             <p>{t('loadingPosts', { defaultValue: 'Đang tải bài viết trên dòng thời gian' })}</p>
           </div>
@@ -239,7 +302,9 @@ export function TimelineTab({
             <p>
               {feedFilter === 'saved'
                 ? t('noSavedPostsYet', { defaultValue: 'Bạn chưa lưu bài viết nào.' })
-                : t('noPostsYet', { defaultValue: 'Chưa có bài viết nào trên dòng thời gian.' })}
+                : feedFilter === 'tagged'
+                  ? t('noTaggedPostsYet', { defaultValue: 'Chưa có bài viết nào gắn thẻ bạn.' })
+                  : t('noPostsYet', { defaultValue: 'Chưa có bài viết nào trên dòng thời gian.' })}
             </p>
           </div>
         ) : (
@@ -277,6 +342,8 @@ export function TimelineTab({
               onDeleteComment={onDeleteComment}
               handleSendComment={handleSendComment}
               handleSaveCommentEdit={handleSaveCommentEdit}
+              onManageMyTag={isOwnProfile ? handleManageMyTag : undefined}
+              onRemoveMyTag={isOwnProfile ? handleRemoveMyTag : undefined}
               t={t}
             />
           ))
@@ -341,11 +408,15 @@ export function TimelineTab({
           privacy={privacy}
           selectedFeelingId={selectedFeelingId}
           selectedFeelingOption={selectedFeelingOption}
+          selectedLocation={selectedLocation}
           selectedMedia={selectedMedia}
+          selectedTags={selectedTags}
           setComposerError={setComposerError}
           setContent={setContent}
           setPrivacy={setPrivacy}
           setSelectedFeelingId={setSelectedFeelingId}
+          setSelectedLocation={setSelectedLocation}
+          setSelectedTags={setSelectedTags}
         />
       )}
 
@@ -362,6 +433,10 @@ export function TimelineTab({
           setEditPrivacy={setEditPrivacy}
           editMediaUrls={editMediaUrls}
           editNewMedia={editNewMedia}
+          editTags={editTags}
+          setEditTags={setEditTags}
+          editLocation={editLocation}
+          setEditLocation={setEditLocation}
           editImageInputRef={editImageInputRef}
           isUpdatingPost={isUpdatingPost}
           editError={editError}
@@ -383,6 +458,7 @@ export function TimelineTab({
           <PostMediaLightbox
             images={lightboxState.images}
             initialIndex={lightboxState.initialIndex}
+            tagsByUrl={lightboxState.tagsByUrl}
             onClose={() => setLightboxState(null)}
           />
         </Suspense>

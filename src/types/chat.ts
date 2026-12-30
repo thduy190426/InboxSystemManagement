@@ -184,6 +184,8 @@ export type AppNotification = {
     | 'post_comment'
     | 'post_comment_reply'
     | 'post_reaction'
+    | 'post_tag'
+    | 'post_tag_review'
     | 'follow'
     | 'note_reply'
     | 'call'

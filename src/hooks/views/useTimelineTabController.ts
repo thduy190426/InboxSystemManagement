@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import type { TFunction } from 'i18next'
 import { timelineApi } from '../../services/api/timelineApi'
 import type { AuthUser } from '../../services/api/authApi'
-import type { PostPrivacy, TimelinePost } from '../../types/timeline'
+import type { PostLocation, PostPrivacy, PostTag, PostTagDraft, TimelinePost } from '../../types/timeline'
+import {
+  buildDraftTagsFromPost,
+  haveSamePostLocation,
+  haveSamePostTags,
+} from '../../utils/postTagsAndLocation'
 import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import {
   buildPostSubmissionContent,
@@ -18,7 +23,7 @@ import {
 } from '../../utils/profileValidation'
 import { useSubscription } from '../../components/providers/SubscriptionProvider'
 
-export type ComposerFocusSection = 'default' | 'media' | 'feeling' | 'emoji'
+export type ComposerFocusSection = 'default' | 'media' | 'feeling' | 'emoji' | 'tag' | 'location'
 
 export type PendingMediaItem = {
   file: File
@@ -54,6 +59,8 @@ type UseTimelineTabControllerParams = {
     mediaUrls: string[]
     files?: File[]
     privacy: PostPrivacy
+    location?: PostLocation | null
+    tags?: PostTagDraft[]
   }) => Promise<void>
   onUpdatePost?: (
     postId: string,
@@ -62,6 +69,8 @@ type UseTimelineTabControllerParams = {
       privacy: PostPrivacy
       mediaUrls: string[]
       newFiles?: File[]
+      location?: PostLocation | null
+      tags?: PostTagDraft[]
     },
   ) => Promise<void>
   onToggleSavePost?: (postId: string) => Promise<void>
@@ -183,6 +192,8 @@ export function useTimelineTabController({
   selectedMediaRef.current = selectedMedia
   const [privacy, setPrivacy] = useState<PostPrivacy>('public')
   const [selectedFeelingId, setSelectedFeelingId] = useState<PostFeelingId | null>(null)
+  const [selectedTags, setSelectedTags] = useState<PostTagDraft[]>([])
+  const [selectedLocation, setSelectedLocation] = useState<PostLocation | null>(null)
   const [isComposerOpen, setIsComposerOpen] = useState(false)
   const [composerSection, setComposerSection] = useState<ComposerFocusSection>('default')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -201,6 +212,7 @@ export function useTimelineTabController({
   const [lightboxState, setLightboxState] = useState<{
     images: string[]
     initialIndex: number
+    tagsByUrl?: Map<string, PostTag[]>
   } | null>(null)
 
   const [editingPost, setEditingPost] = useState<TimelinePost | null>(null)
@@ -209,18 +221,26 @@ export function useTimelineTabController({
   const [editPrivacy, setEditPrivacy] = useState<PostPrivacy>('public')
   const [editMediaUrls, setEditMediaUrls] = useState<string[]>([])
   const [editNewMedia, setEditNewMedia] = useState<PendingMediaItem[]>([])
+  const [editTags, setEditTags] = useState<PostTagDraft[]>([])
+  const [editLocation, setEditLocation] = useState<PostLocation | null>(null)
   const editNewMediaRef = useRef<PendingMediaItem[]>([])
   editNewMediaRef.current = editNewMedia
   const editImageInputRef = useRef<HTMLInputElement>(null)
   const [isUpdatingPost, setIsUpdatingPost] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
 
-  const [feedFilter, setFeedFilter] = useState<'all' | 'saved'>('all')
+  const [feedFilter, setFeedFilter] = useState<'all' | 'saved' | 'tagged'>('all')
   const [savedPosts, setSavedPosts] = useState<TimelinePost[]>([])
   const [savedHasMore, setSavedHasMore] = useState(false)
   const [isLoadingSaved, setIsLoadingSaved] = useState(false)
   const [isLoadingMoreSaved, setIsLoadingMoreSaved] = useState(false)
   const [savedLoadMoreError, setSavedLoadMoreError] = useState<string | null>(null)
+  const [taggedPosts, setTaggedPosts] = useState<TimelinePost[]>([])
+  const [taggedHasMore, setTaggedHasMore] = useState(false)
+  const [pendingTagsCount, setPendingTagsCount] = useState(0)
+  const [isLoadingTagged, setIsLoadingTagged] = useState(false)
+  const [isLoadingMoreTagged, setIsLoadingMoreTagged] = useState(false)
+  const [taggedLoadMoreError, setTaggedLoadMoreError] = useState<string | null>(null)
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null)
 
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
@@ -265,6 +285,113 @@ export function useTimelineTabController({
       active = false
     }
   }, [isOwnProfile, feedFilter, currentUser])
+
+  useEffect(() => {
+    if (!isOwnProfile || !currentUser) return
+    let active = true
+    void timelineApi
+      .fetchMyTaggedPosts({ status: 'all', limit: 20, offset: 0 })
+      .then((res) => {
+        if (!active) return
+        setPendingTagsCount(Number(res.pendingCount || 0))
+        if (feedFilter === 'tagged') {
+          setTaggedPosts(Array.isArray(res.posts) ? res.posts : [])
+          setTaggedHasMore(Boolean(res.hasMore))
+        }
+      })
+      .catch(() => {
+        if (!active) return
+        if (feedFilter === 'tagged') {
+          setTaggedPosts([])
+          setTaggedHasMore(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [isOwnProfile, currentUser?.id, feedFilter])
+
+  useEffect(() => {
+    if (!isOwnProfile || feedFilter !== 'tagged' || !currentUser) return
+    let active = true
+    setIsLoadingTagged(true)
+    setTaggedLoadMoreError(null)
+    void timelineApi
+      .fetchMyTaggedPosts({ status: 'all', limit: 20, offset: 0 })
+      .then((res) => {
+        if (!active) return
+        setTaggedPosts(Array.isArray(res.posts) ? res.posts : [])
+        setTaggedHasMore(Boolean(res.hasMore))
+        setPendingTagsCount(Number(res.pendingCount || 0))
+      })
+      .catch(() => {
+        if (!active) return
+        setTaggedPosts([])
+        setTaggedHasMore(false)
+      })
+      .finally(() => {
+        if (active) setIsLoadingTagged(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [isOwnProfile, feedFilter, currentUser])
+
+  async function handleLoadMoreTagged() {
+    if (isLoadingMoreTagged || !taggedHasMore) return
+    setIsLoadingMoreTagged(true)
+    setTaggedLoadMoreError(null)
+    try {
+      const res = await timelineApi.fetchMyTaggedPosts({
+        status: 'all',
+        limit: 20,
+        offset: taggedPosts.length,
+      })
+      setTaggedPosts((prev) => {
+        const seen = new Set(prev.map((p) => p.id))
+        return [...prev, ...res.posts.filter((p) => !seen.has(p.id))]
+      })
+      setTaggedHasMore(Boolean(res.hasMore))
+      setPendingTagsCount(Number(res.pendingCount || 0))
+    } catch (err) {
+      setTaggedLoadMoreError(
+        err instanceof Error
+          ? err.message
+          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại.' }),
+      )
+    } finally {
+      setIsLoadingMoreTagged(false)
+    }
+  }
+
+  async function handleManageMyTag(
+    postId: string,
+    action: 'approve' | 'reject' | 'hide' | 'unhide',
+  ): Promise<TimelinePost | null> {
+    const res = await timelineApi.manageMyPostTag(postId, action)
+    const updatedPost = res.post
+    setTaggedPosts((prev) => {
+      if (action === 'reject') {
+        return prev.filter((item) => item.id !== postId)
+      }
+      if (!updatedPost) return prev
+      return prev.map((item) => (item.id === postId ? updatedPost : item))
+    })
+    if (action === 'approve' || action === 'reject') {
+      setPendingTagsCount((prev) => Math.max(0, prev - 1))
+    }
+    return updatedPost
+  }
+
+  async function handleRemoveMyTag(postId: string): Promise<TimelinePost | null> {
+    const res = await timelineApi.removeMyPostTag(postId)
+    const prevTarget = taggedPosts.find((item) => item.id === postId)
+    setTaggedPosts((prev) => prev.filter((item) => item.id !== postId))
+    if (prevTarget?.myTag?.status === 'pending') {
+      setPendingTagsCount((prev) => Math.max(0, prev - 1))
+    }
+    return res.post
+  }
 
   async function handleLoadMoreSaved() {
     if (isLoadingMoreSaved || !savedHasMore) return
@@ -316,6 +443,8 @@ export function useTimelineTabController({
     setEditPrivacy(post.privacy)
     setEditMediaUrls([...post.mediaUrls])
     setEditNewMedia([])
+    setEditTags(buildDraftTagsFromPost(post))
+    setEditLocation(post.location ? { ...post.location } : null)
     setEditError(null)
   }
 
@@ -326,6 +455,8 @@ export function useTimelineTabController({
     setEditFeelingId(null)
     setEditMediaUrls([])
     setEditNewMedia([])
+    setEditTags([])
+    setEditLocation(null)
     setEditError(null)
   }
 
@@ -338,6 +469,8 @@ export function useTimelineTabController({
     setEditPrivacy(editingPost.privacy)
     setEditMediaUrls([...editingPost.mediaUrls])
     setEditNewMedia([])
+    setEditTags(buildDraftTagsFromPost(editingPost))
+    setEditLocation(editingPost.location ? { ...editingPost.location } : null)
     setEditError(null)
   }
 
@@ -400,11 +533,15 @@ export function useTimelineTabController({
     try {
       setIsUpdatingPost(true)
       const newFiles = editNewMedia.map((m) => m.file)
+      const locationChanged = !haveSamePostLocation(editLocation, editingPost?.location)
+      const tagsChanged = !haveSamePostTags(editTags, buildDraftTagsFromPost(editingPost))
       await onUpdatePost(postId, {
         content: finalContent,
         privacy: editPrivacy,
         mediaUrls: editMediaUrls,
         newFiles: newFiles.length > 0 ? newFiles : undefined,
+        ...(locationChanged ? { location: editLocation } : {}),
+        ...(tagsChanged ? { tags: editTags } : {}),
       })
       cancelEditingPost()
     } catch {
@@ -505,6 +642,8 @@ export function useTimelineTabController({
     setContent('')
     setSelectedMedia([])
     setSelectedFeelingId(null)
+    setSelectedTags([])
+    setSelectedLocation(null)
     setComposerError(null)
   }
 
@@ -528,11 +667,15 @@ export function useTimelineTabController({
         mediaUrls: [],
         files: selectedMedia.map((item) => item.file),
         privacy,
+        location: selectedLocation,
+        tags: selectedTags,
       })
       selectedMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
       setContent('')
       setSelectedMedia([])
       setSelectedFeelingId(null)
+      setSelectedTags([])
+      setSelectedLocation(null)
       setIsComposerOpen(false)
       return true
     } catch {
@@ -630,6 +773,10 @@ export function useTimelineTabController({
     setSelectedFeelingId,
     selectedFeelingOption,
     feelingSubmissionTag,
+    selectedTags,
+    setSelectedTags,
+    selectedLocation,
+    setSelectedLocation,
     isComposerOpen,
     composerSection,
     setComposerSection,
@@ -666,6 +813,10 @@ export function useTimelineTabController({
     setEditPrivacy,
     editMediaUrls,
     editNewMedia,
+    editTags,
+    setEditTags,
+    editLocation,
+    setEditLocation,
     editImageInputRef,
     isUpdatingPost,
     editError,
@@ -677,11 +828,20 @@ export function useTimelineTabController({
     isLoadingSaved,
     isLoadingMoreSaved,
     savedLoadMoreError,
+    taggedPosts,
+    taggedHasMore,
+    pendingTagsCount,
+    isLoadingTagged,
+    isLoadingMoreTagged,
+    taggedLoadMoreError,
     copiedPostId,
     confirmDialog,
     setConfirmDialog,
     isConfirmWorking,
     handleLoadMoreSaved,
+    handleLoadMoreTagged,
+    handleManageMyTag,
+    handleRemoveMyTag,
     startEditingPost,
     cancelEditingPost,
     handleResetEdit,

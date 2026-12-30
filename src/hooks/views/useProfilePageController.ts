@@ -25,8 +25,10 @@ import type { ConfirmDialogState } from '../../components/ui/ConfirmDialog'
 import { timelineApi } from '../../services/api/timelineApi'
 import type {
   FollowStats,
+  PostLocation,
   PostPrivacy,
   PostReactionType,
+  PostTagDraft,
   TimelinePost,
 } from '../../types/timeline'
 import { PROFILE_LIMITS, validateImageFile } from '../../utils/profileValidation'
@@ -521,6 +523,8 @@ export function useProfilePageController({
     mediaUrls: string[]
     files?: File[]
     privacy: PostPrivacy
+    location?: PostLocation | null
+    tags?: PostTagDraft[]
   }) {
     if (!currentUser) return
     try {
@@ -551,7 +555,14 @@ export function useProfilePageController({
 
   async function handleUpdatePost(
     postId: string,
-    updates: { content: string; privacy: PostPrivacy; mediaUrls: string[]; newFiles?: File[] },
+    updates: {
+      content: string
+      privacy: PostPrivacy
+      mediaUrls: string[]
+      newFiles?: File[]
+      location?: PostLocation | null
+      tags?: PostTagDraft[]
+    },
   ) {
     if (!currentUser) return
     try {

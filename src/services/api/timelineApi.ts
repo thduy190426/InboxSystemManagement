@@ -7,11 +7,18 @@ import type {
   TimelinePost,
   PostComment,
   PostCommentsPage,
+  PostLocation,
   PostReactionType,
+  PostReactionsPage,
+  PostTagDraft,
+  PlacesSearchResponse,
+  TaggableUser,
+  TaggedPostsPage,
   FollowStats,
   CreatePostPayload,
   PostPrivacy,
 } from '../../types/timeline'
+import { serializeTagsForSubmit } from '../../utils/postTagsAndLocation'
 
 export type PaginatedPostsResponse = {
   posts: TimelinePost[]
@@ -71,6 +78,12 @@ export const timelineApi = {
     const formData = new FormData()
     formData.append('content', payload.content || '')
     formData.append('privacy', payload.privacy || 'public')
+    if (payload.location !== undefined) {
+      formData.append('location', payload.location ? JSON.stringify(payload.location) : '')
+    }
+    if (Array.isArray(payload.tags)) {
+      formData.append('tags', JSON.stringify(serializeTagsForSubmit(payload.tags)))
+    }
     if (Array.isArray(payload.files)) {
       payload.files.forEach((file) => {
         formData.append('media', file)
@@ -100,7 +113,14 @@ export const timelineApi = {
   async updatePost(
     postId: string,
     _userId: string,
-    updates: { content?: string; privacy?: PostPrivacy; mediaUrls?: string[]; newFiles?: File[] },
+    updates: {
+      content?: string
+      privacy?: PostPrivacy
+      mediaUrls?: string[]
+      newFiles?: File[]
+      location?: PostLocation | null
+      tags?: PostTagDraft[]
+    },
   ): Promise<TimelinePost> {
     if (Array.isArray(updates.newFiles) && updates.newFiles.length > 0) {
       const formData = new FormData()
@@ -108,6 +128,12 @@ export const timelineApi = {
       if (updates.privacy !== undefined) formData.append('privacy', updates.privacy)
       if (Array.isArray(updates.mediaUrls)) {
         formData.append('keepMediaUrls', JSON.stringify(updates.mediaUrls))
+      }
+      if (updates.location !== undefined) {
+        formData.append('location', updates.location ? JSON.stringify(updates.location) : '')
+      }
+      if (Array.isArray(updates.tags)) {
+        formData.append('tags', JSON.stringify(serializeTagsForSubmit(updates.tags)))
       }
       updates.newFiles.forEach((file) => {
         formData.append('media', file)
@@ -131,11 +157,93 @@ export const timelineApi = {
           content: updates.content,
           privacy: updates.privacy,
           mediaUrls: updates.mediaUrls,
+          ...(updates.location !== undefined ? { location: updates.location } : {}),
+          ...(Array.isArray(updates.tags) ? { tags: serializeTagsForSubmit(updates.tags) } : {}),
         }),
       },
       i18n.t('api.postUpdateErr', { defaultValue: 'Không thể cập nhật bài viết' }),
     )
     return res.post
+  },
+
+  async searchTaggableUsers(
+    query: string,
+    options?: { limit?: number; signal?: AbortSignal },
+  ): Promise<TaggableUser[]> {
+    const search = new URLSearchParams()
+    if (query.trim()) search.set('q', query.trim())
+    if (options?.limit) search.set('limit', String(options.limit))
+    const qs = search.toString() ? `?${search.toString()}` : ''
+    const res = await requestJson<{ users: TaggableUser[] }>(
+      `/users/taggable${qs}`,
+      { signal: options?.signal },
+      i18n.t('api.error'),
+    )
+    return Array.isArray(res.users) ? res.users : []
+  },
+
+  async searchPlaces(params: {
+    q?: string
+    lat?: number | null
+    lng?: number | null
+    lang?: string
+    signal?: AbortSignal
+  }): Promise<PlacesSearchResponse> {
+    const search = new URLSearchParams()
+    if (params.q && params.q.trim()) search.set('q', params.q.trim())
+    if (typeof params.lat === 'number' && typeof params.lng === 'number') {
+      search.set('lat', String(params.lat))
+      search.set('lng', String(params.lng))
+    }
+    if (params.lang) search.set('lang', params.lang)
+    const qs = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<PlacesSearchResponse>(
+      `/users/places/search${qs}`,
+      { signal: params.signal },
+      i18n.t('api.error'),
+    )
+  },
+
+  async fetchMyTaggedPosts(params?: {
+    status?: 'all' | 'pending' | 'approved' | 'hidden'
+    limit?: number
+    offset?: number
+    signal?: AbortSignal
+  }): Promise<TaggedPostsPage> {
+    const search = new URLSearchParams()
+    if (params?.status) search.set('status', params.status)
+    if (params?.limit) search.set('limit', String(params.limit))
+    if (params?.offset) search.set('offset', String(params.offset))
+    const qs = search.toString() ? `?${search.toString()}` : ''
+    return requestJson<TaggedPostsPage>(
+      `/users/me/tagged-posts${qs}`,
+      { signal: params?.signal },
+      i18n.t('api.error'),
+    )
+  },
+
+  async manageMyPostTag(
+    postId: string,
+    action: 'approve' | 'reject' | 'hide' | 'unhide',
+  ): Promise<{ success: boolean; action: string; postId: string; post: TimelinePost | null }> {
+    return requestJson(
+      `/users/posts/${encodeURIComponent(postId)}/tags/me`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ action }),
+      },
+      i18n.t('api.error'),
+    )
+  },
+
+  async removeMyPostTag(
+    postId: string,
+  ): Promise<{ success: boolean; removed: boolean; postId: string; post: TimelinePost | null }> {
+    return requestJson(
+      `/users/posts/${encodeURIComponent(postId)}/tags/me`,
+      { method: 'DELETE' },
+      i18n.t('api.error'),
+    )
   },
 
   async toggleSavePost(postId: string): Promise<{ saved: boolean; postId: string }> {
@@ -174,6 +282,22 @@ export const timelineApi = {
       i18n.t('api.reactionSubmitErr', { defaultValue: 'Không thể gửi tương tác' }),
     )
     return res.post
+  },
+
+  async fetchPostReactions(
+    postId: string,
+    options: { type?: 'all' | PostReactionType; limit?: number; offset?: number; signal?: AbortSignal } = {},
+  ): Promise<PostReactionsPage> {
+    const params = new URLSearchParams()
+    if (options.type && options.type !== 'all') params.set('type', options.type)
+    if (options.limit) params.set('limit', String(options.limit))
+    if (options.offset) params.set('offset', String(options.offset))
+    const qs = params.toString()
+    return requestJson<PostReactionsPage>(
+      `/users/posts/${encodeURIComponent(postId)}/reactions${qs ? `?${qs}` : ''}`,
+      { signal: options.signal },
+      i18n.t('api.reactionsLoadErr', { defaultValue: 'Không thể tải thống kê cảm xúc' }),
+    )
   },
 
   async fetchPostComments(

@@ -1,4 +1,4 @@
-import { Cake, CalendarHeart, Check, Heart, PhoneMissed, ShieldAlert, Sparkles, Trash2, UserCheck, X } from 'lucide-react'
+import { Cake, CalendarHeart, Check, Heart, PhoneMissed, ShieldAlert, Sparkles, Tag, Trash2, UserCheck, X } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { AppNotification, ContactUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
@@ -133,6 +133,11 @@ export function NotificationRowItem({
           {notification.type === 'story_reply' && (
             <span className="np-call-badge" title={t('storyReplyBadgeTitle', { defaultValue: 'Phản hồi tin' })}>
               <Sparkles size={16} />
+            </span>
+          )}
+          {(notification.type === 'post_tag' || notification.type === 'post_tag_review') && (
+            <span className="np-call-badge" title={t('postTagBadgeTitle', { defaultValue: 'Gắn thẻ bài viết' })}>
+              <Tag size={16} />
             </span>
           )}
           {notification.type === 'birthday' && (

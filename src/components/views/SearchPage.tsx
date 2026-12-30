@@ -31,7 +31,12 @@ import {
 import { timelineApi } from '../../services/api/timelineApi'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import type { PendingMediaItem } from '../../hooks/views/useTimelineTabController'
-import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
+import type { PostLocation, PostPrivacy, PostReactionType, PostTag, PostTagDraft, TimelinePost } from '../../types/timeline'
+import {
+  buildDraftTagsFromPost,
+  haveSamePostLocation,
+  haveSamePostTags,
+} from '../../utils/postTagsAndLocation'
 import { buildPostShareUrl } from '../../utils/postShare'
 import {
   buildPostSubmissionContent,
@@ -124,7 +129,7 @@ export function SearchPage({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editCommentContent, setEditCommentContent] = useState('')
   const [isUpdatingComment, setIsUpdatingComment] = useState(false)
-  const [lightboxState, setLightboxState] = useState<{ images: string[]; initialIndex: number } | null>(null)
+  const [lightboxState, setLightboxState] = useState<{ images: string[]; initialIndex: number; tagsByUrl?: Map<string, PostTag[]> } | null>(null)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirming, setIsConfirming] = useState(false)
   const [sharePost, setSharePost] = useState<TimelinePost | null>(null)
@@ -136,6 +141,8 @@ export function SearchPage({
   const [editPrivacy, setEditPrivacy] = useState<PostPrivacy>('public')
   const [editMediaUrls, setEditMediaUrls] = useState<string[]>([])
   const [editNewMedia, setEditNewMedia] = useState<PendingMediaItem[]>([])
+  const [editTags, setEditTags] = useState<PostTagDraft[]>([])
+  const [editLocation, setEditLocation] = useState<PostLocation | null>(null)
   const [isUpdatingPost, setIsUpdatingPost] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const editImageInputRef = useRef<HTMLInputElement | null>(null)
@@ -605,6 +612,8 @@ export function SearchPage({
     setEditPrivacy(post.privacy)
     setEditMediaUrls([...post.mediaUrls])
     setEditNewMedia([])
+    setEditTags(buildDraftTagsFromPost(post))
+    setEditLocation(post.location ? { ...post.location } : null)
     setEditError(null)
   }
 
@@ -615,6 +624,8 @@ export function SearchPage({
     setEditFeelingId(null)
     setEditMediaUrls([])
     setEditNewMedia([])
+    setEditTags([])
+    setEditLocation(null)
     setEditError(null)
   }
 
@@ -627,6 +638,8 @@ export function SearchPage({
     setEditPrivacy(editingPost.privacy)
     setEditMediaUrls([...editingPost.mediaUrls])
     setEditNewMedia([])
+    setEditTags(buildDraftTagsFromPost(editingPost))
+    setEditLocation(editingPost.location ? { ...editingPost.location } : null)
     setEditError(null)
   }
 
@@ -703,11 +716,15 @@ export function SearchPage({
     setIsUpdatingPost(true)
     setEditError(null)
     try {
+      const locationChanged = !haveSamePostLocation(editLocation, editingPost?.location)
+      const tagsChanged = !haveSamePostTags(editTags, buildDraftTagsFromPost(editingPost))
       const updated = await timelineApi.updatePost(postId, currentUser.id, {
         content: finalContent,
         privacy: editPrivacy,
         mediaUrls: editMediaUrls,
         newFiles: editNewMedia.map((m) => m.file),
+        ...(locationChanged ? { location: editLocation } : {}),
+        ...(tagsChanged ? { tags: editTags } : {}),
       })
       setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)))
       cancelEditingPost()
@@ -1255,6 +1272,7 @@ export function SearchPage({
         <PostMediaLightbox
           images={lightboxState.images}
           initialIndex={lightboxState.initialIndex}
+          tagsByUrl={lightboxState.tagsByUrl}
           onClose={() => setLightboxState(null)}
         />
       ) : null}
@@ -1279,6 +1297,10 @@ export function SearchPage({
           editImageInputRef={editImageInputRef}
           editMediaUrls={editMediaUrls}
           editNewMedia={editNewMedia}
+          editTags={editTags}
+          setEditTags={setEditTags}
+          editLocation={editLocation}
+          setEditLocation={setEditLocation}
           editPrivacy={editPrivacy}
           editingPost={editingPost}
           handleAddEditMediaFiles={handleAddEditMediaFiles}

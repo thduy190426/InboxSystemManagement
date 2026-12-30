@@ -163,6 +163,8 @@ export function useNotificationActions({
       (notification.type === 'contact_accepted' ||
         notification.type === 'reaction' ||
         notification.type === 'post_reaction' ||
+        notification.type === 'post_tag' ||
+        notification.type === 'post_tag_review' ||
         notification.type === 'post_comment' ||
         notification.type === 'post_comment_reply' ||
         notification.type === 'follow' ||

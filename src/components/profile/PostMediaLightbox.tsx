@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { X, ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut, Loader2, ShieldAlert } from 'lucide-react'
+import { X, ChevronLeft, ChevronRight, Download, ZoomIn, ZoomOut, Loader2, ShieldAlert, Tag } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import type { PostTag } from '../../types/timeline'
+import { buildProfileHrefFromTag } from '../../utils/postTagsAndLocation'
 import { apiFetch } from '../../services/api/apiClient'
 import { getStoredRefreshToken } from '../../services/storage/authStorage'
 import {
@@ -21,12 +23,14 @@ import {
 export type PostMediaLightboxProps = {
   images: string[]
   initialIndex?: number
+  tagsByUrl?: Map<string, PostTag[]>
   onClose: () => void
 }
 
 export function PostMediaLightbox({
   images,
   initialIndex = 0,
+  tagsByUrl,
   onClose,
 }: PostMediaLightboxProps) {
   const { t } = useTranslation('profile')
@@ -91,6 +95,7 @@ export function PostMediaLightbox({
 
   const currentMedia = images[currentIndex]
   const isVideo = isTimelineVideo(currentMedia)
+  const currentMediaTags = tagsByUrl?.get(currentMedia) || []
 
   const handleDownload = async () => {
     downloadAbort.current?.abort()
@@ -267,6 +272,43 @@ export function PostMediaLightbox({
           </button>
         )}
       </div>
+
+      {currentMediaTags.length > 0 && (
+        <div className="post-lightbox-tags-bar">
+          <Tag size={14} aria-hidden="true" />
+          <div className="post-lightbox-tags-list">
+            {currentMediaTags.map((tag) => {
+              const href = buildProfileHrefFromTag(tag)
+              return (
+                <a
+                  className="post-lightbox-tag-pill"
+                  href={href}
+                  key={tag.id}
+                  onClick={(event) => {
+                    if (
+                      !href ||
+                      event.defaultPrevented ||
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    ) {
+                      return
+                    }
+                    event.preventDefault()
+                    onClose()
+                    window.history.pushState(null, '', href)
+                    window.dispatchEvent(new PopStateEvent('popstate'))
+                  }}
+                >
+                  {tag.userName}
+                </a>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

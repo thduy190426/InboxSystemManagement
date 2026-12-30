@@ -5,11 +5,14 @@ import {
   Copy,
   ExternalLink,
   Image as ImageIcon,
+  Link2,
   Loader2,
   MessageSquare,
+  PenLine,
   Search,
   SendHorizontal,
   Share2,
+  UserRound,
   Users,
   X,
 } from 'lucide-react'
@@ -25,6 +28,7 @@ import {
 } from '../../utils/postShare'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { OnlineDurationBadge } from '../ui/OnlineDurationBadge'
+import { VerifiedBadge } from '../ui/VerifiedBadge'
 
 export type SharePostModalProps = {
   isOpen: boolean
@@ -36,7 +40,7 @@ export type SharePostModalProps = {
   pushToast: (text: string, tone?: 'info' | 'error') => void
 }
 
-const MODAL_EXIT_MS = 190
+const MODAL_EXIT_MS = 220
 
 export function SharePostModal({
   isOpen,
@@ -49,6 +53,7 @@ export function SharePostModal({
 }: SharePostModalProps) {
   const { t } = useTranslation('profile')
   const [renderedPost, setRenderedPost] = useState<TimelinePost | null>(isOpen ? post : null)
+  const [renderedShareUrl, setRenderedShareUrl] = useState<string>(isOpen ? shareUrl : '')
   const [isClosing, setIsClosing] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
   const [note, setNote] = useState('')
@@ -99,6 +104,7 @@ export function SharePostModal({
       }
       renderedPostRef.current = post
       setRenderedPost(post)
+      setRenderedShareUrl(shareUrl)
       setIsClosing(false)
       setCopiedLink(false)
       setNote('')
@@ -110,15 +116,26 @@ export function SharePostModal({
     }
 
     if (renderedPostRef.current) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      if (reducedMotion) {
+        renderedPostRef.current = null
+        setRenderedPost(null)
+        setRenderedShareUrl('')
+        setIsClosing(false)
+        return
+      }
       setIsClosing(true)
       closeTimerRef.current = window.setTimeout(() => {
         if (!mountedRef.current) return
         renderedPostRef.current = null
         setRenderedPost(null)
+        setRenderedShareUrl('')
         setIsClosing(false)
       }, MODAL_EXIT_MS)
     }
-  }, [isOpen, post, loadConversationsList])
+  }, [isOpen, post, shareUrl, loadConversationsList])
 
   const requestClose = useCallback(() => {
     if (isClosing) return
@@ -142,6 +159,7 @@ export function SharePostModal({
   )
 
   const activePost = post ?? renderedPost
+  const activeShareUrl = shareUrl || renderedShareUrl
 
   if (!activePost || typeof document === 'undefined') {
     return null
@@ -149,7 +167,7 @@ export function SharePostModal({
 
   async function handleCopyLink() {
     if (!activePost) return
-    const ok = await copyTextWithFallback(shareUrl)
+    const ok = await copyTextWithFallback(activeShareUrl)
     if (ok) {
       setCopiedLink(true)
       onShared?.(activePost.id)
@@ -175,7 +193,7 @@ export function SharePostModal({
               defaultValue: `Đã đính kèm ${activePost.mediaUrls.length} ảnh/video`,
             })
           : undefined
-      const messageText = formatSharedPostMessage(activePost, shareUrl, note, mediaFallback)
+      const messageText = formatSharedPostMessage(activePost, activeShareUrl, note, mediaFallback)
       await sendMessage(conversation.id, messageText)
       if (!mountedRef.current) return
       setSentIds((prev) => ({ ...prev, [conversation.id]: true }))
@@ -210,7 +228,7 @@ export function SharePostModal({
       await navigator.share({
         title: activePost.authorName,
         text: activePost.content ? activePost.content.slice(0, 140) : activePost.authorName,
-        url: shareUrl,
+        url: activeShareUrl,
       })
       onShared?.(activePost.id)
       requestClose()
@@ -218,7 +236,7 @@ export function SharePostModal({
       if (err instanceof DOMException && err.name === 'AbortError') {
         return
       }
-      const copied = await copyTextWithFallback(shareUrl)
+      const copied = await copyTextWithFallback(activeShareUrl)
       if (copied) {
         setCopiedLink(true)
         onShared?.(activePost.id)
@@ -289,7 +307,14 @@ export function SharePostModal({
                 src={activePost.authorAvatar}
               />
               <div className="share-post-preview__meta">
-                <strong>{activePost.authorName}</strong>
+                <div className="share-post-preview__name-row">
+                  <strong>{activePost.authorName}</strong>
+                  <VerifiedBadge
+                    verified={activePost.authorVerifiedBadge}
+                    role={activePost.authorRole || undefined}
+                    size="sm"
+                  />
+                </div>
                 {trimmedPreview ? (
                   <p>{trimmedPreview}</p>
                 ) : activePost.mediaUrls.length > 0 ? (
@@ -307,20 +332,23 @@ export function SharePostModal({
             </div>
 
             <div className="share-post-link-row">
-              <input
-                aria-label={t('shareLinkSectionLabel', { defaultValue: 'Liên kết bài viết' })}
-                className="share-post-link-input"
-                readOnly
-                type="text"
-                value={shareUrl}
-                onFocus={(event) => event.currentTarget.select()}
-              />
+              <div className="share-post-link-field">
+                <Link2 aria-hidden="true" className="share-post-field-icon" size={15} />
+                <input
+                  aria-label={t('shareLinkSectionLabel', { defaultValue: 'Liên kết bài viết' })}
+                  className="share-post-link-input"
+                  readOnly
+                  type="text"
+                  value={activeShareUrl}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+              </div>
               <button
                 className={`share-post-copy-btn${copiedLink ? ' is-copied' : ''}`}
                 onClick={() => void handleCopyLink()}
                 type="button"
               >
-                {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+                {copiedLink ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
                 <span>
                   {copiedLink
                     ? t('postCopiedBtn', { defaultValue: 'Đã sao chép' })
@@ -333,11 +361,12 @@ export function SharePostModal({
           {isAuthenticated && (
             <div className="share-post-chat-section">
               <div className="share-post-section-title">
-                <MessageSquare size={14} />
+                <MessageSquare size={14} aria-hidden="true" />
                 <span>{t('shareSendToChatLabel', { defaultValue: 'Gửi qua tin nhắn' })}</span>
               </div>
 
               <div className="share-post-note-box">
+                <PenLine aria-hidden="true" className="share-post-field-icon" size={15} />
                 <input
                   maxLength={300}
                   onChange={(event) => setNote(event.target.value)}
@@ -350,7 +379,7 @@ export function SharePostModal({
               </div>
 
               <label className="forward-search share-post-search">
-                <Search size={16} />
+                <Search aria-hidden="true" className="share-post-field-icon" size={15} />
                 <input
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder={t('shareSearchChatsPlaceholder', {
@@ -358,6 +387,16 @@ export function SharePostModal({
                   })}
                   value={searchQuery}
                 />
+                {searchQuery.length > 0 && (
+                  <button
+                    aria-label={t('shareClearSearch', { defaultValue: 'Xóa tìm kiếm' })}
+                    className="share-post-search-clear"
+                    onClick={() => setSearchQuery('')}
+                    type="button"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
               </label>
 
               <div className="share-post-targets">
@@ -400,20 +439,25 @@ export function SharePostModal({
                     return (
                       <div key={conversation.id} className="share-post-target-row">
                         <div className="share-post-target-main">
-                          <div className="forward-target-avatar">
+                          <div className="share-post-target-avatar">
                             {conversation.avatar ? (
                               <img
                                 alt={conversation.name}
+                                className="share-post-target-avatar-img"
                                 decoding="async"
                                 loading="lazy"
                                 src={conversation.avatar}
                               />
                             ) : (
-                              <AvatarFallback name={conversation.name} />
+                              <AvatarFallback
+                                className="share-post-target-avatar-fallback"
+                                name={conversation.name}
+                              />
                             )}
                             <OnlineDurationBadge
-                              presence={conversation.presence}
+                              compact
                               onlineSince={conversation.onlineSince}
+                              presence={conversation.presence}
                             />
                           </div>
                           <div className="share-post-target-info">
@@ -421,11 +465,14 @@ export function SharePostModal({
                             <span>
                               {conversation.type === 'group' ? (
                                 <>
-                                  <Users size={11} />
+                                  <Users size={12} aria-hidden="true" />
                                   {t('shareGroupLabel', { defaultValue: 'Nhóm trò chuyện' })}
                                 </>
                               ) : (
-                                t('shareDirectLabel', { defaultValue: 'Trò chuyện trực tiếp' })
+                                <>
+                                  <UserRound size={12} aria-hidden="true" />
+                                  {t('shareDirectLabel', { defaultValue: 'Trò chuyện trực tiếp' })}
+                                </>
                               )}
                             </span>
                           </div>
@@ -475,7 +522,8 @@ export function SharePostModal({
             <span />
           )}
           <button className="profile-btn profile-btn--primary" onClick={requestClose} type="button">
-            {t('doneBtn', { defaultValue: 'Xong' })}
+            <Check size={15} aria-hidden="true" />
+            <span>{t('doneBtn', { defaultValue: 'Xong' })}</span>
           </button>
         </footer>
       </section>

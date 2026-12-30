@@ -1,35 +1,52 @@
-import { memo, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { memo, useEffect, useMemo, useState, type Dispatch, type MouseEvent, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
   Bookmark,
   Check,
   Edit3,
+  Eye,
+  EyeOff,
   Film,
   Globe,
   Lock,
+  MapPin,
   MessageCircle,
   Share2,
+  Tag,
   Trash2,
+  UserMinus,
   Users,
+  X,
 } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import { isTimelineVideo } from '../../services/api/timelineMediaClient'
-import type { PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
+import type { PostPrivacy, PostReactionType, PostTag, TimelinePost } from '../../types/timeline'
 import { parsePostContentHashtags } from '../../utils/postHashtags'
 import { buildSearchPath } from '../../utils/searchUtils'
+import {
+  buildProfileHrefFromTag,
+  buildSafePostLocationUrl,
+  groupTagsByMediaUrl,
+} from '../../utils/postTagsAndLocation'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { VerifiedBadge } from '../ui/VerifiedBadge'
 import type { ConfirmDialogState } from '../ui/ConfirmDialog'
+import {
+  computePostReactionSummary,
+  getTopReactionTypes,
+  getTotalReactionsCount,
+} from '../../utils/postReactions'
 import { PostCommentsSection } from './PostCommentsSection'
-import { PostReactionButton } from './PostReactionButton'
+import { POST_REACTION_META_MAP, PostReactionButton } from './PostReactionButton'
+import { PostReactionsModal } from './PostReactionsModal'
 import { TimelineProtectedMedia } from './TimelineProtectedMedia'
 
 type PostCardProps = {
   post: TimelinePost
   currentUser: AuthUser | null
   isOwnProfile: boolean
-  feedFilter: 'all' | 'saved'
+  feedFilter: 'all' | 'saved' | 'tagged'
   isHighlighted: boolean
   isCommentsOpen: boolean
   copiedPostId: string | null
@@ -39,7 +56,7 @@ type PostCardProps = {
   submittingCommentPostId: string | null
   commentInput: string
   commentError: string | null
-  setLightboxState: (state: { images: string[]; initialIndex: number } | null) => void
+  setLightboxState: (state: { images: string[]; initialIndex: number; tagsByUrl?: Map<string, PostTag[]> } | null) => void
   setConfirmDialog: (dialog: ConfirmDialogState | null) => void
   setEditingCommentId: (id: string | null) => void
   setEditCommentContent: (content: string) => void
@@ -57,6 +74,10 @@ type PostCardProps = {
   onDeleteComment?: (postId: string, commentId: string) => Promise<void>
   handleSendComment: (postId: string) => Promise<void>
   handleSaveCommentEdit: (postId: string, commentId: string) => Promise<void>
+  onManageMyTag?: (postId: string, action: 'approve' | 'reject' | 'hide' | 'unhide') => Promise<TimelinePost | null | void>
+  onRemoveMyTag?: (postId: string) => Promise<TimelinePost | null | void>
+  onOpenProfile?: (slug: string) => void
+  onOpenPostDetail?: (postId: string) => void
   t: TFunction<'profile'>
 }
 
@@ -101,14 +122,38 @@ export const PostCard = memo(function PostCard({
   handleShareClick,
   handleToggleSaveClick,
   onToggleSavePost,
+  onManageMyTag,
+  onRemoveMyTag,
+  onOpenProfile,
+  onOpenPostDetail,
   t,
 }: PostCardProps) {
   const { i18n } = useTranslation('profile')
+  const { t: tCommon } = useTranslation('common')
   const locale = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en-US' : 'vi-VN'
   const baseCommentsCount =
     typeof post.commentsCount === 'number' ? post.commentsCount : post.comments.length
   const [liveCommentsCount, setLiveCommentsCount] = useState(baseCommentsCount)
   const [hasMountedComments, setHasMountedComments] = useState(isCommentsOpen)
+  const [isReactionsModalOpen, setIsReactionsModalOpen] = useState(false)
+  const [isTagActionBusy, setIsTagActionBusy] = useState(false)
+
+  const postTags = useMemo(() => (Array.isArray(post.tags) ? post.tags : []), [post.tags])
+  const mediaTagsByUrl = useMemo(() => groupTagsByMediaUrl(postTags), [postTags])
+  const locationUrl = useMemo(() => buildSafePostLocationUrl(post.location), [post.location])
+
+  const reactionSummary = useMemo(
+    () => computePostReactionSummary(post.reactions, post.reactionSummary),
+    [post.reactions, post.reactionSummary],
+  )
+  const totalReactionsCount = useMemo(
+    () => getTotalReactionsCount(post.reactions, post.reactionsCount, reactionSummary),
+    [post.reactions, post.reactionsCount, reactionSummary],
+  )
+  const topReactionTypes = useMemo(
+    () => getTopReactionTypes(reactionSummary, 3),
+    [reactionSummary],
+  )
 
   useEffect(() => {
     setLiveCommentsCount(baseCommentsCount)
@@ -124,25 +169,229 @@ export const PostCard = memo(function PostCard({
     Boolean(post.updatedAt) &&
     new Date(post.updatedAt as string).getTime() - new Date(post.createdAt).getTime() > 5000
 
+  const authorSlug = String(post.authorHandle || post.userId || '').trim()
+  const profileHref = authorSlug ? `/profile/${encodeURIComponent(authorSlug)}` : ''
+  const postDetailHref = `/post/${encodeURIComponent(post.id)}`
+
+  const isPlainLeftClick = (event: MouseEvent<HTMLAnchorElement>) =>
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+
+  const handleAuthorClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!profileHref || !isPlainLeftClick(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (window.location.pathname === profileHref) return
+    if (onOpenProfile) {
+      onOpenProfile(authorSlug)
+      return
+    }
+    window.history.pushState(null, '', profileHref)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+
+  const handlePostDetailClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainLeftClick(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (window.location.pathname === postDetailHref) return
+    if (onOpenPostDetail) {
+      onOpenPostDetail(post.id)
+      return
+    }
+    window.history.pushState(null, '', postDetailHref)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+
+  const authorProfileLabel = t('reactions.viewProfile', {
+    name: post.authorName,
+    defaultValue: `Xem trang cá nhân của ${post.authorName}`,
+  })
+  const postDetailLabel = tCommon('feed.openPostDetail', {
+    defaultValue: 'Xem chi tiết bài viết',
+  })
+
+  const handleTagLinkClick = (event: MouseEvent<HTMLAnchorElement>, tag: PostTag) => {
+    const href = buildProfileHrefFromTag(tag)
+    if (!href || !isPlainLeftClick(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const slug = String(tag.userHandle || tag.userId || '').trim()
+    if (window.location.pathname === href) return
+    if (onOpenProfile && slug) {
+      onOpenProfile(slug)
+      return
+    }
+    window.history.pushState(null, '', href)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
+
+  const runMyTagAction = async (action: 'approve' | 'reject' | 'hide' | 'unhide' | 'remove') => {
+    if (isTagActionBusy) return
+    setIsTagActionBusy(true)
+    try {
+      if (action === 'remove') {
+        await onRemoveMyTag?.(post.id)
+      } else {
+        await onManageMyTag?.(post.id, action)
+      }
+    } finally {
+      setIsTagActionBusy(false)
+    }
+  }
+
   return (
     <article
       className={`timeline-post-card${isHighlighted ? ' timeline-post-card--highlighted' : ''}`}
       id={`post-${post.id}`}
     >
+      {post.myTag && post.myTag.status === 'pending' && (onManageMyTag || onRemoveMyTag) && (
+        <div className="post-my-tag-banner is-pending">
+          <div className="post-my-tag-banner__copy">
+            <Tag size={14} />
+            <span>
+              {t('tagReviewBannerText', {
+                defaultValue: 'Bạn được gắn thẻ trong bài viết này. Hãy xét duyệt trước khi hiển thị công khai.',
+              })}
+            </span>
+          </div>
+          <div className="post-my-tag-banner__actions">
+            {onManageMyTag && (
+              <>
+                <button
+                  className="post-my-tag-btn is-primary"
+                  disabled={isTagActionBusy}
+                  onClick={() => void runMyTagAction('approve')}
+                  type="button"
+                >
+                  <Check size={13} />
+                  <span>{t('tagApproveBtn', { defaultValue: 'Duyệt thẻ' })}</span>
+                </button>
+                <button
+                  className="post-my-tag-btn"
+                  disabled={isTagActionBusy}
+                  onClick={() => void runMyTagAction('reject')}
+                  type="button"
+                >
+                  <X size={13} />
+                  <span>{t('tagRejectBtn', { defaultValue: 'Từ chối' })}</span>
+                </button>
+              </>
+            )}
+            {onRemoveMyTag && (
+              <button
+                className="post-my-tag-btn is-danger"
+                disabled={isTagActionBusy}
+                onClick={() => void runMyTagAction('remove')}
+                type="button"
+              >
+                <UserMinus size={13} />
+                <span>{t('tagRemoveSelfBtn', { defaultValue: 'Gỡ thẻ' })}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <header className="post-header-row">
         <div className="post-author-info">
-          <AvatarFallback
-            className="post-author-avatar"
-            name={post.authorName}
-            src={post.authorAvatar}
-          />
+          {profileHref ? (
+            <a
+              aria-label={authorProfileLabel}
+              className="post-author-avatar-link"
+              href={profileHref}
+              onClick={handleAuthorClick}
+              title={authorProfileLabel}
+            >
+              <AvatarFallback
+                className="post-author-avatar"
+                name={post.authorName}
+                src={post.authorAvatar}
+              />
+            </a>
+          ) : (
+            <AvatarFallback
+              className="post-author-avatar"
+              name={post.authorName}
+              src={post.authorAvatar}
+            />
+          )}
           <div className="post-author-details">
-            <div className="post-author-name">
-              <span>{post.authorName}</span>
+            <div className="post-author-name post-author-name--wrap">
+              {profileHref ? (
+                <a
+                  className="post-author-name-link"
+                  href={profileHref}
+                  onClick={handleAuthorClick}
+                >
+                  {post.authorName}
+                </a>
+              ) : (
+                <span>{post.authorName}</span>
+              )}
               <VerifiedBadge verified={post.authorVerifiedBadge} role={post.authorRole} size="sm" />
+              {postTags.length > 0 && (
+                <span className="post-header-context">
+                  <span>{t('postWithPrefix', { defaultValue: 'cùng với' })}</span>{' '}
+                  {postTags.map((tag, idx) => {
+                    const tagHref = buildProfileHrefFromTag(tag)
+                    const sep =
+                      idx === postTags.length - 1
+                        ? ''
+                        : idx === postTags.length - 2
+                          ? ` ${t('postAndConnector', { defaultValue: 'và' })} `
+                          : ', '
+                    return (
+                      <span key={tag.id} className="post-inline-tag-item">
+                        <a
+                          className="post-inline-tag-link"
+                          href={tagHref}
+                          onClick={(e) => handleTagLinkClick(e, tag)}
+                        >
+                          {tag.userName}
+                        </a>
+                        {tag.status === 'pending' && (
+                          <span className="post-tag-status-pill is-pending">
+                            {t('tagStatusPending', { defaultValue: 'Chờ duyệt' })}
+                          </span>
+                        )}
+                        {sep}
+                      </span>
+                    )
+                  })}
+                </span>
+              )}
+              {post.location?.name && locationUrl && (
+                <span className="post-header-context">
+                  <span>{t('postAtPrefix', { defaultValue: 'tại' })}</span>{' '}
+                  <a
+                    className="post-location-link"
+                    href={locationUrl}
+                    onClick={(e) => e.stopPropagation()}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                    title={post.location.address || post.location.name}
+                  >
+                    <MapPin size={12} aria-hidden="true" />
+                    <span>{post.location.name}</span>
+                  </a>
+                </span>
+              )}
             </div>
             <div className="post-meta-row">
-              <span>{formatRelativeTime(post.createdAt)}</span>
+              <a
+                aria-label={`${formatRelativeTime(post.createdAt)} — ${postDetailLabel}`}
+                className="post-meta-link"
+                href={postDetailHref}
+                onClick={handlePostDetailClick}
+                title={postDetailLabel}
+              >
+                {formatRelativeTime(post.createdAt)}
+              </a>
               <span>•</span>
               {renderPrivacyIcon(post.privacy, t)}
               {isEdited && (
@@ -236,84 +485,206 @@ export const PostCard = memo(function PostCard({
 
       {post.mediaUrls.length > 0 && (
         <div className="post-media-grid">
-          {post.mediaUrls.map((mediaUrl, i) => (
-            <button
-              aria-label={`${t('lightboxTitle', { defaultValue: 'Xem media bài viết' })} ${i + 1}`}
-              className="post-media-btn"
-              key={`${mediaUrl}-${i}`}
-              onClick={() =>
-                setLightboxState({
-                  images: post.mediaUrls,
-                  initialIndex: i,
-                })
-              }
-              type="button"
-            >
-              {isTimelineVideo(mediaUrl) ? (
-                <div className="post-media-video-thumb">
-                  <TimelineProtectedMedia mediaUrl={mediaUrl} autoPlayInView />
-                  <span className="post-media-video-badge" aria-hidden="true">
-                    <Film size={14} />
+          {post.mediaUrls.map((mediaUrl, i) => {
+            const mediaTags = mediaTagsByUrl.get(mediaUrl) || []
+            return (
+              <button
+                aria-label={`${t('lightboxTitle', { defaultValue: 'Xem media bài viết' })} ${i + 1}`}
+                className="post-media-btn"
+                key={`${mediaUrl}-${i}`}
+                onClick={() =>
+                  setLightboxState({
+                    images: post.mediaUrls,
+                    initialIndex: i,
+                    tagsByUrl: mediaTagsByUrl,
+                  })
+                }
+                type="button"
+              >
+                {isTimelineVideo(mediaUrl) ? (
+                  <div className="post-media-video-thumb">
+                    <TimelineProtectedMedia mediaUrl={mediaUrl} autoPlayInView />
+                    <span className="post-media-video-badge" aria-hidden="true">
+                      <Film size={14} />
+                    </span>
+                  </div>
+                ) : (
+                  <TimelineProtectedMedia mediaUrl={mediaUrl} />
+                )}
+                {mediaTags.length > 0 && (
+                  <span
+                    className="post-media-tag-badge"
+                    title={mediaTags.map((item) => item.userName).join(', ')}
+                  >
+                    <Tag size={11} />
+                    <span>{mediaTags.length}</span>
                   </span>
-                </div>
-              ) : (
-                <TimelineProtectedMedia mediaUrl={mediaUrl} />
-              )}
-            </button>
-          ))}
+                )}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {post.myTag && post.myTag.status === 'approved' && (onManageMyTag || onRemoveMyTag) && (
+        <div className="post-my-tag-banner is-approved">
+          <div className="post-my-tag-banner__copy">
+            <Tag size={13} />
+            <span>
+              {post.myTag.isHiddenFromProfile
+                ? t('tagHiddenFromProfileLabel', { defaultValue: 'Đã ẩn bài viết này khỏi trang cá nhân của bạn.' })
+                : t('tagOnProfileLabel', { defaultValue: 'Bạn đang được gắn thẻ trong bài viết này.' })}
+            </span>
+          </div>
+          <div className="post-my-tag-banner__actions">
+            {onManageMyTag && (
+              <button
+                className="post-my-tag-btn"
+                disabled={isTagActionBusy}
+                onClick={() => void runMyTagAction(post.myTag?.isHiddenFromProfile ? 'unhide' : 'hide')}
+                type="button"
+              >
+                {post.myTag.isHiddenFromProfile ? <Eye size={13} /> : <EyeOff size={13} />}
+                <span>
+                  {post.myTag.isHiddenFromProfile
+                    ? t('tagShowOnProfileBtn', { defaultValue: 'Hiện trên trang cá nhân' })
+                    : t('tagHideFromProfileBtn', { defaultValue: 'Ẩn khỏi trang cá nhân' })}
+                </span>
+              </button>
+            )}
+            {onRemoveMyTag && (
+              <button
+                className="post-my-tag-btn is-danger"
+                disabled={isTagActionBusy}
+                onClick={() => void runMyTagAction('remove')}
+                type="button"
+              >
+                <UserMinus size={13} />
+                <span>{t('tagRemoveSelfBtn', { defaultValue: 'Gỡ thẻ' })}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       <div className="post-actions-bar">
-        <PostReactionButton
-          postId={post.id}
-          reactions={post.reactions}
-          currentUserId={currentUser?.id}
-          onToggleReaction={onToggleReaction}
-          t={t}
-        />
+        <div className="post-actions-left">
+          <PostReactionButton
+            postId={post.id}
+            reactions={post.reactions}
+            totalCount={totalReactionsCount}
+            currentUserId={currentUser?.id}
+            onToggleReaction={onToggleReaction}
+            t={t}
+          />
 
-        <button
-          className="post-action-btn"
-          onClick={() => toggleComments(post.id)}
-          type="button"
-        >
-          <MessageCircle size={17} />
-          <span>
-            {t('commentBtn', { defaultValue: 'Bình luận' })}{' '}
-            {liveCommentsCount > 0 && `(${liveCommentsCount})`}
-          </span>
-        </button>
-
-        <button
-          className={`post-action-btn${copiedPostId === post.id ? ' post-action-btn--shared' : ''}`}
-          onClick={() => void handleShareClick(post)}
-          type="button"
-        >
-          {copiedPostId === post.id ? <Check size={17} /> : <Share2 size={17} />}
-          <span>
-            {copiedPostId === post.id
-              ? t('postCopiedBtn', { defaultValue: 'Đã sao chép' })
-              : t('sharePostBtn', { defaultValue: 'Chia sẻ' })}
-          </span>
-        </button>
-
-        {currentUser && onToggleSavePost && (
           <button
-            aria-pressed={Boolean(post.isSaved)}
-            className={`post-action-btn${post.isSaved ? ' post-action-btn--saved' : ''}`}
-            onClick={() => void handleToggleSaveClick(post.id)}
+            aria-expanded={isCommentsOpen}
+            aria-label={
+              liveCommentsCount > 0
+                ? `${t('commentBtn', { defaultValue: 'Bình luận' })}, ${liveCommentsCount}`
+                : t('commentBtn', { defaultValue: 'Bình luận' })
+            }
+            className={`post-action-btn${isCommentsOpen ? ' post-action-btn--active' : ''}`}
+            onClick={() => toggleComments(post.id)}
+            title={t('commentBtn', { defaultValue: 'Bình luận' })}
             type="button"
           >
-            <Bookmark fill={post.isSaved ? 'currentColor' : 'none'} size={17} />
-            <span>
-              {post.isSaved
-                ? t('savedPostBtn', { defaultValue: 'Đã lưu' })
-                : t('savePostBtn', { defaultValue: 'Lưu' })}
+            <MessageCircle size={19} strokeWidth={1.75} aria-hidden="true" />
+            {liveCommentsCount > 0 && <span className="post-action-count">{liveCommentsCount}</span>}
+          </button>
+
+          <button
+            aria-label={
+              copiedPostId === post.id
+                ? t('postCopiedBtn', { defaultValue: 'Đã sao chép' })
+                : t('sharePostBtn', { defaultValue: 'Chia sẻ' })
+            }
+            className={`post-action-btn post-action-btn--icon${copiedPostId === post.id ? ' post-action-btn--shared' : ''}`}
+            onClick={() => void handleShareClick(post)}
+            title={
+              copiedPostId === post.id
+                ? t('postCopiedBtn', { defaultValue: 'Đã sao chép' })
+                : t('sharePostBtn', { defaultValue: 'Chia sẻ' })
+            }
+            type="button"
+          >
+            {copiedPostId === post.id ? (
+              <Check size={19} strokeWidth={2} aria-hidden="true" />
+            ) : (
+              <Share2 size={19} strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
+
+          {currentUser && onToggleSavePost && (
+            <button
+              aria-label={
+                post.isSaved
+                  ? t('savedPostBtn', { defaultValue: 'Đã lưu' })
+                  : t('savePostBtn', { defaultValue: 'Lưu' })
+              }
+              aria-pressed={Boolean(post.isSaved)}
+              className={`post-action-btn post-action-btn--icon${post.isSaved ? ' post-action-btn--saved' : ''}`}
+              onClick={() => void handleToggleSaveClick(post.id)}
+              title={
+                post.isSaved
+                  ? t('savedPostBtn', { defaultValue: 'Đã lưu' })
+                  : t('savePostBtn', { defaultValue: 'Lưu' })
+              }
+              type="button"
+            >
+              <Bookmark
+                fill={post.isSaved ? 'currentColor' : 'none'}
+                size={19}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+        </div>
+
+        {totalReactionsCount > 0 && topReactionTypes.length > 0 && (
+          <button
+            aria-label={t('reactions.summaryLabel', {
+              count: totalReactionsCount,
+              defaultValue: `Xem ${totalReactionsCount} lượt bày tỏ cảm xúc`,
+            })}
+            className="post-reactions-summary-btn"
+            onClick={() => setIsReactionsModalOpen(true)}
+            title={t('reactions.summaryLabel', {
+              count: totalReactionsCount,
+              defaultValue: `Xem ${totalReactionsCount} lượt bày tỏ cảm xúc`,
+            })}
+            type="button"
+          >
+            <span className="post-reactions-badge-stack" aria-hidden="true">
+              {topReactionTypes.map((type, idx) => {
+                const meta = POST_REACTION_META_MAP.get(type)
+                if (!meta) return null
+                return (
+                  <span
+                    className={`post-reactions-badge-circle ${meta.colorClass}`}
+                    key={type}
+                    style={{ zIndex: topReactionTypes.length - idx }}
+                  >
+                    {meta.emoji}
+                  </span>
+                )
+              })}
             </span>
           </button>
         )}
       </div>
+
+      <PostReactionsModal
+        currentUserId={currentUser?.id}
+        initialSummary={reactionSummary}
+        initialTotalCount={totalReactionsCount}
+        isOpen={isReactionsModalOpen}
+        onClose={() => setIsReactionsModalOpen(false)}
+        postId={post.id}
+        t={t}
+      />
 
       <div
         aria-hidden={!isCommentsOpen}

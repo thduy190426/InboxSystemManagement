@@ -3,19 +3,17 @@ import '../../styles/core/new-pages-redesign.css'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Bookmark,
-  ExternalLink,
   LayoutGrid,
   Loader2,
   Newspaper,
   RefreshCw,
   UserCheck,
-  UserRound,
   Users,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
 import { timelineApi } from '../../services/api/timelineApi'
-import type { CreatePostPayload, PostPrivacy, PostReactionType, TimelinePost } from '../../types/timeline'
+import type { CreatePostPayload, PostLocation, PostPrivacy, PostReactionType, PostTagDraft, TimelinePost } from '../../types/timeline'
 import { useTimelineTabController } from '../../hooks/views/useTimelineTabController'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import { buildPostShareUrl } from '../../utils/postShare'
@@ -55,6 +53,7 @@ export function FeedPage({
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [sharingPost, setSharingPost] = useState<TimelinePost | null>(null)
+  const [hasOpenedShareModal, setHasOpenedShareModal] = useState(false)
   const scrollContainerRef = useRef<HTMLElement | null>(null)
 
   const loadFeed = useCallback(
@@ -140,7 +139,14 @@ export function FeedPage({
 
   const handleUpdatePost = useCallback(async (
     postId: string,
-    updates: { content?: string; privacy?: PostPrivacy; mediaUrls?: string[]; newFiles?: File[] },
+    updates: {
+      content?: string
+      privacy?: PostPrivacy
+      mediaUrls?: string[]
+      newFiles?: File[]
+      location?: PostLocation | null
+      tags?: PostTagDraft[]
+    },
   ) => {
     if (!currentUser) return
     const updated = await timelineApi.updatePost(postId, currentUser.id, updates)
@@ -236,7 +242,10 @@ export function FeedPage({
     onCreatePost: handleCreatePost,
     onUpdatePost: handleUpdatePost,
     onToggleSavePost: handleToggleSavePost,
-    onSharePost: (post) => setSharingPost(post),
+    onSharePost: (post) => {
+      setHasOpenedShareModal(true)
+      setSharingPost(post)
+    },
     onAddComment: handleAddComment,
     onUpdateComment: handleUpdateComment,
     t,
@@ -316,7 +325,9 @@ export function FeedPage({
             onOpenComposer={ctrl.openComposer}
             privacy={ctrl.privacy}
             selectedFeelingOption={ctrl.selectedFeelingOption}
+            selectedLocation={ctrl.selectedLocation}
             selectedMedia={ctrl.selectedMedia}
+            selectedTags={ctrl.selectedTags}
           />
         ) : null}
 
@@ -393,28 +404,35 @@ export function FeedPage({
                   onDeleteComment={handleDeleteComment}
                   handleSendComment={ctrl.handleSendComment}
                   handleSaveCommentEdit={ctrl.handleSaveCommentEdit}
+                  onManageMyTag={async (id, action) => {
+                    const updated = await ctrl.handleManageMyTag(id, action)
+                    if (updated) {
+                      setPosts((prev) => prev.map((p) => (p.id === id ? updated : p)))
+                    }
+                    pushToast(
+                      action === 'approve'
+                        ? t('tagApprovedToast', { defaultValue: 'Đã duyệt thẻ bài viết' })
+                        : action === 'reject'
+                          ? t('tagRejectedToast', { defaultValue: 'Đã từ chối thẻ bài viết' })
+                          : action === 'hide'
+                            ? t('tagHiddenToast', { defaultValue: 'Đã ẩn bài viết khỏi trang cá nhân' })
+                            : t('tagShownToast', { defaultValue: 'Đã hiện lại bài viết trên trang cá nhân' }),
+                      'info',
+                    )
+                    return updated
+                  }}
+                  onRemoveMyTag={async (id) => {
+                    const updated = await ctrl.handleRemoveMyTag(id)
+                    if (updated) {
+                      setPosts((prev) => prev.map((p) => (p.id === id ? updated : p)))
+                    }
+                    pushToast(t('tagRemovedToast', { defaultValue: 'Đã gỡ thẻ khỏi bài viết' }), 'info')
+                    return updated
+                  }}
+                  onOpenProfile={onOpenProfile}
+                  onOpenPostDetail={onOpenPostDetail}
                   t={t}
                 />
-                <div className="feed-post-footer-links">
-                  {onOpenProfile ? (
-                    <button
-                      type="button"
-                      className="feed-post-link-btn"
-                      onClick={() => onOpenProfile(post.authorHandle || post.userId)}
-                    >
-                      <UserRound size={13} aria-hidden="true" />
-                      <span>{tCommon('feed.viewAuthorProfile', { defaultValue: 'Trang cá nhân' })}</span>
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="feed-post-link-btn is-primary"
-                    onClick={() => onOpenPostDetail(post.id)}
-                  >
-                    <ExternalLink size={13} aria-hidden="true" />
-                    <span>{tCommon('feed.openPostDetail', { defaultValue: 'Xem chi tiết bài viết' })}</span>
-                  </button>
-                </div>
               </div>
             ))
           )}
@@ -462,11 +480,15 @@ export function FeedPage({
             privacy={ctrl.privacy}
             selectedFeelingId={ctrl.selectedFeelingId}
             selectedFeelingOption={ctrl.selectedFeelingOption}
+            selectedLocation={ctrl.selectedLocation}
             selectedMedia={ctrl.selectedMedia}
+            selectedTags={ctrl.selectedTags}
             setComposerError={ctrl.setComposerError}
             setContent={ctrl.setContent}
             setPrivacy={ctrl.setPrivacy}
             setSelectedFeelingId={ctrl.setSelectedFeelingId}
+            setSelectedLocation={ctrl.setSelectedLocation}
+            setSelectedTags={ctrl.setSelectedTags}
           />
         </Suspense>
       ) : null}
@@ -485,6 +507,10 @@ export function FeedPage({
             setEditPrivacy={ctrl.setEditPrivacy}
             editMediaUrls={ctrl.editMediaUrls}
             editNewMedia={ctrl.editNewMedia}
+            editTags={ctrl.editTags}
+            setEditTags={ctrl.setEditTags}
+            editLocation={ctrl.editLocation}
+            setEditLocation={ctrl.setEditLocation}
             editImageInputRef={ctrl.editImageInputRef}
             isUpdatingPost={ctrl.isUpdatingPost}
             editError={ctrl.editError}
@@ -507,6 +533,7 @@ export function FeedPage({
           <PostMediaLightbox
             images={ctrl.lightboxState.images}
             initialIndex={ctrl.lightboxState.initialIndex}
+            tagsByUrl={ctrl.lightboxState.tagsByUrl}
             onClose={() => ctrl.setLightboxState(null)}
           />
         </Suspense>
@@ -519,7 +546,7 @@ export function FeedPage({
         onConfirm={ctrl.executeConfirmDialog}
       />
 
-      {sharingPost ? (
+      {Boolean(sharingPost) || hasOpenedShareModal ? (
         <Suspense fallback={null}>
           <SharePostModal
             isAuthenticated={Boolean(currentUser)}
@@ -527,11 +554,15 @@ export function FeedPage({
             onClose={() => setSharingPost(null)}
             post={sharingPost}
             pushToast={pushToast}
-            shareUrl={buildPostShareUrl(
-              typeof window !== 'undefined' ? window.location.origin : '',
-              sharingPost.authorHandle || sharingPost.userId,
-              sharingPost.id,
-            )}
+            shareUrl={
+              sharingPost
+                ? buildPostShareUrl(
+                    typeof window !== 'undefined' ? window.location.origin : '',
+                    sharingPost.authorHandle || sharingPost.userId,
+                    sharingPost.id,
+                  )
+                : ''
+            }
           />
         </Suspense>
       ) : null}

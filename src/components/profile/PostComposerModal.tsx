@@ -1,7 +1,5 @@
 import '../../styles/core/post-composer-redesign.css'
 import {
-  lazy,
-  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -19,40 +17,36 @@ import {
   Film,
   Image as ImageIcon,
   Loader2,
+  MapPin,
   PenSquare,
   Plus,
   Search,
   Send,
-  Smile,
   SmilePlus,
   Trash2,
   UploadCloud,
+  UserPlus,
   X,
 } from 'lucide-react'
-import { EmojiStyle, Theme } from 'emoji-picker-react'
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '../../services/api/authApi'
-import type { PostPrivacy } from '../../types/timeline'
+import type { PostLocation, PostPrivacy, PostTagDraft } from '../../types/timeline'
 import type { ComposerFocusSection, PendingMediaItem } from '../../hooks/views/useTimelineTabController'
-import { useTheme } from '../providers/ThemeProvider'
 import { useSubscription } from '../providers/SubscriptionProvider'
 import { PROFILE_LIMITS } from '../../utils/profileValidation'
 import {
   extractClipboardMediaFiles,
   extractDroppedMediaFiles,
   formatMediaFileSize,
-  getComposerMaxBodyLength,
   getEffectivePostLength,
-  insertTextAtCursor,
   POST_COMPOSER_FEELINGS,
-  QUICK_POST_EMOJIS,
   type PostFeelingId,
   type PostFeelingOption,
 } from '../../utils/postComposer'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { PostPrivacySelect } from './PostPrivacySelect'
-
-const EmojiPicker = lazy(() => import('emoji-picker-react'))
+import { PostTagPickerPanel } from './PostTagPickerPanel'
+import { PostLocationPickerPanel } from './PostLocationPickerPanel'
 
 type PostComposerModalProps = {
   isOpen: boolean
@@ -67,6 +61,10 @@ type PostComposerModalProps = {
   setSelectedFeelingId: (value: PostFeelingId | null) => void
   selectedFeelingOption: PostFeelingOption | null
   feelingSubmissionTag: string | null
+  selectedTags?: PostTagDraft[]
+  setSelectedTags?: (value: PostTagDraft[]) => void
+  selectedLocation?: PostLocation | null
+  setSelectedLocation?: (value: PostLocation | null) => void
   isSubmitting: boolean
   composerError: string | null
   setComposerError: (value: string | null) => void
@@ -93,6 +91,10 @@ export function PostComposerModal({
   setSelectedFeelingId,
   selectedFeelingOption,
   feelingSubmissionTag,
+  selectedTags = [],
+  setSelectedTags,
+  selectedLocation = null,
+  setSelectedLocation,
   isSubmitting,
   composerError,
   setComposerError,
@@ -107,7 +109,6 @@ export function PostComposerModal({
 }: PostComposerModalProps) {
   const { t } = useTranslation('profile')
   const { t: tCommon } = useTranslation('common')
-  const { theme: appTheme } = useTheme()
   const { entitlements, effectiveTier, openUpgradeModal } = useSubscription()
   const maxPostMedia = Math.min(PROFILE_LIMITS.POST_MAX_MEDIA, entitlements.maxPostMedia)
   const maxPostLength = Math.min(PROFILE_LIMITS.POST_CONTENT_MAX, entitlements.maxPostLength)
@@ -116,7 +117,8 @@ export function PostComposerModal({
   const [isExiting, setIsExiting] = useState(false)
   const [isMediaDockOpen, setIsMediaDockOpen] = useState(false)
   const [isFeelingOpen, setIsFeelingOpen] = useState(false)
-  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
+  const [isTagOpen, setIsTagOpen] = useState(false)
+  const [isLocationOpen, setIsLocationOpen] = useState(false)
   const [feelingSearch, setFeelingSearch] = useState('')
   const [feelingCategory, setFeelingCategory] = useState<'all' | 'feeling' | 'activity'>('all')
   const [isDragOverDock, setIsDragOverDock] = useState(false)
@@ -130,7 +132,8 @@ export function PostComposerModal({
       setIsExiting(false)
       setIsMediaDockOpen(initialSection === 'media' || selectedMedia.length > 0)
       setIsFeelingOpen(initialSection === 'feeling')
-      setIsEmojiPickerOpen(initialSection === 'emoji')
+      setIsTagOpen(initialSection === 'tag')
+      setIsLocationOpen(initialSection === 'location')
       const focusTimer = window.setTimeout(() => {
         textareaRef.current?.focus()
       }, 60)
@@ -143,7 +146,8 @@ export function PostComposerModal({
         setShouldRender(false)
         setIsExiting(false)
         setIsFeelingOpen(false)
-        setIsEmojiPickerOpen(false)
+        setIsTagOpen(false)
+        setIsLocationOpen(false)
       }, 180)
       return () => window.clearTimeout(closeTimer)
     }
@@ -172,10 +176,10 @@ export function PostComposerModal({
     const el = textareaRef.current
     if (!el || !shouldRender) return
     el.style.height = 'auto'
-    const minH = isMediaDockOpen || isFeelingOpen || isEmojiPickerOpen ? 104 : 140
+    const minH = isMediaDockOpen || isFeelingOpen || isTagOpen || isLocationOpen ? 104 : 140
     const nextHeight = Math.min(280, Math.max(minH, el.scrollHeight))
     el.style.height = `${nextHeight}px`
-  }, [content, shouldRender, isMediaDockOpen, isFeelingOpen, isEmojiPickerOpen])
+  }, [content, shouldRender, isMediaDockOpen, isFeelingOpen, isTagOpen, isLocationOpen])
 
   const filteredFeelings = useMemo(() => {
     const needle = feelingSearch.trim().toLowerCase()
@@ -195,10 +199,15 @@ export function PostComposerModal({
 
   const authorName = currentUser.displayName || currentUser.fullName
   const effectiveLength = getEffectivePostLength(content, feelingSubmissionTag)
-  const maxBodyLength = getComposerMaxBodyLength(feelingSubmissionTag)
   const isOverLimit = effectiveLength > maxPostLength
   const isNearLimit = !isOverLimit && effectiveLength >= maxPostLength - 150
-  const hasDraft = Boolean(content.trim() || selectedMedia.length > 0 || selectedFeelingOption)
+  const hasDraft = Boolean(
+    content.trim() ||
+      selectedMedia.length > 0 ||
+      selectedFeelingOption ||
+      selectedTags.length > 0 ||
+      selectedLocation,
+  )
   const canSubmit =
     !isSubmitting &&
     !isOverLimit &&
@@ -209,27 +218,6 @@ export function PostComposerModal({
 
   const mediaGridCountMode =
     selectedMedia.length === 1 ? '1' : selectedMedia.length === 2 ? '2' : 'many'
-
-  function handleInsertEmoji(emoji: string) {
-    const el = textareaRef.current
-    const start = el?.selectionStart ?? content.length
-    const end = el?.selectionEnd ?? content.length
-    const { nextValue, nextCursor } = insertTextAtCursor(
-      content,
-      emoji,
-      start,
-      end,
-      maxBodyLength,
-    )
-    setContent(nextValue)
-    if (composerError) setComposerError(null)
-    window.requestAnimationFrame(() => {
-      if (textareaRef.current) {
-        textareaRef.current.focus()
-        textareaRef.current.setSelectionRange(nextCursor, nextCursor)
-      }
-    })
-  }
 
   function handleTextareaKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
@@ -362,6 +350,32 @@ export function PostComposerModal({
                       </button>
                     </span>
                   )}
+                  {selectedTags.length > 0 && setSelectedTags && (
+                    <span className="post-composer-feeling-badge is-tag">
+                      <UserPlus size={12} />
+                      <span>
+                        {t('composerWithTagsCount', {
+                          count: selectedTags.length,
+                          defaultValue: `cùng với ${selectedTags.length} người`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+                  {selectedLocation && setSelectedLocation && (
+                    <span className="post-composer-feeling-badge is-location">
+                      <MapPin size={12} />
+                      <span>{selectedLocation.name}</span>
+                      <button
+                        aria-label={t('locationRemove', { defaultValue: 'Gỡ địa điểm' })}
+                        className="post-composer-feeling-badge__remove"
+                        disabled={isSubmitting}
+                        onClick={() => setSelectedLocation(null)}
+                        type="button"
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  )}
                 </div>
 
                 <div className="post-composer-dialog__privacy-row">
@@ -391,22 +405,7 @@ export function PostComposerModal({
                 value={content}
               />
 
-              <div className="post-composer-dialog__writing-bar">
-                <div className="post-composer-quick-emojis" aria-label={t('composerQuickEmojis', { defaultValue: 'Biểu tượng nhanh' })}>
-                  {QUICK_POST_EMOJIS.map((emoji) => (
-                    <button
-                      aria-label={emoji}
-                      className="post-composer-quick-emoji-btn"
-                      disabled={isSubmitting}
-                      key={emoji}
-                      onClick={() => handleInsertEmoji(emoji)}
-                      type="button"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-                </div>
-
+              <div className="post-composer-dialog__writing-bar is-counter-only">
                 <div className="post-composer-writing-meta">
                   <span
                     className={`post-composer-char-counter${isOverLimit ? ' is-over' : isNearLimit ? ' is-near' : ''}`}
@@ -426,43 +425,31 @@ export function PostComposerModal({
               </div>
             </div>
 
-            {isEmojiPickerOpen && (
-              <div className="post-composer-subpanel post-composer-emoji-tray">
-                <div className="post-composer-subpanel__header">
-                  <span>{t('composerEmojiPanelTitle', { defaultValue: 'Chọn biểu tượng cảm xúc' })}</span>
-                  <button
-                    aria-label={t('close', { defaultValue: 'Đóng' })}
-                    className="post-composer-subpanel__close"
-                    onClick={() => setIsEmojiPickerOpen(false)}
-                    type="button"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-                <div className="post-composer-emoji-picker-wrap">
-                  <Suspense
-                    fallback={
-                      <div className="post-composer-emoji-loading">
-                        <Loader2 className="spin" size={16} />
-                        <span>{t('composerLoadingEmojis', { defaultValue: 'Đang tải biểu tượng' })}</span>
-                      </div>
-                    }
-                  >
-                    <EmojiPicker
-                      emojiStyle={EmojiStyle.NATIVE}
-                      height={270}
-                      lazyLoadEmojis
-                      onEmojiClick={(emojiData) => handleInsertEmoji(emojiData.emoji)}
-                      previewConfig={{ showPreview: false }}
-                      searchPlaceHolder={t('composerSearchEmojiPlaceholder', {
-                        defaultValue: 'Tìm biểu tượng cảm xúc',
-                      })}
-                      theme={appTheme === 'dark' ? Theme.DARK : Theme.LIGHT}
-                      width="100%"
-                    />
-                  </Suspense>
-                </div>
-              </div>
+            {isTagOpen && setSelectedTags && (
+              <PostTagPickerPanel
+                disabled={isSubmitting}
+                newMediaItems={selectedMedia}
+                onChange={(next) => {
+                  setSelectedTags(next)
+                  if (composerError) setComposerError(null)
+                }}
+                onClose={() => setIsTagOpen(false)}
+                t={t}
+                tags={selectedTags}
+              />
+            )}
+
+            {isLocationOpen && setSelectedLocation && (
+              <PostLocationPickerPanel
+                disabled={isSubmitting}
+                location={selectedLocation}
+                onChange={(next) => {
+                  setSelectedLocation(next)
+                  if (composerError) setComposerError(null)
+                }}
+                onClose={() => setIsLocationOpen(false)}
+                t={t}
+              />
             )}
 
             {isFeelingOpen && (
@@ -705,6 +692,45 @@ export function PostComposerModal({
                   )}
                 </button>
 
+                {setSelectedTags && (
+                  <button
+                    aria-label={t('composerActionTag', { defaultValue: 'Gắn thẻ' })}
+                    aria-pressed={isTagOpen || selectedTags.length > 0}
+                    className={`post-composer-addon-btn is-tag${isTagOpen || selectedTags.length > 0 ? ' is-active' : ''}`}
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setIsTagOpen((prev) => !prev)
+                      setIsFeelingOpen(false)
+                      setIsLocationOpen(false)
+                    }}
+                    title={t('composerActionTag', { defaultValue: 'Gắn thẻ' })}
+                    type="button"
+                  >
+                    <UserPlus size={18} />
+                    {selectedTags.length > 0 && (
+                      <span className="post-composer-addon-badge is-tag">{selectedTags.length}</span>
+                    )}
+                  </button>
+                )}
+
+                {setSelectedLocation && (
+                  <button
+                    aria-label={t('composerActionLocation', { defaultValue: 'Check-in' })}
+                    aria-pressed={isLocationOpen || Boolean(selectedLocation)}
+                    className={`post-composer-addon-btn is-location${isLocationOpen || selectedLocation ? ' is-active' : ''}`}
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setIsLocationOpen((prev) => !prev)
+                      setIsFeelingOpen(false)
+                      setIsTagOpen(false)
+                    }}
+                    title={t('composerActionLocation', { defaultValue: 'Check-in' })}
+                    type="button"
+                  >
+                    <MapPin size={18} />
+                  </button>
+                )}
+
                 <button
                   aria-label={t('composerActionFeeling', { defaultValue: 'Cảm xúc / Hoạt động' })}
                   aria-pressed={isFeelingOpen || Boolean(selectedFeelingOption)}
@@ -712,27 +738,13 @@ export function PostComposerModal({
                   disabled={isSubmitting}
                   onClick={() => {
                     setIsFeelingOpen((prev) => !prev)
-                    setIsEmojiPickerOpen(false)
+                    setIsTagOpen(false)
+                    setIsLocationOpen(false)
                   }}
                   title={t('composerActionFeeling', { defaultValue: 'Cảm xúc / Hoạt động' })}
                   type="button"
                 >
                   <SmilePlus size={18} />
-                </button>
-
-                <button
-                  aria-label={t('composerEmojiPanelTitle', { defaultValue: 'Chọn biểu tượng cảm xúc' })}
-                  aria-pressed={isEmojiPickerOpen}
-                  className={`post-composer-addon-btn is-emoji${isEmojiPickerOpen ? ' is-active' : ''}`}
-                  disabled={isSubmitting}
-                  onClick={() => {
-                    setIsEmojiPickerOpen((prev) => !prev)
-                    setIsFeelingOpen(false)
-                  }}
-                  title={t('composerEmojiPanelTitle', { defaultValue: 'Chọn biểu tượng cảm xúc' })}
-                  type="button"
-                >
-                  <Smile size={18} />
                 </button>
 
                 {hasDraft && (

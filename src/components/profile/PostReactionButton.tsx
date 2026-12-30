@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ThumbsUp } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import type { PostReaction, PostReactionType } from '../../types/timeline'
+import { normalizePostReactionType } from '../../utils/postReactions'
 
 export type PostReactionMeta = {
   type: PostReactionType
@@ -20,13 +21,14 @@ export const POST_REACTION_OPTIONS: PostReactionMeta[] = [
   { type: 'angry', emoji: '😠', labelKey: 'reactions.angry', defaultLabel: 'Phẫn nộ', colorClass: 'is-angry' },
 ]
 
-const REACTION_META_MAP = new Map<PostReactionType, PostReactionMeta>(
+export const POST_REACTION_META_MAP = new Map<PostReactionType, PostReactionMeta>(
   POST_REACTION_OPTIONS.map((item) => [item.type, item]),
 )
 
 type PostReactionButtonProps = {
   postId: string
   reactions: PostReaction[]
+  totalCount: number
   currentUserId?: string | number | null
   onToggleReaction: (postId: string, type: PostReactionType) => Promise<void>
   t: TFunction<'profile'>
@@ -35,6 +37,7 @@ type PostReactionButtonProps = {
 export function PostReactionButton({
   postId,
   reactions,
+  totalCount,
   currentUserId,
   onToggleReaction,
   t,
@@ -51,20 +54,8 @@ export function PostReactionButton({
     return reactions.find((r) => String(r.userId) === String(currentUserId)) ?? null
   }, [reactions, currentUserId])
 
-  const myMeta = myReaction ? REACTION_META_MAP.get(myReaction.type) ?? POST_REACTION_OPTIONS[0] : null
-
-  const topReactionEmojis = useMemo(() => {
-    if (reactions.length === 0) return []
-    const counts = new Map<PostReactionType, number>()
-    for (const r of reactions) {
-      const kind = REACTION_META_MAP.has(r.type) ? r.type : 'like'
-      counts.set(kind, (counts.get(kind) ?? 0) + 1)
-    }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([kind]) => REACTION_META_MAP.get(kind)!.emoji)
-  }, [reactions])
+  const myType = myReaction ? normalizePostReactionType(myReaction.type) : null
+  const myMeta = myType ? POST_REACTION_META_MAP.get(myType) ?? POST_REACTION_OPTIONS[0] : null
 
   const clearTimers = () => {
     if (openTimerRef.current !== null) {
@@ -198,6 +189,14 @@ export function PostReactionButton({
       <button
         type="button"
         className={`post-action-btn post-reaction-trigger${myMeta ? ` is-reacted ${myMeta.colorClass}` : ''}`}
+        aria-label={
+          myMeta
+            ? `${t(myMeta.labelKey, { defaultValue: myMeta.defaultLabel })}${totalCount > 0 ? `, ${totalCount}` : ''}`
+            : `${t('likeBtn', { defaultValue: 'Thích' })}${totalCount > 0 ? `, ${totalCount}` : ''}`
+        }
+        aria-pressed={Boolean(myMeta)}
+        aria-expanded={isOpen}
+        title={myMeta ? t(myMeta.labelKey, { defaultValue: myMeta.defaultLabel }) : t('likeBtn', { defaultValue: 'Thích' })}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
@@ -208,31 +207,17 @@ export function PostReactionButton({
           }
           clearTimers()
           setIsOpen(false)
-          void onToggleReaction(postId, myReaction?.type ?? 'like')
+          void onToggleReaction(postId, myType ?? 'like')
         }}
-        aria-expanded={isOpen}
       >
         {myMeta ? (
           <span className="post-reaction-active-emoji" aria-hidden="true">
             {myMeta.emoji}
           </span>
-        ) : topReactionEmojis.length > 0 ? (
-          <span className="post-reaction-stack" aria-hidden="true">
-            {topReactionEmojis.map((emoji, idx) => (
-              <span key={`${emoji}-${idx}`} className="post-reaction-stack-item">
-                {emoji}
-              </span>
-            ))}
-          </span>
         ) : (
-          <ThumbsUp size={16} aria-hidden="true" />
+          <ThumbsUp size={19} strokeWidth={1.75} aria-hidden="true" />
         )}
-        <span>
-          {myMeta
-            ? t(myMeta.labelKey, { defaultValue: myMeta.defaultLabel })
-            : t('likeBtn', { defaultValue: 'Thích' })}
-          {reactions.length > 0 ? ` (${reactions.length})` : ''}
-        </span>
+        {totalCount > 0 && <span className="post-action-count">{totalCount}</span>}
       </button>
     </div>
   )
