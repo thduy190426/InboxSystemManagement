@@ -65,6 +65,14 @@
   - Bổ sung **xem trước nhanh PDF/DOCX/XLSX/PPTX** trực tiếp trên `ChatPanel` với fallback tải xuống (`DocumentPreviewModal.tsx`, `documentPreview.ts`); tối ưu hiển thị trạng thái đã gửi/đã nhận/đã xem & stack avatar đã xem trong nhóm kiểu Messenger (`messageReceipts.ts`), gom nhóm mốc thời gian tin nhắn/cuộc gọi, ghim đỏ kiểu Messenger và hiển thị in nghiêng cho tin thu hồi/ghim (`Inter` italic).
   - Thiết kế lại toàn màn hình trang **NotFound** (`/404`) và trạng thái **trống cuộc hội thoại**; chặn bão retry `401` của `api/auth/refresh` (`authRefreshLatch.test.ts`), kiểm soát quyền vào `/admin` theo vai trò (`appRoutes.ts`), đồng bộ `document.title` cho mọi mục `NavRail` (`seoMetadata.ts`), xác thực chặt tham số `/chat/:id` (`conversationIdValidation.test.js`), sửa nút **Tải dữ liệu cá nhân (JSON)** và đồng bộ tab trong **Cài đặt → Vô hiệu hóa / Xóa tài khoản**, hoàn thiện i18n cho toàn bộ mẫu thông báo hệ thống/báo cáo/kiểm duyệt (`notificationFormatters.ts`), chuẩn hóa văn bản trạng thái (loại bỏ `!`/`...`/`…`), và **đồng bộ màu nền + bóng đổ avatar mặc định theo `--primary` trên tất cả phân hệ**.
 
+- **Bảo mật Production, CI/CD & Hạ tầng (Đợt rà soát P0/P1):** Siết chặt bắt buộc `ACCESS_TOKEN_SECRET` (>= 32 ký tự) khi chạy production (`accessToken.service.js`, `server.js`), yêu cầu xác thực trước khi đọc body `PUT /api/e2ee/vault-backup`, chuẩn hóa đường dẫn chặn truy cập tĩnh thư mục riêng tư `messages`/`stories`/`story-music` (`app.js`), giới hạn `queueLimit` pool MySQL (`db.js`), dọn tệp tạm story trong `finally`, kiểm tra quyền RBAC xóa tin theo vai trò (`adminReports.controller.js`), khóa toàn bộ endpoint ghi gói/khuyến mãi/coupon/hoàn tiền dưới quyền `requireOwner` (`admin.routes.js`), thêm `Permissions-Policy`/CSP `frame-src blob:` (`public/_headers`, `deploy/nginx/spa-security-headers.conf`), hardening `docker-compose.yml` (bind loopback `127.0.0.1`, `no-new-privileges`, `mem_limit`/`cpus`, log rotation), bật `dependabot.yml` và thêm job **Dependency Audit (`security`)** cùng `test:frontend:all` & `test:migrations` vào GitHub Actions CI.
+- **Mạng xã hội nâng cao — Biểu cảm kiểu Facebook, Gắn thẻ (Tag) & Check-in địa điểm:**
+  - Thiết kế lại chân bài viết với **nút thả biểu cảm bên trái** và **modal thống kê chi tiết người thả từng loại cảm xúc bên phải** (`PostReactionButton.tsx`, `PostReactionsModal.tsx`, `postReactions.ts`, `postReactionsApi.test.js`), bỏ giữ cố định header trên `/feed` và `/calls`, bấm avatar để mở trực tiếp trang cá nhân, thêm hiệu ứng ẩn/hiện mượt cho `SharePostModal`.
+  - Bổ sung **Gắn thẻ bạn bè/người dùng** vào bài viết/media kèm cài đặt quyền riêng tư xét duyệt, ẩn khỏi trang cá nhân hoặc gỡ thẻ, và **Check-in địa điểm** tìm kiếm/gợi ý gần đây có xử lý an toàn secure context & fallback geolocation (migration `022`, `postMeta.controller.js`, `postPlaces.service.js`, `PostTagPickerPanel.tsx`, `PostLocationPickerPanel.tsx`, `postTagsAndLocation.ts`), tinh gọn `PostComposerModal`/`PostEditModal` và thêm script tạo dữ liệu bài viết mẫu (`backend/scripts/seed-mock-posts.js`).
+- **Đồng bộ màu hệ thống tập trung & Cải thiện Cài đặt / ChatPanel:**
+  - Hợp nhất màu nhấn toàn hệ thống về **một nguồn cấu hình duy nhất** tại **Cài đặt → Cài đặt Ứng dụng** (`systemThemeColor.ts`, `PrivacySettingsSection.tsx`) thay vì đổi màu riêng từng đoạn chat, giúp đồng bộ xuyên suốt Light/Dark mode, `#hashtag`, nút `Export Excel`, icon cuộc gọi, trạng thái trống `Inbox workspace`, khung bong bóng file/video/link, tên người gửi và trạng thái `Seen` trên `ChatPanel` (`custom-theme-sync.css`).
+  - Bổ sung **thu gọn / mở rộng (collapse/expand)** cho **Người dùng đã chặn** (`PrivacySettingsSection.tsx`) và **Chuyển đổi tài khoản** (`SessionsSettingsSection.tsx`), đồng bộ màu icon thẻ `Profile Display` / `Blocked Users`, và thêm migration `021` (`source_provider` cho `user_subscriptions`).
+
 ---
 
 ### Kiểm thử & Chất lượng
@@ -72,10 +80,12 @@
 | Bộ kiểm thử | Lệnh chạy | Trạng thái |
 | --- | --- | --- |
 | **i18n Parity (EN/VI)** | `npm run test:i18n` | PASS (`1/1`) |
-| **Frontend Unit Tests** | `npm run test:frontend` | PASS (`188/188`) |
-| **Backend Unit Tests** | `npm run test:backend` | PASS (`381/381`) |
+| **Frontend Unit Tests** | `npm run test:frontend` | PASS (`197/197`) |
+| **Frontend Full Suite (CI)** | `npm run test:frontend:all` | PASS (`323/323`) |
+| **Backend Unit Tests** | `npm run test:backend` | PASS (`397/397`) |
 | **Backend Migration Contract** | `npm --prefix backend run test:migrations` | PASS (`12/12`) |
-| **Backend Syntax Check** | `npm --prefix backend run lint:syntax` | PASS (`195/195` tệp JS/MJS) |
+| **Backend Syntax Check** | `npm --prefix backend run lint:syntax` | PASS (`200/200` tệp JS/MJS) |
+| **Root Dependency Audit** | `npm audit --omit=dev --audit-level=high` | PASS (`0 vulnerabilities`) |
 | **Production Typecheck & Build** | `npm run build` | PASS (`tsc && vite build` + PWA SW) |
 
 </details>
@@ -175,6 +185,14 @@
 - **Office Document Preview, Messenger Polish & System-Wide Consistency:**
   - Added zero-dependency **in-chat quick preview for `PDF`, `DOCX`, `XLSX`, `PPTX`** with download fallback (`DocumentPreviewModal.tsx`, `documentPreview.ts`); added **Messenger-style receipt frontier & group seen avatar stack** (`messageReceipts.ts`), cleaner message/call timestamp grouping, red pinned-message pushpin indicators, and italic styling for recalled & pin/unpin notices (`Inter` italic axis).
   - Redesigned fullscreen **`NotFoundPage`** and **empty chat state**; added refresh-token 401 cooldown latch (`authRefreshLatch.test.ts`), role-guarded `/admin` routing (`appRoutes.ts`), synchronized `document.title` for all `NavRail` routes (`seoMetadata.ts`), strict `/chat/:id` validation (`conversationIdValidation.test.js`), fixed Settings JSON personal data export & Danger Zone tab sync, localized all system/report/moderation/note-reply/closed-ticket notifications (`notificationFormatters.ts`), normalized status copy (removing `!`/`...`/`…`), and **unified fallback user avatar colors & glows with `--primary` across every module**.
+- **Production Security Audit Hardening (P0/P1), Docker & CI Gates:**
+  - Enforced `ACCESS_TOKEN_SECRET` (>= 32 chars) in production (`accessToken.service.js`, `server.js`), required `authenticate` before body parsing on `PUT /api/e2ee/vault-backup`, normalized static upload path blocking for private dirs (`messages`, `stories`, `story-music`) in `app.js`, bounded MySQL pool `queueLimit` (`db.js`), cleaned up temporary story upload files in `finally`, enforced role checks on moderation message deletion (`adminReports.controller.js`), locked admin subscription/promo/coupon/refund mutations to `requireOwner` (`admin.routes.js`), hardened CSP `frame-src blob:` (`public/_headers`, `deploy/nginx/spa-security-headers.conf`), hardened `docker-compose.yml` (loopback port binding, `no-new-privileges`, resource limits, log rotation), added `.github/dependabot.yml`, and expanded CI with `security` (`npm audit`), `test:frontend:all`, and `test:migrations`.
+- **Social Feed Upgrades — Facebook-Style Reactions, Post Tagging & Check-Ins:**
+  - Redesigned post footer with **left reaction trigger** and **right reaction breakdown modal** (`PostReactionButton.tsx`, `PostReactionsModal.tsx`, `postReactions.ts`, `postReactionsApi.test.js`), switched `/feed` and `/calls` headers to non-sticky scrolling, wired avatar clicks directly to profiles, and added smooth transitions to `SharePostModal`.
+  - Added **friend/user tagging** on posts/media with tag review/hide/remove privacy controls and **place check-ins** with search & secure-context-aware nearby geolocation fallback (migration `022`, `postMeta.controller.js`, `postPlaces.service.js`, `PostTagPickerPanel.tsx`, `PostLocationPickerPanel.tsx`, `postTagsAndLocation.ts`), streamlined `PostComposerModal`/`PostEditModal`, and added `backend/scripts/seed-mock-posts.js` for local feed testing.
+- **Unified Global System Theme Color & Settings/ChatPanel Polish:**
+  - Consolidated system accent color to a **single source of truth** under **Settings → App Settings** (`systemThemeColor.ts`, `PrivacySettingsSection.tsx`), removing per-conversation overrides so Light/Dark mode, `#hashtag` pills, `Export Excel`, call icons, empty `Inbox workspace`, outgoing file/video/link bubbles, sender names, and `Seen` status stay consistently synced (`custom-theme-sync.css`, `ChatApp.tsx`, `ChatPanel.tsx`).
+  - Added **collapsible** headers for **Blocked Users** (`PrivacySettingsSection.tsx`) and **Switch Account** (`SessionsSettingsSection.tsx`), synced `Profile Display` / `Blocked Users` card icon colors, and added migration `021` (`source_provider` on `user_subscriptions`).
 
 ---
 
@@ -182,7 +200,7 @@
 
 ```text
 React 19 / Vite 8 Client (PWA + IndexedDB Offline Queue + Signal E2EE + A4 PDF Generator)
-  ├── REST API (/api/*) ──▶ Express 4 + Zod Validation ──▶ MySQL 8 Pool (Migrations 001–020)
+  ├── REST API (/api/*) ──▶ Express 4 + Zod Validation ──▶ MySQL 8 Pool (Migrations 001–022)
   ├── Socket.IO          ──▶ Realtime Broker (+ Redis)  ──▶ Presence, Typing, Receipts, Admin Alerts
   ├── Mail & PDF Engine  ──▶ PDFKit + Nodemailer/Resend ──▶ Branded A4 PDF Invoices via Gmail/SMTP
   └── WebRTC Peer Mesh   ──▶ Signaling Only             ──▶ Direct Browser Audio/Video/Screen Streams
@@ -212,7 +230,7 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 | --- | --- |
 | **Frontend** | React 19, TypeScript 6, Vite 8, Zustand, TanStack Query, `socket.io-client`, `react-virtuoso`, `i18next`, `lucide-react`, `sonner`, Recharts, `driver.js`, `vite-plugin-pwa` (Workbox), `browser-image-compression`, `react-easy-crop`, `qrcode`, `jsqr` |
 | **Backend** | Node.js 22, Express 4, MySQL 8 (`mysql2`), Redis (`ioredis`, `@socket.io/redis-adapter`), Socket.IO, Zod, `pdfkit`, `dejavu-fonts-ttf`, `qrcode`, Helmet, CORS, `bcryptjs`, `multer`, Cloudinary, Nodemailer (Gmail/SMTP), Resend, `web-push` (VAPID) |
-| **DevOps & QA** | `node --test` (i18n parity, 188 frontend tests, 381 backend tests, 12 migration checks), GitHub Actions CI, Docker, Docker Compose, Nginx 1.27 (unprivileged + hardened CSP) |
+| **DevOps & QA** | `node --test` (i18n parity, 197 frontend tests / 323 in `test:frontend:all`, 397 backend tests, 12 migration checks), GitHub Actions CI (`frontend`, `backend`, `security`, `mysql-integration`), Dependabot, Docker, Docker Compose, Nginx 1.27 (unprivileged + hardened CSP) |
 
 ---
 
@@ -221,33 +239,35 @@ REST APIs handle authenticated state and mutations while Socket.IO pushes real-t
 ```text
 InboxSystemManagement/
 ├── .agents/                        # Workspace Graphify rules & WMI-safe update workflow
-├── .github/workflows/ci.yml        # Frontend, backend & isolated MySQL migration/restore CI
+├── .github/
+│   ├── dependabot.yml              # Weekly npm (root/backend) & GitHub Actions updates
+│   └── workflows/ci.yml            # Frontend, backend, security audit & isolated MySQL CI
 ├── deploy/nginx/                   # Hardened SPA CSP & security headers config
 ├── docs/screenshots/               # Live UI screenshots of core modules
 ├── database/
-│   ├── schema.sql                  # Consolidated canonical MySQL schema (001–020)
-│   └── migrations/                 # Versioned SQL migrations (001–020) & contract.json
+│   ├── schema.sql                  # Consolidated canonical MySQL schema (001–022)
+│   └── migrations/                 # Versioned SQL migrations (001–022) & contract.json
 ├── backend/
-│   ├── scripts/                    # check-syntax.js, migrations.js, backup-restore.js, purge-deleted-accounts.js
+│   ├── scripts/                    # check-syntax.js, migrations.js, backup-restore.js, purge-deleted-accounts.js, seed-mock-posts.js
 │   ├── src/
 │   │   ├── config/                 # MySQL pool, Redis client, uploads, Cloudinary
-│   │   ├── controllers/            # communications/, core/ (incl. clientState, e2eeVaultBackup), system/
+│   │   ├── controllers/            # communications/, core/ (incl. clientState, e2eeVaultBackup, postMeta), system/
 │   │   ├── middleware/             # Auth, rate limits, Zod validate, requestLogger, error handling
 │   │   ├── realtime/               # socket.js (+ Redis adapter), socketAuth, emitters, callSignaling, typing
 │   │   ├── routes/                 # communications/, core/, system/ API routers
-│   │   ├── services/               # admin/, auth/ (accessToken, refreshCookie), subscriptions/ (invoicePdf, renewalReminder), subscriptionRenewalMailTemplates, telemetry, mail, push, musicSearch
+│   │   ├── services/               # admin/, auth/ (accessToken, refreshCookie), subscriptions/ (invoicePdf, renewalReminder), postPlaces.service, subscriptionRenewalMailTemplates, telemetry, mail, push, musicSearch
 │   │   └── utils/                  # logger (PII redaction), networkSafety, richNotificationContent, searchNormalization, uploadMagicBytes, adminAccessPolicy
-│   └── tests/                      # 381 backend unit & integration tests (node --test)
+│   └── tests/                      # 397 backend unit & integration tests (node --test)
 ├── src/
-│   ├── components/                 # auth/, chat/ (incl. DocumentPreviewModal), contacts/, inbox/, layout/, media/, modals/, notifications/ (incl. AnnouncementPreviewModal), panels/ (incl. GalleryViewer, ReportMessageModal), profile/ (incl. MediaTab), providers/, search/, settings/, story/, ui/, vault/, views/ (FeedPage, CallsHistoryPage, BillingHistoryPage, PostDetailPage, AdminPage/admin/)
+│   ├── components/                 # auth/, chat/ (incl. DocumentPreviewModal), contacts/, inbox/, layout/, media/, modals/, notifications/ (incl. AnnouncementPreviewModal), panels/ (incl. GalleryViewer, ReportMessageModal), profile/ (incl. MediaTab, PostReactionsModal, PostTagPickerPanel, PostLocationPickerPanel), providers/, search/, settings/, story/, ui/, vault/, views/ (FeedPage, CallsHistoryPage, BillingHistoryPage, PostDetailPage, AdminPage/admin/)
 │   ├── hooks/                      # auth/, chat/, media/, story/, ui/ (useFocusTrap, useResizableColumns), views/
 │   ├── lib/e2ee/                   # E2EEEngine, KeyManager, SignalProtocolStore, vault* & encrypted backup sync
 │   ├── locales/                    # en.json & vi.json (verified 100% key parity)
 │   ├── pages/                      # Auth pages, GroupJoinLandingPage, HelpSupportPage, SupportTicketsPage, legal, errors/
 │   ├── services/                   # api/ (incl. clientStateApi, e2eeVaultApi), core/ (invoicePdfGenerator, telemetry, seo*), realtime/, storage/
-│   ├── styles/core/                # Layered design tokens, rich-announcements, redesigns, new-pages-redesign.css, responsive breakpoints
-│   └── utils/                      # attachmentValidation, chatAutoScroll, documentPreview, messageReceipts, richNotification, invoicePdf, messageReportValidation, adminAuditSummary, adminSystemConfigValidation, moderationValidation, etc.
-└── tests/                          # 188 frontend unit tests + i18n parity check (node --test)
+│   ├── styles/core/                # Layered design tokens, custom-theme-sync, rich-announcements, redesigns, new-pages-redesign.css, responsive breakpoints
+│   └── utils/                      # attachmentValidation, chatAutoScroll, documentPreview, messageReceipts, postReactions, postTagsAndLocation, systemThemeColor, richNotification, invoicePdf, messageReportValidation, adminAuditSummary, adminSystemConfigValidation, moderationValidation, etc.
+└── tests/                          # 197 frontend unit tests (323 total in test:frontend:all) + i18n parity check
 ```
 
 ---
@@ -261,10 +281,12 @@ npm --prefix backend install
 
 # Run full verification suites
 npm run test:i18n                  # EN/VI translation key parity
-npm run test:frontend              # 188 frontend unit tests
-npm run test:backend               # 381 backend unit tests
+npm run test:frontend              # 197 frontend unit tests
+npm run test:frontend:all          # 323 tests (i18n + frontend + E2EE/push/vault/reactions)
+npm run test:backend               # 397 backend unit tests
 npm --prefix backend run test:migrations # 12 migration contract checks
-npm --prefix backend run lint:syntax # 195 backend JS/MJS syntax checks
+npm --prefix backend run lint:syntax # 200 backend JS/MJS syntax checks
+npm audit --omit=dev --audit-level=high # Root dependency security audit
 npm run build                      # TypeScript check + Vite production bundle + PWA SW
 ```
 
@@ -303,11 +325,11 @@ npm run build                      # TypeScript check + Vite production bundle +
 
 ---
 
-## Database Model (Migrations `001`–`020`)
+## Database Model (Migrations `001`–`022`)
 
-- **Identity, Security, Multi-Device & Sessions:** `users` (`*_folded` search columns with `FULLTEXT` indexes, `plan_tier`, `is_verified_badge`, lifecycle timestamps, 8 `show_*` privacy flags), `user_sessions` (rotating refresh token hashes & device/GeoIP metadata), `user_client_state`, `user_e2ee_vault_backups`, `trusted_devices`, `user_known_locations`, `login_activity_events`, `security_alert_deliveries`, `security_reauth_challenges`, `account_recovery_challenges`.
-- **Subscriptions & Billing:** `subscription_plan_configs`, `subscription_promotions`, `user_subscriptions`, `subscription_transactions`, `subscription_renewal_reminders`.
-- **Social Graph & Timeline:** `contacts`, friend requests, blocks, nicknames, `user_follows`, `profile_posts*` (`profile_post_media`, `profile_post_likes`, `profile_post_comments`, `profile_post_saves`).
+- **Identity, Security, Multi-Device & Sessions:** `users` (`*_folded` search columns with `FULLTEXT` indexes, `plan_tier`, `is_verified_badge`, `allow_post_tagging`, `review_tagged_posts`, lifecycle timestamps, 8 `show_*` privacy flags), `user_sessions` (rotating refresh token hashes & device/GeoIP metadata), `user_client_state`, `user_e2ee_vault_backups`, `trusted_devices`, `user_known_locations`, `login_activity_events`, `security_alert_deliveries`, `security_reauth_challenges`, `account_recovery_challenges`.
+- **Subscriptions & Billing:** `subscription_plan_configs`, `subscription_promotions`, `user_subscriptions` (with `source_provider`), `subscription_transactions`, `subscription_renewal_reminders`.
+- **Social Graph & Timeline:** `contacts`, friend requests, blocks, nicknames, `user_follows`, `profile_posts*` (check-in `location_*` columns, `profile_post_media`, `profile_post_tags`, `profile_post_likes`, `profile_post_comments`, `profile_post_saves`).
 - **Messaging & E2EE:** `conversations`, `conversation_participants`, `messages` (`is_e2ee`, `client_message_id` deduplication, `FULLTEXT` folded search), `message_attachments`, `message_polls*`, Signal key tables (`e2ee_*`), reactions, receipts, pinned messages, hidden entries, group invites & join requests.
 - **Stories, Notes & Notifications:** 24h `stories`, viewers, reactions, close friends, archives, highlights, `user_notes`, paginated `notifications` (with `content_format` & `rich_body` for rich owner broadcasts), `user_milestone_preferences`, `milestone_notification_deliveries`, session-bound `push_subscriptions`.
 - **Moderation, Support & Audits:** `support_tickets` (with admin reply history), `message_reports`, `user_reports`, `admin_audit_logs`, and `admin_platform_settings`.
