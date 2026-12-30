@@ -95,6 +95,11 @@
       "version": 19,
       "file": "019_phase1_notifications_social_deeplinks.sql",
       "checksum": "5177962b85908080eb5d13fd16afd9244ba50abe387d6782866ade2d1547478d"
+    },
+    {
+      "version": 20,
+      "file": "020_notification_rich_content.sql",
+      "checksum": "ed40b7345b1cde65792281a49578a8ea789d35ffb7940450925dc1086b821d6b"
     }
   ]
 }
