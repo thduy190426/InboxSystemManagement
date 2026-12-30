@@ -92,26 +92,30 @@ app.use(compression({
   threshold: 1024,
   level: 6,
 }))
-app.put('/api/e2ee/vault-backup', express.json({ limit: '5mb' }))
-app.post('/api/subscriptions/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb' }))
-app.use(express.json({ limit: '256kb' }))
 app.use(logRequest)
 const INLINE_SAFE_UPLOAD_EXTS = new Set([
   '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif',
   '.mp3', '.m4a', '.ogg', '.wav', '.webm', '.mp4', '.mov', '.m4v',
 ])
+const PRIVATE_UPLOAD_DIRS = new Set(['messages', 'stories', 'story-music'])
 function denyPrivateUploadsStatic(req, res, next) {
   const enforcePrivate =
     process.env.NODE_ENV === 'production' ||
     String(process.env.REQUIRE_AUTH_MEDIA || '').trim().toLowerCase() === 'true'
   if (enforcePrivate) {
-    const cleanPath = String(req.path || '').replace(/\\/g, '/')
-    if (
-      cleanPath === '/messages' ||
-      cleanPath.startsWith('/messages/') ||
-      cleanPath === '/stories' ||
-      cleanPath.startsWith('/stories/')
-    ) {
+    let normalized
+    try {
+      normalized = path.posix.normalize(decodeURIComponent(String(req.path || '')).replace(/\\/g, '/'))
+    } catch {
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0')
+      return res.status(403).json({ message: 'Đường dẫn tệp không hợp lệ' })
+    }
+    const hitsPrivateDir = normalized.split('/').some((part) => {
+      const cleaned = part.split(':')[0].replace(/[ .]+$/g, '').toLowerCase()
+      return PRIVATE_UPLOAD_DIRS.has(cleaned)
+    })
+    if (hitsPrivateDir) {
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0')
       return res.status(403).json({ message: 'Tệp đính kèm riêng tư yêu cầu xác thực' })
     }
   }
@@ -191,6 +195,9 @@ app.get('/api/health/ready', handleReadinessProbe)
 app.get('/api/health', handleReadinessProbe)
 
 app.use('/api', globalRateLimit)
+app.put('/api/e2ee/vault-backup', authenticate, express.json({ limit: '5mb' }))
+app.post('/api/subscriptions/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb' }))
+app.use(express.json({ limit: '256kb' }))
 
 app.get('/api/system/status', async (_request, response, next) => {
   try {

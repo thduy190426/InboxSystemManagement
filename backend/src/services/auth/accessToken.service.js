@@ -2,16 +2,45 @@ const { createHmac, randomBytes, timingSafeEqual } = require('crypto')
 
 const TOKEN_PREFIX = 'v1'
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 15 * 60 // 15 minutes
+const MIN_PROD_SECRET_LENGTH = 32
 let fallbackEphemeralSecret = null
 
-function getSigningSecret() {
-  const configured =
+function getConfiguredSigningSecret() {
+  return String(
     process.env.ACCESS_TOKEN_SECRET ||
-    process.env.JWT_SECRET ||
-    process.env.SESSION_SECRET ||
-    ''
-  if (configured && configured.trim().length >= 16) {
-    return configured.trim()
+      process.env.JWT_SECRET ||
+      process.env.SESSION_SECRET ||
+      '',
+  ).trim()
+}
+
+function assertAccessTokenSecretConfigured(env = process.env) {
+  const configured = String(
+    env.ACCESS_TOKEN_SECRET ||
+      env.JWT_SECRET ||
+      env.SESSION_SECRET ||
+      '',
+  ).trim()
+  if (env.NODE_ENV === 'production' && configured.length < MIN_PROD_SECRET_LENGTH) {
+    throw new Error(
+      `ACCESS_TOKEN_SECRET (>= ${MIN_PROD_SECRET_LENGTH} characters) is required in production.`,
+    )
+  }
+  return configured
+}
+
+function getSigningSecret() {
+  const configured = getConfiguredSigningSecret()
+  if (process.env.NODE_ENV === 'production') {
+    if (configured.length < MIN_PROD_SECRET_LENGTH) {
+      throw new Error(
+        `ACCESS_TOKEN_SECRET (>= ${MIN_PROD_SECRET_LENGTH} characters) is required in production.`,
+      )
+    }
+    return configured
+  }
+  if (configured.length >= 16) {
+    return configured
   }
   if (!fallbackEphemeralSecret) {
     fallbackEphemeralSecret = randomBytes(32).toString('hex')
@@ -104,7 +133,9 @@ function verifyAccessToken(token, { nowMs = Date.now() } = {}) {
 
 module.exports = {
   DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
+  MIN_PROD_SECRET_LENGTH,
   TOKEN_PREFIX,
+  assertAccessTokenSecretConfigured,
   getAccessTokenTtlSeconds,
   isSignedAccessToken,
   issueAccessToken,

@@ -14,6 +14,7 @@ const {
   subscribeSessionInvalidation,
 } = require('./config/redis')
 const { assertSchemaReady } = require('./services/schemaReadiness.service')
+const { assertAccessTokenSecretConfigured } = require('./services/auth/accessToken.service')
 const { initRealtime, getIO } = require('./realtime/socket')
 const { setRateLimitStore } = require('./middleware/rateLimit.middleware')
 const { applyRemoteSessionInvalidation } = require('./middleware/auth.middleware')
@@ -111,6 +112,7 @@ process.on('uncaughtException', (error) => {
 
 async function startServer() {
   try {
+    assertAccessTokenSecretConfigured()
     await testConnection()
     logger.info('Kết nối cơ sở dữ liệu thành công.')
     await assertSchemaReady()

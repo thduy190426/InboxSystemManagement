@@ -208,8 +208,11 @@ async function downloadTransactionInvoicePdf(request, response, next) {
       isAdmin,
     })
     const pdf = await generateSubscriptionInvoicePdf({
+      email: data.customer?.email || '',
+      fullName: data.customer?.fullName || '',
+      phone: data.customer?.phone || '',
+      userPublicId: data.customer?.userPublicId || '',
       transaction: data.transaction,
-      customer: data.customer,
       subscription: data.subscription,
       billingUrl: resolveBillingUrl(),
     })

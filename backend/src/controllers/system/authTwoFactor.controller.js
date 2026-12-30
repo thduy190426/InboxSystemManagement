@@ -24,8 +24,23 @@ authenticator.options = { window: 1 }
 async function setup2FA(req, res, next) {
   try {
     await ensureTwoFactorChallengesTable()
+    await ensureUserProfileColumns()
     await cleanupExpiredTwoFactorChallenges()
     const user = req.user
+    const [statusRows] = await pool.execute(
+      'SELECT two_factor_enabled FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      [user.id],
+    )
+    if (!statusRows[0]) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
+    }
+    if (Number(statusRows[0].two_factor_enabled) === 1) {
+      return res.status(409).json({
+        success: false,
+        code: 'TWO_FACTOR_ALREADY_ENABLED',
+        message: 'Tài khoản đã bật xác thực 2 bước. Vui lòng tắt 2FA trước khi thiết lập lại.',
+      })
+    }
     const secret = authenticator.generateSecret()
     const challengeKey = `setup:${user.id}`
     const expiresAt = new Date(Date.now() + TWO_FACTOR_SETUP_TTL_MS)
@@ -112,6 +127,27 @@ async function verifySetup2FA(req, res, next) {
       await connection.commit()
       transactionOpen = false
       return res.status(400).json({ success: false, message: 'Mã xác thực không đúng' })
+    }
+
+    const [lockedUsers] = await connection.execute(
+      'SELECT two_factor_enabled FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE',
+      [req.user.id],
+    )
+    if (!lockedUsers[0]) {
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
+      await connection.commit()
+      transactionOpen = false
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
+    }
+    if (Number(lockedUsers[0].two_factor_enabled) === 1) {
+      await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
+      await connection.commit()
+      transactionOpen = false
+      return res.status(409).json({
+        success: false,
+        code: 'TWO_FACTOR_ALREADY_ENABLED',
+        message: 'Tài khoản đã bật xác thực 2 bước. Vui lòng tắt 2FA trước khi thiết lập lại.',
+      })
     }
 
     await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])

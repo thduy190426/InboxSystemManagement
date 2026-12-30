@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { shouldTriggerInfiniteLoad } from '../src/hooks/useInfiniteScroll'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import { shouldTriggerInfiniteLoad } from '../src/hooks/useInfiniteScroll.ts'
 
 describe('shouldTriggerInfiniteLoad', () => {
   it('triggers only when enabled, hasMore, intersecting, idle, and error-free', () => {
-    expect(
+    assert.equal(
       shouldTriggerInfiniteLoad({
         enabled: true,
         hasMore: true,
@@ -11,11 +12,12 @@ describe('shouldTriggerInfiniteLoad', () => {
         hasError: false,
         isIntersecting: true,
       }),
-    ).toBe(true)
+      true,
+    )
   })
 
   it('blocks duplicate loads while already loading', () => {
-    expect(
+    assert.equal(
       shouldTriggerInfiniteLoad({
         enabled: true,
         hasMore: true,
@@ -23,11 +25,12 @@ describe('shouldTriggerInfiniteLoad', () => {
         hasError: false,
         isIntersecting: true,
       }),
-    ).toBe(false)
+      false,
+    )
   })
 
   it('pauses auto-loading when a previous page fetch failed', () => {
-    expect(
+    assert.equal(
       shouldTriggerInfiniteLoad({
         enabled: true,
         hasMore: true,
@@ -35,11 +38,12 @@ describe('shouldTriggerInfiniteLoad', () => {
         hasError: true,
         isIntersecting: true,
       }),
-    ).toBe(false)
+      false,
+    )
   })
 
   it('does not trigger when disabled, out of view, or no more pages', () => {
-    expect(
+    assert.equal(
       shouldTriggerInfiniteLoad({
         enabled: false,
         hasMore: true,
@@ -47,8 +51,9 @@ describe('shouldTriggerInfiniteLoad', () => {
         hasError: false,
         isIntersecting: true,
       }),
-    ).toBe(false)
-    expect(
+      false,
+    )
+    assert.equal(
       shouldTriggerInfiniteLoad({
         enabled: true,
         hasMore: false,
@@ -56,8 +61,9 @@ describe('shouldTriggerInfiniteLoad', () => {
         hasError: false,
         isIntersecting: true,
       }),
-    ).toBe(false)
-    expect(
+      false,
+    )
+    assert.equal(
       shouldTriggerInfiniteLoad({
         enabled: true,
         hasMore: true,
@@ -65,6 +71,7 @@ describe('shouldTriggerInfiniteLoad', () => {
         hasError: false,
         isIntersecting: false,
       }),
-    ).toBe(false)
+      false,
+    )
   })
 })

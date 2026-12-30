@@ -33,6 +33,7 @@ async function sendDueSubscriptionRenewalReminders(options = {}) {
        s.billing_cycle,
        s.current_period_end,
        s.source,
+       s.source_provider,
        u.email,
        u.full_name,
        u.display_name
@@ -93,7 +94,7 @@ async function sendDueSubscriptionRenewalReminders(options = {}) {
         renewalAt: row.current_period_end,
         amount,
         currency: CURRENCY,
-        provider: row.source || 'sandbox',
+        provider: row.source_provider || row.source || 'sandbox',
         billingUrl,
         now: nowDate,
       })

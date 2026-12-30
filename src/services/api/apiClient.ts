@@ -13,8 +13,7 @@ import i18n from '../../i18n'
 import { captureAuthSnapshot, assertAuthSnapshot, invalidateVaultSessionBoundary } from '../../lib/e2ee/vaultSession'
 import { localizeFieldErrors, localizeServerMessage } from '../../utils/localizeServerMessage'
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/api' : 'http://127.0.0.1:4000/api')
+export const API_BASE_URL = import.meta.env.VITE_API_URL ?? '/api'
 export const SESSION_EXPIRED_EVENT = 'auth:session-expired'
 export const MAINTENANCE_MODE_EVENT = 'system:maintenance-mode'
 export const SUBSCRIPTION_UPGRADE_REQUIRED_EVENT = 'subscription:upgrade-required'
@@ -190,17 +189,23 @@ export async function refreshAccessToken(force = false): Promise<string | null> 
         },
       })
       if (!response.ok) {
+        if (getAuthTokenGeneration() !== generation) {
+          return null
+        }
         if (response.status === 401 || response.status === 403) {
-          refreshFailedGeneration = getAuthTokenGeneration()
+          refreshFailedGeneration = generation
           refreshFailedUntil = Date.now() + REFRESH_AUTH_FAILURE_COOLDOWN_MS
         }
         setInMemoryAccessToken(null)
         return null
       }
       const data = (await response.json().catch(() => null)) as AuthResponse | null
+      if (getAuthTokenGeneration() !== generation) {
+        return null
+      }
       const nextToken = data?.session?.accessToken ?? null
       if (!nextToken || !data?.user) {
-        refreshFailedGeneration = getAuthTokenGeneration()
+        refreshFailedGeneration = generation
         refreshFailedUntil = Date.now() + REFRESH_AUTH_FAILURE_COOLDOWN_MS
         setInMemoryAccessToken(null)
         return null
@@ -256,8 +261,8 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
         credentials: 'include',
         ...requestOptions,
         headers: {
-          Authorization: `Bearer ${refreshedToken}`,
           ...headers,
+          Authorization: `Bearer ${refreshedToken}`,
         },
       })
       if (session) assertAuthSnapshot(session)

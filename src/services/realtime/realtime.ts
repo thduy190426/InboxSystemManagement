@@ -4,7 +4,7 @@ import { refreshAccessToken } from '../api/apiClient'
 import { captureAuthSnapshot, assertAuthSnapshot } from '../../lib/e2ee/vaultSession'
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? '/api' : 'http://127.0.0.1:4000/api')
+  import.meta.env.VITE_API_URL ?? '/api'
 const SOCKET_URL = API_BASE_URL.startsWith('/') ? window.location.origin : API_BASE_URL.replace(/\/api\/?$/, '')
 
 let socket: Socket | null = null

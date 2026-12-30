@@ -332,6 +332,76 @@ async function createGatewayCheckoutSession({ provider, intent, returnUrl, cance
   throw err
 }
 
+async function issueGatewayRefund({
+  provider,
+  externalTxId,
+  amount,
+  reason = null,
+  idempotencyKey = null,
+  env = process.env,
+  fetchImpl = fetch,
+}) {
+  const normalized = String(provider || '').trim().toLowerCase()
+  if (normalized === 'sandbox' || normalized === 'manual_admin') {
+    return { refunded: true, skipped: true, refundId: null }
+  }
+  if (!externalTxId) {
+    const err = new Error(`Giao dịch ${normalized.toUpperCase()} thiếu mã giao dịch cổng thanh toán để hoàn tiền`)
+    err.statusCode = 409
+    err.code = 'MISSING_EXTERNAL_TX_ID'
+    throw err
+  }
+  if (normalized === 'stripe') {
+    const secretKey = String(env.STRIPE_SECRET_KEY || '').trim()
+    if (!secretKey) {
+      const err = new Error('Chưa cấu hình STRIPE_SECRET_KEY để hoàn tiền qua Stripe')
+      err.statusCode = 501
+      err.code = 'GATEWAY_REFUND_NOT_CONFIGURED'
+      throw err
+    }
+    const body = new URLSearchParams()
+    if (String(externalTxId).startsWith('ch_')) {
+      body.set('charge', String(externalTxId))
+    } else {
+      body.set('payment_intent', String(externalTxId))
+    }
+    if (Number.isFinite(Number(amount)) && Number(amount) > 0) {
+      body.set('amount', String(Math.round(Number(amount))))
+    }
+    if (reason && /duplicate|fraudulent|requested_by_customer/i.test(String(reason))) {
+      body.set('reason', String(reason).trim().toLowerCase())
+    }
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), GATEWAY_FETCH_TIMEOUT_MS)
+    try {
+      const res = await fetchImpl('https://api.stripe.com/v1/refunds', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          ...(idempotencyKey ? { 'Idempotency-Key': String(idempotencyKey).slice(0, 128) } : {}),
+        },
+        body: body.toString(),
+        signal: controller.signal,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.error || (data?.status && !['succeeded', 'pending'].includes(data.status))) {
+        const err = new Error(data?.error?.message || `Hoàn tiền Stripe thất bại (HTTP ${res.status})`)
+        err.statusCode = 502
+        err.code = 'GATEWAY_REFUND_FAILED'
+        throw err
+      }
+      return { refunded: true, skipped: false, refundId: String(data.id || '') || null, status: data.status || 'succeeded' }
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+  const err = new Error(`Cổng ${normalized.toUpperCase()} chưa hỗ trợ hoàn tiền tự động qua API. Vui lòng hoàn tiền trên portal cổng thanh toán trước.`)
+  err.statusCode = 501
+  err.code = 'GATEWAY_REFUND_NOT_CONFIGURED'
+  throw err
+}
+
 module.exports = {
   buildVnpayCheckoutUrl,
   createGatewayCheckoutSession,
@@ -342,6 +412,7 @@ module.exports = {
   isSandboxEnabled,
   isStripeConfigured,
   isVnpayConfigured,
+  issueGatewayRefund,
   verifyMomoWebhook,
   verifyStripeWebhook,
   verifyVnpayWebhook,

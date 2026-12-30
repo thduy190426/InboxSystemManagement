@@ -705,13 +705,20 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
             <button
               type="button"
               className="sub-btn sub-btn--primary admin-promo-create-btn"
+              disabled={!isOwner}
+              title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
               onClick={() => {
+                if (!isOwner) return
                 setEditingPromotion(null)
                 setPromoModalOpen(true)
               }}
             >
-              <Plus size={16} />
-              <span>{t('subscription.admin.promoCreateBtn', { defaultValue: 'Tạo khuyến mãi' })}</span>
+              {!isOwner ? <Lock size={14} aria-hidden="true" /> : <Plus size={16} />}
+              <span>
+                {!isOwner
+                  ? tAdmin('ownerOnlyBadge', { defaultValue: 'Chỉ Owner' })
+                  : t('subscription.admin.promoCreateBtn', { defaultValue: 'Tạo khuyến mãi' })}
+              </span>
             </button>
           </div>
         </div>
@@ -806,8 +813,11 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                         <button
                           type="button"
                           className="sub-btn sub-btn--cancel admin-promo-btn-sm"
-                          disabled={isDeleting}
-                          onClick={() => void handleDeletePromotion(promo.id)}
+                          disabled={!isOwner || isDeleting}
+                          onClick={() => {
+                            if (!isOwner) return
+                            void handleDeletePromotion(promo.id)
+                          }}
                         >
                           {isDeleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                           <span>{t('subscription.admin.promoDeleteBtn', { defaultValue: 'Xóa' })}</span>
@@ -819,8 +829,12 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                       <button
                         type="button"
                         className={`btn-secondary admin-promo-action-btn${promo.isActive ? ' is-on' : ''}`}
-                        disabled={isToggling}
-                        onClick={() => void handleTogglePromotion(promo)}
+                        disabled={!isOwner || isToggling}
+                        title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
+                        onClick={() => {
+                          if (!isOwner) return
+                          void handleTogglePromotion(promo)
+                        }}
                       >
                         {isToggling ? <Loader2 size={13} className="animate-spin" /> : <Power size={13} />}
                         <span>
@@ -832,7 +846,10 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                       <button
                         type="button"
                         className="btn-secondary admin-promo-action-btn"
+                        disabled={!isOwner}
+                        title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
                         onClick={() => {
+                          if (!isOwner) return
                           setEditingPromotion(promo)
                           setPromoModalOpen(true)
                         }}
@@ -843,7 +860,12 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                       <button
                         type="button"
                         className="btn-secondary admin-promo-action-btn is-danger"
-                        onClick={() => setConfirmDeletePromoId(promo.id)}
+                        disabled={!isOwner}
+                        title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
+                        onClick={() => {
+                          if (!isOwner) return
+                          setConfirmDeletePromoId(promo.id)
+                        }}
                         aria-label={t('subscription.admin.promoDeleteBtn', { defaultValue: 'Xóa' })}
                       >
                         <Trash2 size={13} />
@@ -1113,10 +1135,19 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                         <button
                           type="button"
                           className="btn-secondary admin-sub-adjust-btn"
-                          onClick={() => openAssignModal(sub)}
+                          disabled={!isOwner}
+                          title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
+                          onClick={() => {
+                            if (!isOwner) return
+                            openAssignModal(sub)
+                          }}
                         >
-                          <Crown size={13} />
-                          <span>{t('subscription.admin.assignBtn', { defaultValue: 'Điều chỉnh gói' })}</span>
+                          {!isOwner ? <Lock size={13} aria-hidden="true" /> : <Crown size={13} />}
+                          <span>
+                            {!isOwner
+                              ? tAdmin('ownerOnlyBadge', { defaultValue: 'Chỉ Owner' })
+                              : t('subscription.admin.assignBtn', { defaultValue: 'Điều chỉnh gói' })}
+                          </span>
                         </button>
                       </td>
                     ) : null}
@@ -1344,9 +1375,11 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                             <button
                               type="button"
                               className="admin-sub-refund-btn"
-                              disabled={refundingTxId === tx.id}
+                              disabled={!isOwner || refundingTxId === tx.id}
+                              title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
                               aria-label={t('subscription.admin.refundBtn', { defaultValue: 'Hoàn tiền' })}
                               onClick={async () => {
+                                if (!isOwner) return
                                 if (!window.confirm(t('subscription.admin.refundConfirm', { defaultValue: 'Xác nhận hoàn tiền và hạ gói người dùng này về Miễn phí?' }))) {
                                   return
                                 }

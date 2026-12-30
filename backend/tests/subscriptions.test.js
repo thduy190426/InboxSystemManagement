@@ -207,7 +207,8 @@ function createMockPool() {
           current_period_start: params[4],
           current_period_end: params[5],
           cancel_at_period_end: 0,
-          source: 'sandbox',
+          source: params[6] || 'sandbox',
+          source_provider: params[7] || null,
           canceled_at: null,
         }
         state.subs.push(row)
@@ -222,10 +223,12 @@ function createMockPool() {
         return [{ affectedRows: sub ? 1 : 0 }]
       }
       if (s.startsWith('UPDATE user_subscriptions SET billing_cycle = ?')) {
-        const sub = state.subs.find((x) => x.id === Number(params[2]))
+        const sub = state.subs.find((x) => x.id === Number(params[4]))
         if (sub) {
           sub.billing_cycle = params[0]
           sub.current_period_end = params[1]
+          sub.source = params[2] || sub.source
+          sub.source_provider = params[3] || sub.source_provider
           sub.cancel_at_period_end = 0
         }
         return [{ affectedRows: sub ? 1 : 0 }]
@@ -275,16 +278,16 @@ function createMockPool() {
           discount_amount: params[7],
           proration_credit: params[8],
           currency: params[9],
-          provider: 'sandbox',
-          gateway_provider: params[10],
-          external_tx_id: params[11],
-          idempotency_key: params[12],
+          provider: params[10],
+          gateway_provider: params[11],
+          external_tx_id: params[12],
+          idempotency_key: params[13],
           status: 'succeeded',
-          note: params[13],
-          promotion_id: params[14],
-          promotion_name: params[15],
-          coupon_code: params[16],
-          created_by: params[17],
+          note: params[14],
+          promotion_id: params[15],
+          promotion_name: params[16],
+          coupon_code: params[17],
+          created_by: params[18],
         }
         state.txs.push(tx)
         return [{ insertId: tx.id }]

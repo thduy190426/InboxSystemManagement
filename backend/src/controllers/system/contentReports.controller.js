@@ -486,7 +486,12 @@ async function updateContentReport(request, response, next) {
 
     let disconnectUserId = null
     let expiresAt = null
-    const requiresRankCheck = actionTaken === 'lock_user' || actionTaken === 'temp_ban' || actionTaken === 'mute' || actionTaken === 'warn'
+    const requiresRankCheck =
+      actionTaken === 'lock_user' ||
+      actionTaken === 'temp_ban' ||
+      actionTaken === 'mute' ||
+      actionTaken === 'warn' ||
+      actionTaken === 'delete_content'
 
     if (requiresRankCheck) {
       const [targetRows] = await connection.execute(

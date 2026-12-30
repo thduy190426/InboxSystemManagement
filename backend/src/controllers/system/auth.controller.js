@@ -787,7 +787,17 @@ async function resetPassword(request, response, next) {
     connection = null
 
     invalidateUserSessionCache(resetToken.user_id)
+    await Promise.allSettled([
+      pool.execute('DELETE FROM two_factor_challenges WHERE user_id = ?', [resetToken.user_id]),
+      pool.execute('DELETE FROM account_recovery_challenges WHERE user_id = ?', [resetToken.user_id]),
+    ])
     await deletePushSubscriptionsByUser(resetToken.user_id).catch(() => undefined)
+    await Promise.resolve(
+      disconnectUserSessions(resetToken.user_id, {
+        reason: 'password_reset',
+        message: 'Mật khẩu tài khoản đã được đặt lại.',
+      }),
+    ).catch(() => undefined)
     await updateUserPresenceFromSessions(resetToken.user_id)
 
     sendSecurityAlertEmail({

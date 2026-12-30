@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { pool } = require('../../config/db');
 const {
   uploadBufferToCloudinary,
+  cleanupTempUploadFiles,
   deleteStoredMedia,
   validateMediaMagicBytes,
 } = require('../../config/upload');
@@ -155,6 +156,9 @@ exports.createStory = async (req, res, next) => {
   } catch (error) {
     logger.debug('[story.controller] Error in createStory:', error);
     next(error);
+  } finally {
+    const tempFiles = [req.files?.media?.[0] || req.file, req.files?.music?.[0]].filter(Boolean);
+    await cleanupTempUploadFiles(tempFiles);
   }
 };
 

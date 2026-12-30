@@ -1,13 +1,41 @@
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const multer = require('multer');
-const { validateMediaMagicBytes } = require('../config/upload');
+const {
+  cleanupTempUploadFiles,
+  readUploadHeaderBytes,
+  validateMediaMagicBytes,
+} = require('../config/upload');
 const { validateUploadFileAgainstModeration } = require('../services/platformSettings.service');
 const { storyFileFilter } = require('../utils/storyUploadFilter');
+const {
+  buildUpgradeRequiredPayload,
+  getEntitlements,
+  resolveEffectiveTier,
+} = require('../services/subscriptions/subscriptionPlans');
+
+const TEMP_UPLOAD_DIR = path.join(os.tmpdir(), 'inbox-system-uploads');
+fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
+
+function createTempDiskStorage() {
+  return multer.diskStorage({
+    destination(_req, _file, cb) {
+      fs.mkdir(TEMP_UPLOAD_DIR, { recursive: true }, (err) => cb(err, TEMP_UPLOAD_DIR));
+    },
+    filename(_req, _file, cb) {
+      cb(null, `${Date.now()}-${crypto.randomUUID()}.upload`);
+    },
+  });
+}
 
 const storyMediaUpload = multer({
-  storage: multer.memoryStorage(),
+  storage: createTempDiskStorage(),
   fileFilter: storyFileFilter,
   limits: {
     fileSize: 50 * 1024 * 1024,
+    files: 2,
   },
 });
 
@@ -24,7 +52,7 @@ const ALLOWED_POST_MIMES = new Set([
 ]);
 
 const postMediaUpload = multer({
-  storage: multer.memoryStorage(),
+  storage: createTempDiskStorage(),
   fileFilter: (_req, file, cb) => {
     const name = String(file.originalname || '').toLowerCase();
     const rawMime = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
@@ -42,29 +70,58 @@ const postMediaUpload = multer({
 });
 
 async function storyModerationUploadMiddleware(req, res, next) {
+  const mediaFile = req.files?.media?.[0];
+  const musicFile = req.files?.music?.[0];
+  const tempFiles = [mediaFile, musicFile].filter(Boolean);
   try {
-    const mediaFile = req.files?.media?.[0];
-    const musicFile = req.files?.music?.[0];
+    const currentTier = resolveEffectiveTier(req.user?.plan_tier, req.user?.role);
+    const entitlements = getEntitlements(req.user?.plan_tier, req.user?.role);
 
     if (mediaFile) {
-      if (!validateMediaMagicBytes(mediaFile.buffer, mediaFile.mimetype)) {
+      const header = await readUploadHeaderBytes(mediaFile, 64);
+      if (!validateMediaMagicBytes(header, mediaFile.mimetype)) {
+        await cleanupTempUploadFiles(tempFiles);
         return res.status(422).json({
           success: false,
           message: 'Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story',
         });
       }
       const isVideo = String(mediaFile.mimetype || '').startsWith('video/');
+      const maxMB = Math.min(isVideo ? 50 : 10, entitlements.maxAttachmentSizeMB);
+      if (Number(mediaFile.size || 0) > maxMB * 1024 * 1024 && entitlements.maxAttachmentSizeMB < (isVideo ? 50 : 10)) {
+        await cleanupTempUploadFiles(tempFiles);
+        const requiredTier = currentTier === 'free' ? 'plus' : 'pro';
+        return res.status(403).json(
+          buildUpgradeRequiredPayload({
+            feature: 'attachment_size',
+            requiredTier,
+            currentTier,
+            limit: entitlements.maxAttachmentSizeMB,
+            message: `Gói hiện tại hỗ trợ tải tệp tối đa ${entitlements.maxAttachmentSizeMB} MB.`,
+          }),
+        );
+      }
       const check = await validateUploadFileAgainstModeration(mediaFile, {
         enforceSizeLimit: true,
-        ...(isVideo ? { maxSizeMBOverride: 50 } : {}),
+        maxSizeMBOverride: maxMB,
       });
       if (!check.allowed) {
+        await cleanupTempUploadFiles(tempFiles);
         return res.status(check.statusCode || 422).json({ success: false, message: check.message });
       }
     }
 
     if (musicFile) {
-      if (!validateMediaMagicBytes(musicFile.buffer, musicFile.mimetype)) {
+      if (Number(musicFile.size || 0) > 10 * 1024 * 1024) {
+        await cleanupTempUploadFiles(tempFiles);
+        return res.status(413).json({
+          success: false,
+          message: 'Tệp nhạc nền tối đa 10 MB',
+        });
+      }
+      const musicHeader = await readUploadHeaderBytes(musicFile, 64);
+      if (!validateMediaMagicBytes(musicHeader, musicFile.mimetype)) {
+        await cleanupTempUploadFiles(tempFiles);
         return res.status(422).json({
           success: false,
           message: 'Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)',
@@ -75,12 +132,14 @@ async function storyModerationUploadMiddleware(req, res, next) {
         maxSizeMBOverride: 10,
       });
       if (!check.allowed) {
+        await cleanupTempUploadFiles(tempFiles);
         return res.status(check.statusCode || 422).json({ success: false, message: check.message });
       }
     }
 
     next();
   } catch (err) {
+    await cleanupTempUploadFiles(tempFiles);
     next(err);
   }
 }

@@ -43,6 +43,14 @@ function workerHarness({ preferences = null, entries = [], storageError = false 
     self, localforage, URL, Uint8Array, Set, console,
     cleanupOutdatedCaches() {}, precacheAndRoute() {},
     fetch: async (url, options) => {
+      if (String(url).endsWith('/auth/refresh')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ session: { accessToken: 'sw-access-token' }, user: { id: '1' } }),
+        }
+      }
       requests.push({ url, options })
       return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ message: { id: 'server-id' } }) }
     },

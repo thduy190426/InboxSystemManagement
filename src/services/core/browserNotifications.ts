@@ -148,7 +148,6 @@ async function syncWebPushPreferencesForSession(preferences: NotificationPrefere
   if (!subscription) return
   await requestJson('/push/subscriptions', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ subscription: subscription.toJSON(), preferences }),
   })
 }
@@ -211,7 +210,6 @@ async function registerWebPushSubscriptionForSession(preferences: NotificationPr
       subscription: subscription.toJSON(),
       preferences,
     }),
-    headers: { Authorization: `Bearer ${token}` },
     method: 'POST',
   })
 
@@ -237,17 +235,18 @@ async function unregisterWebPushSubscriptionForSession(options: { unsubscribeBro
       (await navigator.serviceWorker.getRegistration(swUrl)) ||
       (await navigator.serviceWorker.getRegistration())
     const subscription = await registration?.pushManager.getSubscription()
-    if (!subscription?.endpoint || !token || getStoredRefreshToken() !== token) {
+    if (!subscription?.endpoint) {
       return
     }
 
-    await requestJson('/push/subscriptions', {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        endpoint: subscription.endpoint,
-      }),
-    }).catch(() => undefined)
+    if (token && getStoredRefreshToken() === token) {
+      await requestJson('/push/subscriptions', {
+        method: 'DELETE',
+        body: JSON.stringify({
+          endpoint: subscription.endpoint,
+        }),
+      }).catch(() => undefined)
+    }
 
     if (options?.unsubscribeBrowser !== false) {
       await subscription.unsubscribe().catch(() => false)

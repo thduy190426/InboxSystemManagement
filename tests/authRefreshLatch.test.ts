@@ -145,4 +145,65 @@ describe('apiClient refresh failure cooldown', () => {
       assert.equal(refreshCalls, 4)
     })
   })
+
+  it('discards stale refresh responses if auth generation changes during logout/re-login', async () => {
+    let resolveRefresh!: (value: Response) => void
+    const { api, fakeStorage, runWithMocks } = loadApiClientWithFetch(async () => {
+      return await new Promise<Response>((resolve) => {
+        resolveRefresh = resolve
+      })
+    })
+
+    await runWithMocks(async () => {
+      const pending = api.refreshAccessToken(true)
+      fakeStorage.clearStoredAuthSession()
+      // Simulate authStorage bumping generation even when clearing to null
+      fakeStorage.setInMemoryAccessToken('next-user-token')
+      resolveRefresh(
+        new Response(
+          JSON.stringify({
+            user: { id: 'old-user' },
+            session: { accessToken: 'old-user-refreshed', expiresAt: '2099-01-01T00:00:00.000Z' },
+          }),
+          { status: 200 },
+        ),
+      )
+      const result = await pending
+      assert.equal(result, null)
+      assert.equal(fakeStorage.getAccessToken(), 'next-user-token')
+    })
+  })
+
+  it('overrides caller-supplied Authorization header with refreshed token on 401 retry', async () => {
+    const seenAuthHeaders: Array<string | null> = []
+    let callCount = 0
+    const { api, runWithMocks } = loadApiClientWithFetch(async (input, init) => {
+      const url = String(input)
+      callCount += 1
+      if (url.includes('/auth/refresh')) {
+        return new Response(
+          JSON.stringify({
+            user: { id: '1' },
+            session: { accessToken: 'brand-new-token', expiresAt: '2099-01-01T00:00:00.000Z' },
+          }),
+          { status: 200 },
+        )
+      }
+      const headers = new Headers(init?.headers)
+      seenAuthHeaders.push(headers.get('Authorization'))
+      if (seenAuthHeaders.length === 1) {
+        return new Response(JSON.stringify({ code: 'TOKEN_EXPIRED' }), { status: 401 })
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 })
+    })
+
+    await runWithMocks(async () => {
+      const res = await api.apiFetch('/protected', {
+        headers: { Authorization: 'Bearer caller-stale-token' },
+      })
+      assert.deepEqual(await res.json(), { ok: true })
+      assert.deepEqual(seenAuthHeaders, ['Bearer caller-stale-token', 'Bearer brand-new-token'])
+      assert.equal(callCount, 3)
+    })
+  })
 })

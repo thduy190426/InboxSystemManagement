@@ -266,9 +266,16 @@ async function uploadBufferToLocalDisk(file, options = {}) {
   if (!ext) throw new Error('Unsupported timeline media format')
   const filename = `${Date.now()}-${crypto.randomUUID().slice(0, 12)}${ext}`
   const targetPath = path.join(targetDir, filename)
-  const buffer = Buffer.isBuffer(file?.buffer) ? file.buffer : Buffer.from(file?.buffer || [])
-
-  await fs.promises.writeFile(targetPath, buffer)
+  let bytesWritten = 0
+  if (file?.path) {
+    await fs.promises.copyFile(file.path, targetPath)
+    const stat = await fs.promises.stat(targetPath)
+    bytesWritten = stat.size
+  } else {
+    const buffer = Buffer.isBuffer(file?.buffer) ? file.buffer : Buffer.from(file?.buffer || [])
+    await fs.promises.writeFile(targetPath, buffer)
+    bytesWritten = buffer.length
+  }
 
   const relativePath = `${safeFolder}/${filename}`
   const publicUrl = `${getLocalPublicBaseUrl(options.request)}/uploads/${relativePath}`
@@ -290,7 +297,7 @@ async function uploadBufferToLocalDisk(file, options = {}) {
     secure_url: publicUrl,
     url: publicUrl,
     format: ext.replace(/^\./, '') || null,
-    bytes: buffer.length || file?.size || 0,
+    bytes: bytesWritten || file?.size || 0,
     storage: 'local',
   }
 }
@@ -334,7 +341,16 @@ function uploadBufferToCloudinary(file, options = {}) {
       },
     )
 
-    uploadStream.end(file.buffer)
+    if (file?.path) {
+      const readStream = fs.createReadStream(file.path)
+      readStream.on('error', (err) => {
+        uploadStream.destroy(err)
+        reject(err)
+      })
+      readStream.pipe(uploadStream)
+    } else {
+      uploadStream.end(file.buffer)
+    }
   }).catch((error) => {
     if (!options.privateTimeline) throw error
     // Provider exceptions may embed signed request URLs or credentials.
@@ -540,6 +556,31 @@ async function deleteStoredMedia(mediaUrl, publicId = null, resourceType = 'imag
   }
 }
 
+async function readUploadHeaderBytes(file, maxBytes = 64) {
+  if (Buffer.isBuffer(file?.buffer)) {
+    return file.buffer.subarray(0, maxBytes)
+  }
+  if (!file?.path) return Buffer.alloc(0)
+  let handle = null
+  try {
+    handle = await fs.promises.open(file.path, 'r')
+    const buf = Buffer.alloc(maxBytes)
+    const { bytesRead } = await handle.read(buf, 0, maxBytes, 0)
+    return buf.subarray(0, bytesRead)
+  } finally {
+    if (handle) await handle.close().catch(() => undefined)
+  }
+}
+
+async function cleanupTempUploadFiles(files) {
+  const list = Array.isArray(files) ? files : files ? [files] : []
+  await Promise.all(
+    list
+      .filter((file) => file && typeof file.path === 'string' && file.path)
+      .map((file) => fs.promises.unlink(file.path).catch(() => undefined)),
+  )
+}
+
 module.exports = {
   LOCAL_UPLOADS_DIR,
   deliverTimelineMedia: createTimelineMediaDelivery({ uploadsDir: LOCAL_UPLOADS_DIR, cloudinary }),
@@ -555,6 +596,8 @@ module.exports = {
   moderationUploadMiddleware,
   uploadBufferToCloudinary,
   uploadBufferToLocalDisk,
+  readUploadHeaderBytes,
+  cleanupTempUploadFiles,
   deleteStoredMedia,
   validateMediaMagicBytes,
 }

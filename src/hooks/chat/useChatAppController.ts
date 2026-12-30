@@ -1945,6 +1945,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       } = useConversationActions({
         activeConversation,
         activeId,
+        currentUserId: currentUser?.id,
         archivedConversations,
         busyConversationAction,
         conversations,

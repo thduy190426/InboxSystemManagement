@@ -1,17 +1,40 @@
 const crypto = require('node:crypto')
+const bcrypt = require('bcryptjs')
+const { authenticator } = require('otplib')
 const { pool } = require('../../config/db')
 const logger = require('../../utils/logger')
-const { sendEmailVerificationCode } = require('../../services/mail.service')
+const { sendEmailVerificationCode, sendSecurityAlertEmail } = require('../../services/mail.service')
 const { invalidateUserSessionCache } = require('../../middleware/auth.middleware')
+const { disconnectUserSessions } = require('../../realtime/socket')
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^\+?[0-9]{8,15}$/
 const OTP_TTL_MS = 10 * 60 * 1000
 const MAX_OTP_ATTEMPTS = 5
 const ALLOWED_OAUTH_PROVIDERS = new Set(['google', 'facebook'])
+let fallbackOtpSecret = null
 
-function hashOtp(code) {
-  return crypto.createHash('sha256').update(String(code || '')).digest('hex')
+function getOtpHmacSecret() {
+  const configured = String(
+    process.env.OTP_HMAC_SECRET ||
+      process.env.ACCESS_TOKEN_SECRET ||
+      process.env.JWT_SECRET ||
+      process.env.SESSION_SECRET ||
+      '',
+  ).trim()
+  if (configured.length >= 16) return configured
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('OTP_HMAC_SECRET or ACCESS_TOKEN_SECRET is required in production')
+  }
+  if (!fallbackOtpSecret) fallbackOtpSecret = crypto.randomBytes(32).toString('hex')
+  return fallbackOtpSecret
+}
+
+function hashOtp(code, { userId, channel, newValue }) {
+  return crypto
+    .createHmac('sha256', getOtpHmacSecret())
+    .update(`${userId}:${channel}:${String(newValue || '').trim().toLowerCase()}:${String(code || '')}`)
+    .digest('hex')
 }
 
 function generateSixDigitOtp() {
@@ -37,6 +60,33 @@ async function requestContactChange(request, response, next, channel) {
       if (!EMAIL_RE.test(normalized) || normalized.length > 190) {
         return response.status(422).json({ message: 'Địa chỉ email mới không hợp lệ' })
       }
+      const [actorRows] = await pool.execute(
+        `SELECT email, full_name, password_hash, two_factor_enabled, two_factor_secret
+         FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+        [userId],
+      )
+      const actor = actorRows[0]
+      if (!actor) {
+        return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
+      }
+      if (actor.password_hash) {
+        const currentPassword = typeof request.body?.currentPassword === 'string' ? request.body.currentPassword : ''
+        if (!currentPassword || !(await bcrypt.compare(currentPassword, actor.password_hash))) {
+          return response.status(422).json({
+            code: 'STEP_UP_PASSWORD_REQUIRED',
+            message: 'Vui lòng xác nhận mật khẩu hiện tại trước khi đổi email',
+          })
+        }
+      }
+      if (Number(actor.two_factor_enabled) === 1 && actor.two_factor_secret) {
+        const totpToken = typeof request.body?.totpToken === 'string' ? request.body.totpToken.trim() : ''
+        if (!totpToken || !authenticator.verify({ token: totpToken, secret: actor.two_factor_secret })) {
+          return response.status(422).json({
+            code: 'STEP_UP_2FA_REQUIRED',
+            message: 'Vui lòng nhập mã xác thực 2 bước (2FA) hợp lệ trước khi đổi email',
+          })
+        }
+      }
       const [dupRows] = await pool.execute(
         `SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
         [normalized, userId],
@@ -44,7 +94,16 @@ async function requestContactChange(request, response, next, channel) {
       if (dupRows[0]) {
         return response.status(409).json({ message: 'Email này đã được sử dụng bởi tài khoản khác' })
       }
+      request._previousEmail = actor.email
+      request._actorFullName = actor.full_name
     } else {
+      const smsEnabled = String(process.env.SMS_PROVIDER_ENABLED || '').trim().toLowerCase() === 'true'
+      if (process.env.NODE_ENV === 'production' && !smsEnabled) {
+        return response.status(501).json({
+          code: 'SMS_PROVIDER_NOT_CONFIGURED',
+          message: 'Tính năng xác minh đổi số điện thoại qua SMS chưa được kích hoạt trên môi trường Production',
+        })
+      }
       if (!PHONE_RE.test(normalized)) {
         return response.status(422).json({ message: 'Số điện thoại mới không hợp lệ' })
       }
@@ -58,7 +117,7 @@ async function requestContactChange(request, response, next, channel) {
     }
 
     const code = generateSixDigitOtp()
-    const otpHash = hashOtp(code)
+    const otpHash = hashOtp(code, { userId, channel, newValue: normalized })
     const expiresAt = new Date(Date.now() + OTP_TTL_MS)
 
     await pool.execute(
@@ -77,11 +136,20 @@ async function requestContactChange(request, response, next, channel) {
     if (channel === 'email') {
       void sendEmailVerificationCode({
         email: normalized,
-        fullName: request.user.full_name || 'Bạn',
+        fullName: request._actorFullName || request.user.full_name || 'Bạn',
         code,
       }).catch((err) => {
         logger.warn('[CONTACT_VERIFY] Failed to send email OTP:', err?.message || err)
       })
+      if (request._previousEmail && request._previousEmail.toLowerCase() !== normalized) {
+        void sendSecurityAlertEmail({
+          email: request._previousEmail,
+          fullName: request._actorFullName || request.user.full_name || 'Bạn',
+          subject: 'Cảnh báo bảo mật: Có yêu cầu đổi email tài khoản',
+          title: 'Yêu cầu thay đổi địa chỉ email',
+          description: 'Hệ thống vừa nhận được yêu cầu thay đổi email đăng nhập của tài khoản bạn. Nếu không phải bạn thực hiện, hãy đổi mật khẩu và kiểm tra phiên đăng nhập ngay.',
+        }).catch(() => undefined)
+      }
     } else if (process.env.NODE_ENV !== 'production') {
       logger.info(`[CONTACT_VERIFY] Dev phone OTP requested for user ${userId} (redacted)`)
     }
@@ -142,7 +210,7 @@ async function confirmContactChange(request, response, next, channel) {
     }
 
     const expectedHash = reqRow.otp_hash
-    if (!timingSafeHexEqual(hashOtp(code), expectedHash)) {
+    if (!timingSafeHexEqual(hashOtp(code, { userId, channel, newValue: reqRow.new_value }), expectedHash)) {
       await connection.execute(
         `UPDATE contact_verification_requests SET attempts = attempts + 1 WHERE id = ?`,
         [reqRow.id],
@@ -154,7 +222,15 @@ async function confirmContactChange(request, response, next, channel) {
       })
     }
 
+    let previousEmail = null
+    let actorFullName = null
     if (channel === 'email') {
+      const [actorRows] = await connection.execute(
+        `SELECT email, full_name FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE`,
+        [userId],
+      )
+      previousEmail = actorRows[0]?.email || null
+      actorFullName = actorRows[0]?.full_name || null
       const [dupRows] = await connection.execute(
         `SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
         [reqRow.new_value, userId],
@@ -167,6 +243,20 @@ async function confirmContactChange(request, response, next, channel) {
         `UPDATE users SET email = ?, is_email_verified = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
         [reqRow.new_value, userId],
       )
+      const currentSessionId = Number(request.user?.session_id)
+      if (Number.isSafeInteger(currentSessionId) && currentSessionId > 0) {
+        await connection.execute(
+          `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+           WHERE user_id = ? AND id <> ? AND revoked_at IS NULL`,
+          [userId, currentSessionId],
+        )
+      } else {
+        await connection.execute(
+          `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+           WHERE user_id = ? AND revoked_at IS NULL`,
+          [userId],
+        )
+      }
     } else {
       const [dupRows] = await connection.execute(
         `SELECT id FROM users WHERE phone = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
@@ -188,6 +278,28 @@ async function confirmContactChange(request, response, next, channel) {
     )
     await connection.commit()
     invalidateUserSessionCache(userId)
+
+    if (channel === 'email') {
+      const currentSessionId = Number(request.user?.session_id)
+      await Promise.resolve(
+        disconnectUserSessions(userId, {
+          ...(Number.isSafeInteger(currentSessionId) && currentSessionId > 0
+            ? { excludeSessionId: currentSessionId }
+            : {}),
+          reason: 'email_changed',
+          message: 'Email tài khoản đã được thay đổi trên thiết bị khác.',
+        }),
+      ).catch(() => undefined)
+      if (previousEmail && previousEmail.toLowerCase() !== String(reqRow.new_value).toLowerCase()) {
+        void sendSecurityAlertEmail({
+          email: previousEmail,
+          fullName: actorFullName || 'Bạn',
+          subject: 'Cảnh báo bảo mật: Email tài khoản đã được thay đổi',
+          title: 'Email đăng nhập đã được cập nhật',
+          description: 'Địa chỉ email đăng nhập của tài khoản bạn vừa được thay đổi và các phiên khác đã bị đăng xuất.',
+        }).catch(() => undefined)
+      }
+    }
 
     return response.json({
       message: channel === 'email' ? 'Đã cập nhật và xác minh email mới' : 'Đã cập nhật số điện thoại mới',

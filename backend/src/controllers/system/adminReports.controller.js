@@ -371,6 +371,21 @@ async function updateMessageReport(request, response, next) {
     let deletedMessageConversationId = null
 
     if (actionTaken === 'delete_message') {
+      const [targetRows] = await connection.execute(
+        `SELECT id, role FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE`,
+        [reportRow.reported_user_id],
+      )
+      const targetUser = targetRows[0]
+      if (
+        targetUser &&
+        Number(targetUser.id) !== Number(request.user.id) &&
+        (ROLE_RANK[targetUser.role] || 0) >= (ROLE_RANK[request.user.role] || 0)
+      ) {
+        await connection.rollback()
+        return response.status(403).json({
+          message: 'Bạn không có quyền xóa tin nhắn của tài khoản ngang hàng hoặc cao hơn',
+        })
+      }
       const [msgDeleteRes] = await connection.execute(
         `UPDATE messages
          SET deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP),

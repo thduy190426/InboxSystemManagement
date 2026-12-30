@@ -6,6 +6,7 @@ import { useConversationPreferences } from './useConversationPreferences'
 interface UseConversationActionsProps {
   activeConversation?: Conversation
   activeId: string
+  currentUserId?: string | number | null
   archivedConversations: Conversation[]
   busyConversationAction: string
   conversations: Conversation[]
@@ -39,6 +40,7 @@ export function useConversationActions(props: UseConversationActionsProps) {
 
   const preferences = useConversationPreferences({
     activeConversation: props.activeConversation,
+    currentUserId: props.currentUserId,
     busyConversationAction: props.busyConversationAction,
     conversations: props.conversations,
     t: props.t,

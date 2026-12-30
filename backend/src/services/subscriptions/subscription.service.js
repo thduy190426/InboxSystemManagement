@@ -33,6 +33,7 @@ const {
   createGatewayCheckoutSession,
   getAvailablePaymentProviders,
   isSandboxEnabled,
+  issueGatewayRefund,
 } = require('./paymentGateways.service')
 const { resolveVerifiedBadge } = require('../../utils/userDto')
 
@@ -46,7 +47,7 @@ function toSubscriptionDto(row) {
     currentPeriodStart: row.current_period_start || null,
     currentPeriodEnd: row.current_period_end || null,
     cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
-    source: row.source || 'sandbox',
+    source: row.source_provider || row.source || 'sandbox',
     canceledAt: row.canceled_at || null,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
@@ -281,7 +282,7 @@ async function fetchActivePromotions(executor, nowDate) {
   return rows || []
 }
 
-async function fetchCouponWithUsage(executor, userId, rawCouponCode, { forUpdate = false } = {}) {
+async function fetchCouponWithUsage(executor, userId, rawCouponCode, { forUpdate = false, includePending = false } = {}) {
   const code = normalizeCouponCode(rawCouponCode)
   if (!code) return { coupon: null, usageCount: 0 }
   const [couponRows] = await executor.execute(
@@ -296,7 +297,18 @@ async function fetchCouponWithUsage(executor, userId, rawCouponCode, { forUpdate
      WHERE coupon_id = ? AND user_id = ?`,
     [coupon.id, userId],
   )
-  return { coupon, usageCount: Number(usageRow?.cnt || 0) }
+  let pendingUserCount = 0
+  if (includePending) {
+    const [[pendingRow]] = await executor.execute(
+      `SELECT COUNT(*) AS cnt
+       FROM payment_intents
+       WHERE coupon_code = ? AND user_id = ? AND status = 'pending'
+         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`,
+      [code, userId],
+    ).catch(() => [[{ cnt: 0 }]])
+    pendingUserCount = Number(pendingRow?.cnt || 0)
+  }
+  return { coupon, usageCount: Number(usageRow?.cnt || 0) + pendingUserCount }
 }
 
 async function quoteSubscriptionCheckout({
@@ -388,6 +400,11 @@ async function activateSubscriptionAndRecordTx(connection, {
 
   let activeSubId
   let subscriptionRow
+  const rawSourceProvider = String(gatewayProvider || providerLabel || 'sandbox').trim().toLowerCase()
+  const sourceProvider = ['sandbox', 'vnpay', 'momo', 'stripe'].includes(rawSourceProvider) ? rawSourceProvider : 'sandbox'
+  const enumSource = ['sandbox', 'admin', 'system'].includes(rawSourceProvider) ? rawSourceProvider : 'sandbox'
+  const enumTxProvider = rawSourceProvider === 'manual_admin' ? 'manual_admin' : 'sandbox'
+
   if (currentSub && currentSub.plan_tier === nextTier) {
     await connection.execute(
       `UPDATE user_subscriptions
@@ -395,10 +412,11 @@ async function activateSubscriptionAndRecordTx(connection, {
            current_period_end = ?,
            cancel_at_period_end = 0,
            canceled_at = NULL,
-           source = 'sandbox',
+           source = ?,
+           source_provider = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-      [nextCycle, nextPeriodEnd, currentSub.id],
+      [nextCycle, nextPeriodEnd, enumSource, sourceProvider, currentSub.id],
     )
     activeSubId = currentSub.id
     const [updatedRows] = await connection.execute(
@@ -411,9 +429,9 @@ async function activateSubscriptionAndRecordTx(connection, {
     const [insertRes] = await connection.execute(
       `INSERT INTO user_subscriptions (
         public_id, user_id, plan_tier, billing_cycle, status,
-        current_period_start, current_period_end, cancel_at_period_end, source
-      ) VALUES (?, ?, ?, ?, 'active', ?, ?, 0, 'sandbox')`,
-      [subPublicId, userRow.id, nextTier, nextCycle, nowDate, nextPeriodEnd],
+        current_period_start, current_period_end, cancel_at_period_end, source, source_provider
+      ) VALUES (?, ?, ?, ?, 'active', ?, ?, 0, ?, ?)`,
+      [subPublicId, userRow.id, nextTier, nextCycle, nowDate, nextPeriodEnd, enumSource, sourceProvider],
     )
     activeSubId = insertRes.insertId
     const [insertedRows] = await connection.execute(
@@ -447,7 +465,7 @@ async function activateSubscriptionAndRecordTx(connection, {
       amount, original_amount, discount_amount, proration_credit, currency,
       provider, gateway_provider, external_tx_id, idempotency_key,
       status, note, promotion_id, promotion_name, coupon_code, created_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sandbox', ?, ?, ?, 'succeeded', ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'succeeded', ?, ?, ?, ?, ?)`,
     [
       txPublicId,
       userRow.id,
@@ -459,6 +477,7 @@ async function activateSubscriptionAndRecordTx(connection, {
       pricing.totalDiscount,
       pricing.prorationCredit || 0,
       CURRENCY,
+      enumTxProvider,
       gatewayProvider || providerLabel || 'sandbox',
       externalTxId || null,
       safeIdempotencyKey,
@@ -535,10 +554,12 @@ async function checkoutSubscription({
   }
 
   const safeIdempotencyKey = normalizeIdempotencyKey(idempotencyKey, userId)
-  const connection = await pool.getConnection()
+  let connection = await pool.getConnection()
+  let transactionOpen = false
 
   try {
     await connection.beginTransaction()
+    transactionOpen = true
 
     const [userRows] = await connection.execute(
       `SELECT id, public_id, email, role, plan_tier
@@ -583,7 +604,15 @@ async function checkoutSubscription({
       `SELECT * FROM payment_intents WHERE idempotency_key = ? LIMIT 1`,
       [safeIdempotencyKey],
     )
-    if (existingIntentRows[0] && Number(existingIntentRows[0].user_id) === Number(userId)) {
+    if (existingIntentRows[0]) {
+      if (Number(existingIntentRows[0].user_id) !== Number(userId)) {
+        await connection.rollback()
+        throw createHttpError(
+          409,
+          'Khóa idempotency đã được sử dụng cho một giao dịch khác',
+          'IDEMPOTENCY_KEY_CONFLICT',
+        )
+      }
       await connection.commit()
       return {
         idempotentReplay: true,
@@ -646,12 +675,26 @@ async function checkoutSubscription({
     const activePromoRows = await fetchActivePromotions(connection, nowDate)
     const trimmedCode = normalizeCouponCode(couponCode)
     const { coupon, usageCount } = trimmedCode
-      ? await fetchCouponWithUsage(connection, userId, trimmedCode, { forUpdate: true })
+      ? await fetchCouponWithUsage(connection, userId, trimmedCode, { forUpdate: true, includePending: true })
       : { coupon: null, usageCount: 0 }
 
     if (trimmedCode && !coupon) {
       await connection.rollback()
       throw createHttpError(422, 'Mã giảm giá không tồn tại', 'COUPON_NOT_FOUND')
+    }
+
+    if (coupon && coupon.max_uses !== null && coupon.max_uses !== undefined) {
+      const [[globalPendingRow]] = await connection.execute(
+        `SELECT COUNT(*) AS cnt
+         FROM payment_intents
+         WHERE coupon_code = ? AND status = 'pending'
+           AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`,
+        [coupon.code],
+      ).catch(() => [[{ cnt: 0 }]])
+      if (Number(coupon.uses_count || 0) + Number(globalPendingRow?.cnt || 0) >= Number(coupon.max_uses)) {
+        await connection.rollback()
+        throw createHttpError(422, 'Mã giảm giá đã hết lượt sử dụng', 'COUPON_EXHAUSTED')
+      }
     }
 
     const pricing = calculateFinalCheckoutPricing({
@@ -669,33 +712,21 @@ async function checkoutSubscription({
       throw createHttpError(422, pricing.couponError.message, pricing.couponError.code)
     }
 
-    // Redirect-based real payment gateways create a pending payment_intent first.
+    // Redirect-based real payment gateways persist the pending intent and commit BEFORE calling the external API
+    // so slow gateway calls never hold DB row locks or exhaust the connection pool.
     if (chosenProvider !== 'sandbox' && pricing.finalAmount > 0) {
       const intentPublicId = randomUUID()
-      const tempIntent = {
-        public_id: intentPublicId,
-        plan_tier: nextTier,
-        billing_cycle: nextCycle,
-        amount: pricing.finalAmount,
-      }
-      const session = await createGatewayCheckoutSession({
-        provider: chosenProvider,
-        intent: tempIntent,
-        returnUrl: returnUrl || 'http://localhost:5173/billing',
-        cancelUrl: cancelUrl || returnUrl || 'http://localhost:5173/billing',
-        ipnUrl: ipnUrl || 'http://localhost:4000/api/subscriptions/webhooks/momo',
-        customerEmail: userRow.email || null,
-        ipAddress,
-        fetchImpl,
+      const intentMetadata = JSON.stringify({
+        couponDiscount: Number(pricing.couponDiscount || 0),
+        promotionDiscount: Number(pricing.promotionDiscount || 0),
       })
-
       const [intentInsertRes] = await connection.execute(
         `INSERT INTO payment_intents (
           public_id, user_id, provider, status, plan_tier, billing_cycle,
           amount, original_amount, discount_amount, proration_credit, currency,
           promotion_id, promotion_name, coupon_code, idempotency_key,
-          external_tx_id, checkout_url, expires_at
-        ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          external_tx_id, checkout_url, metadata_json, expires_at
+        ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 30 MINUTE))`,
         [
           intentPublicId,
           userId,
@@ -711,16 +742,52 @@ async function checkoutSubscription({
           pricing.promotionName || null,
           pricing.couponCode || null,
           safeIdempotencyKey,
-          session.externalTxId || null,
-          session.checkoutUrl || null,
-          session.expiresAt || null,
+          intentMetadata,
         ],
       )
-      const [intentRows] = await connection.execute(
-        'SELECT * FROM payment_intents WHERE id = ? LIMIT 1',
-        [intentInsertRes.insertId],
-      )
+      const intentInternalId = intentInsertRes.insertId
       await connection.commit()
+      transactionOpen = false
+      connection.release()
+      connection = null
+
+      let session
+      try {
+        session = await createGatewayCheckoutSession({
+          provider: chosenProvider,
+          intent: {
+            public_id: intentPublicId,
+            plan_tier: nextTier,
+            billing_cycle: nextCycle,
+            amount: pricing.finalAmount,
+          },
+          returnUrl: returnUrl || 'http://localhost:5173/billing',
+          cancelUrl: cancelUrl || returnUrl || 'http://localhost:5173/billing',
+          ipnUrl: ipnUrl || 'http://localhost:4000/api/subscriptions/webhooks/momo',
+          customerEmail: userRow.email || null,
+          ipAddress,
+          fetchImpl,
+        })
+      } catch (gatewayErr) {
+        await pool.execute(
+          `UPDATE payment_intents
+           SET status = 'failed', failure_reason = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND status = 'pending'`,
+          [String(gatewayErr?.message || 'Gateway checkout creation failed').slice(0, 500), intentInternalId],
+        ).catch(() => undefined)
+        throw gatewayErr
+      }
+
+      await pool.execute(
+        `UPDATE payment_intents
+         SET external_tx_id = ?, checkout_url = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND status = 'pending'`,
+        [session.externalTxId || null, session.checkoutUrl || null, session.expiresAt || null, intentInternalId],
+      )
+      const [intentRows] = await pool.execute(
+        'SELECT * FROM payment_intents WHERE id = ? LIMIT 1',
+        [intentInternalId],
+      )
       invalidateSubscriptionSummaryCache(userId)
       return {
         idempotentReplay: false,
@@ -749,6 +816,7 @@ async function checkoutSubscription({
     })
 
     await connection.commit()
+    transactionOpen = false
     invalidateSubscriptionSummaryCache(userId)
 
     return {
@@ -762,10 +830,12 @@ async function checkoutSubscription({
       transaction: toTransactionDto(transactionRow),
     }
   } catch (error) {
-    await connection.rollback()
+    if (connection && transactionOpen) {
+      await connection.rollback().catch(() => undefined)
+    }
     throw error
   } finally {
-    connection.release()
+    if (connection) connection.release()
   }
 }
 
@@ -849,14 +919,47 @@ async function processPaymentIntentWebhook({
     )
     const currentSub = currentSubRows[0] || null
     let coupon = null
+    let couponDiscount = 0
+    let couponWarningSuffix = ''
+    try {
+      const parsedMeta = typeof intent.metadata_json === 'string'
+        ? JSON.parse(intent.metadata_json)
+        : intent.metadata_json
+      couponDiscount = Math.max(0, Number(parsedMeta?.couponDiscount || 0) || 0)
+    } catch {
+      couponDiscount = 0
+    }
+    const nowDate = now instanceof Date ? now : new Date(now)
     if (intent.coupon_code) {
       const [cRows] = await connection.execute(
         'SELECT * FROM subscription_coupons WHERE code = ? LIMIT 1 FOR UPDATE',
         [intent.coupon_code],
       )
-      coupon = cRows[0] || null
+      const candidate = cRows[0] || null
+      if (candidate) {
+        const withinWindow =
+          Number(candidate.is_active) === 1 &&
+          (!candidate.starts_at || new Date(candidate.starts_at).getTime() <= nowDate.getTime()) &&
+          (!candidate.ends_at || new Date(candidate.ends_at).getTime() >= nowDate.getTime())
+        const withinGlobalMax =
+          candidate.max_uses === null ||
+          candidate.max_uses === undefined ||
+          Number(candidate.uses_count || 0) < Number(candidate.max_uses)
+        const [[userUsageRow]] = await connection.execute(
+          `SELECT COUNT(*) AS cnt FROM subscription_coupon_usages WHERE coupon_id = ? AND user_id = ?`,
+          [candidate.id, intent.user_id],
+        )
+        const withinUserMax =
+          candidate.per_user_limit === null ||
+          candidate.per_user_limit === undefined ||
+          Number(userUsageRow?.cnt || 0) < Number(candidate.per_user_limit)
+        if (withinWindow && withinGlobalMax && withinUserMax) {
+          coupon = candidate
+        } else {
+          couponWarningSuffix = 'Lưu ý: Mã giảm giá đã vượt giới hạn/hết hiệu lực khi webhook hoàn tất'
+        }
+      }
     }
-    const nowDate = now instanceof Date ? now : new Date(now)
     const { subscriptionRow, transactionRow } = await activateSubscriptionAndRecordTx(connection, {
       userRow,
       currentSub,
@@ -871,14 +974,14 @@ async function processPaymentIntentWebhook({
         promotion: intent.promotion_id ? { internalId: intent.promotion_id } : null,
         promotionName: intent.promotion_name || null,
         couponCode: intent.coupon_code || null,
-        couponDiscount: 0,
+        couponDiscount,
         totalDiscount: Number(intent.discount_amount || 0),
         prorationCredit: Number(intent.proration_credit || 0),
         finalAmount: Number(intent.amount || 0),
       },
       coupon,
       nowDate,
-      noteSuffix: `qua ${provider.toUpperCase()}`,
+      noteSuffix: couponWarningSuffix ? `qua ${provider.toUpperCase()} · ${couponWarningSuffix}` : `qua ${provider.toUpperCase()}`,
     })
 
     await connection.execute(
@@ -915,12 +1018,43 @@ async function refundSubscriptionTransaction({
   pool = defaultPool,
   skipReadiness = false,
   now = new Date(),
+  fetchImpl = fetch,
 }) {
   if (!skipReadiness) await assertSchemaReady(pool)
   const txId = String(transactionPublicId || '').trim()
   if (!txId) {
     throw createHttpError(400, 'Mã giao dịch không hợp lệ', 'INVALID_TRANSACTION_ID')
   }
+
+  // Preflight outside the DB lock so real gateway refund HTTP calls never hold row locks.
+  const [preRows] = await pool.execute(
+    `SELECT id, status, amount, provider, gateway_provider, external_tx_id
+     FROM subscription_transactions
+     WHERE public_id = ? LIMIT 1`,
+    [txId],
+  )
+  const preTx = preRows[0]
+  if (!preTx) {
+    throw createHttpError(404, 'Không tìm thấy giao dịch', 'TRANSACTION_NOT_FOUND')
+  }
+  if (preTx.status === 'refunded') {
+    throw createHttpError(409, 'Giao dịch này đã được hoàn tiền trước đó', 'ALREADY_REFUNDED')
+  }
+  if (preTx.status !== 'succeeded') {
+    throw createHttpError(409, 'Chỉ có thể hoàn tiền giao dịch đã thành công', 'INVALID_TX_STATUS')
+  }
+  const refundProvider = String(preTx.gateway_provider || preTx.provider || 'sandbox').trim().toLowerCase()
+  if (!['sandbox', 'manual_admin'].includes(refundProvider)) {
+    await issueGatewayRefund({
+      provider: refundProvider,
+      externalTxId: preTx.external_tx_id,
+      amount: preTx.amount,
+      reason,
+      idempotencyKey: `refund:${txId}`,
+      fetchImpl,
+    })
+  }
+
   const connection = await pool.getConnection()
   try {
     await connection.beginTransaction()
@@ -949,6 +1083,12 @@ async function refundSubscriptionTransaction({
        SET status = 'refunded', refunded_at = ?, refunded_by = ?, refund_reason = ?
        WHERE id = ?`,
       [nowDate, actorUserId || null, safeReason, tx.id],
+    )
+    await connection.execute(
+      `UPDATE payment_intents
+       SET status = 'refunded', updated_at = CURRENT_TIMESTAMP
+       WHERE transaction_id = ? AND status = 'succeeded'`,
+      [tx.id],
     )
 
     let nextPlanTier = null
@@ -1020,7 +1160,7 @@ async function getTransactionForInvoice({
     `SELECT t.*, u.public_id AS user_public_id, u.full_name, u.display_name, u.email, u.phone,
             s.public_id AS sub_public_id, s.billing_cycle AS sub_billing_cycle,
             s.status AS sub_status, s.current_period_start, s.current_period_end,
-            s.cancel_at_period_end, s.source AS sub_source
+            s.cancel_at_period_end, s.source AS sub_source, s.source_provider AS sub_source_provider
      FROM subscription_transactions t
      INNER JOIN users u ON u.id = t.user_id
      LEFT JOIN user_subscriptions s ON s.id = t.subscription_id
@@ -1052,7 +1192,7 @@ async function getTransactionForInvoice({
           currentPeriodStart: row.current_period_start,
           currentPeriodEnd: row.current_period_end,
           cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
-          source: row.sub_source || row.provider,
+          source: row.sub_source_provider || row.sub_source || row.gateway_provider || row.provider,
         }
       : null,
   }
@@ -1569,7 +1709,8 @@ async function getAdminSubscriptionsOverview(options = {}) {
          s.current_period_start,
          s.current_period_end,
          s.cancel_at_period_end,
-         s.source
+         s.source,
+         s.source_provider
        FROM users u
        LEFT JOIN user_subscriptions s
          ON s.id = (
@@ -1648,7 +1789,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
             currentPeriodStart: row.current_period_start,
             currentPeriodEnd: row.current_period_end,
             cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
-            source: row.source,
+            source: row.source_provider || row.source,
           }
         : null,
     })),

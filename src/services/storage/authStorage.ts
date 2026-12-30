@@ -48,7 +48,7 @@ export function isAccessTokenExpiringSoon(bufferMs = 30_000): boolean {
 
 export function setInMemoryAccessToken(accessToken: string | null, expiresAtIso?: string | null): void {
   const nextToken = accessToken && accessToken.trim() ? accessToken.trim() : null
-  if (nextToken && nextToken !== inMemoryAccessToken) {
+  if (nextToken !== inMemoryAccessToken) {
     authTokenGeneration += 1
   }
   inMemoryAccessToken = nextToken

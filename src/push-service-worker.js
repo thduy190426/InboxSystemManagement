@@ -24,7 +24,27 @@ self.addEventListener('fetch', (event) => {
   )
 })
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000/api').replace(/\/+$/, '')
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+
+async function refreshSwAccessToken() {
+  try {
+    const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Auth-Refresh': '1',
+      },
+    })
+    if (!res.ok) return null
+    const data = await res.json().catch(() => null)
+    const nextToken = data?.session?.accessToken
+    const nextUserId = data?.user?.id ? String(data.user.id) : null
+    return nextToken ? { token: String(nextToken), userId: nextUserId } : null
+  } catch {
+    return null
+  }
+}
 
 self.addEventListener('install', () => {
   // Only skipWaiting immediately on initial installation; updates wait for client consent via SKIP_WAITING.
@@ -92,9 +112,9 @@ async function syncMessages() {
   })
 
   const session = await authStore.getItem('session')
-  const legacyToken = !session?.refreshToken ? await authStore.getItem('refreshToken') : null
-  const token = session?.refreshToken || legacyToken
-  const sessionUserId = session?.userId ? String(session.userId) : null
+  const refreshed = await refreshSwAccessToken()
+  const token = refreshed?.token || null
+  const sessionUserId = refreshed?.userId || (session?.userId ? String(session.userId) : null)
   if (!token) return
 
   const entries = []
@@ -163,6 +183,7 @@ async function syncMessages() {
     try {
       const response = await fetch(`${API_BASE_URL}/conversations/${item.conversationId}/messages`, {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify(payload),
       })
@@ -344,21 +365,14 @@ self.addEventListener('pushsubscriptionchange', (event) => {
   event.waitUntil(
     (async () => {
       try {
-        const authStore = localforage.createInstance({
-          name: 'inbox_offline_db',
-          storeName: 'auth',
-        })
-        const sessionRecord = await authStore.getItem('session')
-        const legacyToken = sessionRecord ? null : await authStore.getItem('refreshToken')
-        const token =
-          typeof sessionRecord === 'object' && sessionRecord !== null
-            ? sessionRecord.refreshToken || null
-            : legacyToken || null
+        const refreshed = await refreshSwAccessToken()
+        const token = refreshed?.token || null
         if (!token) return
 
         let applicationServerKey = event.oldSubscription?.options?.applicationServerKey || null
         if (!applicationServerKey) {
           const configRes = await fetch(`${API_BASE_URL}/push/config`, {
+            credentials: 'include',
             headers: { Authorization: `Bearer ${token}` },
           })
           if (!configRes.ok) return
@@ -382,6 +396,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
         const preferences = await readDeviceNotificationPrefs()
         await fetch(`${API_BASE_URL}/push/subscriptions`, {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
