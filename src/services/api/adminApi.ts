@@ -112,6 +112,7 @@ export type MessageReport = {
     id: string
     name: string
     email: string
+    avatarUrl?: string | null
     isActive?: boolean
   }
   reviewedBy: {
@@ -139,6 +140,7 @@ export type UserReport = {
     id: string
     name: string
     email: string
+    avatarUrl?: string | null
     isActive?: boolean
   }
   reviewedBy: {
@@ -221,7 +223,7 @@ export async function fetchAdminStats(
   const response = await requestJson<{ stats: AdminStats }>(
     '/admin/stats' + queryString,
     { signal: options?.signal },
-    i18n.t('api.error', { defaultValue: 'Không thể tải thống kê quản trị!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải thống kê quản trị' }),
   )
 
   return response.stats
@@ -267,7 +269,7 @@ export function fetchAdminUsers(params: FetchAdminUsersParams = {}, options?: { 
   return requestJson<FetchAdminUsersResponse>(
     `/admin/users${suffix}`,
     { signal: options?.signal },
-    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách người dùng' }),
   )
 }
 
@@ -297,7 +299,7 @@ export function fetchMessageReports(
   return requestJson<FetchMessageReportsResponse>(
     `/admin/message-reports${suffix}`,
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo' }),
   )
 }
 
@@ -316,7 +318,7 @@ export function updateMessageReportStatus(
         ...(options?.action ? { action: options.action } : {}),
       }),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo' }),
   )
 }
 
@@ -342,6 +344,7 @@ export type ContentReport = {
     id: string
     name: string
     email: string
+    avatarUrl?: string | null
     isActive?: boolean
   }
   reviewedBy: {
@@ -377,7 +380,7 @@ export function fetchContentReports(
   return requestJson<FetchContentReportsResponse>(
     `/admin/content-reports${suffix}`,
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo nội dung!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo nội dung' }),
   )
 }
 
@@ -397,7 +400,7 @@ export function updateContentReportStatus(
         ...(options?.durationHours ? { durationHours: options.durationHours } : {}),
       }),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo nội dung!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo nội dung' }),
   )
 }
 
@@ -417,7 +420,7 @@ export async function downloadAdminReportsCsv(
   const suffix = query.toString() ? `?${query.toString()}` : ''
   const response = await apiFetch(`${pathMap[kind]}${suffix}`, { method: 'GET' })
   if (!response.ok) {
-    throw new Error(i18n.t('api.error', { defaultValue: 'Không thể xuất báo cáo CSV!' }))
+    throw new Error(i18n.t('api.error', { defaultValue: 'Không thể xuất báo cáo CSV' }))
   }
   const blob = await response.blob()
   const filename =
@@ -462,7 +465,7 @@ export function fetchUserReports(
   return requestJson<FetchUserReportsResponse>(
     `/admin/user-reports${suffix}`,
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách báo cáo người dùng' }),
   )
 }
 
@@ -481,7 +484,7 @@ export function updateUserReportStatus(
         ...(options?.action ? { action: options.action } : {}),
       }),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật báo cáo người dùng' }),
   )
 }
 
@@ -492,7 +495,7 @@ export function updateAdminUser(userId: string, payload: UpdateAdminUserPayload)
       method: 'PUT',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể cập nhật người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật người dùng' }),
   )
 }
 
@@ -503,7 +506,7 @@ export function createAdminUser(payload: CreateAdminUserPayload) {
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể tạo người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tạo người dùng' }),
   )
 }
 
@@ -513,7 +516,7 @@ export function lockAdminUser(userId: string) {
     {
       method: 'PATCH',
     },
-    i18n.t('api.error', { defaultValue: 'Không thể khóa tài khoản!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể khóa tài khoản' }),
   )
 }
 
@@ -523,7 +526,7 @@ export function unlockAdminUser(userId: string) {
     {
       method: 'PATCH',
     },
-    i18n.t('api.error', { defaultValue: 'Không thể mở khóa tài khoản!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể mở khóa tài khoản' }),
   )
 }
 
@@ -533,7 +536,7 @@ export function deleteUser(userId: string) {
     {
       method: 'DELETE',
     },
-    i18n.t('api.error', { defaultValue: 'Không thể xóa người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể xóa người dùng' }),
   )
 }
 
@@ -581,7 +584,7 @@ export function fetchAdminUserDetails(userId: string) {
   return requestJson<AdminUserDetail>(
     `/admin/users/${encodeURIComponent(userId)}/details`,
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải chi tiết người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải chi tiết người dùng' }),
   )
 }
 
@@ -589,7 +592,7 @@ export function revokeAdminUserSession(userId: string, sessionId: number) {
   return requestJson<{ message: string }>(
     `/admin/users/${encodeURIComponent(userId)}/sessions/${sessionId}/revoke`,
     { method: 'POST' },
-    i18n.t('api.error', { defaultValue: 'Không thể thu hồi phiên đăng nhập!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể thu hồi phiên đăng nhập' }),
   )
 }
 
@@ -597,7 +600,7 @@ export function revokeAllAdminUserSessions(userId: string) {
   return requestJson<{ message: string; revokedCount: number }>(
     `/admin/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
     { method: 'POST' },
-    i18n.t('api.error', { defaultValue: 'Không thể đăng xuất tất cả phiên!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể đăng xuất tất cả phiên' }),
   )
 }
 
@@ -614,7 +617,7 @@ export function fetchAdminAuditLogs(
   return requestJson<{ logs: AdminAuditLog[]; pagination: AdminUsersPagination }>(
     `/admin/audit-logs${suffix}`,
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải nhật ký hoạt động!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải nhật ký hoạt động' }),
   )
 }
 
@@ -656,7 +659,7 @@ export function fetchPublicSystemStatus() {
   return requestJson<{ settings: PublicSystemStatus }>(
     '/system/status',
     { auth: false },
-    i18n.t('api.error', { defaultValue: 'Không thể tải trạng thái hệ thống!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải trạng thái hệ thống' }),
   )
 }
 
@@ -664,7 +667,7 @@ export function fetchAdminSystemSettings() {
   return requestJson<{ settings: AdminPlatformSystemSettings }>(
     '/admin/settings',
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình hệ thống!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình hệ thống' }),
   )
 }
 
@@ -675,7 +678,7 @@ export function updateAdminSystemSettings(payload: Partial<AdminPlatformSystemSe
       method: 'PUT',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể cập nhật cấu hình hệ thống!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật cấu hình hệ thống' }),
   )
 }
 
@@ -683,7 +686,7 @@ export function fetchPublicModerationSettings() {
   return requestJson<{ settings: AdminPlatformModerationSettings }>(
     '/moderation/settings',
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình kiểm duyệt!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải cấu hình kiểm duyệt' }),
   )
 }
 
@@ -694,7 +697,7 @@ export function updateAdminModerationSettings(payload: Partial<AdminPlatformMode
       method: 'PUT',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể cập nhật cấu hình kiểm duyệt!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật cấu hình kiểm duyệt' }),
   )
 }
 
@@ -765,7 +768,7 @@ export function fetchAdminSupportTickets(
   return requestJson<FetchAdminSupportTicketsResponse>(
     `/admin/support-tickets${suffix}`,
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ' }),
   )
 }
 
@@ -784,7 +787,7 @@ export function updateAdminSupportTicketStatus(
       method: 'PATCH',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể cập nhật trạng thái phiếu hỗ trợ!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể cập nhật trạng thái phiếu hỗ trợ' }),
   )
 }
 
@@ -792,7 +795,7 @@ export function verifyAdminUserEmail(userId: string) {
   return requestJson<{ message: string; isEmailVerified: boolean; alreadyVerified?: boolean }>(
     `/admin/users/${encodeURIComponent(userId)}/verify-email`,
     { method: 'PATCH' },
-    i18n.t('api.error', { defaultValue: 'Không thể xác minh email người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể xác minh email người dùng' }),
   )
 }
 
@@ -800,13 +803,14 @@ export function resetAdminUserTwoFactor(userId: string) {
   return requestJson<{ message: string; twoFactorEnabled: boolean; alreadyDisabled?: boolean }>(
     `/admin/users/${encodeURIComponent(userId)}/reset-2fa`,
     { method: 'POST' },
-    i18n.t('api.error', { defaultValue: 'Không thể gỡ 2FA cho người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể gỡ 2FA cho người dùng' }),
   )
 }
 
 export function sendAdminAnnouncement(payload: {
   title: string
   body: string
+  format?: 'plain' | 'markdown' | 'html'
   audience: 'all' | 'online'
 }) {
   return requestJson<{ message: string; recipientCount: number }>(
@@ -815,6 +819,6 @@ export function sendAdminAnnouncement(payload: {
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể gửi thông báo hệ thống!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể gửi thông báo hệ thống' }),
   )
 }

@@ -1634,6 +1634,41 @@ html.dark .conv-media-row-icon.is-link {
   color: #93c5fd;
 }
 
+.conv-media-row-trigger {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  border-radius: 10px;
+}
+
+.conv-media-row-trigger.is-disabled {
+  cursor: default;
+}
+
+.conv-media-row-trigger:focus-visible,
+.conv-media-row-action:focus-visible {
+  outline: 2px solid var(--chat-theme-color, var(--primary, #0f9f8e));
+  outline-offset: 2px;
+}
+
+.conv-media-row-trigger .text-file-ext-badge.is-compact {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 12px;
+  font-size: 10.5px;
+}
+
 .conv-media-row-main {
   display: flex;
   flex-direction: column;
@@ -1759,10 +1794,16 @@ html.dark .conv-media-row-action.is-copied {
     gap: 10px;
   }
 
-  .conv-media-row-icon {
+  .conv-media-row-icon,
+  .conv-media-row-trigger .text-file-ext-badge.is-compact {
     width: 40px;
     height: 40px;
+    min-width: 40px;
     border-radius: 10px;
+  }
+
+  .conv-media-row-trigger {
+    gap: 10px;
   }
 
   .conv-media-row-action,

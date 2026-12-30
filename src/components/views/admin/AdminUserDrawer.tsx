@@ -195,7 +195,7 @@ export function AdminUserDrawer({
     setBusySessionId(sessionId)
     try {
       await revokeAdminUserSession(currentUser.id, sessionId)
-      pushToast?.(t('sessionRevokedSuccess', { defaultValue: 'Đã thu hồi phiên đăng nhập!' }), 'info')
+      pushToast?.(t('sessionRevokedSuccess', { defaultValue: 'Đã thu hồi phiên đăng nhập' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {
@@ -209,7 +209,7 @@ export function AdminUserDrawer({
     setBusySessionId('all')
     try {
       await revokeAllAdminUserSessions(currentUser.id)
-      pushToast?.(t('allSessionsRevokedSuccess', { defaultValue: 'Đã đăng xuất toàn bộ thiết bị!' }), 'info')
+      pushToast?.(t('allSessionsRevokedSuccess', { defaultValue: 'Đã đăng xuất toàn bộ thiết bị' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {
@@ -223,7 +223,7 @@ export function AdminUserDrawer({
     setBusySecurityAction('verify-email')
     try {
       await verifyAdminUserEmail(currentUser.id)
-      pushToast?.(t('emailVerifiedSuccess', { defaultValue: 'Đã xác minh email cho tài khoản thành công!' }), 'info')
+      pushToast?.(t('emailVerifiedSuccess', { defaultValue: 'Đã xác minh email cho tài khoản thành công' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {
@@ -238,7 +238,7 @@ export function AdminUserDrawer({
     try {
       await resetAdminUserTwoFactor(currentUser.id)
       setConfirmReset2FA(false)
-      pushToast?.(t('twoFactorResetSuccess', { defaultValue: 'Đã gỡ xác thực 2 bước (2FA)!' }), 'info')
+      pushToast?.(t('twoFactorResetSuccess', { defaultValue: 'Đã gỡ xác thực 2 bước (2FA)' }), 'info')
       await loadUserDetails()
       onSessionsRevoked?.()
     } catch (error) {

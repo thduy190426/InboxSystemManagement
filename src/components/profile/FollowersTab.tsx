@@ -32,7 +32,7 @@ export function FollowersTab({
     return (
       <div className="profile-tab-content">
         <div className="empty-tab-state">
-          <p>{t('loading', { defaultValue: 'Đang tải danh sách...' })}</p>
+          <p>{t('loading', { defaultValue: 'Đang tải danh sách' })}</p>
         </div>
       </div>
     )

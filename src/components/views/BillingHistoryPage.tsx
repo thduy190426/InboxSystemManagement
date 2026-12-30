@@ -67,7 +67,7 @@ export function BillingHistoryPage({
     if (!res && !summary) {
       setLoadError(
         t('billingPage.loadError', {
-          defaultValue: 'Không thể tải thông tin gói đăng ký và lịch sử giao dịch. Vui lòng thử lại!',
+          defaultValue: 'Không thể tải thông tin gói đăng ký và lịch sử giao dịch. Vui lòng thử lại.',
         }),
       )
     }
@@ -97,12 +97,12 @@ export function BillingHistoryPage({
       anchor.remove()
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500)
       pushToast(
-        t('billingPage.downloadPdfSuccess', { defaultValue: 'Đã tải xuống hóa đơn PDF!' }),
+        t('billingPage.downloadPdfSuccess', { defaultValue: 'Đã tải xuống hóa đơn PDF' }),
         'info',
       )
     } catch {
       pushToast(
-        t('billingPage.downloadPdfError', { defaultValue: 'Không thể tải hóa đơn PDF. Vui lòng thử lại!' }),
+        t('billingPage.downloadPdfError', { defaultValue: 'Không thể tải hóa đơn PDF. Vui lòng thử lại.' }),
         'error',
       )
     } finally {
@@ -122,7 +122,7 @@ export function BillingHistoryPage({
       pushToast(
         error instanceof ApiRequestError
           ? localizeServerMessage(error.message, i18n.language)
-          : t('subscription.errors.renewalUpdateFailed', { defaultValue: 'Không thể cập nhật trạng thái gia hạn!' }),
+          : t('subscription.errors.renewalUpdateFailed', { defaultValue: 'Không thể cập nhật trạng thái gia hạn' }),
         'error',
       )
     } finally {
@@ -310,7 +310,7 @@ export function BillingHistoryPage({
               className="billing-skeleton-table"
               role="status"
               aria-busy="true"
-              aria-label={t('billingPage.loading', { defaultValue: 'Đang tải lịch sử giao dịch...' })}
+              aria-label={t('billingPage.loading', { defaultValue: 'Đang tải lịch sử giao dịch' })}
             >
               {Array.from({ length: 4 }).map((_, idx) => (
                 <div className="billing-skeleton-row" key={idx}>
@@ -421,7 +421,7 @@ export function BillingHistoryPage({
                           )}
                           <span>
                             {downloadingTxId === tx.id
-                              ? t('billingPage.downloadingPdf', { defaultValue: 'Đang tạo...' })
+                              ? t('billingPage.downloadingPdf', { defaultValue: 'Đang tạo' })
                               : t('billingPage.downloadPdf', { defaultValue: 'PDF' })}
                           </span>
                         </button>

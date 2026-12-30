@@ -444,7 +444,7 @@ export function LoginPage({
                             {isThisVerifying ? (
                               <>
                                 <RefreshCw size={12} className="animate-spin" />
-                                <span>{t('translation:app.loadingTitle', { defaultValue: 'Đang kiểm tra phiên...' })}</span>
+                                <span>{t('translation:app.loadingTitle', { defaultValue: 'Đang kiểm tra phiên' })}</span>
                               </>
                             ) : (
                               account.user.email

@@ -379,13 +379,13 @@ export async function uploadMessageAttachment(
           options.onProgress?.(100)
           resolve((body as UploadAttachmentResponse).message)
         } else {
-          reject(new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể tải file lên!' })))
+          reject(new Error(body.message ?? i18n.t('api.error', { defaultValue: 'Không thể tải file lên' })))
         }
       }
 
       xhr.onerror = () => {
         options.signal?.removeEventListener('abort', handleAbort)
-        reject(new Error(i18n.t('api.error', { defaultValue: 'Không thể tải file lên!' })))
+        reject(new Error(i18n.t('api.error', { defaultValue: 'Không thể tải file lên' })))
       }
 
       xhr.send(formData)
@@ -401,7 +401,7 @@ export async function uploadMessageAttachment(
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tải file lên!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tải file lên' }))
   }
 
   return (body as UploadAttachmentResponse).message

@@ -46,7 +46,7 @@ type AdminSupportTabProps = {
 }
 
 const SUPPORT_PAGE_SIZE = 20
-const SUPPORT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const SUPPORT_PAGE_SIZE_OPTIONS = [5, 10, 20] as const
 
 const CATEGORY_OPTIONS: Array<SupportTicketCategory | 'all'> = [
   'all',
@@ -132,7 +132,7 @@ export function AdminSupportTab({
       setLoadError(null)
     } catch (error) {
       if (ticketsSeqRef.current !== seq) return
-      const errMsg = getErrorMessage(error, t('supportTicketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ!' }))
+      const errMsg = getErrorMessage(error, t('supportTicketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ' }))
       setLoadError(errMsg)
       pushToast?.(errMsg, 'error')
       setTickets([])
@@ -180,11 +180,11 @@ export function AdminSupportTab({
           [nextStatus]: (prev[nextStatus] || 0) + 1,
         }))
       }
-      pushToast?.(t('supportTicketUpdated', { defaultValue: 'Đã cập nhật trạng thái phiếu hỗ trợ!' }), 'info')
+      pushToast?.(t('supportTicketUpdated', { defaultValue: 'Đã cập nhật trạng thái phiếu hỗ trợ' }), 'info')
       onStatsRefresh?.()
     } catch (error) {
       pushToast?.(
-        getErrorMessage(error, t('supportTicketUpdateErr', { defaultValue: 'Không thể cập nhật trạng thái phiếu hỗ trợ!' })),
+        getErrorMessage(error, t('supportTicketUpdateErr', { defaultValue: 'Không thể cập nhật trạng thái phiếu hỗ trợ' })),
         'error',
       )
     } finally {
@@ -250,7 +250,7 @@ export function AdminSupportTab({
               <input
                 type="text"
                 placeholder={t('searchSupportPlaceholder', {
-                  defaultValue: 'Tìm phiếu hỗ trợ...',
+                  defaultValue: 'Tìm phiếu hỗ trợ',
                 })}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -453,7 +453,7 @@ export function AdminSupportTab({
                                 code: ticket.ticketCode,
                               })}
                               placeholder={t('supportReplyPlaceholder', {
-                                defaultValue: 'Nhập phản hồi gửi tới người dùng (tùy chọn)...',
+                                defaultValue: 'Nhập phản hồi gửi tới người dùng (tùy chọn)',
                               })}
                               value={replyDrafts[ticket.ticketCode] ?? ticket.adminReply ?? ''}
                               onChange={(e) =>

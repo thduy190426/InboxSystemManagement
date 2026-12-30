@@ -84,15 +84,15 @@ export function PostDetailPage({
       if (!currentUser) return
       const updated = await timelineApi.updatePost(id, currentUser.id, updates)
       setPost(updated)
-      pushToast(t('postUpdated', { defaultValue: 'Đã cập nhật bài viết!' }), 'info')
+      pushToast(t('postUpdated', { defaultValue: 'Đã cập nhật bài viết' }), 'info')
     },
     onToggleSavePost: async (id) => {
       const res = await timelineApi.toggleSavePost(id)
       setPost((prev) => (prev && prev.id === id ? { ...prev, isSaved: res.saved } : prev))
       pushToast(
         res.saved
-          ? t('postSaved', { defaultValue: 'Đã lưu bài viết!' })
-          : t('postUnsaved', { defaultValue: 'Đã bỏ lưu bài viết!' }),
+          ? t('postSaved', { defaultValue: 'Đã lưu bài viết' })
+          : t('postUnsaved', { defaultValue: 'Đã bỏ lưu bài viết' }),
         'info',
       )
     },
@@ -124,7 +124,7 @@ export function PostDetailPage({
     const ok = await copyTextWithFallback(url)
     if (ok) {
       setCopiedLink(true)
-      pushToast(tCommon('postDetail.linkCopied', { defaultValue: 'Đã sao chép liên kết bài viết!' }), 'info')
+      pushToast(tCommon('postDetail.linkCopied', { defaultValue: 'Đã sao chép liên kết bài viết' }), 'info')
       window.setTimeout(() => setCopiedLink(false), 1800)
     }
   }
@@ -198,11 +198,11 @@ export function PostDetailPage({
             onDeletePost={async (id) => {
               try {
                 await timelineApi.deletePost(id)
-                pushToast(t('postDeleted', { defaultValue: 'Đã xóa bài viết!' }), 'info')
+                pushToast(t('postDeleted', { defaultValue: 'Đã xóa bài viết' }), 'info')
                 onBack()
               } catch (err) {
                 pushToast(
-                  err instanceof Error ? err.message : t('postDeleteError', { defaultValue: 'Không thể xóa bài viết!' }),
+                  err instanceof Error ? err.message : t('postDeleteError', { defaultValue: 'Không thể xóa bài viết' }),
                   'error',
                 )
               }
@@ -214,7 +214,7 @@ export function PostDetailPage({
                 setPost(updated)
               } catch (err) {
                 pushToast(
-                  err instanceof Error ? err.message : t('reactionError', { defaultValue: 'Không thể cập nhật cảm xúc!' }),
+                  err instanceof Error ? err.message : t('reactionError', { defaultValue: 'Không thể cập nhật cảm xúc' }),
                   'error',
                 )
               }

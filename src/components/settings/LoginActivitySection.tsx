@@ -131,7 +131,7 @@ export function LoginActivitySection({
         setTrustedDevices(devicesRes.devices)
       }
     } catch (error) {
-      pushToast(getErrorMessage(error, t('loginActivity.loadError', { defaultValue: 'Không thể tải hoạt động đăng nhập!' })), 'error')
+      pushToast(getErrorMessage(error, t('loginActivity.loadError', { defaultValue: 'Không thể tải hoạt động đăng nhập' })), 'error')
     } finally {
       setIsLoading(false)
       setIsLoadingMore(false)
@@ -219,7 +219,7 @@ export function LoginActivitySection({
       if (res.devCode) setDevOtpHint(res.devCode)
       pushToast(res.message, 'info')
     } catch (error) {
-      setVerifyError(getErrorMessage(error, t('loginActivity.otpSendError', { defaultValue: 'Không thể gửi mã xác minh!' })))
+      setVerifyError(getErrorMessage(error, t('loginActivity.otpSendError', { defaultValue: 'Không thể gửi mã xác minh' })))
     } finally {
       setIsSendingOtp(false)
     }
@@ -230,7 +230,7 @@ export function LoginActivitySection({
     if (!modalAction || isSubmittingModal) return
     const trimmed = verifyValue.trim()
     if (!trimmed) {
-      setVerifyError(t('loginActivity.verifyRequired', { defaultValue: 'Vui lòng nhập thông tin xác minh!' }))
+      setVerifyError(t('loginActivity.verifyRequired', { defaultValue: 'Vui lòng nhập thông tin xác minh' }))
       return
     }
 
@@ -273,7 +273,7 @@ export function LoginActivitySection({
         await loadData(filter, 0, false)
       }
     } catch (error) {
-      setVerifyError(getErrorMessage(error, t('loginActivity.actionError', { defaultValue: 'Xác minh không thành công. Vui lòng thử lại!' })))
+      setVerifyError(getErrorMessage(error, t('loginActivity.actionError', { defaultValue: 'Xác minh không thành công. Vui lòng thử lại.' })))
     } finally {
       setIsSubmittingModal(false)
     }
@@ -293,7 +293,7 @@ export function LoginActivitySection({
       })
       await loadData(filter, 0, false)
     } catch (error) {
-      pushToast(getErrorMessage(error, t('loginActivity.actionError', { defaultValue: 'Không thể xử lý sự kiện!' })), 'error')
+      pushToast(getErrorMessage(error, t('loginActivity.actionError', { defaultValue: 'Không thể xử lý sự kiện' })), 'error')
     } finally {
       setBusyAckId(null)
     }
@@ -308,7 +308,7 @@ export function LoginActivitySection({
       setTrustedDevices((prev) => prev.filter((item) => item.id !== deviceId))
       setSummary((prev) => ({ ...prev, trustedDevicesCount: Math.max(0, prev.trustedDevicesCount - 1) }))
     } catch (error) {
-      pushToast(getErrorMessage(error, t('loginActivity.revokeDeviceError', { defaultValue: 'Không thể bỏ ghi nhớ thiết bị!' })), 'error')
+      pushToast(getErrorMessage(error, t('loginActivity.revokeDeviceError', { defaultValue: 'Không thể bỏ ghi nhớ thiết bị' })), 'error')
     } finally {
       setRevokingDeviceId(null)
     }
@@ -598,7 +598,7 @@ export function LoginActivitySection({
         {isLoading && events.length === 0 ? (
           <div className="sp-la-empty">
             <Loader2 size={18} className="spin" />
-            <span>{t('loginActivity.loading', { defaultValue: 'Đang tải hoạt động đăng nhập...' })}</span>
+            <span>{t('loginActivity.loading', { defaultValue: 'Đang tải hoạt động đăng nhập' })}</span>
           </div>
         ) : events.length === 0 ? (
           <div className="sp-la-empty">

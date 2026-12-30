@@ -99,7 +99,7 @@ export function MediaTab({ posts, isLoading }: MediaTabProps) {
           className="media-skeleton-grid"
           role="status"
           aria-busy="true"
-          aria-label={t('loadingMedia', { defaultValue: 'Đang tải ảnh và video...' })}
+          aria-label={t('loadingMedia', { defaultValue: 'Đang tải ảnh và video' })}
         >
           {Array.from({ length: 6 }).map((_, idx) => (
             <span className="skeleton-loader media-skeleton-tile" key={idx} />

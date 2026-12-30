@@ -300,7 +300,7 @@ export function AdminEditPlanModal({
         error instanceof ApiRequestError
           ? error.message
           : t('subscription.errors.adminUpdatePlanFailed', {
-              defaultValue: 'Không thể cập nhật cấu hình gói đăng ký!',
+              defaultValue: 'Không thể cập nhật cấu hình gói đăng ký',
             })
       setSubmitError(msg)
       onError?.(msg)
@@ -326,7 +326,7 @@ export function AdminEditPlanModal({
         error instanceof ApiRequestError
           ? error.message
           : t('subscription.errors.adminResetPlanFailed', {
-              defaultValue: 'Không thể khôi phục cấu hình gói mặc định!',
+              defaultValue: 'Không thể khôi phục cấu hình gói mặc định',
             })
       setSubmitError(msg)
       onError?.(msg)

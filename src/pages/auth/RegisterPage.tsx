@@ -107,7 +107,7 @@ function validateRegisterForm(formData: FormData, t: (key: string) => string) {
   if (!password) {
     errors.password = t('register.errors.passwordRequired')
   } else if (passwordRequirements.length) {
-    errors.password = `${t('register.errors.passwordNeeds')} ${passwordRequirements.join(', ')}!`
+    errors.password = `${t('register.errors.passwordNeeds')} ${passwordRequirements.join(', ')}`
   }
 
   if (!confirmPassword) {

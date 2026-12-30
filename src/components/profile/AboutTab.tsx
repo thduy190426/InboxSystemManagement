@@ -308,7 +308,7 @@ export function AboutTab({
                 </button>
                 {isEmojiPickerOpen && (
                   <div style={{ position: 'absolute', top: '100%', left: 0, zIndex: 50, marginTop: '4px', maxWidth: 'calc(100vw - 48px)' }}>
-                    <Suspense fallback={<div>{t('loading', { defaultValue: 'Đang tải...' })}</div>}>
+                    <Suspense fallback={<div>{t('loading', { defaultValue: 'Đang tải' })}</div>}>
                       <EmojiPicker
                         emojiStyle={'native' as EmojiStyle}
                         onEmojiClick={handleEmojiClick}
@@ -360,7 +360,7 @@ export function AboutTab({
                 maxLength={PROFILE_LIMITS.BIO_MAX}
                 name="bio"
                 onChange={handleChange}
-                placeholder={t('bioPlaceholder', { defaultValue: 'Viết vài dòng giới thiệu về bản thân bạn...' })}
+                placeholder={t('bioPlaceholder', { defaultValue: 'Viết vài dòng giới thiệu về bản thân bạn' })}
                 rows={3}
                 value={form.bio}
               />
@@ -382,7 +382,7 @@ export function AboutTab({
               disabled={!canSave}
               title={
                 !isFormValid
-                  ? t('errors.formHasErrors', { defaultValue: 'Vui lòng nhập đúng và đủ các thông tin hợp lệ!' })
+                  ? t('errors.formHasErrors', { defaultValue: 'Vui lòng nhập đúng và đủ các thông tin hợp lệ' })
                   : !hasChanges
                     ? t('noChangesYet', { defaultValue: 'Chưa có thay đổi nào để lưu.' })
                     : undefined
@@ -390,7 +390,7 @@ export function AboutTab({
               type="submit"
             >
               <Save size={15} />
-              <span>{isSaving ? t('saving', { defaultValue: 'Đang lưu...' }) : t('saveChanges', { defaultValue: 'Lưu thay đổi' })}</span>
+              <span>{isSaving ? t('saving', { defaultValue: 'Đang lưu' }) : t('saveChanges', { defaultValue: 'Lưu thay đổi' })}</span>
             </button>
           </div>
         </form>

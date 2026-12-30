@@ -78,7 +78,7 @@ export function MutualFriendsModal({
           setLoadError(
             err instanceof Error
               ? err.message
-              : t('mutualFriendsLoadErr', { defaultValue: 'Không thể tải danh sách bạn chung!' }),
+              : t('mutualFriendsLoadErr', { defaultValue: 'Không thể tải danh sách bạn chung' }),
           )
         }
       })
@@ -194,12 +194,12 @@ export function MutualFriendsModal({
             <Search size={15} className="mf-search-icon" />
             <input
               aria-label={t('searchMutualFriendsPlaceholder', {
-                defaultValue: 'Tìm kiếm bạn chung...',
+                defaultValue: 'Tìm kiếm bạn chung',
               })}
               type="text"
               className="mf-search-input"
               placeholder={t('searchMutualFriendsPlaceholder', {
-                defaultValue: 'Tìm kiếm bạn chung...',
+                defaultValue: 'Tìm kiếm bạn chung',
               })}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -221,7 +221,7 @@ export function MutualFriendsModal({
           {loading ? (
             <div className="mf-loading-state">
               <Loader2 size={24} className="mf-spinner" />
-              <span>{t('loadingMutualFriends', { defaultValue: 'Đang tải danh sách bạn chung...' })}</span>
+              <span>{t('loadingMutualFriends', { defaultValue: 'Đang tải danh sách bạn chung' })}</span>
             </div>
           ) : loadError ? (
             <div className="mf-empty-state" role="alert">

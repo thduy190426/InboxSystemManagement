@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 
 type AvatarFallbackProps = {
   className?: string
@@ -20,7 +20,9 @@ export function getLastNameInitial(name: string) {
 }
 
 export function AvatarFallback({ className = '', name, src, style }: AvatarFallbackProps) {
-  if (src) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+
+  if (src && failedSrc !== src) {
     return (
       <img
         alt=""
@@ -28,6 +30,7 @@ export function AvatarFallback({ className = '', name, src, style }: AvatarFallb
         decoding="async"
         height={40}
         loading="lazy"
+        onError={() => setFailedSrc(src)}
         src={src}
         style={style}
         width={40}

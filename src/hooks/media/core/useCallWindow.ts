@@ -223,7 +223,7 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
 
   async function togglePiP(onError: (msg: string) => void, t: any) {
     if (!('documentPictureInPicture' in window)) {
-      onError(t('pipNotSupported', { defaultValue: 'Trình duyệt không hỗ trợ Document Picture-in-Picture!' }))
+      onError(t('pipNotSupported', { defaultValue: 'Trình duyệt không hỗ trợ Document Picture-in-Picture' }))
       return
     }
 
@@ -374,7 +374,7 @@ export function useCallWindow(callShellRef: RefObject<HTMLDivElement | null>, ca
         pipWindowRef.current = null
       })
     } catch (error) {
-      onError(t('pipFailed', { defaultValue: 'Không thể mở Picture-in-Picture!' }))
+      onError(t('pipFailed', { defaultValue: 'Không thể mở Picture-in-Picture' }))
     }
   }
 

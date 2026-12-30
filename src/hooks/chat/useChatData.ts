@@ -8,7 +8,11 @@ import { fetchNotificationsPage, type NotificationsPageResponse } from '../../se
 export function useChatData() {
   const queryClient = useQueryClient()
 
-  const { data: conversations = [], isLoading: isConversationsLoading } = useQuery<Conversation[]>({
+  const {
+    data: conversations = [],
+    isLoading: isConversationsLoading,
+    isError: isConversationsError,
+  } = useQuery<Conversation[]>({
     queryKey: ['conversations'],
     queryFn: () => fetchConversations(),
     refetchInterval: () => (typeof document !== 'undefined' && document.visibilityState === 'hidden' ? false : 180_000),
@@ -23,7 +27,11 @@ export function useChatData() {
     [queryClient],
   )
 
-  const { data: archivedConversations = [] } = useQuery<Conversation[]>({
+  const {
+    data: archivedConversations = [],
+    isLoading: isArchivedConversationsLoading,
+    isError: isArchivedConversationsError,
+  } = useQuery<Conversation[]>({
     queryKey: ['archivedConversations'],
     queryFn: () => fetchConversations({ archived: true }),
     staleTime: 5 * 60_000,
@@ -111,8 +119,11 @@ export function useChatData() {
   return {
     conversations,
     isConversationsLoading,
+    isConversationsError,
     setConversations,
     archivedConversations,
+    isArchivedConversationsLoading,
+    isArchivedConversationsError,
     setArchivedConversations,
     invalidateArchivedConversations,
     friends,

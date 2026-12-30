@@ -1322,8 +1322,8 @@ html:not(.dark) .auth-recovery-account {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--chat-theme-color, #10b981) 18%, transparent);
-  color: var(--chat-theme-color, #10b981);
+  background: var(--primary, #0f9f8e);
+  color: #ffffff;
   font-weight: 700;
   font-size: 16px;
 }

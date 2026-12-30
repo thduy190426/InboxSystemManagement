@@ -624,7 +624,7 @@ export function useStoryPlayback({
       console.error('Failed to react:', err)
       setReactions((prev) => ({ ...prev, [currentItem.id]: previousReaction }))
       if (pushToast) {
-        pushToast(err?.message || t('reactError', { defaultValue: 'Không thể gửi cảm xúc!' }), 'error')
+        pushToast(err?.message || t('reactError', { defaultValue: 'Không thể gửi cảm xúc' }), 'error')
       }
     }
   }
@@ -699,8 +699,8 @@ export function useStoryPlayback({
       if (pushToast) {
         pushToast(
           res.added
-            ? t('addedToHighlight', { defaultValue: 'Đã thêm vào Tin nổi bật!' })
-            : t('alreadyInHighlight', { defaultValue: 'Story này đã có trong Tin nổi bật đó!' }),
+            ? t('addedToHighlight', { defaultValue: 'Đã thêm vào Tin nổi bật' })
+            : t('alreadyInHighlight', { defaultValue: 'Story này đã có trong Tin nổi bật đó' }),
           'info',
         )
       }
@@ -708,7 +708,7 @@ export function useStoryPlayback({
     } catch (err: any) {
       if (pushToast) {
         pushToast(
-          err?.message || t('addToHighlightError', { defaultValue: 'Không thể thêm vào Tin nổi bật!' }),
+          err?.message || t('addToHighlightError', { defaultValue: 'Không thể thêm vào Tin nổi bật' }),
           'error',
         )
       }

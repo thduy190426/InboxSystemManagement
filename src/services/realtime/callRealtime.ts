@@ -28,7 +28,7 @@ function getSocketOrThrow() {
   const socket = getRealtimeSocket()
 
   if (!socket) {
-    throw new Error(i18n.t('authRequiredCall', { defaultValue: 'Bạn cần đăng nhập để thực hiện cuộc gọi!' }))
+    throw new Error(i18n.t('authRequiredCall', { defaultValue: 'Bạn cần đăng nhập để thực hiện cuộc gọi' }))
   }
 
   return socket
@@ -38,7 +38,7 @@ function emitWithAck<T>(socket: Socket, eventName: string, payload: unknown) {
   return new Promise<Ack<T>>((resolve) => {
     socket.timeout(8000).emit(eventName, payload, (error: Error | null, response: Ack<T>) => {
       if (error) {
-        resolve({ ok: false, message: i18n.t('serverTimeoutCall', { defaultValue: 'Máy chủ không phản hồi kịp thời!' }) } as Ack<T>)
+        resolve({ ok: false, message: i18n.t('serverTimeoutCall', { defaultValue: 'Máy chủ không phản hồi kịp thời' }) } as Ack<T>)
         return
       }
 
@@ -56,7 +56,7 @@ export async function startRealtimeCall(conversationId: string, type: CallType) 
   )
 
   if (!response.ok || !response.call) {
-    throw new Error(response.message || i18n.t('startCallErrFallback', { defaultValue: 'Không thể bắt đầu cuộc gọi!' }))
+    throw new Error(response.message || i18n.t('startCallErrFallback', { defaultValue: 'Không thể bắt đầu cuộc gọi' }))
   }
 
   return response.call
@@ -67,7 +67,7 @@ export async function acceptRealtimeCall(callId: string) {
   const response = await emitWithAck<{ call?: Omit<CallSession, 'direction'> }>(socket, 'call:accept', { callId })
 
   if (!response.ok) {
-    throw new Error(response.message || i18n.t('errReceiveCall', { defaultValue: 'Không thể nhận cuộc gọi!' }))
+    throw new Error(response.message || i18n.t('errReceiveCall', { defaultValue: 'Không thể nhận cuộc gọi' }))
   }
 
   return response.call

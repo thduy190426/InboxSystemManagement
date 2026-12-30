@@ -52,7 +52,7 @@ export async function createGroupConversation(payload: {
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tạo nhóm!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tạo nhóm' }))
   }
 
   return (body as ConversationResponse).conversation
@@ -202,7 +202,7 @@ export async function updateGroupConversation(
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật nhóm!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật nhóm' }))
   }
 
   return (body as ConversationResponse).conversation

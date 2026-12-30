@@ -532,7 +532,7 @@ export function getAuditSummary(
           : t('changedFieldsSummary', {
               count: entries.length,
               first: firstVal,
-              defaultValue: `${entries.length} mục (${firstVal}…)`,
+              defaultValue: `${entries.length} mục (${firstVal})`,
             }),
       tone: 'primary',
       extraCount,
@@ -571,32 +571,37 @@ export function validateAdminAnnouncement(
   title: string,
   body: string,
   t: any,
+  format: 'plain' | 'markdown' | 'html' = 'plain',
 ): AnnouncementValidationResult {
+  const maxBodyLength = format === 'html' ? 20000 : format === 'markdown' ? 10000 : 1500
   const trimmedTitle = String(title || '').trim()
   const trimmedBody = String(body || '').trim()
 
   let titleError = ''
   if (!trimmedTitle) {
-    titleError = t('broadcastTitleRequired', { defaultValue: 'Vui lòng nhập tiêu đề thông báo!' })
+    titleError = t('broadcastTitleRequired', { defaultValue: 'Vui lòng nhập tiêu đề thông báo' })
   } else if (trimmedTitle.length < 3) {
-    titleError = t('broadcastTitleMinErr', { defaultValue: 'Tiêu đề cần có tối thiểu 3 ký tự!' })
+    titleError = t('broadcastTitleMinErr', { defaultValue: 'Tiêu đề cần có tối thiểu 3 ký tự' })
   } else if (trimmedTitle.length > 140) {
-    titleError = t('broadcastTitleMaxErr', { defaultValue: 'Tiêu đề không được vượt quá 140 ký tự!' })
+    titleError = t('broadcastTitleMaxErr', { defaultValue: 'Tiêu đề không được vượt quá 140 ký tự' })
   } else if (!HAS_MEANINGFUL_CHAR_RE.test(trimmedTitle)) {
-    titleError = t('broadcastTitleInvalidErr', { defaultValue: 'Tiêu đề cần chứa chữ cái hoặc chữ số hợp lệ!' })
+    titleError = t('broadcastTitleInvalidErr', { defaultValue: 'Tiêu đề cần chứa chữ cái hoặc chữ số hợp lệ' })
   }
 
   let bodyError = ''
   if (!trimmedBody) {
-    bodyError = t('broadcastBodyRequired', { defaultValue: 'Vui lòng nhập nội dung thông báo!' })
+    bodyError = t('broadcastBodyRequired', { defaultValue: 'Vui lòng nhập nội dung thông báo' })
   } else if (trimmedBody.length < 10) {
-    bodyError = t('broadcastBodyMinErr', { defaultValue: 'Nội dung thông báo cần có tối thiểu 10 ký tự!' })
-  } else if (trimmedBody.length > 1500) {
-    bodyError = t('broadcastBodyMaxErr', { defaultValue: 'Nội dung thông báo không được vượt quá 1500 ký tự!' })
+    bodyError = t('broadcastBodyMinErr', { defaultValue: 'Nội dung thông báo cần có tối thiểu 10 ký tự' })
+  } else if (trimmedBody.length > maxBodyLength) {
+    bodyError = t('broadcastBodyMaxErr', {
+      max: maxBodyLength,
+      defaultValue: `Nội dung thông báo không được vượt quá ${maxBodyLength} ký tự`,
+    })
   } else if (!HAS_MEANINGFUL_CHAR_RE.test(trimmedBody)) {
-    bodyError = t('broadcastBodyInvalidErr', { defaultValue: 'Nội dung cần chứa chữ cái hoặc chữ số hợp lệ!' })
+    bodyError = t('broadcastBodyInvalidErr', { defaultValue: 'Nội dung cần chứa chữ cái hoặc chữ số hợp lệ' })
   } else if (trimmedTitle && trimmedBody.toLowerCase() === trimmedTitle.toLowerCase()) {
-    bodyError = t('broadcastBodySameAsTitleErr', { defaultValue: 'Nội dung thông báo cần chi tiết hơn tiêu đề!' })
+    bodyError = t('broadcastBodySameAsTitleErr', { defaultValue: 'Nội dung thông báo cần chi tiết hơn tiêu đề' })
   }
 
   return {

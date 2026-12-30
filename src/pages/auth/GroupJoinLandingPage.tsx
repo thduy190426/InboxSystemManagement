@@ -108,7 +108,7 @@ export function GroupJoinLandingPage({
       const response = await requestGroupJoin(token)
       if (response.status === 'joined' && response.conversation) {
         pushToast?.(
-          localizeServerMessage(response.message) || t('groupJoin.joinedSuccess', { defaultValue: 'Đã tham gia nhóm thành công!' }),
+          localizeServerMessage(response.message) || t('groupJoin.joinedSuccess', { defaultValue: 'Đã tham gia nhóm thành công' }),
           'info',
         )
         onOpenConversation(response.conversation.id, response.conversation)
@@ -125,7 +125,7 @@ export function GroupJoinLandingPage({
           : prev,
       )
       pushToast?.(
-        localizeServerMessage(response.message) || t('groupJoin.requestSent', { defaultValue: 'Đã gửi yêu cầu tham gia nhóm!' }),
+        localizeServerMessage(response.message) || t('groupJoin.requestSent', { defaultValue: 'Đã gửi yêu cầu tham gia nhóm' }),
         'info',
       )
     } catch (err) {
@@ -345,7 +345,7 @@ export function GroupJoinLandingPage({
                   <Users size={16} />
                   <span>
                     {isSubmitting
-                      ? t('groupJoin.joining', { defaultValue: 'Đang xử lý...' })
+                      ? t('groupJoin.joining', { defaultValue: 'Đang xử lý' })
                       : invite.requireJoinApproval
                         ? t('groupJoin.requestJoinBtn', { defaultValue: 'Gửi yêu cầu tham gia' })
                         : t('groupJoin.joinNowBtn', { defaultValue: 'Tham gia nhóm ngay' })}

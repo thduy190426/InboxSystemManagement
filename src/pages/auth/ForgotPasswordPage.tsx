@@ -57,7 +57,7 @@ function getNewPasswordErrors(password: string, t: (key: string) => string) {
   ].filter((req): req is string => typeof req === 'string')
 
   return requirements.length
-    ? `${t('register.errors.passwordNeeds')} ${requirements.join(', ')}!`
+    ? `${t('register.errors.passwordNeeds')} ${requirements.join(', ')}`
     : ''
 }
 
@@ -266,7 +266,7 @@ export function ForgotPasswordPage({
       const msg = !isEmailValid
         ? t('forgotPassword.errorInvalidEmail')
         : normalizedResetCode.length !== 6
-          ? t('verifyAccount.invalidOtp', { defaultValue: 'Vui lòng nhập đủ mã OTP 6 chữ số!' })
+          ? t('verifyAccount.invalidOtp', { defaultValue: 'Vui lòng nhập đủ mã OTP 6 chữ số' })
           : pwdErr || cfmErr || t('forgotPassword.errorGeneric')
       setFormError(msg)
       toast.error(msg)

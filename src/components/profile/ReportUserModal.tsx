@@ -282,10 +282,10 @@ export function ReportUserModal({
                     placeholder={
                       isOtherReason
                         ? t('reportOtherPlaceholder', {
-                            defaultValue: 'Mô tả rõ hành vi vi phạm (tối thiểu 10 ký tự)...',
+                            defaultValue: 'Mô tả rõ hành vi vi phạm (tối thiểu 10 ký tự)',
                           })
                         : t('reportNotesPlaceholder', {
-                            defaultValue: 'Mô tả thêm chi tiết vi phạm...',
+                            defaultValue: 'Mô tả thêm chi tiết vi phạm',
                           })
                     }
                     required={isOtherReason}
@@ -321,7 +321,7 @@ export function ReportUserModal({
               <Send size={14} />
               <span>
                 {isSubmitting
-                  ? t('submitting', { defaultValue: 'Đang gửi...' })
+                  ? t('submitting', { defaultValue: 'Đang gửi' })
                   : t('reportSubmit', { defaultValue: 'Gửi báo cáo' })}
               </span>
             </button>

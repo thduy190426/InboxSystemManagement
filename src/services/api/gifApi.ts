@@ -60,7 +60,7 @@ function mapGif(item: GiphyItem): GifSearchResult | null {
 
 export async function fetchGifs(query: string, limit = 24) {
   if (!GIPHY_API_KEY) {
-    throw new Error(i18n.t('api.giphyKeyMissing', { defaultValue: 'Chưa cấu hình VITE_GIPHY_API_KEY để tìm GIF!' }))
+    throw new Error(i18n.t('api.giphyKeyMissing', { defaultValue: 'Chưa cấu hình VITE_GIPHY_API_KEY để tìm GIF' }))
   }
 
   const activeLang = (i18n.resolvedLanguage || i18n.language || 'vi').startsWith('en') ? 'en' : 'vi'
@@ -80,7 +80,7 @@ export async function fetchGifs(query: string, limit = 24) {
   const body = (await response.json().catch(() => ({}))) as GiphyResponse
 
   if (!response.ok) {
-    throw new Error(i18n.t('api.giphyFetchErr', { defaultValue: 'Không thể tải GIF từ GIPHY!' }))
+    throw new Error(i18n.t('api.giphyFetchErr', { defaultValue: 'Không thể tải GIF từ GIPHY' }))
   }
 
   return (body.data || [])

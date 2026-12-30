@@ -203,11 +203,11 @@ export function HelpSupportPage({
       })
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
-        throw new Error(payload?.message || t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ!' }))
+        throw new Error(payload?.message || t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ' }))
       }
       setLookupResult(payload?.ticket || null)
     } catch (err) {
-      setLookupError(err instanceof Error ? err.message : t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ!' }))
+      setLookupError(err instanceof Error ? err.message : t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ' }))
     } finally {
       setIsLookingUp(false)
     }
@@ -541,7 +541,7 @@ export function HelpSupportPage({
                 disabled={isLookingUp || !lookupCode.trim() || !lookupEmail.trim()}
               >
                 <Search size={16} />
-                <span>{isLookingUp ? t('help:lookingUp', { defaultValue: 'Đang tra cứu...' }) : t('help:lookupBtn', { defaultValue: 'Tra cứu' })}</span>
+                <span>{isLookingUp ? t('help:lookingUp', { defaultValue: 'Đang tra cứu' }) : t('help:lookupBtn', { defaultValue: 'Tra cứu' })}</span>
               </button>
             </div>
           </form>

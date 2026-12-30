@@ -245,7 +245,7 @@ export function CallsHistoryPage({
       setLoadMoreError(rawMessage)
       const localized =
         rawMessage === '__default__'
-          ? t('callsPage.loadMoreError', { defaultValue: 'Không thể tải thêm cuộc gọi. Nhấn để thử lại!' })
+          ? t('callsPage.loadMoreError', { defaultValue: 'Không thể tải thêm cuộc gọi. Nhấn để thử lại.' })
           : localizeServerMessage(rawMessage, i18n.language)
       pushToast(localized, 'error')
     } finally {
@@ -308,12 +308,12 @@ export function CallsHistoryPage({
         return next
       })
       setTotal((prev) => Math.max(0, prev - 1))
-      pushToast(t('callsPage.deleteOneSuccess', { defaultValue: 'Đã xóa bản ghi cuộc gọi!' }), 'info')
+      pushToast(t('callsPage.deleteOneSuccess', { defaultValue: 'Đã xóa bản ghi cuộc gọi' }), 'info')
     } catch (err) {
       pushToast(
         err instanceof Error && err.message
           ? localizeServerMessage(err.message, i18n.language)
-          : t('callsPage.deleteOneError', { defaultValue: 'Không thể xóa bản ghi cuộc gọi!' }),
+          : t('callsPage.deleteOneError', { defaultValue: 'Không thể xóa bản ghi cuộc gọi' }),
         'error',
       )
     } finally {
@@ -331,12 +331,12 @@ export function CallsHistoryPage({
       setTotal(0)
       setHasMore(false)
       setConfirmDialog(null)
-      pushToast(t('callsPage.clearAllSuccess', { defaultValue: 'Đã xóa toàn bộ lịch sử cuộc gọi!' }), 'info')
+      pushToast(t('callsPage.clearAllSuccess', { defaultValue: 'Đã xóa toàn bộ lịch sử cuộc gọi' }), 'info')
     } catch (err) {
       pushToast(
         err instanceof Error && err.message
           ? localizeServerMessage(err.message, i18n.language)
-          : t('callsPage.clearAllError', { defaultValue: 'Không thể xóa lịch sử cuộc gọi!' }),
+          : t('callsPage.clearAllError', { defaultValue: 'Không thể xóa lịch sử cuộc gọi' }),
         'error',
       )
     } finally {
@@ -425,8 +425,8 @@ export function CallsHistoryPage({
                 type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder={t('callsPage.searchPlaceholder', { defaultValue: 'Tìm theo tên hoặc nhóm...' })}
-                aria-label={t('callsPage.searchPlaceholder', { defaultValue: 'Tìm theo tên hoặc nhóm...' })}
+                placeholder={t('callsPage.searchPlaceholder', { defaultValue: 'Tìm theo tên hoặc nhóm' })}
+                aria-label={t('callsPage.searchPlaceholder', { defaultValue: 'Tìm theo tên hoặc nhóm' })}
               />
               {searchInput ? (
                 <button
@@ -515,7 +515,7 @@ export function CallsHistoryPage({
               <h2>{t('callsPage.loadErrorTitle', { defaultValue: 'Không thể tải dữ liệu' })}</h2>
               <p>
                 {loadError === '__default__'
-                  ? t('callsPage.loadError', { defaultValue: 'Không thể tải lịch sử cuộc gọi!' })
+                  ? t('callsPage.loadError', { defaultValue: 'Không thể tải lịch sử cuộc gọi' })
                   : localizeServerMessage(loadError, i18n.language)}
               </p>
               <button type="button" className="profile-btn profile-btn--primary" onClick={() => void loadCalls()}>
@@ -670,7 +670,7 @@ export function CallsHistoryPage({
               {loadMoreError ? (
                 <p className="calls-load-more-error" role="alert">
                   {loadMoreError === '__default__'
-                    ? t('callsPage.loadMoreError', { defaultValue: 'Không thể tải thêm cuộc gọi. Nhấn để thử lại!' })
+                    ? t('callsPage.loadMoreError', { defaultValue: 'Không thể tải thêm cuộc gọi. Nhấn để thử lại.' })
                     : localizeServerMessage(loadMoreError, i18n.language)}
                 </p>
               ) : null}
@@ -683,7 +683,7 @@ export function CallsHistoryPage({
                 {isLoadingMore ? (
                   <>
                     <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                    <span>{t('search.loadingMore', { defaultValue: 'Đang tải thêm...' })}</span>
+                    <span>{t('search.loadingMore', { defaultValue: 'Đang tải thêm' })}</span>
                   </>
                 ) : loadMoreError ? (
                   <>

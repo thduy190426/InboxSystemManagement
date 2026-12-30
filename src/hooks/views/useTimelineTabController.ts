@@ -92,7 +92,7 @@ function validatePendingMediaFiles(
       items: [],
       error: t('errors.postMediaTooManyWithLimit', {
         max: maxPostMedia,
-        defaultValue: `Gói hiện tại chỉ cho phép đính kèm tối đa ${maxPostMedia} ảnh/video mỗi bài!`,
+        defaultValue: `Gói hiện tại chỉ cho phép đính kèm tối đa ${maxPostMedia} ảnh/video mỗi bài`,
       }),
     }
   }
@@ -104,7 +104,7 @@ function validatePendingMediaFiles(
       return {
         items: [],
         error: t('errors.emptyMediaFile', {
-          defaultValue: 'Tệp media rỗng hoặc không đọc được. Vui lòng chọn tệp khác!',
+          defaultValue: 'Tệp media rỗng hoặc không đọc được. Vui lòng chọn tệp khác.',
         }),
       }
     }
@@ -116,7 +116,7 @@ function validatePendingMediaFiles(
         return {
           items: [],
           error: t('errors.invalidVideoType', {
-            defaultValue: 'Định dạng video không được hỗ trợ. Vui lòng chọn video MP4, WebM hoặc MOV!',
+            defaultValue: 'Định dạng video không được hỗ trợ. Vui lòng chọn video MP4, WebM hoặc MOV.',
           }),
         }
       }
@@ -126,7 +126,7 @@ function validatePendingMediaFiles(
           items: [],
           error: t('errors.videoTooLarge', {
             maxMb: maxVideoMB,
-            defaultValue: `Dung lượng video vượt quá ${maxVideoMB}MB theo gói hiện tại!`,
+            defaultValue: `Dung lượng video vượt quá ${maxVideoMB}MB theo gói hiện tại`,
           }),
         }
       }
@@ -148,7 +148,7 @@ function validatePendingMediaFiles(
         validItems.forEach((item) => URL.revokeObjectURL(item.previewUrl))
         return {
           items: [],
-          error: validation.error || t('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ!' }),
+          error: validation.error || t('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ' }),
         }
       }
       validItems.push({ file, previewUrl: URL.createObjectURL(file), isVideo: false })
@@ -284,7 +284,7 @@ export function useTimelineTabController({
       setSavedLoadMoreError(
         err instanceof Error
           ? err.message
-          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại!' }),
+          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại.' }),
       )
     } finally {
       setIsLoadingMoreSaved(false)
@@ -373,7 +373,7 @@ export function useTimelineTabController({
       setEditError(
         t('errors.postMediaTooManyWithLimit', {
           max: maxPostMedia,
-          defaultValue: `Gói hiện tại chỉ cho phép đính kèm tối đa ${maxPostMedia} ảnh/video mỗi bài!`,
+          defaultValue: `Gói hiện tại chỉ cho phép đính kèm tối đa ${maxPostMedia} ảnh/video mỗi bài`,
         }),
       )
       return
@@ -392,7 +392,7 @@ export function useTimelineTabController({
     const finalContent = buildPostSubmissionContent(editContent, buildFeelingSubmissionTag(editFeelingId))
     const validation = validatePostContent(finalContent, totalMediaCount, t)
     if (!validation.isValid) {
-      setEditError(validation.error || t('errors.postInvalid', { defaultValue: 'Bài viết không hợp lệ!' }))
+      setEditError(validation.error || t('errors.postInvalid', { defaultValue: 'Bài viết không hợp lệ' }))
       return
     }
 
@@ -408,7 +408,7 @@ export function useTimelineTabController({
       })
       cancelEditingPost()
     } catch {
-      setEditError(t('postUpdateFailed', { defaultValue: 'Không thể cập nhật bài viết!' }))
+      setEditError(t('postUpdateFailed', { defaultValue: 'Không thể cập nhật bài viết' }))
     } finally {
       setIsUpdatingPost(false)
     }
@@ -516,7 +516,7 @@ export function useTimelineTabController({
     const validation = validatePostContent(finalContent, selectedMedia.length, t)
     if (!validation.isValid) {
       setComposerError(
-        validation.error || t('errors.postInvalid', { defaultValue: 'Bài viết không hợp lệ!' }),
+        validation.error || t('errors.postInvalid', { defaultValue: 'Bài viết không hợp lệ' }),
       )
       return false
     }
@@ -556,7 +556,7 @@ export function useTimelineTabController({
     if (!validation.isValid) {
       setCommentErrors((prev) => ({
         ...prev,
-        [postId]: validation.error || t('errors.commentEmpty', { defaultValue: 'Nội dung bình luận không hợp lệ!' }),
+        [postId]: validation.error || t('errors.commentEmpty', { defaultValue: 'Nội dung bình luận không hợp lệ' }),
       }))
       return
     }
@@ -581,7 +581,7 @@ export function useTimelineTabController({
     if (!validation.isValid) {
       setCommentErrors((prev) => ({
         ...prev,
-        [postId]: validation.error || t('errors.commentEmpty', { defaultValue: 'Nội dung bình luận không hợp lệ!' }),
+        [postId]: validation.error || t('errors.commentEmpty', { defaultValue: 'Nội dung bình luận không hợp lệ' }),
       }))
       return
     }

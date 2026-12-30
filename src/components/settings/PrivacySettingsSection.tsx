@@ -124,7 +124,7 @@ export function PrivacySettingsSection({
       pushToast?.(
         t('unblockedUserSuccess', {
           name: user.fullName,
-          defaultValue: `Đã bỏ chặn ${user.fullName}!`,
+          defaultValue: `Đã bỏ chặn ${user.fullName}`,
         }),
         'info',
       )
@@ -132,7 +132,7 @@ export function PrivacySettingsSection({
       pushToast?.(
         err instanceof Error && err.message
           ? localizeServerMessage(err.message, i18n.language)
-          : t('unblockUserErr', { defaultValue: 'Không thể bỏ chặn người dùng!' }),
+          : t('unblockUserErr', { defaultValue: 'Không thể bỏ chặn người dùng' }),
         'error',
       )
     } finally {
@@ -336,7 +336,7 @@ export function PrivacySettingsSection({
             className="sp-blocked-skeleton-list"
             role="status"
             aria-busy="true"
-            aria-label={t('loadingTxt', { defaultValue: 'Đang tải...' })}
+            aria-label={t('loadingTxt', { defaultValue: 'Đang tải' })}
           >
             {Array.from({ length: 2 }).map((_, idx) => (
               <div className="sp-blocked-skeleton-row" key={idx}>

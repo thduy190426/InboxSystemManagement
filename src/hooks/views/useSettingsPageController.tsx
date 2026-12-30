@@ -235,6 +235,17 @@ export function useSettingsPageController(props: SettingsPageProps) {
   function scrollToSection(id: string) {
     setActiveSection(id)
     expandSection(id)
+    if (id === 'deactivate-account') {
+      selectedDangerActionRef.current = 'deactivate'
+      setSelectedDangerAction('deactivate')
+      setDeactivateErrors({})
+      setDeleteErrors({})
+    } else if (id === 'delete-account') {
+      selectedDangerActionRef.current = 'delete'
+      setSelectedDangerAction('delete')
+      setDeactivateErrors({})
+      setDeleteErrors({})
+    }
     setHighlightedSection(id)
     if (highlightTimerRef.current) {
       window.clearTimeout(highlightTimerRef.current)
@@ -406,7 +417,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
       setDeactivateErrors(errors)
       pushToast(
         errors.password ||
-          t('toastDeactivateInvalid', { defaultValue: 'Vui lòng kiểm tra lại thông tin vô hiệu hóa tài khoản!' }),
+          t('toastDeactivateInvalid', { defaultValue: 'Vui lòng kiểm tra lại thông tin vô hiệu hóa tài khoản' }),
         'error',
       )
       return

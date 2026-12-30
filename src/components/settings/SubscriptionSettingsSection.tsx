@@ -99,7 +99,7 @@ export function SubscriptionSettingsSection({
         error instanceof ApiRequestError
           ? localizeServerMessage(error.message, i18n.language)
           : t('subscription.errors.renewalUpdateFailed', {
-              defaultValue: 'Không thể cập nhật trạng thái gia hạn!',
+              defaultValue: 'Không thể cập nhật trạng thái gia hạn',
             }),
         'error',
       )

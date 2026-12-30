@@ -56,7 +56,7 @@ export function validateImageFile(
     return {
       isValid: false,
       error: t('errors.invalidImageType', {
-        defaultValue: `Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh JPG, PNG, WEBP hoặc GIF!`,
+        defaultValue: `Định dạng tệp không được hỗ trợ. Vui lòng chọn ảnh JPG, PNG, WEBP hoặc GIF.`,
       }),
     }
   }
@@ -69,7 +69,7 @@ export function validateImageFile(
       error: t('errors.imageTooLarge', {
         label: formattedLabel,
         maxMb: sizeMb,
-        defaultValue: `Dung lượng ${label} không được vượt quá ${sizeMb}MB!`,
+        defaultValue: `Dung lượng ${label} không được vượt quá ${sizeMb}MB`,
       }),
     }
   }
@@ -86,15 +86,15 @@ export function validateProfileForm(
   const trimmedName = form.displayName ? form.displayName.trim() : ''
   if (!trimmedName) {
     errors.displayName = t('errors.displayNameRequired', {
-      defaultValue: 'Vui lòng nhập tên hiển thị!',
+      defaultValue: 'Vui lòng nhập tên hiển thị',
     })
   } else if (trimmedName.length < PROFILE_LIMITS.DISPLAY_NAME_MIN) {
     errors.displayName = t('errors.displayNameTooShort', {
-      defaultValue: `Tên hiển thị phải có ít nhất ${PROFILE_LIMITS.DISPLAY_NAME_MIN} ký tự!`,
+      defaultValue: `Tên hiển thị phải có ít nhất ${PROFILE_LIMITS.DISPLAY_NAME_MIN} ký tự`,
     })
   } else if (trimmedName.length > PROFILE_LIMITS.DISPLAY_NAME_MAX) {
     errors.displayName = t('errors.displayNameTooLong', {
-      defaultValue: `Tên hiển thị không được vượt quá ${PROFILE_LIMITS.DISPLAY_NAME_MAX} ký tự!`,
+      defaultValue: `Tên hiển thị không được vượt quá ${PROFILE_LIMITS.DISPLAY_NAME_MAX} ký tự`,
     })
   }
 
@@ -102,7 +102,7 @@ export function validateProfileForm(
   if (trimmedHandle) {
     if (!/^[a-z0-9][a-z0-9._]{2,31}$/.test(trimmedHandle)) {
       errors.handle = t('errors.handleInvalid', {
-        defaultValue: 'Tên định danh phải từ 3-32 ký tự, chỉ gồm chữ thường, số, dấu chấm hoặc gạch dưới!',
+        defaultValue: 'Tên định danh phải từ 3-32 ký tự, chỉ gồm chữ thường, số, dấu chấm hoặc gạch dưới',
       })
     }
   }
@@ -113,7 +113,7 @@ export function validateProfileForm(
     const phoneRegex = /^[+]?[0-9]{9,15}$/
     if (!phoneRegex.test(cleanDigits)) {
       errors.phone = t('errors.phoneInvalid', {
-        defaultValue: 'Số điện thoại không hợp lệ (từ 9 đến 15 chữ số)!',
+        defaultValue: 'Số điện thoại không hợp lệ (từ 9 đến 15 chữ số)',
       })
     }
   }
@@ -124,21 +124,21 @@ export function validateProfileForm(
 
     if (isNaN(birthDateObj.getTime())) {
       errors.birthDate = t('errors.birthDateInvalid', {
-        defaultValue: 'Ngày sinh không hợp lệ!',
+        defaultValue: 'Ngày sinh không hợp lệ',
       })
     } else if (birthDateObj.getTime() > now.getTime()) {
       errors.birthDate = t('errors.birthDateFuture', {
-        defaultValue: 'Ngày sinh không được ở trong tương lai!',
+        defaultValue: 'Ngày sinh không được ở trong tương lai',
       })
     } else if (birthDateObj.getFullYear() < 1900) {
       errors.birthDate = t('errors.birthDateTooOld', {
-        defaultValue: 'Năm sinh không hợp lệ (phải từ năm 1900 trở lại đây)!',
+        defaultValue: 'Năm sinh không hợp lệ (phải từ năm 1900 trở lại đây)',
       })
     } else {
       const minAgeDate = new Date(now.getFullYear() - 6, now.getMonth(), now.getDate())
       if (birthDateObj > minAgeDate) {
         errors.birthDate = t('errors.birthDateTooYoung', {
-          defaultValue: 'Bạn phải từ 6 tuổi trở lên!',
+          defaultValue: 'Bạn phải từ 6 tuổi trở lên',
         })
       }
     }
@@ -146,19 +146,19 @@ export function validateProfileForm(
 
   if (form.address && form.address.length > PROFILE_LIMITS.ADDRESS_MAX) {
     errors.address = t('errors.addressTooLong', {
-      defaultValue: `Địa chỉ không được vượt quá ${PROFILE_LIMITS.ADDRESS_MAX} ký tự!`,
+      defaultValue: `Địa chỉ không được vượt quá ${PROFILE_LIMITS.ADDRESS_MAX} ký tự`,
     })
   }
 
   if (form.bio && form.bio.length > PROFILE_LIMITS.BIO_MAX) {
     errors.bio = t('errors.bioTooLong', {
-      defaultValue: `Tiểu sử không được vượt quá ${PROFILE_LIMITS.BIO_MAX} ký tự!`,
+      defaultValue: `Tiểu sử không được vượt quá ${PROFILE_LIMITS.BIO_MAX} ký tự`,
     })
   }
 
   if (form.statusMessage && form.statusMessage.length > PROFILE_LIMITS.STATUS_MESSAGE_MAX) {
     errors.statusMessage = t('errors.statusMessageTooLong', {
-      defaultValue: `Trạng thái không được vượt quá ${PROFILE_LIMITS.STATUS_MESSAGE_MAX} ký tự!`,
+      defaultValue: `Trạng thái không được vượt quá ${PROFILE_LIMITS.STATUS_MESSAGE_MAX} ký tự`,
     })
   }
 
@@ -182,7 +182,7 @@ export function validatePostContent(
     return {
       isValid: false,
       error: t('errors.postEmpty', {
-        defaultValue: 'Vui lòng nhập nội dung hoặc đính kèm ít nhất một hình ảnh!',
+        defaultValue: 'Vui lòng nhập nội dung hoặc đính kèm ít nhất một hình ảnh',
       }),
     }
   }
@@ -191,7 +191,7 @@ export function validatePostContent(
     return {
       isValid: false,
       error: t('errors.postContentTooLong', {
-        defaultValue: `Nội dung bài viết không được vượt quá ${PROFILE_LIMITS.POST_CONTENT_MAX} ký tự!`,
+        defaultValue: `Nội dung bài viết không được vượt quá ${PROFILE_LIMITS.POST_CONTENT_MAX} ký tự`,
       }),
     }
   }
@@ -200,7 +200,7 @@ export function validatePostContent(
     return {
       isValid: false,
       error: t('errors.postMediaTooMany', {
-        defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} hình ảnh!`,
+        defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} hình ảnh`,
       }),
     }
   }
@@ -221,7 +221,7 @@ export function validateCommentContent(
     return {
       isValid: false,
       error: t('errors.commentEmpty', {
-        defaultValue: 'Bình luận không được để trống!',
+        defaultValue: 'Bình luận không được để trống',
       }),
     }
   }
@@ -230,7 +230,7 @@ export function validateCommentContent(
     return {
       isValid: false,
       error: t('errors.commentTooLong', {
-        defaultValue: `Bình luận không được vượt quá ${PROFILE_LIMITS.COMMENT_CONTENT_MAX} ký tự!`,
+        defaultValue: `Bình luận không được vượt quá ${PROFILE_LIMITS.COMMENT_CONTENT_MAX} ký tự`,
       }),
     }
   }

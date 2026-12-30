@@ -874,6 +874,37 @@ html:not(.dark) .btn-drawer-action.btn-delete {
   outline-offset: 2px;
 }
 
+.admin-config-launcher:disabled {
+  opacity: 0.56;
+  filter: saturate(0.5);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.admin-config-launcher:disabled:hover,
+.admin-config-launcher:disabled:active,
+html.dark .admin-config-launcher:disabled:hover,
+html[data-theme='dark'] .admin-config-launcher:disabled:hover {
+  border-color: var(--line);
+  box-shadow: none;
+  transform: none;
+}
+
+.admin-config-launcher:disabled .admin-config-launcher__cta {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--muted);
+}
+
+.admin-config-launcher:disabled:hover .admin-config-launcher__cta {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--muted);
+}
+
+.admin-config-launcher:disabled:hover .admin-config-launcher__cta svg {
+  transform: none;
+}
+
 .admin-config-launcher__top {
   display: flex;
   align-items: flex-start;
@@ -1773,6 +1804,63 @@ html[data-theme='dark'] .admin-config-alert--info {
 .admin-setting-card:hover {
   border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 38%, transparent);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+
+.admin-setting-card.is-readonly {
+  opacity: 0.58;
+  filter: saturate(0.5);
+  cursor: not-allowed;
+}
+
+.admin-setting-card.is-readonly:hover {
+  border-color: var(--line);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.02);
+}
+
+.admin-owner-only-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  white-space: nowrap;
+}
+
+html.dark .admin-owner-only-pill,
+html[data-theme='dark'] .admin-owner-only-pill {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+.admin-owner-only-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.09);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.admin-owner-only-banner svg {
+  flex: 0 0 auto;
+}
+
+html.dark .admin-owner-only-banner,
+html[data-theme='dark'] .admin-owner-only-banner {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.11);
+  border-color: rgba(251, 191, 36, 0.26);
 }
 
 .setting-info {
@@ -2870,7 +2958,7 @@ html[data-theme='dark'] {
 
 .admin-support-status-pill.active {
   background: var(--primary-soft);
-  border-color: rgba(15, 159, 142, 0.4);
+  border-color: color-mix(in srgb, var(--primary, #0f9f8e) 40%, transparent);
   color: var(--primary);
 }
 

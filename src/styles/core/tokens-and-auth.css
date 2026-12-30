@@ -70,7 +70,7 @@
   color: var(--text);
   background: var(--bg);
   font-family: var(--font);
-  font-synthesis: none;
+  font-synthesis: style;
   letter-spacing: 0;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -96,6 +96,20 @@ option,
 .EmojiPickerReact,
 .EmojiPickerReact *:not(.epr-emoji-img) {
   font-family: var(--font) !important;
+}
+
+.recharts-wrapper,
+.recharts-wrapper:focus,
+.recharts-wrapper *:focus,
+.recharts-surface,
+.recharts-surface:focus,
+.recharts-layer:focus {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.recharts-wrapper {
+  user-select: none;
 }
 
 body *:not(code):not(pre):not(kbd):not(samp):not(.support-ticket-code):not(.otp-slot):not(.otp-code-input):not([class*="story-font-"]):not([style*="monospace"]) {

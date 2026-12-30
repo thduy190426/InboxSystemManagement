@@ -21,7 +21,7 @@ export async function request<T>(path: string, options: RequestInit = {}) {
 
   if (!response.ok) {
     throw new ApiRequestError(
-      localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tải dữ liệu từ máy chủ!' }),
+      localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể tải dữ liệu từ máy chủ' }),
       response.status,
       localizeFieldErrors(body.errors),
       body.retryAfterSeconds,

@@ -70,11 +70,11 @@ export function SupportTicketsPage({
       const response = await apiFetch('/support/tickets/me', { method: 'GET', auth: true })
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
-        throw new Error(payload?.message || t('help:ticketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ!' }))
+        throw new Error(payload?.message || t('help:ticketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ' }))
       }
       setTickets(Array.isArray(payload?.tickets) ? payload.tickets : [])
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : t('help:ticketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ!' }))
+      setLoadError(err instanceof Error ? err.message : t('help:ticketsLoadErr', { defaultValue: 'Không thể tải danh sách phiếu hỗ trợ' }))
     } finally {
       setIsLoading(false)
     }
@@ -101,11 +101,11 @@ export function SupportTicketsPage({
       })
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
-        throw new Error(payload?.message || t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ!' }))
+        throw new Error(payload?.message || t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ' }))
       }
       setLookupResult(payload?.ticket || null)
     } catch (err) {
-      setLookupError(err instanceof Error ? err.message : t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ!' }))
+      setLookupError(err instanceof Error ? err.message : t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ' }))
     } finally {
       setIsLookingUp(false)
     }
@@ -216,7 +216,7 @@ export function SupportTicketsPage({
             <div className="help-form-actions">
               <button type="submit" className="auth-primary help-submit-btn" disabled={isLookingUp}>
                 {isLookingUp ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
-                <span>{isLookingUp ? t('help:lookingUp', { defaultValue: 'Đang tra cứu...' }) : t('help:lookupBtn', { defaultValue: 'Tra cứu' })}</span>
+                <span>{isLookingUp ? t('help:lookingUp', { defaultValue: 'Đang tra cứu' }) : t('help:lookupBtn', { defaultValue: 'Tra cứu' })}</span>
               </button>
             </div>
           </form>
@@ -281,7 +281,7 @@ export function SupportTicketsPage({
                 className="tickets-list-grid"
                 role="status"
                 aria-busy="true"
-                aria-label={t('help:loadingTickets', { defaultValue: 'Đang tải phiếu hỗ trợ...' })}
+                aria-label={t('help:loadingTickets', { defaultValue: 'Đang tải phiếu hỗ trợ' })}
               >
                 {Array.from({ length: 3 }).map((_, idx) => (
                   <div className="ticket-card ticket-card-skeleton" key={idx}>

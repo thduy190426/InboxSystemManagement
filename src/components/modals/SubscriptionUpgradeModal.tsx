@@ -236,7 +236,7 @@ export function SubscriptionUpgradeModal({
         localizeServerMessage(response.message, i18n.language) ||
           t('subscription.toast.upgraded', {
             tier: t(`subscription.tiers.${selectedTier}.name`),
-            defaultValue: `Đã kích hoạt gói ${selectedTier.toUpperCase()} thành công!`,
+            defaultValue: `Đã kích hoạt gói ${selectedTier.toUpperCase()} thành công`,
           }),
         'info',
       )
@@ -245,7 +245,7 @@ export function SubscriptionUpgradeModal({
       const message =
         error instanceof ApiRequestError
           ? localizeServerMessage(error.message, i18n.language)
-          : t('subscription.errors.checkoutFailed', { defaultValue: 'Không thể nâng cấp gói đăng ký!' })
+          : t('subscription.errors.checkoutFailed', { defaultValue: 'Không thể nâng cấp gói đăng ký' })
       setErrorMessage(message)
       pushToast?.(message, 'error')
       if (error instanceof ApiRequestError && error.status >= 400 && error.status < 500) {
@@ -613,7 +613,7 @@ export function SubscriptionUpgradeModal({
                   type="text"
                   value={couponInput}
                   onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                  placeholder={t('subscription.coupon.placeholder', { defaultValue: 'Nhập mã giảm giá (nếu có)...' })}
+                  placeholder={t('subscription.coupon.placeholder', { defaultValue: 'Nhập mã giảm giá (nếu có)' })}
                   style={{ flex: 1, minHeight: 36, padding: '0 10px', borderRadius: 8, border: '1px solid var(--border, rgba(148,163,184,0.35))', background: 'transparent', color: 'inherit', fontSize: 13 }}
                 />
                 <button
@@ -724,7 +724,7 @@ export function SubscriptionUpgradeModal({
                 )}
                 <span>
                   {isSubmitting
-                    ? t('subscription.modal.processing', { defaultValue: 'Đang xử lý...' })
+                    ? t('subscription.modal.processing', { defaultValue: 'Đang xử lý' })
                     : t('subscription.modal.confirmPay', {
                         price: formatPlanPriceVnd(selectedPrice, i18n.language),
                         defaultValue: `Xác nhận ${formatPlanPriceVnd(selectedPrice, i18n.language)}`,

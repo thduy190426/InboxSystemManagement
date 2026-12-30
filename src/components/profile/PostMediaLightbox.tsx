@@ -115,7 +115,7 @@ export function PostMediaLightbox({
         if (error instanceof TimelineMediaError) {
           setDownloadError(resolveTimelineMediaErrorText(t, error.code, error.message))
         } else {
-          setDownloadError(t('downloadFailed', { defaultValue: 'Không thể tải xuống media!' }))
+          setDownloadError(t('downloadFailed', { defaultValue: 'Không thể tải xuống media' }))
         }
       }
     } finally {
@@ -205,7 +205,7 @@ export function PostMediaLightbox({
               <span className="timeline-media-status-text">
                 {media?.error || media?.errorCode
                   ? resolveTimelineMediaErrorText(t, media?.errorCode, media?.error)
-                  : t('loadingMedia', { defaultValue: 'Đang tải media…' })}
+                  : t('loadingMedia', { defaultValue: 'Đang tải media' })}
               </span>
             </div>
           ) : isVideo ? (

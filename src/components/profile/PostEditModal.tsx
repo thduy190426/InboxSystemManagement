@@ -495,7 +495,7 @@ export function PostEditModal({
                       <div className="post-composer-emoji-loading">
                         <Loader2 className="spin" size={16} />
                         <span>
-                          {t('composerLoadingEmojis', { defaultValue: 'Đang tải biểu tượng...' })}
+                          {t('composerLoadingEmojis', { defaultValue: 'Đang tải biểu tượng' })}
                         </span>
                       </div>
                     }
@@ -507,7 +507,7 @@ export function PostEditModal({
                       onEmojiClick={(emojiData) => handleInsertEmoji(emojiData.emoji)}
                       previewConfig={{ showPreview: false }}
                       searchPlaceHolder={t('composerSearchEmojiPlaceholder', {
-                        defaultValue: 'Tìm biểu tượng cảm xúc...',
+                        defaultValue: 'Tìm biểu tượng cảm xúc',
                       })}
                       theme={appTheme === 'dark' ? Theme.DARK : Theme.LIGHT}
                       width="100%"
@@ -538,11 +538,11 @@ export function PostEditModal({
                     <Search size={14} />
                     <input
                       aria-label={t('composerFeelingSearchPlaceholder', {
-                        defaultValue: 'Tìm cảm xúc hoặc hoạt động...',
+                        defaultValue: 'Tìm cảm xúc hoặc hoạt động',
                       })}
                       onChange={(e) => setFeelingSearch(e.target.value)}
                       placeholder={t('composerFeelingSearchPlaceholder', {
-                        defaultValue: 'Tìm cảm xúc hoặc hoạt động...',
+                        defaultValue: 'Tìm cảm xúc hoặc hoạt động',
                       })}
                       type="search"
                       value={feelingSearch}
@@ -919,7 +919,7 @@ export function PostEditModal({
                   {isUpdatingPost ? (
                     <>
                       <Loader2 className="spin" size={16} />
-                      <span>{t('saving', { defaultValue: 'Đang lưu...' })}</span>
+                      <span>{t('saving', { defaultValue: 'Đang lưu' })}</span>
                     </>
                   ) : (
                     <>

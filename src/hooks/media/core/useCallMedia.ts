@@ -121,7 +121,7 @@ export function useCallMedia(
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error(t('errBrowserNotSupport', { defaultValue: 'Trình duyệt không hỗ trợ gọi audio/video!' }))
+      throw new Error(t('errBrowserNotSupport', { defaultValue: 'Trình duyệt không hỗ trợ gọi audio/video' }))
     }
 
     const { allowCamera, allowMicrophone } = getDevicePermissions()
@@ -130,14 +130,14 @@ export function useCallMedia(
     if (!requestAudio && !requestVideo) {
       throw new Error(
         t('errDevicesDisabledInSettings', {
-          defaultValue: 'Bạn đã tắt quyền sử dụng Micro và Camera trong Cài đặt!',
+          defaultValue: 'Bạn đã tắt quyền sử dụng Micro và Camera trong Cài đặt',
         }),
       )
     }
     if (callType === 'audio' && !requestAudio) {
       throw new Error(
         t('errMicDisabledInSettings', {
-          defaultValue: 'Bạn đã tắt quyền sử dụng Micro trong Cài đặt!',
+          defaultValue: 'Bạn đã tắt quyền sử dụng Micro trong Cài đặt',
         }),
       )
     }
@@ -199,7 +199,7 @@ export function useCallMedia(
     if (nextEnabled && !getDevicePermissions().allowCamera) {
       onError(
         t('errCameraDisabledInSettings', {
-          defaultValue: 'Bạn đã tắt quyền sử dụng Camera trong Cài đặt!',
+          defaultValue: 'Bạn đã tắt quyền sử dụng Camera trong Cài đặt',
         }),
       )
       return false
@@ -226,7 +226,7 @@ export function useCallMedia(
         }
         camStream.getTracks().forEach((track) => track.stop())
       } catch {
-        onError(t('errNoCamMic', { defaultValue: 'Không thể truy cập camera/micro!' }))
+        onError(t('errNoCamMic', { defaultValue: 'Không thể truy cập camera/micro' }))
         return false
       }
     }

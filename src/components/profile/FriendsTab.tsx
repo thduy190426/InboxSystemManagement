@@ -22,7 +22,7 @@ export function FriendsTab({
     return (
       <div className="profile-tab-content">
         <div className="empty-tab-state">
-          <p>{t('loading', { defaultValue: 'Đang tải danh sách bạn bè...' })}</p>
+          <p>{t('loading', { defaultValue: 'Đang tải danh sách bạn bè' })}</p>
         </div>
       </div>
     )

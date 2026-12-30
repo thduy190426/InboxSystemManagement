@@ -56,7 +56,7 @@ const USERS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
 
 export type UserSortField = 'createdAt' | 'lastLogin' | 'name' | 'role';
 
-const USER_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
+const USER_PAGE_SIZE_OPTIONS = [5, 10, 20] as const;
 
 type Props = {
   users: AdminUser[];

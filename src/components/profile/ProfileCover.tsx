@@ -70,7 +70,7 @@ export function ProfileCover({
             {isUploading ? (
               <>
                 <RefreshCw className="animate-spin" size={15} />
-                <span>{t('uploadingCover', { defaultValue: 'Đang tải...' })}</span>
+                <span>{t('uploadingCover', { defaultValue: 'Đang tải' })}</span>
               </>
             ) : (
               <>

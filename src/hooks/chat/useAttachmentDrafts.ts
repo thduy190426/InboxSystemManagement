@@ -12,37 +12,37 @@ import {
 function getAttachmentErrorMessage(code: AttachmentValidationErrorCode, maxMb: number, t: TFunction): string {
   switch (code) {
     case 'empty':
-      return t('fileEmptyErr', { defaultValue: 'Không thể gửi tệp rỗng!' })
+      return t('fileEmptyErr', { defaultValue: 'Không thể gửi tệp rỗng' })
     case 'too_large':
-      return t('fileSizeErr', { defaultValue: `Tệp vượt quá giới hạn dung lượng (${maxMb}MB)!` })
+      return t('fileSizeErr', { defaultValue: `Tệp vượt quá giới hạn dung lượng (${maxMb}MB)` })
     case 'image_only':
       return t('fileImageOnlyErr', {
-        defaultValue: 'Nút này chỉ hỗ trợ tệp hình ảnh (JPG, PNG, GIF, WEBP, AVIF)!',
+        defaultValue: 'Nút này chỉ hỗ trợ tệp hình ảnh (JPG, PNG, GIF, WEBP, AVIF)',
       })
     case 'file_mode_no_image':
       return t('fileNoImageInFileBtnErr', {
-        defaultValue: 'Vui lòng dùng nút ảnh để gửi hình ảnh!',
+        defaultValue: 'Vui lòng dùng nút ảnh để gửi hình ảnh',
       })
     case 'dangerous_name':
     case 'dangerous_ext':
     case 'dangerous_content':
     case 'blocked_policy':
       return t('fileDangerousErr', {
-        defaultValue: 'Đã chặn vì lý do bảo mật: phát hiện tệp thực thi, mã độc hoặc định dạng nguy hiểm!',
+        defaultValue: 'Đã chặn vì lý do bảo mật: phát hiện tệp thực thi, mã độc hoặc định dạng nguy hiểm',
       })
     case 'dangerous_archive_entry':
       return t('fileDangerousArchiveErr', {
-        defaultValue: 'Đã chặn vì lý do bảo mật: tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm!',
+        defaultValue: 'Đã chặn vì lý do bảo mật: tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm',
       })
     case 'mime_mismatch':
     case 'invalid_signature':
       return t('fileSignatureMismatchErr', {
-        defaultValue: 'Nội dung tệp không khớp với định dạng khai báo!',
+        defaultValue: 'Nội dung tệp không khớp với định dạng khai báo',
       })
     case 'unsupported_type':
       return t('fileUnsupportedErr', {
         defaultValue:
-          'Định dạng tệp không được hỗ trợ! Chỉ chấp nhận: PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, ZIP, RAR, âm thanh, video hoặc ảnh.',
+          'Định dạng tệp không được hỗ trợ. Chỉ chấp nhận: PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, ZIP, RAR, âm thanh, video hoặc ảnh.',
       })
   }
 }

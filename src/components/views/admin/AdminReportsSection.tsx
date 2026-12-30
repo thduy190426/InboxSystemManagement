@@ -30,6 +30,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { AvatarFallback } from '../../ui/AvatarFallback'
 import {
   formatMessageReportReason,
   formatUserReportReason,
@@ -66,14 +67,6 @@ const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|heic)$/i
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|mkv|avi)$/i
 const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|aac|opus|flac)$/i
 const HASH_FILENAME_RE = /^[0-9a-f_-]{12,}\.[a-z0-9]{2,5}$/i
-
-function getInitials(name?: string | null): string {
-  const clean = String(name || '').trim()
-  if (!clean) return 'U'
-  const parts = clean.split(/\s+/).filter(Boolean)
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
-}
 
 function formatShortClock(value?: string | null): string {
   if (!value) return ''
@@ -760,9 +753,11 @@ export function AdminReportsSection({
                   </header>
 
                   <div className="report-card__subject">
-                    <span className="report-card__avatar" aria-hidden="true">
-                      {getInitials(report.reportedUser.name)}
-                    </span>
+                    <AvatarFallback
+                      className="report-card__avatar"
+                      name={report.reportedUser.name}
+                      src={report.reportedUser.avatarUrl}
+                    />
                     <div className="report-card__subject-info">
                       <div className="report-card__subject-row">
                         <button
@@ -1080,9 +1075,11 @@ export function AdminReportsSection({
                   </header>
 
                   <div className="report-card__subject">
-                    <span className="report-card__avatar" aria-hidden="true">
-                      {getInitials(report.reportedUser.name)}
-                    </span>
+                    <AvatarFallback
+                      className="report-card__avatar"
+                      name={report.reportedUser.name}
+                      src={report.reportedUser.avatarUrl}
+                    />
                     <div className="report-card__subject-info">
                       <div className="report-card__subject-row">
                         <button
@@ -1239,9 +1236,11 @@ export function AdminReportsSection({
                 </header>
 
                 <div className="report-card__subject">
-                  <span className="report-card__avatar" aria-hidden="true">
-                    {getInitials(report.reportedUser.name)}
-                  </span>
+                  <AvatarFallback
+                    className="report-card__avatar"
+                    name={report.reportedUser.name}
+                    src={report.reportedUser.avatarUrl}
+                  />
                   <div className="report-card__subject-info">
                     <div className="report-card__subject-row">
                       <button

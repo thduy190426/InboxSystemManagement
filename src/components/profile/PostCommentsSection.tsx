@@ -171,7 +171,7 @@ export function PostCommentsSection({
           rootsError:
             err instanceof Error
               ? err.message
-              : t('postComments.loadError', { defaultValue: 'Không thể tải bình luận. Vui lòng thử lại!' }),
+              : t('postComments.loadError', { defaultValue: 'Không thể tải bình luận. Vui lòng thử lại.' }),
         }))
       }
     },
@@ -252,7 +252,7 @@ export function PostCommentsSection({
                 error:
                   err instanceof Error
                     ? err.message
-                    : t('postComments.loadRepliesError', { defaultValue: 'Không thể tải phản hồi!' }),
+                    : t('postComments.loadRepliesError', { defaultValue: 'Không thể tải phản hồi' }),
               },
             },
           }
@@ -311,7 +311,7 @@ export function PostCommentsSection({
       setSubmitError(
         t('postComments.tooLong', {
           max: POST_MAX_COMMENT_LENGTH,
-          defaultValue: `Bình luận không được vượt quá ${POST_MAX_COMMENT_LENGTH} ký tự!`,
+          defaultValue: `Bình luận không được vượt quá ${POST_MAX_COMMENT_LENGTH} ký tự`,
         }),
       )
       return
@@ -341,7 +341,7 @@ export function PostCommentsSection({
       setSubmitError(
         err instanceof Error
           ? err.message
-          : t('postComments.submitError', { defaultValue: 'Không thể gửi bình luận. Vui lòng thử lại!' }),
+          : t('postComments.submitError', { defaultValue: 'Không thể gửi bình luận. Vui lòng thử lại.' }),
       )
     } finally {
       setIsSubmitting(false)
@@ -372,7 +372,7 @@ export function PostCommentsSection({
       setSubmitError(
         err instanceof Error
           ? err.message
-          : t('postComments.likeError', { defaultValue: 'Không thể cập nhật lượt thích!' }),
+          : t('postComments.likeError', { defaultValue: 'Không thể cập nhật lượt thích' }),
       )
     } finally {
       setPendingLikeIds((prev) => {
@@ -397,7 +397,7 @@ export function PostCommentsSection({
       setSubmitError(
         err instanceof Error
           ? err.message
-          : t('postComments.editError', { defaultValue: 'Không thể cập nhật bình luận!' }),
+          : t('postComments.editError', { defaultValue: 'Không thể cập nhật bình luận' }),
       )
     } finally {
       setIsSavingEdit(false)
@@ -422,7 +422,7 @@ export function PostCommentsSection({
       setSubmitError(
         err instanceof Error
           ? err.message
-          : t('postComments.deleteError', { defaultValue: 'Không thể xóa bình luận!' }),
+          : t('postComments.deleteError', { defaultValue: 'Không thể xóa bình luận' }),
       )
     }
   }
@@ -620,7 +620,7 @@ export function PostCommentsSection({
         {branch?.isLoading ? (
           <span className="mc-branch-status">
             <Loader2 size={13} className="mc-spin" />
-            <span>{t('postComments.loadingReplies', { defaultValue: 'Đang tải phản hồi...' })}</span>
+            <span>{t('postComments.loadingReplies', { defaultValue: 'Đang tải phản hồi' })}</span>
           </span>
         ) : null}
         {branch?.error ? (
@@ -783,7 +783,7 @@ export function PostCommentsSection({
       {thread.isLoadingRoots && thread.roots.length === 0 ? (
         <div className="mc-state-box ppc-state-compact">
           <Loader2 size={18} className="mc-spin" />
-          <span>{t('postComments.loading', { defaultValue: 'Đang tải bình luận...' })}</span>
+          <span>{t('postComments.loading', { defaultValue: 'Đang tải bình luận' })}</span>
         </div>
       ) : thread.rootsError && thread.roots.length === 0 ? (
         <div className="mc-state-box ppc-state-compact is-error">
@@ -800,7 +800,7 @@ export function PostCommentsSection({
         </div>
       ) : thread.roots.length === 0 ? (
         <div className="ppc-empty">
-          {t('postComments.empty', { defaultValue: 'Chưa có bình luận nào. Hãy viết bình luận đầu tiên!' })}
+          {t('postComments.empty', { defaultValue: 'Chưa có bình luận nào. Hãy viết bình luận đầu tiên.' })}
         </div>
       ) : (
         <div className="mc-thread-list ppc-thread-list">
@@ -873,8 +873,8 @@ export function PostCommentsSection({
                 ref={inputRef}
                 aria-label={
                   replyTarget
-                    ? t('postComments.replyPlaceholder', { defaultValue: 'Viết phản hồi…' })
-                    : t('postComments.commentPlaceholder', { defaultValue: 'Viết bình luận…' })
+                    ? t('postComments.replyPlaceholder', { defaultValue: 'Viết phản hồi' })
+                    : t('postComments.commentPlaceholder', { defaultValue: 'Viết bình luận' })
                 }
                 maxLength={POST_MAX_COMMENT_LENGTH}
                 onChange={(e) => {
@@ -884,8 +884,8 @@ export function PostCommentsSection({
                 onKeyDown={handleComposerKeyDown}
                 placeholder={
                   replyTarget
-                    ? t('postComments.replyPlaceholder', { defaultValue: 'Viết phản hồi…' })
-                    : t('postComments.commentPlaceholder', { defaultValue: 'Viết bình luận…' })
+                    ? t('postComments.replyPlaceholder', { defaultValue: 'Viết phản hồi' })
+                    : t('postComments.commentPlaceholder', { defaultValue: 'Viết bình luận' })
                 }
                 rows={1}
                 value={draft}

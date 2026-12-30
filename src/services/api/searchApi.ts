@@ -85,7 +85,7 @@ export function globalSearch(query: string, signal?: AbortSignal) {
   return requestJson<GlobalSearchResponse>(
     `/search?q=${encodeURIComponent(query)}`,
     { signal },
-    i18n.t('api.error', { defaultValue: 'Không thể tìm kiếm!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tìm kiếm' }),
   )
 }
 
@@ -93,7 +93,7 @@ export function fetchSearchSuggestions(query: string, signal?: AbortSignal) {
   return requestJson<SearchSuggestionsResponse>(
     `/search/suggestions?q=${encodeURIComponent(query)}`,
     { signal },
-    i18n.t('api.error', { defaultValue: 'Không thể tải gợi ý tìm kiếm!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải gợi ý tìm kiếm' }),
   )
 }
 
@@ -116,6 +116,6 @@ export function fetchSearchResults(params: {
   return requestJson<SearchResultsResponse>(
     `/search/results?${sp.toString()}`,
     { signal: params.signal },
-    i18n.t('api.error', { defaultValue: 'Không thể thực hiện tìm kiếm!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể thực hiện tìm kiếm' }),
   )
 }

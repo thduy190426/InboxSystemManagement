@@ -171,7 +171,7 @@ export function VerifyAccountPage({
       writeCooldownSecondsToStorage(VERIFY_COOLDOWN_STORAGE_KEY, targetEmail, nextCooldown)
       writeCooldownSecondsToStorage(VERIFY_EXPIRES_STORAGE_KEY, targetEmail, nextExpires)
     } catch (err: any) {
-      const msg = err?.message || t('verifyAccount.errorGeneric', { defaultValue: 'Không thể gửi lại mã xác thực!' })
+      const msg = err?.message || t('verifyAccount.errorGeneric', { defaultValue: 'Không thể gửi lại mã xác thực' })
       setErrorMessage(msg)
       toast.error(msg)
       if (err?.status === 429) {
@@ -206,7 +206,7 @@ export function VerifyAccountPage({
       return
     }
     if (!/^[0-9]{6}$/.test(normalizedCode)) {
-      setErrorMessage(t('verifyAccount.invalidOtp', { defaultValue: 'Vui lòng nhập đủ mã OTP 6 chữ số!' }))
+      setErrorMessage(t('verifyAccount.invalidOtp', { defaultValue: 'Vui lòng nhập đủ mã OTP 6 chữ số' }))
       return
     }
 
@@ -223,7 +223,7 @@ export function VerifyAccountPage({
       toast.success(localizeServerMessage(res.message))
       onVerified(normalizedEmail)
     } catch (err: any) {
-      const msg = err?.message || t('verifyAccount.errorGeneric', { defaultValue: 'Xác thực Email thất bại!' })
+      const msg = err?.message || t('verifyAccount.errorGeneric', { defaultValue: 'Xác thực Email thất bại' })
       setErrorMessage(msg)
       toast.error(msg)
       if (err?.code === 'OTP_ATTEMPTS_EXHAUSTED' || err?.status === 429) {
@@ -432,7 +432,7 @@ export function VerifyAccountPage({
                   <CheckCircle2 size={18} />
                   <span>
                     {isSubmitting
-                      ? t('verifyAccount.verifying', { defaultValue: 'Đang xác thực...' })
+                      ? t('verifyAccount.verifying', { defaultValue: 'Đang xác thực' })
                       : t('verifyAccount.submitBtn', { defaultValue: 'Xác nhận kích hoạt' })}
                   </span>
                   <ArrowRight size={18} />

@@ -12,7 +12,7 @@ function parseIceServers(value: string | undefined): RTCIceServer[] {
     const parsed = JSON.parse(value) as unknown
 
     if (!Array.isArray(parsed)) {
-      throw new Error(i18n.t('api.genericError', { defaultValue: 'Cấu trúc VITE_RTC_ICE_SERVERS không hợp lệ, phải là một mảng!' }))
+      throw new Error(i18n.t('api.genericError', { defaultValue: 'Cấu trúc VITE_RTC_ICE_SERVERS không hợp lệ, phải là một mảng' }))
     }
 
     const iceServers = parsed.filter((server): server is RTCIceServer => {

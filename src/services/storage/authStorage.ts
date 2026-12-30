@@ -10,6 +10,11 @@ const SAVED_ACCOUNTS_KEY = 'saved_accounts'
 // Short-lived access token lives exclusively in JS memory (never persisted to localStorage/sessionStorage/IndexedDB).
 let inMemoryAccessToken: string | null = null
 let inMemoryAccessTokenExpiresAtMs = 0
+let authTokenGeneration = 0
+
+export function getAuthTokenGeneration(): number {
+  return authTokenGeneration
+}
 
 export type StoredAuthSession = {
   user: AuthUser
@@ -42,7 +47,11 @@ export function isAccessTokenExpiringSoon(bufferMs = 30_000): boolean {
 }
 
 export function setInMemoryAccessToken(accessToken: string | null, expiresAtIso?: string | null): void {
-  inMemoryAccessToken = accessToken && accessToken.trim() ? accessToken.trim() : null
+  const nextToken = accessToken && accessToken.trim() ? accessToken.trim() : null
+  if (nextToken && nextToken !== inMemoryAccessToken) {
+    authTokenGeneration += 1
+  }
+  inMemoryAccessToken = nextToken
   if (inMemoryAccessToken && expiresAtIso) {
     const parsed = new Date(expiresAtIso).getTime()
     inMemoryAccessTokenExpiresAtMs = Number.isNaN(parsed) ? 0 : parsed

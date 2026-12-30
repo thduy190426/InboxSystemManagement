@@ -883,7 +883,7 @@ html:not(.dark) .sp-page .sp-btn--secondary:hover:not(:disabled) {
 .sp-page .sp-account-avatar-fallback {
   display: grid;
   place-items: center;
-  background: var(--sp-accent-deep);
+  background: var(--primary, #0f9f8e);
   color: #ffffff;
   font-weight: 800;
   font-size: 15px;
@@ -1306,12 +1306,28 @@ html:not(.dark) .sp-page .sp-btn--secondary:hover:not(:disabled) {
 
 .sp-lifecycle-account {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--sp-surface-subtle);
   border: 1px solid var(--sp-border);
+}
+
+.sp-lifecycle-export-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .sp-lifecycle-export-btn {
+    margin-left: 0;
+    width: 100%;
+  }
 }
 
 .sp-lifecycle-avatar,
@@ -1327,8 +1343,8 @@ html:not(.dark) .sp-page .sp-btn--secondary:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--sp-accent-soft);
-  color: var(--sp-accent);
+  background: var(--primary, #0f9f8e);
+  color: #ffffff;
   font-weight: 700;
   font-size: 16px;
 }

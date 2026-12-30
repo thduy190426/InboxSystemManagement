@@ -18,7 +18,7 @@ export function fetchClientState() {
   return requestJson<ClientStatePayload>(
     '/users/me/client-state',
     { method: 'GET' },
-    i18n.t('api.clientStateLoadErr', { defaultValue: 'Không thể tải trạng thái đồng bộ!' }),
+    i18n.t('api.clientStateLoadErr', { defaultValue: 'Không thể tải trạng thái đồng bộ' }),
   )
 }
 
@@ -33,6 +33,6 @@ export function patchClientState(body: {
       method: 'PATCH',
       body: JSON.stringify(body),
     },
-    i18n.t('api.clientStateSyncErr', { defaultValue: 'Không thể đồng bộ trạng thái thiết bị!' }),
+    i18n.t('api.clientStateSyncErr', { defaultValue: 'Không thể đồng bộ trạng thái thiết bị' }),
   )
 }

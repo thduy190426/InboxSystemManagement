@@ -54,7 +54,7 @@ export function useChatCallActions({
         targetConversation.restricted ||
         targetConversation.messageRequestStatus === 'pending')
     ) {
-      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận!' }))
+      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận' }))
       return
     }
     if (socketStatus !== 'connected') {
@@ -62,7 +62,7 @@ export function useChatCallActions({
       return
     }
     if (activeCallRef.current || isStartingCallRef.current) {
-      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác!' }))
+      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác' }))
       return
     }
 
@@ -88,7 +88,7 @@ export function useChatCallActions({
 
   async function handleStartDirectCall(user: ContactUser, type: CallType) {
     if (user.friendshipStatus === 'blocked') {
-      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi người dùng đã bị chặn!' }))
+      pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi người dùng đã bị chặn' }))
       return
     }
     if (socketStatus !== 'connected') {
@@ -96,7 +96,7 @@ export function useChatCallActions({
       return
     }
     if (activeCallRef.current || isStartingCallRef.current) {
-      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác!' }))
+      pushToast(t('alreadyInCallErr', { defaultValue: 'Bạn đang ở trong một cuộc gọi khác' }))
       return
     }
 
@@ -115,7 +115,7 @@ export function useChatCallActions({
       }
 
       if (targetConversation.blocked || targetConversation.restricted || targetConversation.messageRequestStatus === 'pending') {
-        pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận!' }))
+        pushToast(t('callRestrictedErr', { defaultValue: 'Không thể gọi trong hội thoại đang bị chặn, hạn chế hoặc chờ chấp nhận' }))
         return
       }
 

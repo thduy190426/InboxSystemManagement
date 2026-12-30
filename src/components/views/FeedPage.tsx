@@ -78,7 +78,7 @@ export function FeedPage({
         setLoadError(
           err instanceof Error
             ? err.message
-            : tCommon('feed.loadError', { defaultValue: 'Không thể tải bảng tin. Vui lòng thử lại!' }),
+            : tCommon('feed.loadError', { defaultValue: 'Không thể tải bảng tin. Vui lòng thử lại.' }),
         )
       } finally {
         if (!signal?.aborted) setIsLoading(false)
@@ -112,7 +112,7 @@ export function FeedPage({
       setLoadError(
         err instanceof Error
           ? err.message
-          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại!' }),
+          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại.' }),
       )
     } finally {
       setIsLoadingMore(false)
@@ -135,7 +135,7 @@ export function FeedPage({
     if (filter !== 'saved' && filter !== 'following') {
       setPosts((prev) => [newPost, ...prev])
     }
-    pushToast(t('postCreated', { defaultValue: 'Đã đăng bài viết!' }), 'info')
+    pushToast(t('postCreated', { defaultValue: 'Đã đăng bài viết' }), 'info')
   }, [currentUser, filter, pushToast, t])
 
   const handleUpdatePost = useCallback(async (
@@ -145,17 +145,17 @@ export function FeedPage({
     if (!currentUser) return
     const updated = await timelineApi.updatePost(postId, currentUser.id, updates)
     setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)))
-    pushToast(t('postUpdated', { defaultValue: 'Đã cập nhật bài viết!' }), 'info')
+    pushToast(t('postUpdated', { defaultValue: 'Đã cập nhật bài viết' }), 'info')
   }, [currentUser, pushToast, t])
 
   const handleDeletePost = useCallback(async (postId: string) => {
     try {
       await timelineApi.deletePost(postId)
       setPosts((prev) => prev.filter((p) => p.id !== postId))
-      pushToast(t('postDeleted', { defaultValue: 'Đã xóa bài viết!' }), 'info')
+      pushToast(t('postDeleted', { defaultValue: 'Đã xóa bài viết' }), 'info')
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('postDeleteError', { defaultValue: 'Không thể xóa bài viết!' }),
+        err instanceof Error ? err.message : t('postDeleteError', { defaultValue: 'Không thể xóa bài viết' }),
         'error',
       )
     }
@@ -168,7 +168,7 @@ export function FeedPage({
       setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)))
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('reactionError', { defaultValue: 'Không thể cập nhật cảm xúc!' }),
+        err instanceof Error ? err.message : t('reactionError', { defaultValue: 'Không thể cập nhật cảm xúc' }),
         'error',
       )
     }
@@ -184,8 +184,8 @@ export function FeedPage({
     })
     pushToast(
       res.saved
-        ? t('postSaved', { defaultValue: 'Đã lưu bài viết!' })
-        : t('postUnsaved', { defaultValue: 'Đã bỏ lưu bài viết!' }),
+        ? t('postSaved', { defaultValue: 'Đã lưu bài viết' })
+        : t('postUnsaved', { defaultValue: 'Đã bỏ lưu bài viết' }),
       'info',
     )
   }, [filter, pushToast, t])
@@ -354,7 +354,7 @@ export function FeedPage({
                       defaultValue: 'Nhấn biểu tượng lưu trên bất kỳ bài viết nào để xem lại tại đây.',
                     })
                   : tCommon('feed.emptyDesc', {
-                      defaultValue: 'Hãy kết bạn, theo dõi thêm mọi người hoặc đăng bài viết đầu tiên của bạn!',
+                      defaultValue: 'Hãy kết bạn, theo dõi thêm mọi người hoặc đăng bài viết đầu tiên của bạn',
                     })}
               </p>
             </div>
@@ -430,7 +430,7 @@ export function FeedPage({
                 {isLoadingMore ? (
                   <>
                     <Loader2 size={15} className="animate-spin" />
-                    <span>{tCommon('search.loadingMore', { defaultValue: 'Đang tải thêm...' })}</span>
+                    <span>{tCommon('search.loadingMore', { defaultValue: 'Đang tải thêm' })}</span>
                   </>
                 ) : (
                   <span>{tCommon('search.loadMore', { defaultValue: 'Xem thêm' })}</span>

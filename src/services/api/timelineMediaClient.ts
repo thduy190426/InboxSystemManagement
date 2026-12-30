@@ -58,7 +58,7 @@ export async function loadTimelineMediaBlob(
       body?.code === 'TIMELINE_MEDIA_ROLLOUT_BLOCKED'
         ? 'TIMELINE_MEDIA_ROLLOUT_BLOCKED'
         : 'TIMELINE_MEDIA_LOAD_FAILED'
-    throw new TimelineMediaError(code, body?.message || 'Không thể tải media bài viết!')
+    throw new TimelineMediaError(code, body?.message || 'Không thể tải media bài viết')
   }
   if (Number(response.headers.get('content-length')) > MAX_MEDIA_BYTES) {
     throw new TimelineMediaError('TIMELINE_MEDIA_TOO_LARGE', 'Media vượt quá dung lượng cho phép.')
@@ -93,7 +93,7 @@ export function createTimelineMediaResource(
         onError(
           error instanceof Error
             ? error
-            : new TimelineMediaError('TIMELINE_MEDIA_LOAD_FAILED', 'Không thể tải media!'),
+            : new TimelineMediaError('TIMELINE_MEDIA_LOAD_FAILED', 'Không thể tải media'),
         )
       }
     })

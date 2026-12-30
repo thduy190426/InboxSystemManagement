@@ -39,6 +39,7 @@ type DangerZoneSectionProps = {
   isDeletingAccount: boolean
   handleDeleteFieldChange: (event: ChangeEvent<HTMLInputElement>) => void
   handleDeleteAccountSubmit: (event: FormEvent<HTMLFormElement>) => void
+  pushToast?: (text: string, tone?: 'info' | 'error') => void
   lng?: string
   t: any
 }
@@ -68,6 +69,7 @@ export function DangerZoneSection({
   isDeletingAccount,
   handleDeleteFieldChange,
   handleDeleteAccountSubmit,
+  pushToast,
   lng,
   t,
 }: DangerZoneSectionProps) {
@@ -112,16 +114,25 @@ export function DangerZoneSection({
           </div>
           <button
             type="button"
-            className="sp-btn sp-btn--secondary"
-            style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            className="sp-btn sp-btn--secondary sp-lifecycle-export-btn"
             disabled={isExporting}
-            onClick={() => {
+            onClick={async () => {
               setIsExporting(true)
-              void downloadMyDataExport().finally(() => setIsExporting(false))
+              try {
+                await downloadMyDataExport()
+                pushToast?.(t('exportMyDataSuccess'), 'info')
+              } catch (error) {
+                pushToast?.(
+                  error instanceof Error ? error.message : t('exportMyDataError'),
+                  'error',
+                )
+              } finally {
+                setIsExporting(false)
+              }
             }}
           >
             <Download size={15} aria-hidden="true" />
-            <span>{t('exportMyDataBtn', { defaultValue: 'Tải dữ liệu cá nhân (JSON)' })}</span>
+            <span>{isExporting ? t('exportMyDataLoading') : t('exportMyDataBtn')}</span>
           </button>
         </div>
 

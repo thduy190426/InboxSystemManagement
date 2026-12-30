@@ -174,7 +174,7 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: #0f9f8e;
+  background: var(--primary, #0f9f8e);
   color: #fff;
   font-size: 18px;
   font-weight: 900;
@@ -281,7 +281,7 @@
   place-items: center;
   overflow: hidden;
   border-radius: 50%;
-  background: #0f9f8e;
+  background: var(--primary, #0f9f8e);
   color: #ffffff;
   font-size: 38px;
   font-weight: 800;
@@ -1385,7 +1385,7 @@ html.dark .profile-field select {
 .contact-profile-avatar.avatar-fallback {
   display: grid;
   place-items: center;
-  background: #0f9f8e;
+  background: var(--primary, #0f9f8e);
   color: #ffffff;
   font-size: 24px;
   font-weight: 900;

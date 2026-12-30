@@ -76,8 +76,8 @@ type AdminAuditLogsTabProps = {
 }
 
 const AUDIT_TABLE_LOCKED_COLUMNS = ['action'] as const
-const AUDIT_PAGE_SIZE = 25
-const AUDIT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
+const AUDIT_PAGE_SIZE = 20
+const AUDIT_PAGE_SIZE_OPTIONS = [5, 10, 20] as const
 
 export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogsTabProps) {
   const isOwner = currentUserRole === 'owner'
@@ -147,7 +147,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
       setLoadError(null)
     } catch (err) {
       if (logsSeqRef.current !== seq) return
-      const errMsg = getErrorMessage(err, t('auditLoadErr', { defaultValue: 'Không thể tải nhật ký hoạt động!' }))
+      const errMsg = getErrorMessage(err, t('auditLoadErr', { defaultValue: 'Không thể tải nhật ký hoạt động' }))
       setLoadError(errMsg)
       pushToast?.(errMsg, 'error')
       setLogs([])
@@ -187,7 +187,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
     key: 'maintenanceMode' | 'allowRegistration' | 'autoModeration',
     label: string,
   ) => {
-    if (isSavingSetting) return
+    if (!isOwner || isSavingSetting) return
     const currentSettings = settingsRef.current
     const nextSettings: AdminPlatformSystemSettings = {
       ...currentSettings,
@@ -209,7 +209,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
     } catch (error) {
       setSystemSettings(currentSettings)
       pushToast?.(
-        getErrorMessage(error, t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống!' })),
+        getErrorMessage(error, t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống' })),
         'error',
       )
     } finally {
@@ -220,7 +220,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
   const handleSaveAdvancedSettings = async (
     partial: Partial<AdminPlatformSystemSettings>,
   ): Promise<boolean> => {
-    if (isSavingSetting) return false
+    if (!isOwner || isSavingSetting) return false
     const currentSettings = settingsRef.current
     const nextSettings: AdminPlatformSystemSettings = {
       ...currentSettings,
@@ -235,14 +235,14 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
       setSystemSettings(confirmed)
       window.dispatchEvent(new CustomEvent('system:settings-updated', { detail: { settings: confirmed } }))
       pushToast?.(
-        t('settingsSavedSuccess', { defaultValue: 'Đã lưu thông số cấu hình hệ thống!' }),
+        t('settingsSavedSuccess', { defaultValue: 'Đã lưu thông số cấu hình hệ thống' }),
         'info',
       )
       void loadLogs()
       return true
     } catch (error) {
       pushToast?.(
-        getErrorMessage(error, t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống!' })),
+        getErrorMessage(error, t('settingUpdateErr', { defaultValue: 'Không thể lưu cấu hình hệ thống' })),
         'error',
       )
       return false
@@ -349,7 +349,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
         pushToast?.(
           t('exportAuditExcelSuccess', {
             count: rowsToExport.length,
-            defaultValue: `Đã xuất ${rowsToExport.length} dòng nhật ký ra file Excel!`,
+            defaultValue: `Đã xuất ${rowsToExport.length} dòng nhật ký ra file Excel`,
           }),
           'info',
         )
@@ -359,7 +359,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
       }
     } catch (err) {
       pushToast?.(
-        getErrorMessage(err, t('auditLoadErr', { defaultValue: 'Không thể xuất nhật ký hoạt động!' })),
+        getErrorMessage(err, t('auditLoadErr', { defaultValue: 'Không thể xuất nhật ký hoạt động' })),
         'error',
       )
     } finally {
@@ -537,7 +537,25 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
             </h2>
             <p className="section-subtitle">{t('systemSettingsSubtitle')}</p>
           </div>
+          {!isOwner ? (
+            <span className="admin-owner-only-pill">
+              <Lock size={13} aria-hidden="true" />
+              <span>{t('ownerOnlyBadge', { defaultValue: 'Chỉ Owner' })}</span>
+            </span>
+          ) : null}
         </div>
+
+        {!isOwner ? (
+          <div className="admin-owner-only-banner" role="note">
+            <Lock size={15} aria-hidden="true" />
+            <span>
+              {t('ownerOnlySettingsBanner', {
+                defaultValue:
+                  'Chế độ chỉ xem — Chỉ Chủ sở hữu (Owner) mới có quyền thay đổi cấu hình hệ thống hoặc gửi thông báo toàn hệ thống.',
+              })}
+            </span>
+          </div>
+        ) : null}
 
         <div className="admin-settings-grid">
           {(
@@ -562,7 +580,11 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
               },
             ]
           ).map((item) => (
-            <label key={item.key} className="admin-setting-card admin-setting-card--toggle">
+            <label
+              key={item.key}
+              className={`admin-setting-card admin-setting-card--toggle${!isOwner ? ' is-readonly' : ''}`}
+              title={!isOwner ? t('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
+            >
               <div className="setting-info">
                 <h4>{item.title}</h4>
                 <p>{item.desc}</p>
@@ -571,7 +593,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
                 <input
                   type="checkbox"
                   checked={item.checked}
-                  disabled={isSavingSetting}
+                  disabled={!isOwner || isSavingSetting}
                   aria-label={item.title}
                   onChange={() => void handleToggle(item.key, item.title)}
                 />
@@ -609,7 +631,7 @@ export function AdminAuditLogsTab({ currentUserRole, pushToast }: AdminAuditLogs
               <Search size={16} className="search-icon" />
               <input
                 type="text"
-                placeholder={t('searchAuditPlaceholder', { defaultValue: 'Tìm theo admin, chi tiết, IP...' })}
+                placeholder={t('searchAuditPlaceholder', { defaultValue: 'Tìm theo admin, chi tiết, IP' })}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />

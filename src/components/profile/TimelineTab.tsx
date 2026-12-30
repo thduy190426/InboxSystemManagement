@@ -232,7 +232,7 @@ export function TimelineTab({
       <div className="timeline-posts-feed">
         {(feedFilter === 'saved' ? isLoadingSaved && savedPosts.length === 0 : isLoading && posts.length === 0) ? (
           <div className="empty-tab-state">
-            <p>{t('loadingPosts', { defaultValue: 'Đang tải bài viết trên dòng thời gian...' })}</p>
+            <p>{t('loadingPosts', { defaultValue: 'Đang tải bài viết trên dòng thời gian' })}</p>
           </div>
         ) : visiblePosts.length === 0 ? (
           <div className="empty-tab-state">
@@ -302,7 +302,7 @@ export function TimelineTab({
             {activeIsLoadingMore ? (
               <div className="infinite-scroll-status" role="status" aria-live="polite">
                 <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                <span>{t('loadingMorePosts', { defaultValue: 'Đang tải thêm bài viết...' })}</span>
+                <span>{t('loadingMorePosts', { defaultValue: 'Đang tải thêm bài viết' })}</span>
               </div>
             ) : !activeLoadMoreError ? (
               <button

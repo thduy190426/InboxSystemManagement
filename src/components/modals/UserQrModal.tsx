@@ -337,10 +337,10 @@ export function UserQrModal({
     try {
       await navigator.clipboard.writeText(qrValue)
       setCopiedLink(true)
-      pushToast?.(t('qrCopySuccess', { defaultValue: 'Đã sao chép liên kết hồ sơ QR!' }), 'info')
+      pushToast?.(t('qrCopySuccess', { defaultValue: 'Đã sao chép liên kết hồ sơ QR' }), 'info')
       window.setTimeout(() => setCopiedLink(false), 1800)
     } catch {
-      pushToast?.(t('qrCopyFailed', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
+      pushToast?.(t('qrCopyFailed', { defaultValue: 'Không thể sao chép liên kết' }), 'error')
     }
   }
 
@@ -371,7 +371,7 @@ export function UserQrModal({
         canvas.height = Math.max(1, Math.round(img.height * scale))
         const ctx = canvas.getContext('2d')
         if (!ctx) {
-          setScanError(t('qrReadImageErr', { defaultValue: 'Không thể đọc ảnh mã QR này!' }))
+          setScanError(t('qrReadImageErr', { defaultValue: 'Không thể đọc ảnh mã QR này' }))
           return
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
@@ -383,7 +383,7 @@ export function UserQrModal({
         if (!decoded?.data) {
           setScanError(
             t('qrNoCodeInImage', {
-              defaultValue: 'Không tìm thấy mã QR rõ nét trong ảnh. Hãy thử ảnh khác!',
+              defaultValue: 'Không tìm thấy mã QR rõ nét trong ảnh. Hãy thử ảnh khác.',
             }),
           )
           return
@@ -391,7 +391,7 @@ export function UserQrModal({
         void resolveScannedPayload(decoded.data)
       }
       img.onerror = () => {
-        setScanError(t('qrReadImageErr', { defaultValue: 'Không thể đọc ảnh mã QR này!' }))
+        setScanError(t('qrReadImageErr', { defaultValue: 'Không thể đọc ảnh mã QR này' }))
       }
       img.src = String(reader.result || '')
     }
@@ -645,7 +645,7 @@ export function UserQrModal({
                     aria-label={t('qrManualPlaceholder', { defaultValue: 'Hoặc dán link / @handle / mã người dùng' })}
                     onChange={(e) => setManualInput(e.target.value)}
                     placeholder={t('qrManualPlaceholder', {
-                      defaultValue: 'Hoặc dán liên kết / @handle từ mã QR...',
+                      defaultValue: 'Hoặc dán liên kết / @handle từ mã QR',
                     })}
                     type="text"
                     value={manualInput}
@@ -665,7 +665,7 @@ export function UserQrModal({
             {isLookingUp && (
               <div className="qr-lookup-status">
                 <Loader2 size={18} className="animate-spin" />
-                <span>{t('qrLookingUp', { defaultValue: 'Đang tra cứu thông tin người dùng...' })}</span>
+                <span>{t('qrLookingUp', { defaultValue: 'Đang tra cứu thông tin người dùng' })}</span>
               </div>
             )}
 
@@ -741,7 +741,7 @@ export function UserQrModal({
                       <UserPlus size={15} />
                       <span>
                         {isSendingFriend
-                          ? t('qrAddingFriend', { defaultValue: 'Đang gửi...' })
+                          ? t('qrAddingFriend', { defaultValue: 'Đang gửi' })
                           : t('qrAddFriendBtn', { defaultValue: 'Kết bạn' })}
                       </span>
                     </button>

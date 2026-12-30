@@ -82,7 +82,7 @@ export function useNotificationActions({
       } else if (!pushResult.enabled && pushResult.reason === 'ios-install-required') {
         pushToast(
           t('notifications:iosInstallRequired', {
-            defaultValue: 'Trên iPhone/iPad, hãy thêm ứng dụng vào Màn hình chính để bật thông báo đẩy!',
+            defaultValue: 'Trên iPhone/iPad, hãy thêm ứng dụng vào Màn hình chính để bật thông báo đẩy',
           }),
         )
       } else if (!pushResult.enabled && pushResult.reason === 'register-failed') {
@@ -204,7 +204,7 @@ export function useNotificationActions({
       })
       setNotificationsHasMore(Boolean(nextPage.hasMore))
     } catch {
-      pushToast(t('notifications:loadError', { defaultValue: 'Không thể tải thêm thông báo!' }), 'error')
+      pushToast(t('notifications:loadError', { defaultValue: 'Không thể tải thêm thông báo' }), 'error')
     } finally {
       setIsLoadingMoreNotifications(false)
     }
@@ -223,9 +223,9 @@ export function useNotificationActions({
       setFriendRequests((current: ContactUser[] = []) =>
         current.filter((item) => String(item.contactId) !== String(contactId)),
       )
-      pushToast(t('notifications:friendRequestAccepted', { defaultValue: 'Đã chấp nhận lời mời kết bạn!' }), 'info')
+      pushToast(t('notifications:friendRequestAccepted', { defaultValue: 'Đã chấp nhận lời mời kết bạn' }), 'info')
     } catch (error) {
-      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn!' })), 'error')
+      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn' })), 'error')
     }
   }
 
@@ -239,7 +239,7 @@ export function useNotificationActions({
       setNotifications(nextNotifs)
       pushToast(t('notifications:friendRequestDeclined', { defaultValue: 'Đã từ chối lời mời kết bạn.' }), 'info')
     } catch (error) {
-      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn!' })), 'error')
+      pushToast(getErrorMessage(error, t('notifications:friendActionErr', { defaultValue: 'Không thể xử lý lời mời kết bạn' })), 'error')
     }
   }
 

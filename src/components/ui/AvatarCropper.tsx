@@ -54,11 +54,11 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
       if (croppedBlob) {
         onCropped(croppedBlob)
       } else {
-        setCropError(t('errorCropping', { defaultValue: 'Không thể cắt ảnh, vui lòng thử lại!' }))
+        setCropError(t('errorCropping', { defaultValue: 'Không thể cắt ảnh, vui lòng thử lại' }))
       }
     } catch (e) {
       console.error('Error cropping avatar:', e)
-      setCropError(t('errorCropping', { defaultValue: 'Không thể cắt ảnh, vui lòng thử lại!' }))
+      setCropError(t('errorCropping', { defaultValue: 'Không thể cắt ảnh, vui lòng thử lại' }))
     } finally {
       setIsProcessing(false)
     }
@@ -232,7 +232,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
             }}
           >
             <Check size={18} />
-            <span>{isProcessing ? t('processing', { defaultValue: 'Đang xử lý...' }) : t('applyAvatar', { defaultValue: 'Áp dụng ảnh' })}</span>
+            <span>{isProcessing ? t('processing', { defaultValue: 'Đang xử lý' }) : t('applyAvatar', { defaultValue: 'Áp dụng ảnh' })}</span>
           </button>
         </div>
       </div>

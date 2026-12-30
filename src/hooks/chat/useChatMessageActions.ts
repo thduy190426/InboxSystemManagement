@@ -565,7 +565,7 @@ export function useChatMessageActions({
       }
       return result.url || null
     } catch (error) {
-      pushToast(getErrorMessage(error, t('viewOnceExpired', { defaultValue: 'Nội dung xem một lần không còn khả dụng!' })))
+      pushToast(getErrorMessage(error, t('viewOnceExpired', { defaultValue: 'Nội dung xem một lần không còn khả dụng' })))
       return null
     }
   }
@@ -834,7 +834,7 @@ export function useChatMessageActions({
     )
     if (activeConversation.type === 'secret' || targetMsg?.isE2ee) {
       pushToast(
-        t('secretChatEditDisabled', { defaultValue: 'Không thể chỉnh sửa tin nhắn mã hóa đầu cuối!' }),
+        t('secretChatEditDisabled', { defaultValue: 'Không thể chỉnh sửa tin nhắn mã hóa đầu cuối' }),
         'info',
       )
       return

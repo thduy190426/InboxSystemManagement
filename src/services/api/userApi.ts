@@ -80,7 +80,7 @@ export type PrivacyPayload = {
 }
 
 async function requestProfile(path: string, options: RequestInit = {}) {
-  return requestJson<ProfileResponse>(path, options, i18n.t('api.error', { defaultValue: 'Không thể xử lý hồ sơ người dùng!' }))
+  return requestJson<ProfileResponse>(path, options, i18n.t('api.error', { defaultValue: 'Không thể xử lý hồ sơ người dùng' }))
 }
 
 export function hasAuthUserProfileChanged(prev: AuthUser | null | undefined, next: AuthUser): boolean {
@@ -119,7 +119,7 @@ export function changePassword(payload: ChangePasswordPayload) {
       method: 'PATCH',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể đổi mật khẩu!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể đổi mật khẩu' }),
   )
 }
 
@@ -134,7 +134,7 @@ export function fetchSessions() {
   return requestJson<SessionsResponse>(
     '/users/me/sessions',
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách phiên đăng nhập!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách phiên đăng nhập' }),
   )
 }
 
@@ -144,7 +144,7 @@ export function revokeSession(sessionId: string) {
     {
       method: 'DELETE',
     },
-    i18n.t('api.error', { defaultValue: 'Không thể thu hồi phiên đăng nhập!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể thu hồi phiên đăng nhập' }),
   )
 }
 
@@ -154,7 +154,7 @@ export function revokeOtherSessions() {
     {
       method: 'DELETE',
     },
-    i18n.t('api.error', { defaultValue: 'Không thể đăng xuất khỏi thiết bị khác!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể đăng xuất khỏi thiết bị khác' }),
   )
 }
 
@@ -165,7 +165,7 @@ export function deactivateAccount(payload: DeactivateAccountPayload) {
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể vô hiệu hoá tài khoản!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể vô hiệu hoá tài khoản' }),
   )
 }
 
@@ -176,7 +176,7 @@ export function deleteAccount(payload: DeleteAccountPayload) {
       method: 'DELETE',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể xoá tài khoản!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể xoá tài khoản' }),
   )
 }
 
@@ -184,7 +184,7 @@ export function fetchPublicProfile(userId: string, options: { signal?: AbortSign
   return requestJson<{ user: AuthUser & Record<string, any> }>(
     `/users/${encodeURIComponent(userId)}`,
     { signal: options.signal },
-    i18n.t('api.error', { defaultValue: 'Không thể tải trang cá nhân!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải trang cá nhân' }),
   )
 }
 
@@ -192,7 +192,7 @@ export function blockUserById(userId: string) {
   return requestJson<{ message: string; friendshipStatus: string }>(
     `/users/${encodeURIComponent(userId)}/block`,
     { method: 'POST' },
-    i18n.t('api.error', { defaultValue: 'Không thể chặn người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể chặn người dùng' }),
   )
 }
 
@@ -200,7 +200,7 @@ export function unblockUserById(userId: string) {
   return requestJson<{ message: string; friendshipStatus: string }>(
     `/users/${encodeURIComponent(userId)}/block`,
     { method: 'DELETE' },
-    i18n.t('api.error', { defaultValue: 'Không thể bỏ chặn người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể bỏ chặn người dùng' }),
   )
 }
 
@@ -211,7 +211,7 @@ export function reportUser(userId: string, payload: { reason: string; notes?: st
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể gửi báo cáo người dùng' }),
   )
 }
 
@@ -227,7 +227,7 @@ export async function uploadCover(file: File) {
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh bìa!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh bìa' }))
   }
 
   return body as AvatarResponse & { coverUrl: string }
@@ -245,7 +245,7 @@ export async function uploadAvatar(file: File) {
   const body = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh đại diện!' }))
+    throw new Error(localizeServerMessage(body.message) || i18n.t('api.error', { defaultValue: 'Không thể cập nhật ảnh đại diện' }))
   }
 
   return body as AvatarResponse
@@ -254,7 +254,11 @@ export async function uploadAvatar(file: File) {
 export async function downloadMyDataExport(): Promise<void> {
   const response = await apiFetch('/users/me/export', { method: 'GET' })
   if (!response.ok) {
-    throw new Error(i18n.t('api.error', { defaultValue: 'Không thể xuất dữ liệu tài khoản!' }))
+    const body = await response.json().catch(() => ({}))
+    throw new Error(
+      localizeServerMessage(body.message) ||
+        i18n.t('settings:exportMyDataError', { defaultValue: 'Không thể xuất dữ liệu tài khoản' }),
+    )
   }
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)
@@ -271,7 +275,7 @@ export function requestEmailChange(email: string) {
   return requestJson<{ message: string; channel: 'email'; expiresAt: string }>(
     '/users/me/email/request-change',
     { method: 'POST', body: JSON.stringify({ email }) },
-    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh email!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh email' }),
   )
 }
 
@@ -279,7 +283,7 @@ export function confirmEmailChange(code: string) {
   return requestJson<{ message: string; channel: 'email'; value: string }>(
     '/users/me/email/confirm-change',
     { method: 'POST', body: JSON.stringify({ code }) },
-    i18n.t('api.error', { defaultValue: 'Không thể xác minh email mới!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể xác minh email mới' }),
   )
 }
 
@@ -287,7 +291,7 @@ export function requestPhoneChange(phone: string) {
   return requestJson<{ message: string; channel: 'phone'; expiresAt: string }>(
     '/users/me/phone/request-change',
     { method: 'POST', body: JSON.stringify({ phone }) },
-    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh số điện thoại!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh số điện thoại' }),
   )
 }
 
@@ -295,7 +299,7 @@ export function confirmPhoneChange(code: string) {
   return requestJson<{ message: string; channel: 'phone'; value: string }>(
     '/users/me/phone/confirm-change',
     { method: 'POST', body: JSON.stringify({ code }) },
-    i18n.t('api.error', { defaultValue: 'Không thể xác minh số điện thoại mới!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể xác minh số điện thoại mới' }),
   )
 }
 
@@ -303,13 +307,13 @@ export function listMyOauthAccounts() {
   return requestJson<{
     hasPassword: boolean
     accounts: Array<{ provider: 'google' | 'facebook'; email: string | null; linkedAt: string }>
-  }>('/users/me/oauth-accounts', {}, i18n.t('api.error', { defaultValue: 'Không thể tải tài khoản liên kết!' }))
+  }>('/users/me/oauth-accounts', {}, i18n.t('api.error', { defaultValue: 'Không thể tải tài khoản liên kết' }))
 }
 
 export function unlinkMyOauthAccount(provider: 'google' | 'facebook') {
   return requestJson<{ message: string; provider: string }>(
     `/users/me/oauth-accounts/${encodeURIComponent(provider)}`,
     { method: 'DELETE' },
-    i18n.t('api.error', { defaultValue: 'Không thể hủy liên kết tài khoản!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể hủy liên kết tài khoản' }),
   )
 }

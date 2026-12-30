@@ -130,8 +130,8 @@ html.dark .inbox-panel .panel-header-actions .icon-button:focus:not(:focus-visib
 }
 
 .inbox-panel .search-field:focus-within {
-  border-color: var(--chat-theme-color, #0f9f8e) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #0f9f8e) 18%, transparent) !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
 
 html.dark .inbox-panel .search-field {
@@ -147,8 +147,8 @@ html.dark .inbox-panel .search-field:hover:not(:focus-within) {
 
 html.dark .inbox-panel .search-field:focus-within {
   background: rgba(255, 255, 255, 0.08) !important;
-  border-color: var(--chat-theme-color, #2dd4bf) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-theme-color, #2dd4bf) 20%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: none !important;
 }
 
 .inbox-panel .search-field input {

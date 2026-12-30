@@ -2046,8 +2046,17 @@ html.dark .group-leave-button:hover:not(:disabled) {
     pointer-events: auto;
   }
 
-  .app-shell.has-inbox-drawer .chat-panel {
+    .app-shell.has-inbox-drawer .chat-panel,
+  .app-shell.has-inbox-drawer .loading-panel {
     min-width: 0;
+  }
+
+  .empty-chat-menu-btn {
+    display: inline-flex;
+  }
+
+  .empty-chat-topbar-label {
+    display: none;
   }
 
   .mobile-menu {
@@ -2577,7 +2586,8 @@ html.dark .group-leave-button:hover:not(:disabled) {
   .friend-status-card>span:last-child {
     font-size: 12px;
   }
-  .app-shell.has-inbox-drawer .chat-panel {
+    .app-shell.has-inbox-drawer .chat-panel,
+  .app-shell.has-inbox-drawer .loading-panel {
     height: calc(100svh - 72px);
     min-height: calc(100svh - 72px);
   }

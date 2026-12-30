@@ -792,6 +792,7 @@ export function SettingsPage(props: SettingsPageProps) {
               isDeletingAccount={isDeletingAccount}
               handleDeleteFieldChange={handleDeleteFieldChange}
               handleDeleteAccountSubmit={handleDeleteAccountSubmit}
+              pushToast={pushToast}
               lng={i18n.language}
               t={t}
             />

@@ -637,7 +637,7 @@ export function SearchPage({
     if (existingCount + incoming.length > PROFILE_LIMITS.POST_MAX_MEDIA) {
       setEditError(
         tProfile('errors.postMediaTooMany', {
-          defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} tệp media!`,
+          defaultValue: `Mỗi bài viết chỉ được đính kèm tối đa ${PROFILE_LIMITS.POST_MAX_MEDIA} tệp media`,
         }),
       )
       return false
@@ -647,12 +647,12 @@ export function SearchPage({
       if (file.type.startsWith('video/')) {
         if (!ALLOWED_VIDEO_TYPES.has(file.type)) {
           items.forEach((it) => URL.revokeObjectURL(it.previewUrl))
-          setEditError(tProfile('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ!' }))
+          setEditError(tProfile('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ' }))
           return false
         }
         if (file.size > MAX_VIDEO_SIZE_BYTES) {
           items.forEach((it) => URL.revokeObjectURL(it.previewUrl))
-          setEditError(tProfile('errors.imageTooLarge', { label: 'video', maxMb: 25, defaultValue: 'Dung lượng video vượt quá 25MB!' }))
+          setEditError(tProfile('errors.imageTooLarge', { label: 'video', maxMb: 25, defaultValue: 'Dung lượng video vượt quá 25MB' }))
           return false
         }
         items.push({ file, previewUrl: URL.createObjectURL(file), isVideo: true })
@@ -664,7 +664,7 @@ export function SearchPage({
         )
         if (!validation.isValid) {
           items.forEach((it) => URL.revokeObjectURL(it.previewUrl))
-          setEditError(validation.error || tProfile('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ!' }))
+          setEditError(validation.error || tProfile('errors.invalidImageType', { defaultValue: 'Định dạng tệp không được hỗ trợ' }))
           return false
         }
         items.push({ file, previewUrl: URL.createObjectURL(file), isVideo: false })
@@ -1155,7 +1155,7 @@ export function SearchPage({
                         {isLoadingMorePeople ? (
                           <>
                             <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                            <span>{tCommon('search.loadingMore', { defaultValue: 'Đang tải thêm...' })}</span>
+                            <span>{tCommon('search.loadingMore', { defaultValue: 'Đang tải thêm' })}</span>
                           </>
                         ) : (
                           <span>{tCommon('search.loadMore', { defaultValue: 'Xem thêm' })}</span>
@@ -1232,7 +1232,7 @@ export function SearchPage({
                         {isLoadingMorePosts ? (
                           <>
                             <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                            <span>{tCommon('search.loadingMore', { defaultValue: 'Đang tải thêm...' })}</span>
+                            <span>{tCommon('search.loadingMore', { defaultValue: 'Đang tải thêm' })}</span>
                           </>
                         ) : (
                           <span>{tCommon('search.loadMore', { defaultValue: 'Xem thêm' })}</span>

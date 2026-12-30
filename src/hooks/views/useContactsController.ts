@@ -535,10 +535,10 @@ export function useContactsController({
       setBusyId(blocked.id)
       await unblockContact(blocked.contactId)
       await loadDirectoryAndCurrentSearch()
-      pushToast(t('unblockedToast', { defaultValue: 'Đã bỏ chặn người dùng!' }), 'info')
+      pushToast(t('unblockedToast', { defaultValue: 'Đã bỏ chặn người dùng' }), 'info')
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('unblockErr', { defaultValue: 'Không thể bỏ chặn người dùng!' }),
+        err instanceof Error ? err.message : t('unblockErr', { defaultValue: 'Không thể bỏ chặn người dùng' }),
         'error',
       )
     } finally {
@@ -583,7 +583,7 @@ export function useContactsController({
       }
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('secretChatOpenErr', { defaultValue: 'Không thể mở cuộc trò chuyện bí mật!' }),
+        err instanceof Error ? err.message : t('secretChatOpenErr', { defaultValue: 'Không thể mở cuộc trò chuyện bí mật' }),
         'error',
       )
     } finally {

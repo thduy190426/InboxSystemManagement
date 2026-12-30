@@ -317,7 +317,7 @@ export function useProfilePageController({
       loadedPostsOffsetRef.current = 0
       if (!profileLoadError) {
         pushToast(
-          err instanceof Error ? err.message : t('postCreateFailed', { defaultValue: 'Không thể tải bài viết!' }),
+          err instanceof Error ? err.message : t('postCreateFailed', { defaultValue: 'Không thể tải bài viết' }),
           'error',
         )
       }
@@ -355,7 +355,7 @@ export function useProfilePageController({
       const msg =
         err instanceof Error
           ? err.message
-          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại!' })
+          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại.' })
       setPostsLoadMoreError(msg)
       pushToast(msg, 'error')
     } finally {
@@ -427,7 +427,7 @@ export function useProfilePageController({
     )
     if (!validation.isValid) {
       pushToast(
-        validation.error || t('errors.invalidImage', { defaultValue: 'Ảnh không hợp lệ!' }),
+        validation.error || t('errors.invalidImage', { defaultValue: 'Ảnh không hợp lệ' }),
         'error',
       )
       return
@@ -543,7 +543,7 @@ export function useProfilePageController({
       pushToast(t('postDeleted'), 'info')
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể xóa bài viết!' }),
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể xóa bài viết' }),
         'error',
       )
     }
@@ -557,12 +557,12 @@ export function useProfilePageController({
     try {
       const updatedPost = await timelineApi.updatePost(postId, currentUser.id, updates)
       setPosts((prev) => prev.map((p) => (p.id === postId ? updatedPost : p)))
-      pushToast(t('postUpdated', { defaultValue: 'Đã cập nhật bài viết!' }), 'info')
+      pushToast(t('postUpdated', { defaultValue: 'Đã cập nhật bài viết' }), 'info')
     } catch (err) {
       pushToast(
         err instanceof Error
           ? err.message
-          : t('postUpdateFailed', { defaultValue: 'Không thể cập nhật bài viết!' }),
+          : t('postUpdateFailed', { defaultValue: 'Không thể cập nhật bài viết' }),
         'error',
       )
       throw err
@@ -576,13 +576,13 @@ export function useProfilePageController({
       setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, isSaved: res.saved } : p)))
       pushToast(
         res.saved
-          ? t('postSavedSuccess', { defaultValue: 'Đã lưu bài viết!' })
-          : t('postUnsavedSuccess', { defaultValue: 'Đã bỏ lưu bài viết!' }),
+          ? t('postSavedSuccess', { defaultValue: 'Đã lưu bài viết' })
+          : t('postUnsavedSuccess', { defaultValue: 'Đã bỏ lưu bài viết' }),
         'info',
       )
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('postSaveFailed', { defaultValue: 'Không thể lưu bài viết!' }),
+        err instanceof Error ? err.message : t('postSaveFailed', { defaultValue: 'Không thể lưu bài viết' }),
         'error',
       )
     }
@@ -601,7 +601,7 @@ export function useProfilePageController({
       setPosts((prev) => prev.map((p) => (p.id === postId ? updatedPost : p)))
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể thả cảm xúc!' }),
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể thả cảm xúc' }),
         'error',
       )
     }
@@ -616,7 +616,7 @@ export function useProfilePageController({
       )
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể gửi bình luận!' }),
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể gửi bình luận' }),
         'error',
       )
       throw err
@@ -636,10 +636,10 @@ export function useProfilePageController({
             : p,
         ),
       )
-      pushToast(t('commentUpdated', { defaultValue: 'Đã cập nhật bình luận!' }), 'info')
+      pushToast(t('commentUpdated', { defaultValue: 'Đã cập nhật bình luận' }), 'info')
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể cập nhật bình luận!' }),
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể cập nhật bình luận' }),
         'error',
       )
       throw err
@@ -656,10 +656,10 @@ export function useProfilePageController({
             : p,
         ),
       )
-      pushToast(t('commentDeleted', { defaultValue: 'Đã xóa bình luận!' }), 'info')
+      pushToast(t('commentDeleted', { defaultValue: 'Đã xóa bình luận' }), 'info')
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể xóa bình luận!' }),
+        err instanceof Error ? err.message : t('postUpdateFailed', { defaultValue: 'Không thể xóa bình luận' }),
         'error',
       )
     }
@@ -675,7 +675,7 @@ export function useProfilePageController({
         pushToast(
           t('followedSuccess', {
             name: displayUser.fullName,
-            defaultValue: `Đã theo dõi ${displayUser.fullName}!`,
+            defaultValue: `Đã theo dõi ${displayUser.fullName}`,
           }),
           'info',
         )
@@ -683,7 +683,7 @@ export function useProfilePageController({
         pushToast(
           t('unfollowedSuccess', {
             name: displayUser.fullName,
-            defaultValue: `Đã bỏ theo dõi ${displayUser.fullName}!`,
+            defaultValue: `Đã bỏ theo dõi ${displayUser.fullName}`,
           }),
           'info',
         )
@@ -749,7 +749,7 @@ export function useProfilePageController({
         await acceptFriendRequest(contactId)
         setFriendshipStatus('accepted')
         setRequestDirection(null)
-        pushToast(t('friendStatusAccepted', { defaultValue: 'Đã chấp nhận lời mời kết bạn!' }), 'info')
+        pushToast(t('friendStatusAccepted', { defaultValue: 'Đã chấp nhận lời mời kết bạn' }), 'info')
         loadFriends()
         loadPosts()
       } else if (friendshipStatus === 'pending') {
@@ -776,9 +776,9 @@ export function useProfilePageController({
     const link = `${window.location.origin}/profile/${encodeURIComponent(slug)}`
     void copyTextWithFallback(link).then((copied) => {
       if (copied) {
-        pushToast(t('copyLinkSuccess', { defaultValue: 'Đã sao chép liên kết trang cá nhân!' }), 'info')
+        pushToast(t('copyLinkSuccess', { defaultValue: 'Đã sao chép liên kết trang cá nhân' }), 'info')
       } else {
-        pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
+        pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết' }), 'error')
       }
     })
   }
@@ -806,7 +806,7 @@ export function useProfilePageController({
           pushToast(
             err instanceof Error
               ? err.message
-              : t('blockFailed', { defaultValue: 'Không thể chặn người dùng!' }),
+              : t('blockFailed', { defaultValue: 'Không thể chặn người dùng' }),
             'error',
           )
         }
@@ -825,7 +825,7 @@ export function useProfilePageController({
       loadFriends()
     } catch (err) {
       pushToast(
-        err instanceof Error ? err.message : t('blockFailed', { defaultValue: 'Không thể bỏ chặn người dùng!' }),
+        err instanceof Error ? err.message : t('blockFailed', { defaultValue: 'Không thể bỏ chặn người dùng' }),
         'error',
       )
     }
@@ -846,7 +846,7 @@ export function useProfilePageController({
       pushToast(
         err instanceof Error
           ? err.message
-          : t('reportFailed', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
+          : t('reportFailed', { defaultValue: 'Không thể gửi báo cáo người dùng' }),
         'error',
       )
       throw err

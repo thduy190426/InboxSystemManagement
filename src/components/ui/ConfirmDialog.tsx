@@ -135,7 +135,7 @@ export function ConfirmDialog({
             type="button"
           >
             {isWorking ? <Loader2 className="confirm-dialog-spinner" size={16} /> : <ActionIcon size={16} />}
-            {isWorking ? t('processing', { defaultValue: 'Đang xử lí...' }) : visibleDialog.confirmLabel || t('confirm', { defaultValue: 'Xác nhận' })}
+            {isWorking ? t('processing', { defaultValue: 'Đang xử lí' }) : visibleDialog.confirmLabel || t('confirm', { defaultValue: 'Xác nhận' })}
           </button>
         </div>
       </section>

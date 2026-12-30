@@ -559,7 +559,7 @@ export function GlobalSearchBar({
         {normalizedQuery.length >= 2 && isLoading ? (
           <div className="gsearch-status">
             <Loader2 size={14} className="animate-spin" />
-            <span>{t('search.suggestLoading', { defaultValue: 'Đang tìm gợi ý...' })}</span>
+            <span>{t('search.suggestLoading', { defaultValue: 'Đang tìm gợi ý' })}</span>
           </div>
         ) : null}
 
@@ -703,7 +703,7 @@ export function GlobalSearchBar({
                         maxLength={MAX_SEARCH_QUERY_LENGTH}
                         value={inputValue}
                         placeholder={t('search.placeholder', {
-                          defaultValue: 'Tìm người hoặc bài viết...',
+                          defaultValue: 'Tìm người hoặc bài viết',
                         })}
                         aria-label={t('search.ariaLabel', {
                           defaultValue: 'Tìm kiếm người dùng và bài viết',
@@ -761,10 +761,10 @@ export function GlobalSearchBar({
           placeholder={
             variant === 'rail'
               ? t('search.railPlaceholder', {
-                  defaultValue: 'Tìm người, bài viết...',
+                  defaultValue: 'Tìm người, bài viết',
                 })
               : t('search.placeholder', {
-                  defaultValue: 'Tìm người hoặc bài viết...',
+                  defaultValue: 'Tìm người hoặc bài viết',
                 })
           }
           aria-label={t('search.ariaLabel', {

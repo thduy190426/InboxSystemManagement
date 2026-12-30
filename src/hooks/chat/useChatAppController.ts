@@ -184,8 +184,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const {
     conversations,
     isConversationsLoading,
+    isConversationsError,
     setConversations,
     archivedConversations,
+    isArchivedConversationsLoading,
+    isArchivedConversationsError,
     setArchivedConversations,
     invalidateArchivedConversations,
     friends,
@@ -976,7 +979,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
   const invalidDeepLinkNotifiedRef = useRef<string | null>(null)
 
   useEffect(() => {
-    if (activeView !== 'chat' || isConversationsLoading || conversations.length === 0) {
+    if (activeView !== 'chat' || isConversationsLoading || isConversationsError) {
+      return
+    }
+
+    if (!activeId) {
+      invalidDeepLinkNotifiedRef.current = null
       return
     }
 
@@ -989,30 +997,48 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       return
     }
 
-    if (activeId && invalidDeepLinkNotifiedRef.current !== activeId) {
+    if (isArchivedConversationsLoading || isArchivedConversationsError) {
+      return
+    }
+
+    if (invalidDeepLinkNotifiedRef.current !== activeId) {
       invalidDeepLinkNotifiedRef.current = activeId
       pushToast(
         t('conversationNotFoundFallback', {
-          defaultValue: 'Không tìm thấy cuộc trò chuyện hoặc bạn không có quyền truy cập!',
+          defaultValue: 'Không tìm thấy cuộc trò chuyện hoặc bạn không có quyền truy cập',
         }),
         'error',
       )
     }
 
-    const nextConversationId = conversations[0].id
+    const nextConversationId = conversations[0]?.id ?? ''
     if (nextConversationId !== activeId) {
       setActiveId(nextConversationId)
+      setPageErrorMessage('')
     }
 
     const nextPath = appendChatQueryParams(
-      toAppPath({ view: 'chat', conversationId: nextConversationId }),
+      toAppPath({ view: 'chat', conversationId: nextConversationId || undefined }),
       { filter: conversationFilter, query },
     )
 
     if (`${window.location.pathname}${window.location.search}` !== nextPath) {
       window.history.replaceState(null, '', nextPath)
     }
-  }, [activeId, activeView, archivedConversations, conversationFilter, conversations, isConversationsLoading, pushToast, query, t])
+  }, [
+    activeId,
+    activeView,
+    archivedConversations,
+    conversationFilter,
+    conversations,
+    isArchivedConversationsError,
+    isArchivedConversationsLoading,
+    isConversationsError,
+    isConversationsLoading,
+    pushToast,
+    query,
+    t,
+  ])
 
   const ensureConversationMessagesLoaded = useCallback(
     async (conversationId: string, options: { force?: boolean; reportError?: boolean } = {}) => {
@@ -1980,7 +2006,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     const targetNumericId = peerNumericId ?? fallbackPeer
     if (!targetNumericId) {
       pushToast(
-        t('secretChatNoPeer', { defaultValue: 'Không tìm thấy khóa người nhận trong hội thoại bí mật!' }),
+        t('secretChatNoPeer', { defaultValue: 'Không tìm thấy khóa người nhận trong hội thoại bí mật' }),
         'error',
       )
       return
@@ -1989,12 +2015,12 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       const { e2eeEngine } = await import('../../lib/e2ee/E2EEEngine')
       await e2eeEngine.resetPeerSession(targetNumericId)
       pushToast(
-        t('e2eeSessionResetSuccess', { defaultValue: 'Đã làm mới phiên mã hóa đầu cuối!' }),
+        t('e2eeSessionResetSuccess', { defaultValue: 'Đã làm mới phiên mã hóa đầu cuối' }),
         'info',
       )
     } catch {
       pushToast(
-        t('e2eeSessionResetErr', { defaultValue: 'Không thể làm mới phiên mã hóa!' }),
+        t('e2eeSessionResetErr', { defaultValue: 'Không thể làm mới phiên mã hóa' }),
         'error',
       )
     }

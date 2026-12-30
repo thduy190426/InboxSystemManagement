@@ -12,6 +12,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  Lock,
   MessageSquareText,
   RefreshCw,
   RotateCcw,
@@ -305,6 +306,7 @@ export function AdminSystemConfigPanel({
 
   const openModal = useCallback(
     (group: AdminConfigGroup) => {
+      if (!isOwner) return
       const fresh = toFormValues(settings)
       setForm(fresh)
       setInitialForm(fresh)
@@ -325,7 +327,7 @@ export function AdminSystemConfigPanel({
         })
       }
     },
-    [getDialogForGroup, settings],
+    [getDialogForGroup, isOwner, settings],
   )
 
   const requestCloseGroup = useCallback(
@@ -633,7 +635,7 @@ export function AdminSystemConfigPanel({
                       }}
                       placeholder={t('maintenanceMessagePlaceholder', {
                         defaultValue:
-                          'Hệ thống đang bảo trì. Vui lòng quay lại sau! (tối đa 240 ký tự)',
+                          'Hệ thống đang bảo trì. Vui lòng quay lại sau (tối đa 240 ký tự)',
                       })}
                     />
                   </div>
@@ -880,8 +882,17 @@ export function AdminSystemConfigPanel({
               {t('settingsFieldsCount', { count: 5, defaultValue: '5 thông số' })}
             </span>
             <span className="admin-config-launcher__cta">
-              <span>{t('settingsOpenConfigBtn', { defaultValue: 'Cấu hình' })}</span>
-              <ChevronRight size={15} aria-hidden="true" />
+              {!isOwner ? (
+                <>
+                  <Lock size={13} aria-hidden="true" />
+                  <span>{t('ownerOnlyBadge', { defaultValue: 'Chỉ Owner' })}</span>
+                </>
+              ) : (
+                <>
+                  <span>{t('settingsOpenConfigBtn', { defaultValue: 'Cấu hình' })}</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </>
+              )}
             </span>
           </div>
         </button>
@@ -957,8 +968,17 @@ export function AdminSystemConfigPanel({
               {t('settingsFieldsCount', { count: 8, defaultValue: '8 thông số' })}
             </span>
             <span className="admin-config-launcher__cta">
-              <span>{t('settingsOpenConfigBtn', { defaultValue: 'Cấu hình' })}</span>
-              <ChevronRight size={15} aria-hidden="true" />
+              {!isOwner ? (
+                <>
+                  <Lock size={13} aria-hidden="true" />
+                  <span>{t('ownerOnlyBadge', { defaultValue: 'Chỉ Owner' })}</span>
+                </>
+              ) : (
+                <>
+                  <span>{t('settingsOpenConfigBtn', { defaultValue: 'Cấu hình' })}</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </>
+              )}
             </span>
           </div>
         </button>

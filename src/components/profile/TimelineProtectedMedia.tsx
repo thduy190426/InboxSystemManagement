@@ -45,7 +45,7 @@ export function resolveTimelineMediaErrorText(
     case 'TIMELINE_MEDIA_LOAD_FAILED':
     default:
       return t('mediaErrors.loadFailed', {
-        defaultValue: fallbackMessage || 'Không thể tải media bài viết!',
+        defaultValue: fallbackMessage || 'Không thể tải media bài viết',
       })
   }
 }
@@ -296,7 +296,7 @@ export function TimelineProtectedMedia({
       <span className="timeline-media-status-text">
         {hasError
           ? resolveTimelineMediaErrorText(t, result?.errorCode, result?.error)
-          : t('loadingMedia', { defaultValue: 'Đang tải media…' })}
+          : t('loadingMedia', { defaultValue: 'Đang tải media' })}
       </span>
     </span>
   )

@@ -584,6 +584,14 @@ html.dark .chat-panel.has-custom-theme .message-row.outgoing .message-bubble.is-
   opacity: 0.88;
 }
 
+.chat-panel .message-bubble.is-pin-notice,
+.chat-panel .message-bubble.is-pin-notice p,
+.chat-panel .system-message.is-kind-pin .system-message-text,
+.fch-msg-bubble.is-pin-notice,
+.fch-msg-bubble.is-pin-notice span {
+  font-style: italic !important;
+}
+
 /* Remove / Unsend Choice Modal (Desktop dialog + Mobile bottom sheet) */
 .message-remove-backdrop {
   position: fixed;
@@ -1090,5 +1098,93 @@ html.dark .reaction-picker.is-portal {
   }
   .message-actions {
     transition: none !important;
+  }
+}
+
+/* Messenger-style pinned message indicator (direct, group, and secret chats) */
+.chat-panel .message-row.is-pinned {
+  margin-top: 4px;
+}
+
+.chat-panel .message-row.is-pinned .message-bubble-line {
+  padding-inline-start: 8px;
+}
+
+.chat-panel .message-row.outgoing.is-pinned .message-bubble-line {
+  padding-inline-start: 0;
+  padding-inline-end: 8px;
+}
+
+.chat-panel .message-pin-label {
+  display: inline-block;
+  margin: 0 0 3px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #64748b;
+  letter-spacing: 0.01em;
+}
+
+.chat-panel .message-pin-label.is-outgoing {
+  margin: 0 16px 3px 0;
+  text-align: right;
+}
+
+html.dark .chat-panel .message-pin-label {
+  color: #94a3b8;
+}
+
+.chat-panel.has-custom-bg .message-pin-label {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.56);
+  color: #f1f5f9;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.chat-panel .message-bubble.is-pinned {
+  position: relative;
+  overflow: visible !important;
+}
+
+.chat-panel .message-pin-thumbtack {
+  position: absolute;
+  top: -10px;
+  left: -8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  user-select: none;
+  transform: scaleX(-1);
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.28));
+}
+
+.chat-panel .message-row.outgoing .message-pin-thumbtack {
+  left: auto;
+  right: -8px;
+  transform: none;
+}
+
+@media (max-width: 640px) {
+  .chat-panel .message-pin-thumbtack {
+    top: -9px;
+    left: -7px;
+    width: 18px;
+    height: 18px;
+  }
+
+  .chat-panel .message-pin-thumbtack svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .chat-panel .message-row.outgoing .message-pin-thumbtack {
+    left: auto;
+    right: -7px;
   }
 }

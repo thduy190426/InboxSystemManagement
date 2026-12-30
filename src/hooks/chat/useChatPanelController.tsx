@@ -19,7 +19,10 @@ import { splitTextWithUrls } from '../../utils/urlExtract'
 import { splitTextByFoldedQuery } from '../../utils/messageSearchHighlight'
 import { foldVietnamese } from '../../utils/searchUtils'
 import { translateSystemMessageText } from '../../utils/systemMessageFormatters'
-import { collapseConsecutiveSystemMessages } from '../../utils/messageGrouping'
+import {
+  collapseConsecutiveSystemMessages,
+  shouldGroupConsecutiveMessages,
+} from '../../utils/messageGrouping'
 import { formatRecalledMessagePlaceholder, isMessageRecalled } from '../../utils/messageRecall'
 import type { Message, MessageAttachment } from '../../types'
 import { useModerationSettings } from '../useModerationSettings'
@@ -520,25 +523,7 @@ export function useChatPanelController(props: ChatPanelProps) {
   }, [cancelPendingAutoScroll])
 
   function isSameMessageGroup(message: Message, sibling?: Message) {
-    if (!sibling || message.author === 'system' || sibling.author === 'system') {
-      return false
-    }
-
-    const sameAuthor =
-      message.author === sibling.author &&
-      (message.author === 'me' || (message.senderName || '') === (sibling.senderName || ''))
-
-    if (!sameAuthor) return false
-
-    const date1 = parseMessageDate(message)
-    const date2 = parseMessageDate(sibling)
-
-    if (!date1 || !date2) return false
-
-    const timeDiffMs = Math.abs(date1.getTime() - date2.getTime())
-    const isWithinTimeWindow = timeDiffMs <= 5 * 60 * 1000 
-
-    return isSameLocalDay(date1, date2) && isWithinTimeWindow
+    return shouldGroupConsecutiveMessages(message, sibling)
   }
 
   function getDateDividerLabel(message: Message, previousMessage?: Message) {
@@ -860,7 +845,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     if (typeof window !== 'undefined' && !window.isSecureContext) {
       setLocationError(
         t('geoInsecureContext', {
-          defaultValue: 'Trình duyệt yêu cầu kết nối HTTPS hoặc localhost để lấy vị trí thực chính xác!',
+          defaultValue: 'Trình duyệt yêu cầu kết nối HTTPS hoặc localhost để lấy vị trí thực chính xác',
         }),
       )
       return
@@ -910,13 +895,13 @@ export function useChatPanelController(props: ChatPanelProps) {
         } else if (fallbackErrorCode === 3) {
           setLocationError(
             t('geoTimeoutErr', {
-              defaultValue: 'Hết thời gian định vị. Hãy bật GPS/Wi-Fi hoặc di chuyển ra nơi thoáng hơn rồi thử lại!',
+              defaultValue: 'Hết thời gian định vị. Hãy bật GPS/Wi-Fi hoặc di chuyển ra nơi thoáng hơn rồi thử lại.',
             }),
           )
         } else {
           setLocationError(
             t('geoUnavailableErr', {
-              defaultValue: 'Không thể xác định vị trí thực của thiết bị. Hãy kiểm tra dịch vụ định vị (GPS/Wi-Fi) rồi thử lại!',
+              defaultValue: 'Không thể xác định vị trí thực của thiết bị. Hãy kiểm tra dịch vụ định vị (GPS/Wi-Fi) rồi thử lại.',
             }),
           )
         }
@@ -928,7 +913,7 @@ export function useChatPanelController(props: ChatPanelProps) {
         setLocationError(
           t('geoAccuracyTooLow', {
             accuracy: `${(best.accuracy / 1000).toFixed(1)} km`,
-            defaultValue: `Tín hiệu vị trí hiện tại sai số quá lớn (±${(best.accuracy / 1000).toFixed(1)} km) nên không thể gửi. Hãy bật GPS/Wi-Fi để lấy vị trí thực chính xác hơn!`,
+            defaultValue: `Tín hiệu vị trí hiện tại sai số quá lớn (±${(best.accuracy / 1000).toFixed(1)} km) nên không thể gửi. Hãy bật GPS/Wi-Fi để lấy vị trí thực chính xác hơn.`,
           }),
         )
         return
@@ -1263,7 +1248,7 @@ export function useChatPanelController(props: ChatPanelProps) {
     }
 
     if (message.state === 'failed') {
-      return t('sendError', { defaultValue: 'Gửi lỗi!' })
+      return t('sendError', { defaultValue: 'Gửi lỗi' })
     }
 
     if (message.state === 'seen') {

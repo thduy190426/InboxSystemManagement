@@ -31,6 +31,9 @@ import type { ConversationLink, MessageAttachment } from '../../types'
 import { toSafeUrl } from '../../utils/urlExtract'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import { GalleryViewer } from '../panels/GalleryViewer'
+import { FileExtensionIconBadge, TextFilePreviewModal } from '../chat/TextFilePreviewModal'
+import { isTextPreviewableFile } from '../../utils/textFilePreview'
+import { recordAttachmentLocal } from '../../hooks/chat/useLocalAttachmentStatus'
 import { CHAT_MEDIA_CHANGED_EVENT, type ChatMediaChangedDetail } from '../../utils/chatEvents'
 
 export type ConversationMediaTab = 'image' | 'file' | 'link'
@@ -173,6 +176,7 @@ export function ConversationMediaPage({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null)
   const [galleryImage, setGalleryImage] = useState<MessageAttachment | null>(null)
+  const [previewAttachment, setPreviewAttachment] = useState<MessageAttachment | null>(null)
 
   const scrollRef = useRef<HTMLElement | null>(null)
   const seqRef = useRef(0)
@@ -182,6 +186,10 @@ export function ConversationMediaPage({
   useEffect(() => {
     setActiveTab(initialTab)
   }, [initialTab])
+
+  useEffect(() => {
+    setPreviewAttachment(null)
+  }, [conversationId, activeTab])
 
   useEffect(() => {
     itemsRef.current = items
@@ -248,7 +256,7 @@ export function ConversationMediaPage({
       setLoadError(
         err instanceof Error && err.message
           ? err.message
-          : t('mediaPage.loadError', { defaultValue: 'Không thể tải danh sách tệp phương tiện!' }),
+          : t('mediaPage.loadError', { defaultValue: 'Không thể tải danh sách tệp phương tiện' }),
       )
       setItems([])
       setHasMore(false)
@@ -317,7 +325,7 @@ export function ConversationMediaPage({
       pushToast(
         err instanceof Error && err.message
           ? err.message
-          : t('mediaPage.loadMoreError', { defaultValue: 'Không thể tải thêm tệp!' }),
+          : t('mediaPage.loadMoreError', { defaultValue: 'Không thể tải thêm tệp' }),
         'error',
       )
     } finally {
@@ -394,10 +402,10 @@ export function ConversationMediaPage({
     try {
       await navigator.clipboard.writeText(url)
       setCopiedUrl(url)
-      pushToast(t('mediaPage.copySuccess', { defaultValue: 'Đã sao chép liên kết!' }), 'info')
+      pushToast(t('mediaPage.copySuccess', { defaultValue: 'Đã sao chép liên kết' }), 'info')
       window.setTimeout(() => setCopiedUrl((curr) => (curr === url ? null : curr)), 1800)
     } catch {
-      pushToast(t('mediaPage.copyError', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
+      pushToast(t('mediaPage.copyError', { defaultValue: 'Không thể sao chép liên kết' }), 'error')
     }
   }
 
@@ -466,10 +474,10 @@ export function ConversationMediaPage({
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder={
                   activeTab === 'link'
-                    ? t('mediaPage.searchLinksPlaceholder', { defaultValue: 'Tìm theo tên miền, đường dẫn hoặc người gửi...' })
-                    : t('mediaPage.searchPlaceholder', { defaultValue: 'Tìm theo tên tệp hoặc người gửi...' })
+                    ? t('mediaPage.searchLinksPlaceholder', { defaultValue: 'Tìm theo tên miền, đường dẫn hoặc người gửi' })
+                    : t('mediaPage.searchPlaceholder', { defaultValue: 'Tìm theo tên tệp hoặc người gửi' })
                 }
-                aria-label={t('mediaPage.searchPlaceholder', { defaultValue: 'Tìm theo tên tệp hoặc người gửi...' })}
+                aria-label={t('mediaPage.searchPlaceholder', { defaultValue: 'Tìm theo tên tệp hoặc người gửi' })}
               />
               {searchInput ? (
                 <button
@@ -660,30 +668,102 @@ export function ConversationMediaPage({
                 {items.map((item) => {
                   const safeUrl = toSafeUrl(item.url, { allowRelativeUploads: true })
                   const sizeLabel = formatBytes(item.sizeBytes, item.meta)
+                  const metaLine = [sizeLabel, item.senderName, formatDateDdMmYyyy(item.createdAt)]
+                    .filter(Boolean)
+                    .join(' · ')
+                  const attachment: MessageAttachment = {
+                    id: item.id,
+                    messageId: item.messageId,
+                    name: item.name,
+                    meta: metaLine || sizeLabel,
+                    type: item.type,
+                    url: safeUrl || '',
+                    mimeType: item.mimeType || '',
+                    sizeBytes: item.sizeBytes || 0,
+                  }
+                  const canPreviewText = Boolean(safeUrl) && isTextPreviewableFile(item.name, item.mimeType)
+                  const isPdfFile =
+                    Boolean(safeUrl) &&
+                    (item.mimeType?.split(';')[0].trim().toLowerCase() === 'application/pdf' ||
+                      /\.pdf$/i.test(item.name))
+                  const previewLabel = t('previewFileBtn', { ns: 'panels', defaultValue: 'Xem trước' })
+                  const downloadLabel = t('mediaPage.downloadBtn', { defaultValue: 'Tải xuống' })
+                  const rowIcon = canPreviewText ? (
+                    <FileExtensionIconBadge fileName={item.name} mimeType={item.mimeType} />
+                  ) : (
+                    <span className={`conv-media-row-icon${item.type === 'audio' ? ' is-audio' : ''}`}>
+                      <FileTypeIcon name={item.name} type={item.type} />
+                    </span>
+                  )
+                  const rowMain = (
+                    <div className="conv-media-row-main">
+                      <strong title={item.name}>{item.name}</strong>
+                      <small>{metaLine}</small>
+                    </div>
+                  )
+
                   return (
-                    <article className="conv-media-row" key={item.id}>
-                      <span className={`conv-media-row-icon${item.type === 'audio' ? ' is-audio' : ''}`}>
-                        <FileTypeIcon name={item.name} type={item.type} />
-                      </span>
-                      <div className="conv-media-row-main">
-                        <strong title={item.name}>{item.name}</strong>
-                        <small>
-                          {[sizeLabel, item.senderName, formatDateDdMmYyyy(item.createdAt)]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </small>
-                      </div>
-                      <a
-                        className="conv-media-row-action"
-                        href={safeUrl || '#'}
-                        download={item.name}
-                        rel="noopener noreferrer"
-                        target={safeUrl ? '_blank' : undefined}
-                        title={t('mediaPage.downloadBtn', { defaultValue: 'Tải xuống' })}
-                        aria-label={t('mediaPage.downloadBtn', { defaultValue: 'Tải xuống' })}
-                      >
-                        <Download size={16} />
-                      </a>
+                    <article
+                      className={`conv-media-row${canPreviewText ? ' is-previewable' : ''}`}
+                      key={item.id}
+                    >
+                      {canPreviewText ? (
+                        <button
+                          type="button"
+                          className="conv-media-row-trigger is-previewable"
+                          onClick={() => setPreviewAttachment(attachment)}
+                          aria-label={`${item.name} · ${previewLabel}`}
+                          title={`${item.name} · ${previewLabel}`}
+                        >
+                          {rowIcon}
+                          {rowMain}
+                        </button>
+                      ) : safeUrl && isPdfFile ? (
+                        <a
+                          className="conv-media-row-trigger"
+                          href={safeUrl}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                          aria-label={item.name}
+                          title={item.name}
+                        >
+                          {rowIcon}
+                          {rowMain}
+                        </a>
+                      ) : safeUrl ? (
+                        <a
+                          className="conv-media-row-trigger"
+                          href={safeUrl}
+                          download={item.name}
+                          onClick={() => recordAttachmentLocal(attachment, 'downloaded')}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                          aria-label={`${item.name} · ${downloadLabel}`}
+                          title={`${item.name} · ${downloadLabel}`}
+                        >
+                          {rowIcon}
+                          {rowMain}
+                        </a>
+                      ) : (
+                        <div className="conv-media-row-trigger is-disabled">
+                          {rowIcon}
+                          {rowMain}
+                        </div>
+                      )}
+                      {safeUrl ? (
+                        <a
+                          className="conv-media-row-action"
+                          href={safeUrl}
+                          download={item.name}
+                          onClick={() => recordAttachmentLocal(attachment, 'downloaded')}
+                          rel="noopener noreferrer"
+                          target="_blank"
+                          title={downloadLabel}
+                          aria-label={downloadLabel}
+                        >
+                          <Download size={16} />
+                        </a>
+                      ) : null}
                     </article>
                   )
                 })}
@@ -766,7 +846,7 @@ export function ConversationMediaPage({
                 {isLoadingMore ? (
                   <>
                     <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                    <span>{t('search.loadingMore', { defaultValue: 'Đang tải thêm...' })}</span>
+                    <span>{t('search.loadingMore', { defaultValue: 'Đang tải thêm' })}</span>
                   </>
                 ) : (
                   <span>{t('search.loadMore', { defaultValue: 'Xem thêm' })}</span>
@@ -799,6 +879,12 @@ export function ConversationMediaPage({
           )
         }}
       />
+      {previewAttachment ? (
+        <TextFilePreviewModal
+          attachment={previewAttachment}
+          onClose={() => setPreviewAttachment(null)}
+        />
+      ) : null}
     </section>
   )
 }

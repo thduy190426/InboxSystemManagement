@@ -1,10 +1,23 @@
 import '../../styles/story.css'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { FilterX, Lock, MessageSquare, RotateCcw, ShieldAlert, Users } from 'lucide-react'
+import {
+  ArrowUpRight,
+  FilterX,
+  Lock,
+  Menu,
+  MessageSquare,
+  QrCode,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+} from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import type { ContactUser } from '../../types'
 import { useChatAppController } from '../../hooks/chat/useChatAppController'
 import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
+import { isPrivilegedAdminRole } from '../../services/core/appRoutes'
 import { MutualFriendsModal } from '../ui/MutualFriendsModal'
 import { createLazyLoader, registerAppViewPreloader } from '../../services/core/lazyRouteLoader'
 import {
@@ -460,12 +473,12 @@ export function ChatApp(props: ChatAppProps) {
     }
 
     if (ctrl.activeView === 'admin') {
-      const canAccessAdmin = props.currentUser?.role === 'admin' || props.currentUser?.role === 'owner'
+      const canAccessAdmin = isPrivilegedAdminRole(props.currentUser?.role)
       if (!canAccessAdmin) {
         return (
-          <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
+          <main className={`${shellClassName} admin-shell`} style={shellStyle}>
             {renderNavRail()}
-            <Suspense fallback={<AdminSkeleton />}>
+            <Suspense fallback={null}>
               <ForbiddenPage
                 message={ctrl.t('adminAccessDenied')}
                 onBackToChat={() => ctrl.handleChangeView('chat')}
@@ -566,90 +579,211 @@ export function ChatApp(props: ChatAppProps) {
         ctrl.filteredConversations.length === 0 &&
         (ctrl.conversations.length > 0 || hasFilterOrQuery)
       const isAccountEmpty = !ctrl.pageErrorMessage && !isEmptyFiltered && ctrl.conversations.length === 0
+      const showQuickStart = isAccountEmpty || (!ctrl.pageErrorMessage && !isEmptyFiltered)
+
+      const kickerLabel = ctrl.pageErrorMessage
+        ? ctrl.t('emptyChatErrorKicker')
+        : isEmptyFiltered
+          ? ctrl.t('emptyChatFilterKicker')
+          : ctrl.t('emptyChatKicker')
 
       return (
         <main className={`${shellClassName} empty-chat-shell`} style={shellStyle}>
           {renderNavRail()}
           {renderInboxPanel()}
-          <section className="loading-panel ui-view-enter">
-            <article
-              key={`${ctrl.conversationFilter}-${ctrl.conversations.length}-${Boolean(ctrl.pageErrorMessage)}`}
-              className="empty-chat-card ui-tab-pane-enter"
-            >
-              <div className="empty-chat-icon" aria-hidden="true">
-                {ctrl.pageErrorMessage ? (
-                  <ShieldAlert size={32} />
-                ) : isEmptyFiltered && ctrl.conversationFilter === 'secret' ? (
-                  <Lock size={32} />
-                ) : isEmptyFiltered ? (
-                  <FilterX size={32} />
-                ) : (
-                  <MessageSquare size={32} />
-                )}
-              </div>
-
-              {ctrl.pageErrorMessage ? (
-                <p className="empty-chat-desc">{ctrl.pageErrorMessage}</p>
-              ) : isEmptyFiltered ? (
-                <>
-                  <h2 className="empty-chat-title">{ctrl.t('noFilteredConversationsTitle')}</h2>
-                  <p className="empty-chat-desc">{ctrl.t('noFilteredConversationsDesc')}</p>
-                </>
-              ) : isAccountEmpty ? (
-                <>
-                  <h2 className="empty-chat-title">{ctrl.t('noConversationsTitle')}</h2>
-                  <p className="empty-chat-desc">{ctrl.t('noConversations')}</p>
-                </>
-              ) : (
-                <p className="empty-chat-desc">{ctrl.t('selectConversationPrompt')}</p>
-              )}
-
-              <footer className="empty-chat-actions">
-                {ctrl.pageErrorMessage ? (
-                  <button type="button" className="primary-btn" onClick={() => window.location.reload()}>
-                    <RotateCcw size={18} />
-                    <span>{ctrl.t('retryAction')}</span>
-                  </button>
-                ) : null}
-
-                {isEmptyFiltered && ctrl.conversations.length > 0 ? (
-                  <button
-                    type="button"
-                    className="primary-btn"
-                    onClick={() => {
-                      ctrl.setConversationFilter('all')
-                      ctrl.setQuery('')
-                    }}
-                  >
-                    <FilterX size={18} />
-                    <span>{ctrl.t('showAllConversations')}</span>
-                  </button>
-                ) : null}
-
+          <section className="loading-panel empty-chat-panel ui-view-enter">
+            <header className="empty-chat-topbar">
+              <div className="empty-chat-topbar-left">
                 <button
                   type="button"
-                  className={ctrl.pageErrorMessage || (isEmptyFiltered && ctrl.conversations.length > 0) ? 'secondary-btn' : 'primary-btn'}
-                  onClick={() => ctrl.handleChangeView('contacts')}
+                  className="empty-chat-menu-btn"
+                  onClick={() => ctrl.setIsInboxOpen(true)}
+                  aria-label={ctrl.t('emptyChatOpenList')}
                 >
-                  <Users size={18} />
-                  <span>{ctrl.t('openContacts')}</span>
+                  <Menu size={18} strokeWidth={2} aria-hidden="true" />
+                  <span>{ctrl.t('emptyChatOpenList')}</span>
                 </button>
+                <span className="empty-chat-topbar-label">TDuyyMessage</span>
+              </div>
 
-                {isEmptyFiltered && ctrl.conversations.length === 0 ? (
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    onClick={() => {
-                      ctrl.setConversationFilter('all')
-                      ctrl.setQuery('')
-                    }}
-                  >
-                    <FilterX size={18} />
-                    <span>{ctrl.t('showAllConversations')}</span>
-                  </button>
+              <span className="empty-chat-status-chip">
+                {ctrl.pageErrorMessage ? (
+                  <ShieldAlert size={14} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" />
+                )}
+                <span>
+                  {ctrl.t('emptyChatCountLabel', { count: ctrl.conversations.length })}
+                </span>
+              </span>
+            </header>
+
+            <div className="empty-chat-canvas">
+              <div
+                key={`${ctrl.conversationFilter}-${ctrl.conversations.length}-${Boolean(ctrl.pageErrorMessage)}`}
+                className="empty-chat-inner ui-tab-pane-enter"
+              >
+                <div className="empty-chat-hero">
+                  <div className="empty-chat-icon" aria-hidden="true">
+                    {ctrl.pageErrorMessage ? (
+                      <ShieldAlert size={28} strokeWidth={1.9} />
+                    ) : isEmptyFiltered && ctrl.conversationFilter === 'secret' ? (
+                      <Lock size={28} strokeWidth={1.9} />
+                    ) : isEmptyFiltered ? (
+                      <FilterX size={28} strokeWidth={1.9} />
+                    ) : (
+                      <MessageSquare size={28} strokeWidth={1.9} />
+                    )}
+                  </div>
+
+                  <span className={`empty-chat-kicker${ctrl.pageErrorMessage ? ' is-error' : ''}`}>
+                    {kickerLabel}
+                  </span>
+
+                  {ctrl.pageErrorMessage ? (
+                    <>
+                      <h2 className="empty-chat-title">{ctrl.t('emptyChatErrorKicker')}</h2>
+                      <p className="empty-chat-desc">{ctrl.pageErrorMessage}</p>
+                    </>
+                  ) : isEmptyFiltered ? (
+                    <>
+                      <h2 className="empty-chat-title">{ctrl.t('noFilteredConversationsTitle')}</h2>
+                      <p className="empty-chat-desc">{ctrl.t('noFilteredConversationsDesc')}</p>
+                    </>
+                  ) : isAccountEmpty ? (
+                    <>
+                      <h2 className="empty-chat-title">{ctrl.t('noConversationsTitle')}</h2>
+                      <p className="empty-chat-desc">{ctrl.t('emptyChatEmptyHint')}</p>
+                    </>
+                  ) : (
+                    <>
+                      <h2 className="empty-chat-title">{ctrl.t('emptyChatKicker')}</h2>
+                      <p className="empty-chat-desc">{ctrl.t('selectConversationPrompt')}</p>
+                    </>
+                  )}
+
+                  <div className="empty-chat-actions">
+                    {ctrl.pageErrorMessage ? (
+                      <button
+                        type="button"
+                        className="empty-chat-btn is-primary"
+                        onClick={() => window.location.reload()}
+                      >
+                        <RotateCcw size={18} strokeWidth={2} aria-hidden="true" />
+                        <span>{ctrl.t('retryAction')}</span>
+                      </button>
+                    ) : null}
+
+                    {isEmptyFiltered && ctrl.conversations.length > 0 ? (
+                      <button
+                        type="button"
+                        className="empty-chat-btn is-primary"
+                        onClick={() => {
+                          ctrl.setConversationFilter('all')
+                          ctrl.setQuery('')
+                        }}
+                      >
+                        <FilterX size={18} strokeWidth={2} aria-hidden="true" />
+                        <span>{ctrl.t('showAllConversations')}</span>
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      className={`empty-chat-btn ${ctrl.pageErrorMessage || (isEmptyFiltered && ctrl.conversations.length > 0) ? 'is-secondary' : 'is-primary'}`}
+                      onClick={() => ctrl.handleChangeView('contacts')}
+                    >
+                      <Users size={18} strokeWidth={2} aria-hidden="true" />
+                      <span>{ctrl.t('openContacts')}</span>
+                    </button>
+
+                    {isAccountEmpty ? (
+                      <button
+                        type="button"
+                        className="empty-chat-btn is-secondary"
+                        onClick={() => ctrl.handleOpenSearch('', 'people')}
+                      >
+                        <Search size={18} strokeWidth={2} aria-hidden="true" />
+                        <span>{ctrl.t('emptyChatSearchAction')}</span>
+                      </button>
+                    ) : null}
+
+                    {isEmptyFiltered && ctrl.conversations.length === 0 ? (
+                      <button
+                        type="button"
+                        className="empty-chat-btn is-secondary"
+                        onClick={() => {
+                          ctrl.setConversationFilter('all')
+                          ctrl.setQuery('')
+                        }}
+                      >
+                        <FilterX size={18} strokeWidth={2} aria-hidden="true" />
+                        <span>{ctrl.t('showAllConversations')}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {showQuickStart ? (
+                  <div className="empty-chat-quick-section" aria-label={ctrl.t('emptyChatQuickActionsLabel')}>
+                    <span className="empty-chat-quick-heading">
+                      {ctrl.t('emptyChatQuickActionsLabel')}
+                    </span>
+                    <div className="empty-chat-quick-grid">
+                      <button
+                        type="button"
+                        className="empty-chat-quick-item"
+                        onClick={() => ctrl.handleChangeView('contacts')}
+                      >
+                        <span className="empty-chat-quick-icon" aria-hidden="true">
+                          <Users size={18} strokeWidth={1.9} />
+                        </span>
+                        <span className="empty-chat-quick-copy">
+                          <strong>{ctrl.t('emptyChatQuickContactsTitle')}</strong>
+                          <span>{ctrl.t('emptyChatQuickContactsDesc')}</span>
+                        </span>
+                        <ArrowUpRight size={16} strokeWidth={1.9} className="empty-chat-quick-arrow" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="empty-chat-quick-item"
+                        onClick={() => ctrl.handleOpenSearch('', 'all')}
+                      >
+                        <span className="empty-chat-quick-icon" aria-hidden="true">
+                          <Search size={18} strokeWidth={1.9} />
+                        </span>
+                        <span className="empty-chat-quick-copy">
+                          <strong>{ctrl.t('emptyChatQuickSearchTitle')}</strong>
+                          <span>{ctrl.t('emptyChatQuickSearchDesc')}</span>
+                        </span>
+                        <ArrowUpRight size={16} strokeWidth={1.9} className="empty-chat-quick-arrow" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="empty-chat-quick-item"
+                        onClick={() => setIsInboxQrOpen(true)}
+                      >
+                        <span className="empty-chat-quick-icon" aria-hidden="true">
+                          <QrCode size={18} strokeWidth={1.9} />
+                        </span>
+                        <span className="empty-chat-quick-copy">
+                          <strong>{ctrl.t('emptyChatQuickQrTitle')}</strong>
+                          <span>{ctrl.t('emptyChatQuickQrDesc')}</span>
+                        </span>
+                        <ArrowUpRight size={16} strokeWidth={1.9} className="empty-chat-quick-arrow" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
                 ) : null}
-              </footer>
-            </article>
+              </div>
+            </div>
+
+            <footer className="empty-chat-footer">
+              <ShieldCheck size={15} strokeWidth={1.9} aria-hidden="true" />
+              <span>{ctrl.t('emptyChatSecurityNote')}</span>
+            </footer>
           </section>
         </main>
       )

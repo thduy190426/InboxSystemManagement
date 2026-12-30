@@ -10,10 +10,12 @@ import {
   Gift,
   History,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   Power,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Shield,
@@ -75,17 +77,17 @@ const SUBSCRIBERS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
 
 const TRANSACTIONS_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
   { key: 'date', defaultWidth: 135, minWidth: 105, maxWidth: 220 },
-  { key: 'user', defaultWidth: 230, minWidth: 160, maxWidth: 380 },
+  { key: 'user', defaultWidth: 260, minWidth: 180, maxWidth: 400 },
   { key: 'plan', defaultWidth: 110, minWidth: 90, maxWidth: 200 },
   { key: 'cycle', defaultWidth: 120, minWidth: 95, maxWidth: 200 },
   { key: 'amount', defaultWidth: 135, minWidth: 105, maxWidth: 240 },
-  { key: 'status', defaultWidth: 135, minWidth: 105, maxWidth: 240 },
+  { key: 'status', defaultWidth: 210, minWidth: 165, maxWidth: 320 },
 ]
 
 const SUBSCRIBERS_LOCKED_COLUMNS = ['user', 'action'] as const
 const TRANSACTIONS_LOCKED_COLUMNS = ['user'] as const
 
-const SUB_PAGE_SIZE_OPTIONS = [10, 20, 50] as const
+const SUB_PAGE_SIZE_OPTIONS = [5, 10, 20] as const
 const TX_PAGE_SIZE_OPTIONS = [5, 10, 20] as const
 const MODAL_EXIT_DURATION_MS = 180
 
@@ -214,7 +216,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
         error instanceof ApiRequestError
           ? error.message
           : t('subscription.errors.loadAdminFailed', {
-              defaultValue: 'Không thể tải danh sách gói người dùng!',
+              defaultValue: 'Không thể tải danh sách gói người dùng',
             }),
         'error',
       )
@@ -255,7 +257,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
         error instanceof ApiRequestError
           ? error.message
           : t('subscription.errors.togglePromotionFailed', {
-              defaultValue: 'Không thể thay đổi trạng thái khuyến mãi!',
+              defaultValue: 'Không thể thay đổi trạng thái khuyến mãi',
             }),
         'error',
       )
@@ -280,7 +282,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
         error instanceof ApiRequestError
           ? error.message
           : t('subscription.errors.deletePromotionFailed', {
-              defaultValue: 'Không thể xóa chương trình khuyến mãi!',
+              defaultValue: 'Không thể xóa chương trình khuyến mãi',
             }),
         'error',
       )
@@ -354,7 +356,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
         error instanceof ApiRequestError
           ? error.message
           : t('subscription.errors.adminUpdateFailed', {
-              defaultValue: 'Không thể cập nhật gói đăng ký!',
+              defaultValue: 'Không thể cập nhật gói đăng ký',
             }),
         'error',
       )
@@ -479,7 +481,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
         </div>
       </div>
 
-      <div className="admin-content-section admin-plan-catalog-section">
+      <div className={`admin-content-section admin-plan-catalog-section${!isOwner ? ' is-readonly' : ''}`}>
         <div className="section-header">
           <div>
             <h2>
@@ -492,9 +494,30 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
               })}
             </p>
           </div>
+          {!isOwner ? (
+            <span className="admin-owner-only-pill">
+              <Lock size={13} aria-hidden="true" />
+              <span>{tAdmin('ownerOnlyBadge', { defaultValue: 'Chỉ Owner' })}</span>
+            </span>
+          ) : null}
         </div>
 
-        <div className="admin-plan-catalog-grid">
+        {!isOwner ? (
+          <div className="admin-owner-only-banner" role="note">
+            <Lock size={15} aria-hidden="true" />
+            <span>
+              {t('subscription.admin.ownerOnlyCatalogBanner', {
+                defaultValue:
+                  'Chế độ chỉ xem — Chỉ Chủ sở hữu (Owner) mới có quyền chỉnh sửa tên, giá, hạn mức và quyền lợi các gói đăng ký.',
+              })}
+            </span>
+          </div>
+        ) : null}
+
+        <div
+          className={`admin-plan-catalog-grid${!isOwner ? ' is-readonly' : ''}`}
+          aria-disabled={!isOwner || undefined}
+        >
           {catalogPlans.map((plan) => {
             const TierIcon = plan.id === 'pro' ? Crown : plan.id === 'plus' ? Sparkles : Shield
             const displayName = getLocalizedPlanName(plan, t, i18n.language)
@@ -632,11 +655,23 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                     type="button"
                     className="btn-secondary admin-plan-edit-btn"
                     disabled={!isOwner}
-                    title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền chỉnh sửa gói đăng ký' }) : undefined}
-                    onClick={() => setEditingPlan(plan)}
+                    title={!isOwner ? tAdmin('ownerOnlyActionTooltip', { defaultValue: 'Chỉ Chủ sở hữu (Owner) mới có quyền thực hiện thao tác này.' }) : undefined}
+                    onClick={() => {
+                      if (!isOwner) return
+                      setEditingPlan(plan)
+                    }}
                   >
-                    <Pencil size={14} />
-                    <span>{t('subscription.admin.editPlanBtn', { defaultValue: 'Chỉnh sửa gói' })}</span>
+                    {!isOwner ? (
+                      <>
+                        <Lock size={13} aria-hidden="true" />
+                        <span>{tAdmin('ownerOnlyBadge', { defaultValue: 'Chỉ Owner' })}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pencil size={14} />
+                        <span>{t('subscription.admin.editPlanBtn', { defaultValue: 'Chỉnh sửa gói' })}</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </article>
@@ -847,7 +882,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                   setPage(1)
                 }}
                 placeholder={t('subscription.admin.searchPlaceholder', {
-                  defaultValue: 'Tìm theo tên hoặc email...',
+                  defaultValue: 'Tìm theo tên hoặc email',
                 })}
               />
             </div>
@@ -1096,10 +1131,10 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
           <div className="admin-pagination-info">
             <span>
               {isLoading && !data
-                ? tAdmin('loadingTxt', { defaultValue: 'Đang tải...' })
+                ? tAdmin('loadingTxt', { defaultValue: 'Đang tải' })
                 : t('subscription.admin.subscribersCount', {
                     count: pagination.total,
-                    defaultValue: `${formatNumber(pagination.total)} người dùng`,
+                    defaultValue: `${formatNumber(pagination.total)} gói đăng ký`,
                   })}
             </span>
             <div className="admin-sub-page-size">
@@ -1234,7 +1269,34 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                     ) : null}
                     {txColVis.isVisible('user') ? (
                       <td data-label={t('subscription.admin.colUser', { defaultValue: 'Người dùng' })}>
-                        {tx.userName || tx.userEmail || '—'}
+                        {(() => {
+                          const displayName = tx.userName || tx.userEmail || '—'
+                          const avatarLabel = tx.userName || tx.userEmail || ''
+                          const userContent = (
+                            <>
+                              <AvatarFallback className="user-avatar" name={avatarLabel} src={tx.userAvatarUrl} />
+                              <div className="admin-sub-user-meta">
+                                <strong className="user-cell-name-row">
+                                  <span className="user-cell-name-text" title={displayName}>{displayName}</span>
+                                </strong>
+                                {tx.userName && tx.userEmail ? (
+                                  <span title={tx.userEmail}>{tx.userEmail}</span>
+                                ) : null}
+                              </div>
+                            </>
+                          )
+                          return tx.userId && onOpenUserById ? (
+                            <button
+                              type="button"
+                              className="user-cell admin-sub-user-btn"
+                              onClick={() => onOpenUserById(tx.userId!)}
+                            >
+                              {userContent}
+                            </button>
+                          ) : (
+                            <div className="user-cell admin-sub-user-static">{userContent}</div>
+                          )
+                        })()}
                       </td>
                     ) : null}
                     {txColVis.isVisible('plan') ? (
@@ -1274,33 +1336,42 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                     ) : null}
                     {txColVis.isVisible('status') ? (
                       <td data-label={t('subscription.table.status', { defaultValue: 'Trạng thái' })}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <div className="sub-tx-status-cell">
                           <span className={`sub-status-pill is-${tx.status}`}>
                             {t(`subscription.txStatus.${tx.status}`, { defaultValue: tx.status })}
                           </span>
                           {tx.status === 'succeeded' ? (
                             <button
                               type="button"
-                              className="btn-secondary"
-                              style={{ padding: '2px 8px', fontSize: 11.5 }}
+                              className="admin-sub-refund-btn"
                               disabled={refundingTxId === tx.id}
+                              aria-label={t('subscription.admin.refundBtn', { defaultValue: 'Hoàn tiền' })}
                               onClick={async () => {
                                 if (!window.confirm(t('subscription.admin.refundConfirm', { defaultValue: 'Xác nhận hoàn tiền và hạ gói người dùng này về Miễn phí?' }))) {
                                   return
                                 }
                                 setRefundingTxId(tx.id)
                                 try {
-                                  const res = await adminRefundTransaction(tx.id, { downgradeToFree: true, reason: 'Admin refund' })
-                                  pushToast?.(res.message || t('subscription.admin.refundSuccess', { defaultValue: 'Đã hoàn tiền!' }), 'info')
+                                  await adminRefundTransaction(tx.id, { downgradeToFree: true, reason: 'Admin refund' })
+                                  pushToast?.(t('subscription.admin.refundSuccess', { defaultValue: 'Đã hoàn tiền giao dịch thành công' }), 'info')
                                   await loadData()
                                 } catch (err) {
-                                  pushToast?.(err instanceof Error ? err.message : t('subscription.errors.refundFailed', { defaultValue: 'Không thể hoàn tiền!' }), 'error')
+                                  pushToast?.(err instanceof Error ? err.message : t('subscription.errors.refundFailed', { defaultValue: 'Không thể hoàn tiền giao dịch' }), 'error')
                                 } finally {
                                   setRefundingTxId(null)
                                 }
                               }}
                             >
-                              {refundingTxId === tx.id ? '...' : t('subscription.admin.refundBtn', { defaultValue: 'Hoàn tiền' })}
+                              {refundingTxId === tx.id ? (
+                                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                              ) : (
+                                <RotateCcw size={12} strokeWidth={2.2} aria-hidden="true" />
+                              )}
+                              <span>
+                                {refundingTxId === tx.id
+                                  ? t('subscription.admin.refundingBtn', { defaultValue: 'Đang hoàn tiền' })
+                                  : t('subscription.admin.refundBtn', { defaultValue: 'Hoàn tiền' })}
+                              </span>
                             </button>
                           ) : null}
                         </div>
@@ -1457,7 +1528,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
                     value={formNote}
                     onChange={(event) => setFormNote(event.target.value)}
                     placeholder={t('subscription.admin.notePlaceholder', {
-                      defaultValue: 'Lý do cấp hoặc thu hồi gói...',
+                      defaultValue: 'Lý do cấp hoặc thu hồi gói',
                     })}
                   />
                 </label>

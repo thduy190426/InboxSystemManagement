@@ -88,7 +88,7 @@ export function SafetyNumberModal({
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
-      pushToast?.(t('copyFailed', { defaultValue: 'Không thể sao chép!' }), 'error')
+      pushToast?.(t('copyFailed', { defaultValue: 'Không thể sao chép' }), 'error')
     }
   }
 
@@ -108,12 +108,12 @@ export function SafetyNumberModal({
         setFormatted(nextResult?.formatted ?? '')
       }
       pushToast?.(
-        t('e2eeSessionResetSuccess', { defaultValue: 'Đã làm mới phiên mã hóa đầu cuối!' }),
+        t('e2eeSessionResetSuccess', { defaultValue: 'Đã làm mới phiên mã hóa đầu cuối' }),
         'info',
       )
     } catch {
       pushToast?.(
-        t('e2eeSessionResetErr', { defaultValue: 'Không thể làm mới phiên mã hóa!' }),
+        t('e2eeSessionResetErr', { defaultValue: 'Không thể làm mới phiên mã hóa' }),
         'error',
       )
     } finally {
@@ -183,7 +183,7 @@ export function SafetyNumberModal({
           {isLoading ? (
             <div className="safety-number-loading">
               <Loader2 size={20} className="spin" />
-              <span>{t('loadingTxtShort', { defaultValue: 'Đang tải...' })}</span>
+              <span>{t('loadingTxtShort', { defaultValue: 'Đang tải' })}</span>
             </div>
           ) : blocks.length > 0 ? (
             <div className="safety-number-grid" aria-label={t('safetyNumberTitle', { defaultValue: 'Mã an toàn E2EE' })}>

@@ -156,7 +156,7 @@ export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
         })
         .catch((error: unknown) => {
           if (!active) return
-          const rawMessage = error instanceof Error ? error.message : 'Không thể tải media!'
+          const rawMessage = error instanceof Error ? error.message : 'Không thể tải media'
           setResult({
             key: mediaUrl,
             token: currentToken,

@@ -153,13 +153,13 @@ export function SharePostModal({
     if (ok) {
       setCopiedLink(true)
       onShared?.(activePost.id)
-      pushToast(t('postLinkCopied', { defaultValue: 'Đã sao chép liên kết bài viết!' }), 'info')
+      pushToast(t('postLinkCopied', { defaultValue: 'Đã sao chép liên kết bài viết' }), 'info')
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current)
       copyTimerRef.current = window.setTimeout(() => {
         if (mountedRef.current) setCopiedLink(false)
       }, 1800)
     } else {
-      pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
+      pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết' }), 'error')
     }
   }
 
@@ -183,7 +183,7 @@ export function SharePostModal({
       pushToast(
         t('sharePostSentToast', {
           name: conversation.name,
-          defaultValue: `Đã chia sẻ bài viết tới ${conversation.name}!`,
+          defaultValue: `Đã chia sẻ bài viết tới ${conversation.name}`,
         }),
         'info',
       )
@@ -193,7 +193,7 @@ export function SharePostModal({
         err instanceof Error
           ? err.message
           : t('sharePostSendFailed', {
-              defaultValue: 'Không thể gửi bài viết tới cuộc trò chuyện này!',
+              defaultValue: 'Không thể gửi bài viết tới cuộc trò chuyện này',
             }),
         'error',
       )
@@ -224,12 +224,12 @@ export function SharePostModal({
         onShared?.(activePost.id)
         pushToast(
           t('shareSystemFallbackCopied', {
-            defaultValue: 'Thiết bị không hỗ trợ hộp thoại chia sẻ, đã sao chép liên kết bài viết!',
+            defaultValue: 'Thiết bị không hỗ trợ hộp thoại chia sẻ, đã sao chép liên kết bài viết',
           }),
           'info',
         )
       } else {
-        pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết!' }), 'error')
+        pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết' }), 'error')
       }
     }
   }
@@ -342,7 +342,7 @@ export function SharePostModal({
                   maxLength={300}
                   onChange={(event) => setNote(event.target.value)}
                   placeholder={t('shareNotePlaceholder', {
-                    defaultValue: 'Thêm lời nhắn kèm theo (không bắt buộc)...',
+                    defaultValue: 'Thêm lời nhắn kèm theo (không bắt buộc)',
                   })}
                   type="text"
                   value={note}
@@ -354,7 +354,7 @@ export function SharePostModal({
                 <input
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder={t('shareSearchChatsPlaceholder', {
-                    defaultValue: 'Tìm cuộc trò chuyện hoặc nhóm...',
+                    defaultValue: 'Tìm cuộc trò chuyện hoặc nhóm',
                   })}
                   value={searchQuery}
                 />
@@ -366,7 +366,7 @@ export function SharePostModal({
                     <Loader2 className="animate-spin" size={18} />
                     <span>
                       {t('shareLoadingChats', {
-                        defaultValue: 'Đang tải danh sách cuộc trò chuyện...',
+                        defaultValue: 'Đang tải danh sách cuộc trò chuyện',
                       })}
                     </span>
                   </div>
@@ -446,7 +446,7 @@ export function SharePostModal({
                           )}
                           <span>
                             {isSending
-                              ? t('shareSendingBtn', { defaultValue: 'Đang gửi...' })
+                              ? t('shareSendingBtn', { defaultValue: 'Đang gửi' })
                               : isSent
                                 ? t('shareSentBtn', { defaultValue: 'Đã gửi' })
                                 : t('shareSendBtn', { defaultValue: 'Gửi' })}
@@ -469,7 +469,7 @@ export function SharePostModal({
               type="button"
             >
               <ExternalLink size={15} />
-              <span>{t('shareSystemOptionBtn', { defaultValue: 'Chia sẻ qua thiết bị...' })}</span>
+              <span>{t('shareSystemOptionBtn', { defaultValue: 'Chia sẻ qua thiết bị' })}</span>
             </button>
           ) : (
             <span />

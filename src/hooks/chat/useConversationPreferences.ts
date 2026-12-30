@@ -190,7 +190,7 @@ export function useConversationPreferences({
         'info',
       )
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, t('restrictUpdateErr', { defaultValue: 'Không thể cập nhật trạng thái hạn chế!' })))
+      setErrorMessage(getErrorMessage(error, t('restrictUpdateErr', { defaultValue: 'Không thể cập nhật trạng thái hạn chế' })))
     } finally {
       setBusyConversationAction('')
     }
@@ -212,12 +212,12 @@ export function useConversationPreferences({
       )
       pushToast(
         updatedConversation.themeColor
-          ? t('panels:themeUpdated', { defaultValue: 'Đã cập nhật màu chủ đề!' })
-          : t('panels:themeReset', { defaultValue: 'Đã khôi phục màu chủ đề mặc định!' }),
+          ? t('panels:themeUpdated', { defaultValue: 'Đã cập nhật màu chủ đề' })
+          : t('panels:themeReset', { defaultValue: 'Đã khôi phục màu chủ đề mặc định' }),
         'info',
       )
     } catch (error) {
-      const message = getErrorMessage(error, t('panels:themeUpdateErr', { defaultValue: 'Không thể đổi màu chủ đề!' }))
+      const message = getErrorMessage(error, t('panels:themeUpdateErr', { defaultValue: 'Không thể đổi màu chủ đề' }))
       setErrorMessage(message)
       pushToast(message, 'error')
     } finally {
@@ -244,9 +244,9 @@ export function useConversationPreferences({
             : conversation,
         ),
       )
-      pushToast(t('groupSettingsUpdated', { defaultValue: 'Đã cập nhật cài đặt nhóm!' }), 'info')
+      pushToast(t('groupSettingsUpdated', { defaultValue: 'Đã cập nhật cài đặt nhóm' }), 'info')
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, t('groupSettingsErr', { defaultValue: 'Không thể cập nhật cài đặt nhóm!' })))
+      setErrorMessage(getErrorMessage(error, t('groupSettingsErr', { defaultValue: 'Không thể cập nhật cài đặt nhóm' })))
     } finally {
       setBusyConversationAction('')
     }
@@ -275,7 +275,7 @@ export function useConversationPreferences({
         )
       }
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, t('markUnreadErr', { defaultValue: 'Không thể cập nhật trạng thái chưa đọc!' })))
+      setErrorMessage(getErrorMessage(error, t('markUnreadErr', { defaultValue: 'Không thể cập nhật trạng thái chưa đọc' })))
     } finally {
       setBusyConversationAction('')
     }
@@ -326,8 +326,8 @@ export function useConversationPreferences({
       pushToast(
         response?.message ||
           (nickname.trim()
-            ? t('aliasSaved', { defaultValue: 'Đã cập nhật biệt danh!' })
-            : t('aliasRemoved', { defaultValue: 'Đã xóa biệt danh!' })),
+            ? t('aliasSaved', { defaultValue: 'Đã cập nhật biệt danh' })
+            : t('aliasRemoved', { defaultValue: 'Đã xóa biệt danh' })),
         'info',
       )
     } catch (error) {

@@ -126,7 +126,7 @@ export function SettingsSearchBar({ items, onSelect }: SettingsSearchBarProps) {
           className="sp-search-input"
           value={query}
           placeholder={t('searchPlaceholder', {
-            defaultValue: 'Tìm kiếm cài đặt (mật khẩu, quyền riêng tư, gói đăng ký...)',
+            defaultValue: 'Tìm kiếm cài đặt (mật khẩu, quyền riêng tư, gói đăng ký)',
           })}
           aria-label={t('searchAriaLabel', { defaultValue: 'Tìm kiếm chức năng trong cài đặt' })}
           aria-expanded={isOpen}

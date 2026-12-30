@@ -373,8 +373,8 @@ export function AdminPromotionModal({
                 : 'subscription.errors.createPromotionFailed',
               {
                 defaultValue: promotion
-                  ? 'Không thể cập nhật chương trình khuyến mãi!'
-                  : 'Không thể tạo chương trình khuyến mãi!',
+                  ? 'Không thể cập nhật chương trình khuyến mãi'
+                  : 'Không thể tạo chương trình khuyến mãi',
               },
             )
       setSubmitError(msg)
@@ -533,7 +533,7 @@ export function AdminPromotionModal({
                     setForm((prev) => ({ ...prev, occasion: e.target.value }))
                   }}
                   placeholder={t('subscription.admin.promoOccasionPlaceholder', {
-                    defaultValue: 'VD: Tết Nguyên Đán, Black Friday, Giáng sinh...',
+                    defaultValue: 'VD: Tết Nguyên Đán, Black Friday, Giáng sinh',
                   })}
                 />
                 {visibleFieldErrors.occasion ? (

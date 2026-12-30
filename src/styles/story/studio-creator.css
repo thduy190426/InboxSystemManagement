@@ -220,6 +220,55 @@
   z-index: 30;
 }
 
+.story-studio-bottom-bar .story-privacy-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.68);
+  color: #f8fafc;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.story-studio-bottom-bar .story-privacy-trigger:hover:not(:disabled),
+.story-studio-bottom-bar .story-privacy-trigger[aria-expanded='true'] {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: #2dd4bf;
+  color: #ffffff;
+}
+
+.story-studio-bottom-bar .story-privacy-trigger:focus-visible {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+}
+
+.story-studio-bottom-bar .story-privacy-trigger span {
+  color: inherit;
+}
+
+.story-studio-bottom-bar .story-privacy-trigger svg:last-child {
+  color: rgba(248, 250, 252, 0.82);
+  transition: transform 160ms ease, color 160ms ease;
+}
+
+.story-studio-bottom-bar .story-privacy-trigger:hover:not(:disabled) svg:last-child,
+.story-studio-bottom-bar .story-privacy-trigger[aria-expanded='true'] svg:last-child {
+  color: #ffffff;
+}
+
+.story-studio-bottom-bar .story-privacy-trigger[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+
 .story-studio-music-badge {
   display: flex;
   align-items: center;

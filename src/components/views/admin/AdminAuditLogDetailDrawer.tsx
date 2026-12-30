@@ -50,7 +50,7 @@ export function AdminAuditLogDetailDrawer({
       pushToast?.(
         t('auditCopiedSuccess', {
           label,
-          defaultValue: `Đã sao chép ${label}!`,
+          defaultValue: `Đã sao chép ${label}`,
         }),
         'info',
       )

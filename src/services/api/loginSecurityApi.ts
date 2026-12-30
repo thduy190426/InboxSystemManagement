@@ -98,7 +98,7 @@ export function fetchLoginActivity(params: { limit?: number; offset?: number; fi
   return requestJson<LoginActivityResponse>(
     `/users/me/security/login-activity${suffix}`,
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải hoạt động đăng nhập!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải hoạt động đăng nhập' }),
   )
 }
 
@@ -106,7 +106,7 @@ export function fetchTrustedDevices() {
   return requestJson<{ devices: TrustedDevice[] }>(
     '/users/me/security/trusted-devices',
     {},
-    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách thiết bị tin cậy!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể tải danh sách thiết bị tin cậy' }),
   )
 }
 
@@ -114,7 +114,7 @@ export function revokeTrustedDevice(deviceId: string) {
   return requestJson<{ message: string }>(
     `/users/me/security/trusted-devices/${encodeURIComponent(deviceId)}`,
     { method: 'DELETE' },
-    i18n.t('api.error', { defaultValue: 'Không thể bỏ ghi nhớ thiết bị tin cậy!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể bỏ ghi nhớ thiết bị tin cậy' }),
   )
 }
 
@@ -127,7 +127,7 @@ export function requestSecurityReauthOtp() {
   }>(
     '/users/me/security/login-activity/reauth-challenge',
     { method: 'POST' },
-    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể gửi mã xác minh' }),
   )
 }
 
@@ -141,7 +141,7 @@ export function confirmLoginActivity(
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể xác nhận hoạt động đăng nhập!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể xác nhận hoạt động đăng nhập' }),
   )
 }
 
@@ -155,7 +155,7 @@ export function rejectLoginActivity(
       method: 'POST',
       body: JSON.stringify(payload),
     },
-    i18n.t('api.error', { defaultValue: 'Không thể thu hồi phiên đăng nhập lạ!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể thu hồi phiên đăng nhập lạ' }),
   )
 }
 
@@ -163,6 +163,6 @@ export function acknowledgeLoginActivity(eventId: string) {
   return requestJson<LoginActivityActionResponse>(
     `/users/me/security/login-activity/${encodeURIComponent(eventId)}/acknowledge`,
     { method: 'POST' },
-    i18n.t('api.error', { defaultValue: 'Không thể đánh dấu đã xem sự kiện!' }),
+    i18n.t('api.error', { defaultValue: 'Không thể đánh dấu đã xem sự kiện' }),
   )
 }

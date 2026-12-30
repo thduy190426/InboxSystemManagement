@@ -163,10 +163,10 @@ export function usePollActions({
           ),
         }))
       }
-      pushToast(t('pollClosedSuccess', { defaultValue: 'Đã đóng bình chọn!' }), 'info')
+      pushToast(t('pollClosedSuccess', { defaultValue: 'Đã đóng bình chọn' }), 'info')
     } catch (error) {
       pushToast(
-        getErrorMessage(error, t('pollCloseErr', { defaultValue: 'Không thể đóng bình chọn!' })),
+        getErrorMessage(error, t('pollCloseErr', { defaultValue: 'Không thể đóng bình chọn' })),
       )
     }
   }

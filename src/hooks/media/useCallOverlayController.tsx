@@ -127,7 +127,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
     setCallStatus(call.status)
     if (call.status === 'ringing' && isCaller && !mediaHooks.localStreamRef.current) {
       mediaHooks.ensureLocalStream().catch((error) => {
-        onError(error instanceof Error ? error.message : t('errNoCamMic', { defaultValue: 'Không thể truy cập camera/micro!' }))
+        onError(error instanceof Error ? error.message : t('errNoCamMic', { defaultValue: 'Không thể truy cập camera/micro' }))
         finishCall('failed')
       })
     }
@@ -145,7 +145,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
     joinedRemoteParticipants.forEach((participant) => {
       if (shouldCreateOfferTo(participant.userId)) {
         startPeer(participant, true).catch((error) => {
-          onError(error instanceof Error ? error.message : t('errCallConnect', { defaultValue: 'Không thể kết nối cuộc gọi!' }))
+          onError(error instanceof Error ? error.message : t('errCallConnect', { defaultValue: 'Không thể kết nối cuộc gọi' }))
         })
       }
     })
@@ -343,7 +343,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
         return
       }
       makeOffer(participant, entry).catch((error) => {
-        onError(error instanceof Error ? error.message : t('errCallConnect', { defaultValue: 'Không thể kết nối cuộc gọi!' }))
+        onError(error instanceof Error ? error.message : t('errCallConnect', { defaultValue: 'Không thể kết nối cuộc gọi' }))
       })
     }
 
@@ -456,7 +456,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
       await acceptRealtimeCall(call.callId)
       setCallStatus('ongoing')
     } catch (error) {
-      onError(error instanceof Error ? error.message : t('errReceiveCall', { defaultValue: 'Không thể nhận cuộc gọi!' }))
+      onError(error instanceof Error ? error.message : t('errReceiveCall', { defaultValue: 'Không thể nhận cuộc gọi' }))
       finishCall('failed')
     }
   }
@@ -531,7 +531,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
         entry.pendingCandidates.push(payload.data as RTCIceCandidateInit)
       }
     } catch (error) {
-      onError(error instanceof Error ? error.message : t('errCallSignal', { defaultValue: 'Không thể xử lý tín hiệu gọi!' }))
+      onError(error instanceof Error ? error.message : t('errCallSignal', { defaultValue: 'Không thể xử lý tín hiệu gọi' }))
     }
   }
 
@@ -626,7 +626,7 @@ export function useCallOverlayController(props: CallOverlayProps) {
     if (nextEnabled && localStorage.getItem('allowMicrophone') === 'false') {
       onError(
         t('errMicDisabledInSettings', {
-          defaultValue: 'Bạn đã tắt quyền sử dụng Micro trong Cài đặt!',
+          defaultValue: 'Bạn đã tắt quyền sử dụng Micro trong Cài đặt',
         }),
       )
       return
@@ -666,16 +666,16 @@ export function useCallOverlayController(props: CallOverlayProps) {
         ? t('ringing', { defaultValue: 'Đang đổ chuông' })
         : t('incomingCall', { defaultValue: 'Cuộc gọi đến' })
       : callStatus === 'connecting'
-        ? t('connecting', { defaultValue: 'Đang kết nối...' })
+        ? t('connecting', { defaultValue: 'Đang kết nối' })
         : callStatus === 'ongoing'
           ? formatElapsed()
           : callStatus === 'declined'
-            ? t('rejected', { defaultValue: 'Đã từ chối!' })
+            ? t('rejected', { defaultValue: 'Đã từ chối' })
             : callStatus === 'missed'
               ? t('missedCall', { defaultValue: 'Cuộc gọi nhỡ' })
               : call.reason === 'busy'
-                ? t('recipientBusy', { defaultValue: 'Người nhận đang bận!' })
-                : t('ended', { defaultValue: 'Đã kết thúc!' })
+                ? t('recipientBusy', { defaultValue: 'Người nhận đang bận' })
+                : t('ended', { defaultValue: 'Đã kết thúc' })
   const displayStatusLabel = callStatus === 'missed' ? t('noAnswer', { defaultValue: 'Không bắt máy' }) : statusLabel
   const fullStatusLabel =
     networkQualityLabel && ['connecting', 'ongoing'].includes(callStatus)

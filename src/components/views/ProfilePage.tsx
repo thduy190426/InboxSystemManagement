@@ -184,7 +184,7 @@ export function ProfilePage({
 
   if ((isProfileLoading && !displayUser) || !displayUser) {
     return (
-      <div className="public-profile-viewport" aria-busy="true" aria-label={t('loading', { defaultValue: 'Đang tải thông tin hồ sơ...' })}>
+      <div className="public-profile-viewport" aria-busy="true" aria-label={t('loading', { defaultValue: 'Đang tải thông tin hồ sơ' })}>
         <div className="public-profile-shell">
           <div className="profile-skeleton-wrap">
             <div className="profile-skeleton-cover skeleton-loader" />

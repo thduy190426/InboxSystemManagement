@@ -83,9 +83,9 @@ export function useConversationLifecycle({
         ),
       )
       setConversationFilter('all')
-      pushToast(t('acceptRequestSuccess', { defaultValue: 'Đã chấp nhận tin nhắn chờ!' }), 'info')
+      pushToast(t('acceptRequestSuccess', { defaultValue: 'Đã chấp nhận tin nhắn chờ' }), 'info')
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, t('acceptRequestErr', { defaultValue: 'Không thể chấp nhận tin nhắn chờ!' })))
+      setErrorMessage(getErrorMessage(error, t('acceptRequestErr', { defaultValue: 'Không thể chấp nhận tin nhắn chờ' })))
     } finally {
       setBusyConversationAction('')
     }
@@ -107,9 +107,9 @@ export function useConversationLifecycle({
           nextId ? toAppPath({ view: 'chat', conversationId: nextId }) : toAppPath({ view: 'chat' }),
         )
       }
-      pushToast(t('declineRequestSuccess', { defaultValue: 'Đã từ chối tin nhắn chờ!' }), 'info')
+      pushToast(t('declineRequestSuccess', { defaultValue: 'Đã từ chối tin nhắn chờ' }), 'info')
     } catch (error) {
-      setErrorMessage(getErrorMessage(error, t('declineRequestErr', { defaultValue: 'Không thể từ chối tin nhắn chờ!' })))
+      setErrorMessage(getErrorMessage(error, t('declineRequestErr', { defaultValue: 'Không thể từ chối tin nhắn chờ' })))
     } finally {
       setBusyConversationAction('')
     }
@@ -427,12 +427,12 @@ export function useConversationLifecycle({
       setActiveView('chat')
       handleSelectConversation(conversation.id)
       pushToast(
-        t('secretChatOpened', { defaultValue: 'Đã mở cuộc trò chuyện bí mật (E2EE)!' }),
+        t('secretChatOpened', { defaultValue: 'Đã mở cuộc trò chuyện bí mật (E2EE)' }),
         'info',
       )
       return true
     } catch (error) {
-      pushToast(getErrorMessage(error, t('secretChatOpenErr', { defaultValue: 'Không thể mở cuộc trò chuyện bí mật!' })), 'error')
+      pushToast(getErrorMessage(error, t('secretChatOpenErr', { defaultValue: 'Không thể mở cuộc trò chuyện bí mật' })), 'error')
       return false
     }
   }
