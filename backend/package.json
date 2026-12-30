@@ -24,7 +24,7 @@
     "dejavu-fonts-ttf": "^2.37.3",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "google-auth-library": "^11.1.0",
+    "google-auth-library": "^11.4.1",
     "helmet": "^8.0.0",
     "ioredis": "^6.2.0",
     "link-preview-js": "^5.0.0",
