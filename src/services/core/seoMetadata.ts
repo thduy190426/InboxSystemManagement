@@ -13,6 +13,7 @@ interface ResolveRouteSeoOptions {
   isRouteKnown: boolean
   authScreen?: string
   language?: string
+  canAccessAdmin?: boolean
 }
 
 const APP_BRAND = 'TDuyyMessage'
@@ -34,8 +35,15 @@ const SEO_COPY = {
     joinTitle: 'Tham gia nhóm trò chuyện · TDuyyMessage',
     joinDesc: 'Mở liên kết mời để tham gia nhóm trò chuyện trên TDuyyMessage.',
     searchTitle: 'Tìm kiếm · TDuyyMessage',
+    chatTitle: 'Tin nhắn · TDuyyMessage',
     feedTitle: 'Bảng tin · TDuyyMessage',
-    callsTitle: 'Lịch sử cuộc gọi · TDuyyMessage',
+    callsTitle: 'Cuộc gọi · TDuyyMessage',
+    contactsTitle: 'Danh bạ · TDuyyMessage',
+    profileTitle: 'Hồ sơ · TDuyyMessage',
+    adminTitle: 'Quản trị · TDuyyMessage',
+    forbiddenTitle: 'Không có quyền truy cập · TDuyyMessage',
+    notificationsTitle: 'Thông báo · TDuyyMessage',
+    settingsTitle: 'Cài đặt · TDuyyMessage',
     mediaTitle: 'Tệp, ảnh & liên kết · TDuyyMessage',
     postTitle: 'Chi tiết bài viết · TDuyyMessage',
     billingTitle: 'Hóa đơn & Gói đăng ký · TDuyyMessage',
@@ -62,8 +70,15 @@ const SEO_COPY = {
     joinTitle: 'Join Group Chat · TDuyyMessage',
     joinDesc: 'Open this invite link to join a group conversation on TDuyyMessage.',
     searchTitle: 'Search · TDuyyMessage',
-    feedTitle: 'Newsfeed · TDuyyMessage',
-    callsTitle: 'Call History · TDuyyMessage',
+    chatTitle: 'Chat · TDuyyMessage',
+    feedTitle: 'Feed · TDuyyMessage',
+    callsTitle: 'Calls · TDuyyMessage',
+    contactsTitle: 'Contacts · TDuyyMessage',
+    profileTitle: 'Profile · TDuyyMessage',
+    adminTitle: 'Admin · TDuyyMessage',
+    forbiddenTitle: 'Access Denied · TDuyyMessage',
+    notificationsTitle: 'Notifications · TDuyyMessage',
+    settingsTitle: 'Settings · TDuyyMessage',
     mediaTitle: 'Media, Files & Links · TDuyyMessage',
     postTitle: 'Post Details · TDuyyMessage',
     billingTitle: 'Billing & Invoices · TDuyyMessage',
@@ -83,6 +98,7 @@ export function resolveRouteSeo({
   isRouteKnown,
   authScreen,
   language = 'vi',
+  canAccessAdmin = true,
 }: ResolveRouteSeoOptions): RouteSeoMetadata {
   const lang: 'vi' | 'en' = language.toLowerCase().startsWith('en') ? 'en' : 'vi'
   const copy = SEO_COPY[lang]
@@ -220,6 +236,76 @@ export function resolveRouteSeo({
   }
 
   if (isAuthenticated) {
+    if (cleanPath === '/contacts' || legacyHash === 'contacts') {
+      return {
+        title: copy.contactsTitle,
+        description: copy.defaultDesc,
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+        lang,
+      }
+    }
+
+    if (
+      cleanPath === '/profile' ||
+      cleanPath.startsWith('/profile/') ||
+      cleanPath.startsWith('/u/') ||
+      legacyHash === 'profile'
+    ) {
+      return {
+        title: copy.profileTitle,
+        description: copy.defaultDesc,
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+        lang,
+      }
+    }
+
+    if (cleanPath === '/admin' || legacyHash === 'admin') {
+      return {
+        title: canAccessAdmin ? copy.adminTitle : copy.forbiddenTitle,
+        description: copy.defaultDesc,
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+        lang,
+      }
+    }
+
+    if (cleanPath === '/notifications' || legacyHash === 'notifications') {
+      return {
+        title: copy.notificationsTitle,
+        description: copy.defaultDesc,
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+        lang,
+      }
+    }
+
+    if (cleanPath === '/settings' || legacyHash === 'settings') {
+      return {
+        title: copy.settingsTitle,
+        description: copy.defaultDesc,
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+        lang,
+      }
+    }
+
+    if (
+      cleanPath === '/' ||
+      cleanPath === '/chat' ||
+      cleanPath.startsWith('/chat/') ||
+      legacyHash === 'chat'
+    ) {
+      return {
+        title: copy.chatTitle,
+        description: copy.defaultDesc,
+        robots: 'noindex, nofollow',
+        canonicalPath: null,
+        lang,
+      }
+    }
+
     return {
       title: APP_BRAND,
       description: copy.defaultDesc,

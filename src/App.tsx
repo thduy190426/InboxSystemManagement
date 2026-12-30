@@ -13,6 +13,7 @@ import {
   isAppRoute,
   isAuthRoute,
   isKnownRoute,
+  isPrivilegedAdminRole,
   PENDING_RETURN_PATH_KEY,
   readAuthScreenFromLocation,
   sanitizeReturnPath,
@@ -94,8 +95,17 @@ export function App() {
       isRouteKnown,
       authScreen,
       language: i18n.resolvedLanguage || i18n.language,
+      canAccessAdmin: isPrivilegedAdminRole(currentUser?.role),
     })
-  }, [routeKey, isAuthenticated, isRouteKnown, authScreen, i18n.resolvedLanguage, i18n.language])
+  }, [
+    routeKey,
+    isAuthenticated,
+    isRouteKnown,
+    authScreen,
+    currentUser?.role,
+    i18n.resolvedLanguage,
+    i18n.language,
+  ])
   useEffect(() => {
     bindVaultSession(currentUser?.id ? String(currentUser.id) : null)
     void vault.inspect().catch(() => undefined)
@@ -327,6 +337,11 @@ export function App() {
     return onSessionExpired(() => {
       resetClientSessionResources()
       void clearAllUserCaches({ preservePendingQueue: true })
+      try {
+        window.sessionStorage.removeItem(PENDING_RETURN_PATH_KEY)
+      } catch {
+        // ignore storage errors
+      }
       window.history.replaceState(null, '', toAuthPath('login'))
       setIsRouteKnown(true)
       setIsAuthenticated(false)

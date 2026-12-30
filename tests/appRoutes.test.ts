@@ -5,8 +5,12 @@ import {
   readAppRouteFromLocation,
   isAuthRoute,
   isAppRoute,
+  isAdminRoute,
+  isPrivilegedAdminRole,
   isKnownRoute,
+  isValidConversationRouteId,
   extractGroupJoinToken,
+  resolvePostAuthPath,
   sanitizeReturnPath,
   toAuthPath,
   toAppPath,
@@ -26,6 +30,22 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(isKnownRoute({ pathname: '/support', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/offline', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/chat/123', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/chat/123/media', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/chat', hash: '' }), true)
+    assert.equal(isKnownRoute({ pathname: '/chat/xxxxx', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/chat/xxxxx/media', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/chat/0', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/chat/-1', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/chat/1.5', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/chat/012', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/chat/1e5', hash: '' }), false)
+    assert.equal(isKnownRoute({ pathname: '/chat/99999999999999999999999', hash: '' }), false)
+    assert.equal(isValidConversationRouteId('1'), true)
+    assert.equal(isValidConversationRouteId('12345'), true)
+    assert.equal(isValidConversationRouteId('xxxxx'), false)
+    assert.equal(isValidConversationRouteId('0'), false)
+    assert.equal(isValidConversationRouteId('01'), false)
+    assert.equal(isValidConversationRouteId(''), false)
     assert.equal(isKnownRoute({ pathname: '/join/invite-abc', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/profile/123', hash: '' }), true)
     assert.equal(isKnownRoute({ pathname: '/feed', hash: '' }), true)
@@ -62,6 +82,8 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(sanitizeReturnPath('https://evil.example/chat'), null)
     assert.equal(sanitizeReturnPath('/login'), null)
     assert.equal(sanitizeReturnPath('/billing/result'), null)
+    assert.equal(sanitizeReturnPath('/chat/xxxxx'), null)
+    assert.equal(sanitizeReturnPath('/chat/123'), '/chat/123')
     assert.deepEqual(readAppRouteFromLocation({ pathname: '/profile/42', hash: '' }), {
       view: 'profile',
       profileUserId: '42',
@@ -98,6 +120,72 @@ describe('frontend route helpers (appRoutes.ts)', () => {
     assert.equal(
       toAppPath({ view: 'search', searchQuery: 'an', searchTab: 'all' }),
       '/search?q=an',
+    )
+  })
+
+  it('guards /admin return and post-auth paths by role', () => {
+    assert.equal(isAdminRoute({ pathname: '/admin', hash: '' }), true)
+    assert.equal(isAdminRoute({ pathname: '/', hash: '#/admin' }), true)
+    assert.equal(isAdminRoute({ pathname: '/settings', hash: '' }), false)
+    assert.equal(isPrivilegedAdminRole('admin'), true)
+    assert.equal(isPrivilegedAdminRole('owner'), true)
+    assert.equal(isPrivilegedAdminRole('user'), false)
+    assert.equal(isPrivilegedAdminRole(null), false)
+
+    assert.equal(
+      resolvePostAuthPath({
+        role: 'user',
+        pendingReturnPath: '/admin',
+        currentLocation: { pathname: '/login', hash: '' },
+      }),
+      '/chat',
+    )
+    assert.equal(
+      resolvePostAuthPath({
+        role: 'admin',
+        pendingReturnPath: '/admin',
+        currentLocation: { pathname: '/login', hash: '' },
+      }),
+      '/admin',
+    )
+    assert.equal(
+      resolvePostAuthPath({
+        role: 'owner',
+        pendingReturnPath: '/admin',
+        currentLocation: { pathname: '/login', hash: '' },
+      }),
+      '/admin',
+    )
+    assert.equal(
+      resolvePostAuthPath({
+        role: 'user',
+        pendingReturnPath: '/settings',
+        currentLocation: { pathname: '/login', hash: '' },
+      }),
+      '/settings',
+    )
+    assert.equal(
+      resolvePostAuthPath({
+        role: 'user',
+        currentLocation: { pathname: '/admin', hash: '' },
+      }),
+      '/chat',
+    )
+    assert.equal(
+      resolvePostAuthPath({
+        role: 'user',
+        currentLocation: { pathname: '/', hash: '#/admin' },
+      }),
+      '/chat',
+    )
+    assert.equal(
+      resolvePostAuthPath({
+        role: 'user',
+        pendingJoinToken: 'grp-123',
+        pendingReturnPath: '/admin',
+        currentLocation: { pathname: '/login', hash: '' },
+      }),
+      '/join/grp-123',
     )
   })
 })

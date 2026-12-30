@@ -43,6 +43,7 @@ export function applyDocumentSeo(options: {
   isRouteKnown: boolean
   authScreen?: string
   language?: string
+  canAccessAdmin?: boolean
 }) {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
 

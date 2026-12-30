@@ -35,4 +35,63 @@ describe('SEO route metadata resolver', () => {
       assert.equal(meta.canonicalPath, null)
     }
   })
+
+  it('syncs localized titles for all NavRail views and forbidden /admin state', () => {
+    const cases: Array<[string, string, string, boolean?]> = [
+      ['/', 'Tin nhắn · TDuyyMessage', 'Chat · TDuyyMessage'],
+      ['/chat', 'Tin nhắn · TDuyyMessage', 'Chat · TDuyyMessage'],
+      ['/chat/12', 'Tin nhắn · TDuyyMessage', 'Chat · TDuyyMessage'],
+      ['/feed', 'Bảng tin · TDuyyMessage', 'Feed · TDuyyMessage'],
+      ['/calls', 'Cuộc gọi · TDuyyMessage', 'Calls · TDuyyMessage'],
+      ['/contacts', 'Danh bạ · TDuyyMessage', 'Contacts · TDuyyMessage'],
+      ['/profile', 'Hồ sơ · TDuyyMessage', 'Profile · TDuyyMessage'],
+      ['/profile/42', 'Hồ sơ · TDuyyMessage', 'Profile · TDuyyMessage'],
+      ['/u/duy', 'Hồ sơ · TDuyyMessage', 'Profile · TDuyyMessage'],
+      ['/admin', 'Quản trị · TDuyyMessage', 'Admin · TDuyyMessage', true],
+      ['/admin', 'Không có quyền truy cập · TDuyyMessage', 'Access Denied · TDuyyMessage', false],
+      ['/notifications', 'Thông báo · TDuyyMessage', 'Notifications · TDuyyMessage'],
+      ['/settings', 'Cài đặt · TDuyyMessage', 'Settings · TDuyyMessage'],
+    ]
+
+    for (const [pathname, expectedVi, expectedEn, canAccessAdmin] of cases) {
+      const viMeta = resolveRouteSeo({
+        pathname,
+        isAuthenticated: true,
+        isRouteKnown: true,
+        language: 'vi',
+        canAccessAdmin,
+      })
+      const enMeta = resolveRouteSeo({
+        pathname,
+        isAuthenticated: true,
+        isRouteKnown: true,
+        language: 'en',
+        canAccessAdmin,
+      })
+      assert.equal(viMeta.title, expectedVi, `VI title mismatch for ${pathname}`)
+      assert.equal(enMeta.title, expectedEn, `EN title mismatch for ${pathname}`)
+      assert.equal(viMeta.robots, 'noindex, nofollow')
+      assert.equal(enMeta.robots, 'noindex, nofollow')
+      assert.equal(viMeta.canonicalPath, null)
+      assert.equal(enMeta.canonicalPath, null)
+    }
+
+    const legacyAdmin = resolveRouteSeo({
+      pathname: '/',
+      hash: '#/admin',
+      isAuthenticated: true,
+      isRouteKnown: true,
+      language: 'en',
+      canAccessAdmin: false,
+    })
+    assert.equal(legacyAdmin.title, 'Access Denied · TDuyyMessage')
+
+    const chatMedia = resolveRouteSeo({
+      pathname: '/chat/12/media',
+      isAuthenticated: true,
+      isRouteKnown: true,
+      language: 'en',
+    })
+    assert.equal(chatMedia.title, 'Media, Files & Links · TDuyyMessage')
+  })
 })

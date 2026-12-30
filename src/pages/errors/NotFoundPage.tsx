@@ -8,7 +8,6 @@ import {
   Link2Off,
   MessageCircleOff,
   Radio,
-  Sparkles,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
@@ -28,7 +27,6 @@ export function NotFoundPage({
 }: NotFoundPageProps) {
   const { t } = useTranslation('notfound')
   const [copied, setCopied] = useState(false)
-  const [tilt, setTilt] = useState({ x: 0, y: 0 })
 
   const requestedPath =
     typeof window !== 'undefined'
@@ -96,165 +94,152 @@ export function NotFoundPage({
     }
   }
 
-  function handleVisualPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== 'mouse') return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const relX = (event.clientX - rect.left) / rect.width - 0.5
-    const relY = (event.clientY - rect.top) / rect.height - 0.5
-    setTilt({
-      x: Math.max(-1, Math.min(1, relX * 2)),
-      y: Math.max(-1, Math.min(1, relY * 2)),
-    })
-  }
-
-  function handleVisualPointerLeave() {
-    setTilt({ x: 0, y: 0 })
+  function handleLinkClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
+    if (!onNavigate) return
+    event.preventDefault()
+    onNavigate(path)
   }
 
   return (
-    <main className="nf-shell">
-      <div className="nf-ambient" aria-hidden="true">
-        <span className="nf-orb nf-orb--teal" />
-        <span className="nf-orb nf-orb--sky" />
-        <span className="nf-orb nf-orb--indigo" />
-        <span className="nf-grid-pattern" />
-      </div>
-
-      <div className="auth-top-controls">
-        <AuthLanguageSwitcher />
-      </div>
-
-      <section className="nf-card" aria-labelledby="not-found-title">
-        <div
-          className="nf-visual"
-          aria-hidden="true"
-          onPointerMove={handleVisualPointerMove}
-          onPointerLeave={handleVisualPointerLeave}
-          style={
-            {
-              '--nf-tx': `${(tilt.x * 10).toFixed(1)}px`,
-              '--nf-ty': `${(tilt.y * 10).toFixed(1)}px`,
-            } as React.CSSProperties
-          }
+    <div className="nf-shell">
+      <header className="nf-topbar">
+        <button
+          type="button"
+          className="nf-brand"
+          onClick={onGoHome}
+          aria-label="TDuyyMessage"
         >
-          <div className="nf-visual-glow" />
-          <div className="nf-radar nf-radar--outer" />
-          <div className="nf-radar nf-radar--inner" />
+          <span className="nf-brand-mark" aria-hidden="true">
+            <img src="/Favicon.png" alt="" width={24} height={24} decoding="async" />
+          </span>
+          <span className="nf-brand-name">TDuyyMessage</span>
+        </button>
 
-          <div className="nf-float-chip nf-float-chip--top">
-            <span className="nf-live-dot" />
-            <Radio size={13} />
-            <span>{t('signalLost')}</span>
-          </div>
-
-          <div className="nf-hero-stage">
-            <div className="nf-bubble-badge">
-              <MessageCircleOff size={34} strokeWidth={1.75} />
-            </div>
-            <div className="nf-big-code" data-text="404">
-              404
-            </div>
-          </div>
-
-          <div className="nf-ghost-thread">
-            <div className="nf-ghost-msg nf-ghost-msg--in">
-              <span className="nf-ghost-dots">
-                <i />
-                <i />
-                <i />
-              </span>
-            </div>
-            <div className="nf-ghost-msg nf-ghost-msg--out">
-              <Link2Off size={13} />
-              <span>{t('ghostMessage')}</span>
-            </div>
-          </div>
+        <div className="nf-topbar-actions">
+          <AuthLanguageSwitcher className="nf-lang-switcher" />
         </div>
+      </header>
 
-        <div className="nf-body">
-          <div className="nf-copy">
+      <main className="nf-main" aria-labelledby="not-found-title">
+        <section className="nf-content">
+          <div className="nf-content-inner">
             <span className="nf-kicker">
-              <Sparkles size={14} />
+              <Link2Off size={14} strokeWidth={2} aria-hidden="true" />
               <span>{t('kicker')}</span>
             </span>
+
             <h1 id="not-found-title" className="nf-title">
               {t('title')}
             </h1>
-            <p className="nf-desc">{t('description')}</p>
-          </div>
 
-          <div className="nf-path-card">
-            <div className="nf-path-header">
-              <span className="nf-path-label">{t('requestedPath')}</span>
+            <p className="nf-desc">{t('description')}</p>
+
+            <div className="nf-path-box">
+              <div className="nf-path-header">
+                <span className="nf-path-label">{t('requestedPath')}</span>
+                <button
+                  type="button"
+                  className={`nf-copy-btn${copied ? ' is-copied' : ''}`}
+                  onClick={handleCopyPath}
+                  aria-label={copied ? t('copiedPath') : t('copyPath')}
+                >
+                  {copied ? (
+                    <Check size={14} strokeWidth={2} aria-hidden="true" />
+                  ) : (
+                    <Copy size={14} strokeWidth={2} aria-hidden="true" />
+                  )}
+                  <span>{copied ? t('copiedPath') : t('copyPath')}</span>
+                </button>
+              </div>
+
+              <div className="nf-path-value" title={requestedPath}>
+                <span className="nf-path-badge">{t('routeBadge')}</span>
+                <code>{requestedPath}</code>
+              </div>
+
+              <p className="nf-tip-row">
+                <Compass size={16} strokeWidth={1.85} aria-hidden="true" />
+                <span>{t('suggestion')}</span>
+              </p>
+            </div>
+
+            <div className="nf-actions">
               <button
+                className="nf-btn nf-btn--primary"
+                onClick={onGoHome}
                 type="button"
-                className={`nf-copy-btn${copied ? ' is-copied' : ''}`}
-                onClick={handleCopyPath}
-                aria-label={copied ? t('copiedPath') : t('copyPath')}
               >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                <span>{copied ? t('copiedPath') : t('copyPath')}</span>
+                <Home size={18} strokeWidth={2} aria-hidden="true" />
+                <span>{isAuthenticated ? t('homeAuth') : t('homeUnauth')}</span>
+              </button>
+              <button
+                className="nf-btn nf-btn--secondary"
+                onClick={onGoBack}
+                type="button"
+              >
+                <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
+                <span>{t('back')}</span>
               </button>
             </div>
-            <div className="nf-path-value" title={requestedPath}>
-              <span className="nf-path-method">{t('routeBadge')}</span>
-              <code>{requestedPath}</code>
-            </div>
-            <div className="nf-tip-row">
-              <Compass size={15} />
-              <span>{t('suggestion')}</span>
-            </div>
+          </div>
+        </section>
+
+        <aside className="nf-stage" aria-hidden="true">
+          <div className="nf-stage-grid" />
+          <div className="nf-stage-top">
+            <span className="nf-status-pill">
+              <Radio size={14} strokeWidth={2} />
+              <span>{t('signalLost')}</span>
+            </span>
           </div>
 
-          <div className="nf-actions">
-            <button className="nf-btn nf-btn--primary" onClick={onGoHome} type="button">
-              <Home size={18} />
-              <span>{isAuthenticated ? t('homeAuth') : t('homeUnauth')}</span>
-            </button>
-            <button className="nf-btn nf-btn--secondary" onClick={onGoBack} type="button">
-              <ArrowLeft size={18} />
-              <span>{t('back')}</span>
-            </button>
+          <div className="nf-stage-center">
+            <div className="nf-stage-icon">
+              <MessageCircleOff size={32} strokeWidth={1.75} />
+            </div>
+            <div className="nf-big-code">404</div>
           </div>
 
-          <footer className="nf-footer">
-            <div className="nf-shortcuts" aria-hidden="true">
-              <span className="nf-shortcut-item">
-                <kbd>Esc</kbd> {t('shortcutBack')}
-              </span>
-              <span className="nf-shortcut-sep">·</span>
-              <span className="nf-shortcut-item">
-                <kbd>H</kbd> {t('shortcutHome')}
-              </span>
+          <div className="nf-stage-thread">
+            <div className="nf-thread-row nf-thread-row--in">
+              <span className="nf-thread-line nf-thread-line--long" />
+              <span className="nf-thread-line nf-thread-line--short" />
             </div>
-            <div className="nf-footer-links">
-              <a
-                href="/terms"
-                onClick={(e) => {
-                  if (onNavigate) {
-                    e.preventDefault()
-                    onNavigate('/terms')
-                  }
-                }}
-              >
-                {t('termsLink')}
-              </a>
-              <span aria-hidden="true">·</span>
-              <a
-                href="/privacy"
-                onClick={(e) => {
-                  if (onNavigate) {
-                    e.preventDefault()
-                    onNavigate('/privacy')
-                  }
-                }}
-              >
-                {t('privacyLink')}
-              </a>
+            <div className="nf-thread-row nf-thread-row--out">
+              <Link2Off size={14} strokeWidth={2} />
+              <span>{t('ghostMessage')}</span>
             </div>
-          </footer>
+          </div>
+        </aside>
+      </main>
+
+      <footer className="nf-footer">
+        <div className="nf-shortcuts" aria-hidden="true">
+          <span className="nf-shortcut-item">
+            <kbd>Esc</kbd>
+            <span>{t('shortcutBack')}</span>
+          </span>
+          <span className="nf-shortcut-sep">·</span>
+          <span className="nf-shortcut-item">
+            <kbd>H</kbd>
+            <span>{t('shortcutHome')}</span>
+          </span>
         </div>
-      </section>
-    </main>
+
+        <nav className="nf-footer-links" aria-label={t('kicker')}>
+          <a href="/help" onClick={(e) => handleLinkClick(e, '/help')}>
+            {t('forbidden.help')}
+          </a>
+          <span className="nf-footer-sep" aria-hidden="true">·</span>
+          <a href="/terms" onClick={(e) => handleLinkClick(e, '/terms')}>
+            {t('termsLink')}
+          </a>
+          <span className="nf-footer-sep" aria-hidden="true">·</span>
+          <a href="/privacy" onClick={(e) => handleLinkClick(e, '/privacy')}>
+            {t('privacyLink')}
+          </a>
+        </nav>
+      </footer>
+    </div>
   )
 }

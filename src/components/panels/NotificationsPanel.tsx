@@ -38,6 +38,7 @@ import {
 import { NotificationSection } from '../notifications/NotificationSection'
 import { NotificationRowItem } from '../notifications/NotificationRowItem'
 import { NotificationGuideModal } from '../notifications/NotificationGuideModal'
+import { AnnouncementPreviewModal } from '../notifications/AnnouncementPreviewModal'
 import { MilestoneHighlightsCard } from '../notifications/MilestoneHighlightsCard'
 import { useAutoTour } from '../../features/tutorial'
 
@@ -117,6 +118,7 @@ export function NotificationsPanel({
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null)
   const [showGuideModal, setShowGuideModal] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
+  const [previewAnnouncement, setPreviewAnnouncement] = useState<AppNotification | null>(null)
   const syncTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -346,6 +348,28 @@ export function NotificationsPanel({
   )
 
   function handleNotificationClick(notification: AppNotification) {
+    const isSupportTicketNotif =
+      notification.type === 'system' &&
+      !notification.actor?.id &&
+      /SUP-[A-Z0-9]+|phiếu hỗ trợ|support ticket/i.test(
+        `${notification.title || ''} ${notification.body || ''}`,
+      )
+    const isSystemAnnouncement =
+      notification.type === 'system' &&
+      !notification.actor?.id &&
+      !notification.conversationId &&
+      !notification.postId &&
+      !notification.storyId &&
+      !isSupportTicketNotif
+
+    if (isSystemAnnouncement) {
+      setPreviewAnnouncement(notification)
+      if (!notification.readAt && onMarkSingleAsRead) {
+        void onMarkSingleAsRead(notification.id)
+      }
+      return
+    }
+
     onOpenNotification(notification)
   }
 
@@ -593,14 +617,14 @@ export function NotificationsPanel({
             <div className="np-empty-card-icon">
               <Loader2 size={32} className="np-spin" />
             </div>
-            <h3>{t('loading', { defaultValue: 'Đang tải thông báo...' })}</h3>
+            <h3>{t('loading', { defaultValue: 'Đang tải thông báo' })}</h3>
           </div>
         ) : isError && notifications.length === 0 ? (
           <div className="np-empty-card" role="alert">
             <div className="np-empty-card-icon">
               <AlertCircle size={32} />
             </div>
-            <h3>{t('loadError', { defaultValue: 'Không thể tải danh sách thông báo!' })}</h3>
+            <h3>{t('loadError', { defaultValue: 'Không thể tải danh sách thông báo' })}</h3>
             {onRetry && (
               <button
                 className="np-toolbar-btn np-toolbar-btn--primary np-retry-btn"
@@ -774,7 +798,7 @@ export function NotificationsPanel({
             {isLoadingMore ? (
               <>
                 <Loader2 size={14} className="np-spin" />
-                <span>{t('loading', { defaultValue: 'Đang tải...' })}</span>
+                <span>{t('loading', { defaultValue: 'Đang tải' })}</span>
               </>
             ) : (
               <span>{t('loadMore', { defaultValue: 'Xem thêm thông báo' })}</span>
@@ -790,6 +814,12 @@ export function NotificationsPanel({
         onClose={() => setShowGuideModal(false)}
         onResync={handleResync}
         t={t}
+      />
+
+      <AnnouncementPreviewModal
+        notification={previewAnnouncement}
+        language={localeLanguage}
+        onClose={() => setPreviewAnnouncement(null)}
       />
 
       {confirmDialog && (

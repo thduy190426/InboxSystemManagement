@@ -60,7 +60,7 @@ export function OfflineFallbackPage({
             <RefreshCw size={16} className={isChecking ? 'animate-spin' : ''} />
             <span>
               {isChecking
-                ? t('offline.retrying', { defaultValue: 'Đang kiểm tra...' })
+                ? t('offline.retrying', { defaultValue: 'Đang kiểm tra' })
                 : t('offline.retry', { defaultValue: 'Thử kết nối lại' })}
             </span>
           </button>

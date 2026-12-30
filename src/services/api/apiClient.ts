@@ -1,6 +1,7 @@
 import {
   clearStoredAuthSession,
   getAccessToken,
+  getAuthTokenGeneration,
   isAccessTokenExpiringSoon,
   isCurrentSessionRemembered,
   setInMemoryAccessToken,
@@ -156,11 +157,23 @@ export function onMaintenanceMode(listener: (detail: { active: boolean; message?
   return () => window.removeEventListener(MAINTENANCE_MODE_EVENT, handler)
 }
 
+const REFRESH_AUTH_FAILURE_COOLDOWN_MS = 10_000
 let inFlightRefreshPromise: Promise<string | null> | null = null
+let refreshFailedGeneration: number | null = null
+let refreshFailedUntil = 0
+
+export function resetRefreshFailureState(): void {
+  refreshFailedGeneration = null
+  refreshFailedUntil = 0
+}
 
 export async function refreshAccessToken(force = false): Promise<string | null> {
   if (!force && !isAccessTokenExpiringSoon()) {
     return getAccessToken()
+  }
+  const generation = getAuthTokenGeneration()
+  if (refreshFailedGeneration === generation && Date.now() < refreshFailedUntil) {
+    return null
   }
   if (inFlightRefreshPromise) {
     return inFlightRefreshPromise
@@ -177,15 +190,22 @@ export async function refreshAccessToken(force = false): Promise<string | null> 
         },
       })
       if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          refreshFailedGeneration = getAuthTokenGeneration()
+          refreshFailedUntil = Date.now() + REFRESH_AUTH_FAILURE_COOLDOWN_MS
+        }
         setInMemoryAccessToken(null)
         return null
       }
       const data = (await response.json().catch(() => null)) as AuthResponse | null
       const nextToken = data?.session?.accessToken ?? null
       if (!nextToken || !data?.user) {
+        refreshFailedGeneration = getAuthTokenGeneration()
+        refreshFailedUntil = Date.now() + REFRESH_AUTH_FAILURE_COOLDOWN_MS
         setInMemoryAccessToken(null)
         return null
       }
+      resetRefreshFailureState()
       storeAuthSession(data, isCurrentSessionRemembered())
       return nextToken
     } catch {
@@ -269,7 +289,7 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
 export async function requestJson<T>(
   path: string,
   options: ApiFetchOptions = {},
-  defaultErrorMessage = i18n.t('api.genericError', { defaultValue: 'Không thể xử lý yêu cầu!' }),
+  defaultErrorMessage = i18n.t('api.genericError', { defaultValue: 'Không thể xử lý yêu cầu' }),
 ) {
   const session = options.auth === false ? null : captureAuthSnapshot()
   const response = await apiFetch(path, {
@@ -299,12 +319,12 @@ export async function requestJson<T>(
         message = localizedRawMessage
       } else if (retryAfterSeconds) {
         message = i18n.t('api.rateLimitWithWait', {
-          defaultValue: `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${retryAfterSeconds} giây!`,
+          defaultValue: `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${retryAfterSeconds} giây.`,
           seconds: retryAfterSeconds,
         })
       } else if (!localizedRawMessage) {
         message = i18n.t('api.rateLimitDefault', {
-          defaultValue: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng chờ trong giây lát!',
+          defaultValue: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng chờ trong giây lát.',
         })
       }
     }

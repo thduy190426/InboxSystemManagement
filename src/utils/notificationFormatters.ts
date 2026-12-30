@@ -8,13 +8,29 @@ const POST_COMMENT_TITLE_RE = /^(.*?)\s+(?:đã bình luận bài viết của b
 const POST_COMMENT_REPLY_TITLE_RE = /^(.*?)\s+(?:đã phản hồi bình luận của bạn!?|replied to your comment!?)$/i
 const SUPPORT_TICKET_TITLE_RE = /^(?:Cập nhật phiếu hỗ trợ|Support ticket update)\s+([A-Z0-9-]+)$/i
 const SUPPORT_TICKET_BODY_RE =
-  /^Trạng thái yêu cầu "(.+?)" đã chuyển sang:\s*([^.]+)\.(?:\s*Phản hồi từ hỗ trợ:\s*(.+))?$/i
+  /^Trạng thái yêu cầu "(.+?)" đã chuyển sang:\s*([^.]+)\.?(?:\s*Phản hồi từ hỗ trợ:\s*([\s\S]+))?$/i
+const NOTE_REPLY_TITLE_RE = /^(.*?)\s+(?:đã trả lời ghi chú của bạn!?|replied to your note!?)$/i
+const MESSAGE_USER_REPORT_TITLE_RE = /^(?:Cập nhật báo cáo (tin nhắn|người dùng)|(?:Message|User) report update)$/i
+const CONTENT_REPORT_TITLE_RE = /^(?:Cập nhật báo cáo nội dung|Content report update)$/i
+const MODERATION_NOTICE_TITLE_RE = /^(?:Thông báo kiểm duyệt|Moderation notice)$/i
+const MESSAGE_USER_REPORT_BODY_RE =
+  /^Báo cáo (tin nhắn|người dùng) của bạn (đã được xem xét và bác bỏ|đã được quản trị viên xử lý)\.?(?:\s*Ghi chú:\s*([\s\S]+))?$/i
+const CONTENT_REPORT_BODY_RE =
+  /^Báo cáo của bạn về một\s+(post|comment|story)\s+(đã được xem xét và bác bỏ|đã được quản trị viên xử lý)\.?(?:\s*Ghi chú:\s*([\s\S]+))?$/i
+const MODERATION_WARN_BODY_RE =
+  /^(?:Bạn nhận được một cảnh báo vi phạm tiêu chuẩn cộng đồng|Cảnh báo vi phạm tiêu chuẩn cộng đồng)\.?(?:\s*(Ghi chú|Lý do):\s*([\s\S]+))?$/i
+const MODERATION_MUTE_BODY_RE =
+  /^Tài khoản(?: của bạn)? tạm bị hạn chế tương tác(?:\s+đến\s+([^.]+?))?\.?(?:\s*(Ghi chú|Lý do):\s*([\s\S]+))?$/i
+const MODERATION_DELETE_MSG_BODY_RE =
+  /^Một tin nhắn của bạn đã bị xóa do vi phạm tiêu chuẩn cộng đồng\.?(?:\s*(Ghi chú|Lý do):\s*([\s\S]+))?$/i
+const MODERATION_DELETE_CONTENT_BODY_RE =
+  /^Một\s+(post|comment|story)\s+của bạn đã bị gỡ bỏ do vi phạm tiêu chuẩn cộng đồng\.?(?:\s*(Ghi chú|Lý do):\s*([\s\S]+))?$/i
 const GROUP_JOIN_REQUEST_RE = /^(.*?)\s+(?:yêu cầu tham gia nhóm|requested to join(?:\s+group)?)(?:\s+(.*))?$/i
 const GROUP_JOIN_APPROVED_RE = /^(?:Bạn đã được duyệt tham gia|You were approved to join)\s+(.+)$/i
 const MISSED_CALL_TITLE_RE =
   /^(.*?)\s*[—–-]\s*(Cuộc gọi video nhỡ|Cuộc gọi thoại nhỡ|Cuộc gọi nhỡ|Missed video call|Missed voice call|Missed call)$/i
 const GENERIC_ACTOR_TITLE_RE =
-  /^(.*?)\s+(?:đã gửi lời mời kết bạn!?|sent you a friend request!?|đã chấp nhận lời mời kết bạn!?|accepted your friend request!?|đã nhắc đến bạn!?|mentioned you!?|đã thả cảm xúc vào tin nhắn!?|đã thả cảm xúc vào tin của bạn!?|đã thả cảm xúc|reacted to your story!?|reacted to your message!?|reacted to|đã trả lời tin của bạn!?|replied to your story!?)/i
+  /^(.*?)\s+(?:đã gửi lời mời kết bạn!?|sent you a friend request!?|đã chấp nhận lời mời kết bạn!?|accepted your friend request!?|đã nhắc đến bạn!?|mentioned you!?|đã thả cảm xúc vào tin nhắn!?|đã thả cảm xúc vào tin của bạn!?|đã thả cảm xúc|reacted to your story!?|reacted to your message!?|reacted to|đã trả lời tin của bạn!?|replied to your story!?|đã trả lời ghi chú của bạn!?|replied to your note!?)/i
 const SHORT_REACTION_ONLY_RE = /^[\p{Extended_Pictographic}\p{Emoji_Component}\uFE0F\u200D\s]{1,12}$/u
 
 function getCachedTimeFormatter(locale: string) {
@@ -77,6 +93,16 @@ export function formatNotificationDisplay(
   const postCommentReplyMatch = rawTitle.match(POST_COMMENT_REPLY_TITLE_RE)
   const supportTicketTitleMatch = rawTitle.match(SUPPORT_TICKET_TITLE_RE)
   const supportTicketBodyMatch = rawBody.match(SUPPORT_TICKET_BODY_RE)
+  const noteReplyMatch = rawTitle.match(NOTE_REPLY_TITLE_RE)
+  const messageUserReportTitleMatch = rawTitle.match(MESSAGE_USER_REPORT_TITLE_RE)
+  const isContentReportTitle = CONTENT_REPORT_TITLE_RE.test(rawTitle)
+  const isModerationNoticeTitle = MODERATION_NOTICE_TITLE_RE.test(rawTitle)
+  const messageUserReportBodyMatch = rawBody.match(MESSAGE_USER_REPORT_BODY_RE)
+  const contentReportBodyMatch = rawBody.match(CONTENT_REPORT_BODY_RE)
+  const moderationWarnMatch = rawBody.match(MODERATION_WARN_BODY_RE)
+  const moderationMuteMatch = rawBody.match(MODERATION_MUTE_BODY_RE)
+  const moderationDeleteMsgMatch = rawBody.match(MODERATION_DELETE_MSG_BODY_RE)
+  const moderationDeleteContentMatch = rawBody.match(MODERATION_DELETE_CONTENT_BODY_RE)
   const groupJoinReqMatch = rawTitle.match(GROUP_JOIN_REQUEST_RE)
   const groupJoinApprovedMatch = rawTitle.match(GROUP_JOIN_APPROVED_RE)
   const missedCallMatch = rawTitle.match(MISSED_CALL_TITLE_RE)
@@ -89,6 +115,7 @@ export function formatNotificationDisplay(
         postLikeMatch?.[1] ||
         postCommentReplyMatch?.[1] ||
         postCommentMatch?.[1] ||
+        noteReplyMatch?.[1] ||
         groupJoinReqMatch?.[1] ||
         genericActorMatch?.[1],
       t,
@@ -103,7 +130,10 @@ export function formatNotificationDisplay(
   const isMessageReaction = notification.type === 'reaction' && !isPostReaction
   const isPostCommentReply = Boolean(postCommentReplyMatch)
   const isPostComment = Boolean(postCommentMatch)
+  const isNoteReply = Boolean(noteReplyMatch)
   const isSupportTicketUpdate = Boolean(supportTicketTitleMatch)
+  const isReportUpdate = Boolean(messageUserReportTitleMatch) || isContentReportTitle
+  const isModerationNotice = isModerationNoticeTitle
   const isGroupJoinRequest = Boolean(groupJoinReqMatch)
   const isGroupJoinApproved = Boolean(groupJoinApprovedMatch)
   const isStoryReply = notification.type === 'story_reply'
@@ -127,41 +157,58 @@ export function formatNotificationDisplay(
     title = actorName
       ? t('contactAcceptedTitle', {
           name: actorName,
-          defaultValue: `${actorName} đã chấp nhận lời mời kết bạn!`,
+          defaultValue: `${actorName} đã chấp nhận lời mời kết bạn`,
         })
-      : t('contactAcceptedGeneric', { defaultValue: 'Lời mời kết bạn đã được chấp nhận!' })
+      : t('contactAcceptedGeneric', { defaultValue: 'Lời mời kết bạn đã được chấp nhận' })
   } else if (isMention) {
     title = actorName ? t('mentionTitle', { name: actorName }) : t('mentionsTitle')
   } else if (isPostReaction) {
     title = actorName
       ? t('postReactionTitle', {
           name: actorName,
-          defaultValue: `${actorName} đã thích bài viết của bạn!`,
+          defaultValue: `${actorName} đã thích bài viết của bạn`,
         })
-      : t('postReactionGenericTitle', { defaultValue: 'Ai đó đã thích bài viết của bạn!' })
+      : t('postReactionGenericTitle', { defaultValue: 'Ai đó đã thích bài viết của bạn' })
   } else if (isMessageReaction) {
     title = actorName
       ? t('reactionTitle', { name: actorName })
-      : t('reactionGenericTitle', { defaultValue: 'Ai đó đã thả cảm xúc vào tin nhắn!' })
+      : t('reactionGenericTitle', { defaultValue: 'Ai đó đã thả cảm xúc vào tin nhắn' })
   } else if (isPostCommentReply) {
     title = actorName
       ? t('postCommentReplyTitle', {
           name: actorName,
-          defaultValue: `${actorName} đã phản hồi bình luận của bạn!`,
+          defaultValue: `${actorName} đã phản hồi bình luận của bạn`,
         })
-      : t('postCommentReplyGenericTitle', { defaultValue: 'Ai đó đã phản hồi bình luận của bạn!' })
+      : t('postCommentReplyGenericTitle', { defaultValue: 'Ai đó đã phản hồi bình luận của bạn' })
   } else if (isPostComment) {
     title = actorName
       ? t('postCommentTitle', {
           name: actorName,
-          defaultValue: `${actorName} đã bình luận bài viết của bạn!`,
+          defaultValue: `${actorName} đã bình luận bài viết của bạn`,
         })
-      : t('postCommentGenericTitle', { defaultValue: 'Ai đó đã bình luận bài viết của bạn!' })
+      : t('postCommentGenericTitle', { defaultValue: 'Ai đó đã bình luận bài viết của bạn' })
+  } else if (isNoteReply) {
+    title = actorName
+      ? t('noteReplyTitle', {
+          name: actorName,
+          defaultValue: `${actorName} đã trả lời ghi chú của bạn`,
+        })
+      : t('noteReplyGenericTitle', { defaultValue: 'Ai đó đã trả lời ghi chú của bạn' })
   } else if (isSupportTicketUpdate) {
     title = t('supportTicketUpdateTitle', {
       code: supportTicketTitleMatch?.[1] || '',
       defaultValue: rawTitle,
     })
+  } else if (messageUserReportTitleMatch) {
+    const isMsgReport =
+      messageUserReportTitleMatch[1]?.toLowerCase() === 'tin nhắn' || /^message\b/i.test(rawTitle)
+    title = isMsgReport
+      ? t('reportNotif.messageReportTitle', { defaultValue: 'Cập nhật báo cáo tin nhắn' })
+      : t('reportNotif.userReportTitle', { defaultValue: 'Cập nhật báo cáo người dùng' })
+  } else if (isContentReportTitle) {
+    title = t('reportNotif.contentReportTitle', { defaultValue: 'Cập nhật báo cáo nội dung' })
+  } else if (isModerationNotice) {
+    title = t('moderationNotif.title', { defaultValue: 'Thông báo kiểm duyệt' })
   } else if (/^Mật khẩu tài khoản đã thay đổi$/i.test(rawTitle)) {
     title = t('securityNotif.passwordChangedTitle', { defaultValue: rawTitle })
   } else if (/^Mật khẩu tài khoản đã được đặt lại$/i.test(rawTitle)) {
@@ -193,12 +240,12 @@ export function formatNotificationDisplay(
     })
   } else if (isStoryReply) {
     title = actorName
-      ? t('storyReplyTitle', { name: actorName, defaultValue: `${actorName} đã trả lời tin của bạn!` })
-      : t('storyReplyGenericTitle', { defaultValue: 'Ai đó đã trả lời tin của bạn!' })
+      ? t('storyReplyTitle', { name: actorName, defaultValue: `${actorName} đã trả lời tin của bạn` })
+      : t('storyReplyGenericTitle', { defaultValue: 'Ai đó đã trả lời tin của bạn' })
   } else if (isStoryReaction) {
     title = actorName
-      ? t('storyReactionTitle', { name: actorName, defaultValue: `${actorName} đã thả cảm xúc vào tin của bạn!` })
-      : t('storyReactionGenericTitle', { defaultValue: 'Ai đó đã thả cảm xúc vào tin của bạn!' })
+      ? t('storyReactionTitle', { name: actorName, defaultValue: `${actorName} đã thả cảm xúc vào tin của bạn` })
+      : t('storyReactionGenericTitle', { defaultValue: 'Ai đó đã thả cảm xúc vào tin của bạn' })
   } else if (isCallNotification) {
     const isVideoCall = /video/i.test(rawTitle) || /video/i.test(rawBody)
     const isVoiceCall = /thoại|voice|audio/i.test(rawTitle) || /thoại|voice|audio/i.test(rawBody)
@@ -226,11 +273,11 @@ export function formatNotificationDisplay(
       lead === 0
         ? t('birthdayTodayTitle', {
             name: friendLabel,
-            defaultValue: `Hôm nay là sinh nhật của ${friendLabel}!`,
+            defaultValue: `Hôm nay là sinh nhật của ${friendLabel}`,
           })
         : t('birthdayUpcomingTitle', {
             name: friendLabel,
-            defaultValue: `Sắp tới sinh nhật của ${friendLabel}!`,
+            defaultValue: `Sắp tới sinh nhật của ${friendLabel}`,
           })
   } else if (isAnniversary) {
     const friendLabel = actorName || t('someoneFallback', { defaultValue: 'Ai đó' })
@@ -244,12 +291,12 @@ export function formatNotificationDisplay(
         ? t('anniversaryTodayTitle', {
             name: friendLabel,
             years,
-            defaultValue: `Kỷ niệm ${years} năm kết bạn với ${friendLabel}!`,
+            defaultValue: `Kỷ niệm ${years} năm kết bạn với ${friendLabel}`,
           })
         : t('anniversaryUpcomingTitle', {
             name: friendLabel,
             years,
-            defaultValue: `Sắp tới kỷ niệm ${years} năm kết bạn với ${friendLabel}!`,
+            defaultValue: `Sắp tới kỷ niệm ${years} năm kết bạn với ${friendLabel}`,
           })
   } else if (isLoginAlert) {
     if (/Cảnh báo khẩn|sau nhiều lần thử sai|after multiple failed/i.test(rawTitle)) {
@@ -272,9 +319,25 @@ export function formatNotificationDisplay(
   }
 
   let body = rawBody
+  const formatReportSuffix = (labelRaw?: string, detailRaw?: string) => {
+    const detail = (detailRaw || '').trim()
+    if (!detail) return ''
+    const isReason = /^lý do$/i.test((labelRaw || '').trim())
+    return isReason
+      ? ` ${t('moderationNotif.reasonPrefix', { reason: detail, defaultValue: `Lý do: ${detail}` })}`
+      : ` ${t('reportNotif.notePrefix', { note: detail, defaultValue: `Ghi chú: ${detail}` })}`
+  }
+  const localizeReportTarget = (target: string) => {
+    const lower = target.toLowerCase()
+    if (lower === 'post') return t('reportNotif.targets.post', { defaultValue: 'bài viết' })
+    if (lower === 'comment') return t('reportNotif.targets.comment', { defaultValue: 'bình luận' })
+    if (lower === 'story') return t('reportNotif.targets.story', { defaultValue: 'tin' })
+    return target
+  }
+
   if (isContactReq) {
     body = t('wantsToConnect')
-  } else if (isContactAccepted && (!body || body === 'Hai bạn đã trở thành bạn bè.')) {
+  } else if (isContactAccepted && (!body || /^Hai bạn đã trở thành bạn bè\.?$/i.test(body))) {
     body = t('nowFriendsDesc', { defaultValue: 'Hai bạn đã trở thành bạn bè.' })
   } else if (isPostReaction && !body) {
     body = t('postReactionDefaultBody', { defaultValue: 'Đã thích bài viết của bạn' })
@@ -292,7 +355,9 @@ export function formatNotificationDisplay(
           ? t('supportTicketStatus.inProgress', { defaultValue: 'Đang xử lý' })
           : normalizedStatus === 'đã giải quyết'
             ? t('supportTicketStatus.resolved', { defaultValue: 'Đã giải quyết' })
-            : rawStatusLabel.trim()
+            : normalizedStatus === 'đã đóng'
+              ? t('supportTicketStatus.closed', { defaultValue: 'Đã đóng' })
+              : rawStatusLabel.trim()
     const baseBody = t('supportTicketUpdateBody', {
       subject,
       status: localizedStatus,
@@ -304,15 +369,68 @@ export function formatNotificationDisplay(
           defaultValue: `Phản hồi từ hỗ trợ: ${rawReplyPreview.trim()}`,
         })}`
       : baseBody
-  } else if (/^Mật khẩu tài khoản Inbox System của bạn vừa được thay đổi thành công\.$/i.test(rawBody)) {
+  } else if ((isReportUpdate || messageUserReportBodyMatch || contentReportBodyMatch) && messageUserReportBodyMatch) {
+    const [, rawKind, rawOutcome, rawNote] = messageUserReportBodyMatch
+    const isMsg = rawKind.toLowerCase() === 'tin nhắn'
+    const isDismissed = /bác bỏ/i.test(rawOutcome)
+    const key = isMsg
+      ? isDismissed
+        ? 'reportNotif.messageReportDismissed'
+        : 'reportNotif.messageReportHandled'
+      : isDismissed
+        ? 'reportNotif.userReportDismissed'
+        : 'reportNotif.userReportHandled'
+    body = `${t(key, {
+      defaultValue: `Báo cáo ${rawKind.toLowerCase()} của bạn ${rawOutcome}.`,
+    })}${formatReportSuffix('Ghi chú', rawNote)}`
+  } else if ((isReportUpdate || contentReportBodyMatch) && contentReportBodyMatch) {
+    const [, rawTarget, rawOutcome, rawNote] = contentReportBodyMatch
+    const isDismissed = /bác bỏ/i.test(rawOutcome)
+    const localizedTarget = localizeReportTarget(rawTarget)
+    const key = isDismissed
+      ? 'reportNotif.contentReportDismissed'
+      : 'reportNotif.contentReportHandled'
+    body = `${t(key, {
+      target: localizedTarget,
+      defaultValue: `Báo cáo của bạn về một ${localizedTarget} ${rawOutcome}.`,
+    })}${formatReportSuffix('Ghi chú', rawNote)}`
+  } else if (isModerationNotice && moderationWarnMatch) {
+    const [, labelRaw, detailRaw] = moderationWarnMatch
+    body = `${t('moderationNotif.warnBody', {
+      defaultValue: 'Bạn nhận được một cảnh báo vi phạm tiêu chuẩn cộng đồng.',
+    })}${formatReportSuffix(labelRaw, detailRaw)}`
+  } else if (isModerationNotice && moderationMuteMatch) {
+    const [, rawUntil, labelRaw, detailRaw] = moderationMuteMatch
+    const baseBody = rawUntil
+      ? t('moderationNotif.muteUntilBody', {
+          until: rawUntil.trim(),
+          defaultValue: `Tài khoản của bạn tạm bị hạn chế tương tác đến ${rawUntil.trim()}.`,
+        })
+      : t('moderationNotif.muteBody', {
+          defaultValue: 'Tài khoản của bạn tạm bị hạn chế tương tác.',
+        })
+    body = `${baseBody}${formatReportSuffix(labelRaw, detailRaw)}`
+  } else if (isModerationNotice && moderationDeleteMsgMatch) {
+    const [, labelRaw, detailRaw] = moderationDeleteMsgMatch
+    body = `${t('moderationNotif.deleteMessageBody', {
+      defaultValue: 'Một tin nhắn của bạn đã bị xóa do vi phạm tiêu chuẩn cộng đồng.',
+    })}${formatReportSuffix(labelRaw, detailRaw)}`
+  } else if (isModerationNotice && moderationDeleteContentMatch) {
+    const [, rawTarget, labelRaw, detailRaw] = moderationDeleteContentMatch
+    const localizedTarget = localizeReportTarget(rawTarget)
+    body = `${t('moderationNotif.deleteContentBody', {
+      target: localizedTarget,
+      defaultValue: `Một ${localizedTarget} của bạn đã bị gỡ bỏ do vi phạm tiêu chuẩn cộng đồng.`,
+    })}${formatReportSuffix(labelRaw, detailRaw)}`
+  } else if (/^Mật khẩu tài khoản Inbox System của bạn vừa được thay đổi thành công\.?$/i.test(rawBody)) {
     body = t('securityNotif.passwordChangedBody', { defaultValue: rawBody })
-  } else if (/^Bạn vừa thiết lập mật khẩu đăng nhập cho tài khoản liên kết OAuth\.$/i.test(rawBody)) {
+  } else if (/^Bạn vừa thiết lập mật khẩu đăng nhập cho tài khoản liên kết OAuth\.?$/i.test(rawBody)) {
     body = t('securityNotif.passwordSetBody', { defaultValue: rawBody })
-  } else if (/^Mật khẩu tài khoản Inbox System của bạn vừa được đặt lại và tất cả các phiên đăng nhập khác đã được đăng xuất\.$/i.test(rawBody)) {
+  } else if (/^Mật khẩu tài khoản Inbox System của bạn vừa được đặt lại và tất cả các phiên đăng nhập khác đã được đăng xuất\.?$/i.test(rawBody)) {
     body = t('securityNotif.passwordResetBody', { defaultValue: rawBody })
-  } else if (/^Tài khoản Inbox System của bạn vừa bật bảo mật xác thực 2 bước \(TOTP\)\. Hãy lưu giữ bộ mã dự phòng ở nơi an toàn\.$/i.test(rawBody)) {
+  } else if (/^Tài khoản Inbox System của bạn vừa bật bảo mật xác thực 2 bước \(TOTP\)\. Hãy lưu giữ bộ mã dự phòng ở nơi an toàn\.?$/i.test(rawBody)) {
     body = t('securityNotif.twoFactorEnabledBody', { defaultValue: rawBody })
-  } else if (/^Tính năng xác thực 2 bước \(2FA\) trên tài khoản Inbox System của bạn vừa bị tắt\.$/i.test(rawBody)) {
+  } else if (/^Tính năng xác thực 2 bước \(2FA\) trên tài khoản Inbox System của bạn vừa bị tắt\.?$/i.test(rawBody)) {
     body = t('securityNotif.twoFactorDisabledBody', { defaultValue: rawBody })
   } else if (isMessageReaction && SHORT_REACTION_ONLY_RE.test(body)) {
     body = t('reactionEmojiBody', {

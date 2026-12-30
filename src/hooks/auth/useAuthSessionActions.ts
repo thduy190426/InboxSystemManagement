@@ -19,10 +19,11 @@ import {
 import { API_BASE_URL } from '../../services/api/apiClient'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import {
-  isAppRoute,
+  isAdminRoute,
+  isPrivilegedAdminRole,
   PENDING_GROUP_JOIN_TOKEN_KEY,
   PENDING_RETURN_PATH_KEY,
-  readAppRouteFromLocation,
+  resolvePostAuthPath,
   sanitizeReturnPath,
   toAppPath,
   toAuthPath,
@@ -203,15 +204,13 @@ export function useAuthSessionActions({
       sessionStorage.removeItem(PENDING_RETURN_PATH_KEY)
     } catch {}
 
-    if (pendingJoinToken) {
-      window.history.replaceState(null, '', `/join/${encodeURIComponent(pendingJoinToken)}`)
-    } else if (pendingReturnPath) {
-      window.history.replaceState(null, '', pendingReturnPath)
-    } else if (isAppRoute()) {
-      window.history.replaceState(null, '', toAppPath(readAppRouteFromLocation()))
-    } else {
-      window.history.replaceState(null, '', toAppPath({ view: 'chat' }))
-    }
+    const nextPostAuthPath = resolvePostAuthPath({
+      role: response.user.role,
+      pendingJoinToken,
+      pendingReturnPath,
+      currentLocation: window.location,
+    })
+    window.history.replaceState(null, '', nextPostAuthPath)
 
     setIsRouteKnown(true)
     setIsAuthenticated(true)
@@ -220,11 +219,11 @@ export function useAuthSessionActions({
     const toastMessage =
       response.recoveryMode === 'cancel_deletion'
         ? t('settings:accountDeletionCanceled', {
-            defaultValue: 'Đã hủy yêu cầu xóa và khôi phục tài khoản thành công!',
+            defaultValue: 'Đã hủy yêu cầu xóa và khôi phục tài khoản thành công',
           })
         : response.wasReactivated
           ? t('settings:accountReactivated', {
-              defaultValue: 'Chào mừng trở lại! Tài khoản của bạn đã được kích hoạt lại thành công.',
+              defaultValue: 'Chào mừng trở lại. Tài khoản của bạn đã được kích hoạt lại thành công.',
             })
           : successMessage
     pushToast(toastMessage, 'info')
@@ -244,6 +243,7 @@ export function useAuthSessionActions({
     void clearAllUserCaches({ clearPendingForUserId: currentUser?.id })
     let nextAuthScreen: AuthScreen = 'login'
     try {
+      window.sessionStorage.removeItem(PENDING_RETURN_PATH_KEY)
       if (window.sessionStorage.getItem('post_logout_auth_screen') === 'forgot-password') {
         window.sessionStorage.removeItem('post_logout_auth_screen')
         nextAuthScreen = 'forgot-password'
@@ -345,6 +345,12 @@ export function useAuthSessionActions({
     // HttpOnly cookie sessions never persist multi-account raw tokens in localStorage;
     // prompt clean re-authentication with the target account email prefilled.
     if (!targetAccount.refreshToken) {
+      suppressSessionExpired(3500)
+      try {
+        window.sessionStorage.removeItem(PENDING_RETURN_PATH_KEY)
+      } catch {
+        // ignore storage errors
+      }
       setPrefilledLoginEmail(targetAccount.user.email || '')
       if (previousSession) {
         await logout().catch(() => undefined)
@@ -357,7 +363,7 @@ export function useAuthSessionActions({
       navigateAuth('login')
       pushToast(
         t('accountSwitcher.reauthRequired', {
-          defaultValue: 'Vui lòng nhập mật khẩu để chuyển sang tài khoản đã chọn!',
+          defaultValue: 'Vui lòng nhập mật khẩu để chuyển sang tài khoản đã chọn',
         }),
         'info',
         'switch-reauth',
@@ -371,7 +377,7 @@ export function useAuthSessionActions({
       invalidateSavedAccountToken(targetAccount.user.id)
       pushToast(
         t('accountSwitcher.switchFailed', {
-          defaultValue: 'Phiên đăng nhập của tài khoản này đã hết hạn. Vui lòng đăng nhập lại!',
+          defaultValue: 'Phiên đăng nhập của tài khoản này đã hết hạn. Vui lòng đăng nhập lại.',
         }),
         'error',
         'switch-failed',
@@ -389,7 +395,7 @@ export function useAuthSessionActions({
     if (!switched) {
       pushToast(
         t('accountSwitcher.switchFailed', {
-          defaultValue: 'Không thể chuyển tài khoản hoặc phiên đã hết hạn. Vui lòng đăng nhập lại!',
+          defaultValue: 'Không thể chuyển tài khoản hoặc phiên đã hết hạn. Vui lòng đăng nhập lại.',
         }),
         'error',
         'switch-failed',
@@ -414,6 +420,14 @@ export function useAuthSessionActions({
     setPausedUnrememberedSession(null)
 
     await clearAllUserCaches({ preservePendingQueue: true })
+    try {
+      window.sessionStorage.removeItem(PENDING_RETURN_PATH_KEY)
+    } catch {
+      // ignore storage errors
+    }
+    if (isAdminRoute() && !isPrivilegedAdminRole(verifiedUser.role)) {
+      window.history.replaceState(null, '', toAppPath({ view: 'chat' }))
+    }
     updateStoredAuthUser(verifiedUser)
     bindVaultSession(String(verifiedUser.id))
     setCurrentUser(verifiedUser)
@@ -421,7 +435,7 @@ export function useAuthSessionActions({
     pushToast(
       t('accountSwitcher.switchedAccountSuccess', {
         name: verifiedUser.displayName || verifiedUser.fullName,
-        defaultValue: `Đã chuyển sang tài khoản ${verifiedUser.displayName || verifiedUser.fullName}!`,
+        defaultValue: `Đã chuyển sang tài khoản ${verifiedUser.displayName || verifiedUser.fullName}`,
       }),
       'info',
       'switch-success',
@@ -430,6 +444,7 @@ export function useAuthSessionActions({
   }
 
   async function handleAddAccount() {
+    suppressSessionExpired(3500)
     const activeSession = getStoredAuthSession()
     await unregisterWebPushSubscription({ unsubscribeBrowser: false }).catch(() => undefined)
     if (activeSession && !isCurrentSessionRemembered()) {
@@ -445,6 +460,11 @@ export function useAuthSessionActions({
     setPrefilledLoginEmail('')
     setAuthError('')
     setAuthScreen('login')
+    try {
+      window.sessionStorage.removeItem(PENDING_RETURN_PATH_KEY)
+    } catch {
+      // ignore storage errors
+    }
     window.history.pushState(null, '', toAuthPath('login'))
   }
 

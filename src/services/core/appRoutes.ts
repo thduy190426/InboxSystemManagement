@@ -171,6 +171,48 @@ export function sanitizeReturnPath(rawPath: string | null | undefined): string |
   }
 }
 
+export function isAdminRoute(location: RouteLocation = window.location): boolean {
+  const [firstSegment] = getPathSegments(location)
+  const legacyHash = getLegacyHash(location)
+  return firstSegment === 'admin' || legacyHash === 'admin'
+}
+
+export function isPrivilegedAdminRole(role?: string | null): boolean {
+  return role === 'admin' || role === 'owner'
+}
+
+export function resolvePostAuthPath(options: {
+  role?: string | null
+  pendingJoinToken?: string | null
+  pendingReturnPath?: string | null
+  currentLocation?: RouteLocation
+}): string {
+  const { role, pendingJoinToken, pendingReturnPath, currentLocation } = options
+  if (pendingJoinToken) {
+    return `/join/${encodeURIComponent(pendingJoinToken)}`
+  }
+
+  const canAccessAdmin = isPrivilegedAdminRole(role)
+  const safeReturnPath = sanitizeReturnPath(pendingReturnPath)
+  if (safeReturnPath) {
+    const parsedReturn = new URL(safeReturnPath, 'https://app.local')
+    if (isAdminRoute({ pathname: parsedReturn.pathname, search: parsedReturn.search, hash: '' }) && !canAccessAdmin) {
+      return toAppPath({ view: 'chat' })
+    }
+    return safeReturnPath
+  }
+
+  const loc = currentLocation ?? window.location
+  if (isAppRoute(loc)) {
+    if (isAdminRoute(loc) && !canAccessAdmin) {
+      return toAppPath({ view: 'chat' })
+    }
+    return toAppPath(readAppRouteFromLocation(loc))
+  }
+
+  return toAppPath({ view: 'chat' })
+}
+
 export function extractGroupJoinToken(location: Pick<Location, 'pathname' | 'search'> = window.location): string | null {
   const fromQuery = new URLSearchParams(location.search).get('join')?.trim()
   if (fromQuery) {
@@ -216,6 +258,13 @@ export function isAppRoute(location: RouteLocation = window.location) {
     legacyHash === 'settings' ||
     legacyHash === 'admin'
   )
+}
+
+export function isValidConversationRouteId(rawId: string | undefined | null): boolean {
+  if (typeof rawId !== 'string') return false
+  if (!/^[1-9]\d*$/.test(rawId)) return false
+  const parsed = Number(rawId)
+  return Number.isSafeInteger(parsed) && parsed > 0
 }
 
 export function isKnownRoute(location: RouteLocation = window.location) {
@@ -284,7 +333,11 @@ export function isKnownRoute(location: RouteLocation = window.location) {
   }
 
   if (firstSegment === 'chat') {
-    return segments.length <= 2 || (segments.length === 3 && segments[2] === 'media')
+    if (segments.length === 1) return true
+    if (!isValidConversationRouteId(safeDecodeSegment(segments[1]))) {
+      return false
+    }
+    return segments.length === 2 || (segments.length === 3 && segments[2] === 'media')
   }
 
   if (firstSegment === 'profile') {
