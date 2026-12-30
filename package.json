@@ -22,7 +22,7 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@types/react-google-recaptcha": "^2.1.9",
-    "@vitejs/plugin-react": "^6.0.2",
+    "@vitejs/plugin-react": "^6.4.0",
     "concurrently": "^10.0.3",
     "ts-morph": "^28.0.0",
     "typescript": "~6.0.2",
