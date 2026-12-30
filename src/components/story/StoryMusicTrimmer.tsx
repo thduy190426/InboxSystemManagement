@@ -394,7 +394,7 @@ export function StoryMusicTrimmer({
         </span>
         {isDecodingWaveform && (
           <span className="story-trim-decoding-note">
-            {t('analyzingWaveform', { defaultValue: 'Đang phân tích sóng âm...' })}
+            {t('analyzingWaveform', { defaultValue: 'Đang phân tích sóng âm' })}
           </span>
         )}
       </div>

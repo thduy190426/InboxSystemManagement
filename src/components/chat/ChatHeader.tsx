@@ -241,7 +241,7 @@ export function ChatHeader({
           <WifiOff size={15} />
           <span>
             {socketStatus === 'reconnecting' && !isBrowserOffline
-              ? t('socketReconnecting', { defaultValue: 'Đang kết nối lại máy chủ tin nhắn...' })
+              ? t('socketReconnecting', { defaultValue: 'Đang kết nối lại máy chủ tin nhắn' })
               : t('socketDisconnected', { defaultValue: 'Mất kết nối thời gian thực. Tin nhắn sẽ tự đồng bộ khi có mạng.' })}
           </span>
         </div>

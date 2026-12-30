@@ -260,7 +260,7 @@ export function StoryArchiveModal({
             {isLoading ? (
               <div className="story-archive-state">
                 <Loader2 size={20} className="animate-spin" aria-hidden="true" />
-                <span>{t('loadingArchive', { defaultValue: 'Đang tải tin lưu trữ...' })}</span>
+                <span>{t('loadingArchive', { defaultValue: 'Đang tải tin lưu trữ' })}</span>
               </div>
             ) : stories.length === 0 ? (
               <div key={privacyFilter} className="story-archive-empty">

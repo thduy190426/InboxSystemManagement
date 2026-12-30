@@ -22,6 +22,7 @@ import { AvatarFallback } from '../ui/AvatarFallback'
 import { VerifiedBadge } from '../ui/VerifiedBadge'
 import { formatConversationActivityStatus } from '../../utils/presenceFormatters'
 import { formatRecalledMessagePlaceholder, isMessageRecalled } from '../../utils/messageRecall'
+import { isPinNoticeText } from '../../utils/systemMessageFormatters'
 import {
   getCachedE2eePlaintext,
   getCachedE2eePlaintextSync,
@@ -113,7 +114,7 @@ function MiniChatMessageBubble({
     if (!isSecretUnlocked) return lockedLabel
     return (
       getCachedE2eePlaintextSync(currentUserId, msg.id) ??
-      t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' })
+      t('e2eeDecrypting', { defaultValue: 'Đang giải mã' })
     )
   })
 
@@ -139,7 +140,7 @@ function MiniChatMessageBubble({
       return
     }
 
-    setResolvedText(t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
+    setResolvedText(t('e2eeDecrypting', { defaultValue: 'Đang giải mã' }))
 
     void (async () => {
       const persistedHit = await getCachedE2eePlaintext(currentUserId, msg.id)
@@ -192,6 +193,7 @@ function MiniChatMessageBubble({
       : msg
   const content = getCompactMessagePreview(effectiveMessage, t, resolvedSenderName)
   const hasAttachment = !recalled && Boolean(effectiveMessage.attachments && effectiveMessage.attachments.length > 0)
+  const isPinNotice = !recalled && !hasAttachment && isPinNoticeText(effectiveMessage.text)
 
   return (
     <div
@@ -214,7 +216,7 @@ function MiniChatMessageBubble({
           </span>
         ) : null}
         <div
-          className={`fch-msg-bubble ${recalled ? 'is-recalled' : ''}`}
+          className={`fch-msg-bubble ${recalled ? 'is-recalled' : ''} ${isPinNotice ? 'is-pin-notice' : ''}`}
           title={msg.time}
         >
           {effectiveMessage.metadata?.callId || effectiveMessage.metadata?.callType ? (
@@ -521,7 +523,7 @@ export function MiniChatPopup({
             <Users size={22} />
             <span>
               {t('miniChatEmptyMessages', {
-                defaultValue: 'Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên!',
+                defaultValue: 'Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên.',
               })}
             </span>
           </div>
@@ -593,7 +595,7 @@ export function MiniChatPopup({
                 <span>
                   {t('typingOne', {
                     name: typingUsers[0]?.userName || conversation.name,
-                    defaultValue: `${typingUsers[0]?.userName || conversation.name} đang nhập...`,
+                    defaultValue: `${typingUsers[0]?.userName || conversation.name} đang nhập`,
                   })}
                 </span>
               </div>
@@ -675,7 +677,7 @@ export function MiniChatPopup({
               value={draft}
               placeholder={t('miniChatInputPlaceholder', {
                 name: conversation.name,
-                defaultValue: `Nhắn tới ${conversation.name}...`,
+                defaultValue: `Nhắn tới ${conversation.name}`,
               })}
               onFocus={() => {
                 if ((conversation.unread ?? 0) > 0 && !conversation.markedUnread) {

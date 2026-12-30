@@ -238,7 +238,7 @@ export function DetailPanel(props: DetailPanelProps) {
       pushToast?.(
         err instanceof Error
           ? err.message
-          : t('reportFailed', { defaultValue: 'Không thể gửi báo cáo người dùng!' }),
+          : t('reportFailed', { defaultValue: 'Không thể gửi báo cáo người dùng' }),
         'error',
       )
       throw err

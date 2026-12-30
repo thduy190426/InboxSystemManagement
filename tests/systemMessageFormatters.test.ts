@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import {
   translateSystemMessageText,
   classifySystemMessageVisual,
+  isPinNoticeText,
 } from '../src/utils/systemMessageFormatters.ts'
 
 const require = createRequire(import.meta.url)
@@ -26,11 +27,11 @@ describe('translateSystemMessageText with actor attribution', () => {
   it('includes actor name for group creation, role transitions, and member management', () => {
     assert.equal(
       translateSystemMessageText('Đã tạo nhóm Test!', tVi, 'Quản Trị Viên Test'),
-      'Quản Trị Viên Test đã tạo nhóm Test!',
+      'Quản Trị Viên Test đã tạo nhóm Test',
     )
     assert.equal(
       translateSystemMessageText('Đã tạo nhóm Test!', tEn, 'Quản Trị Viên Test'),
-      'Quản Trị Viên Test created group Test!',
+      'Quản Trị Viên Test created group Test',
     )
 
     assert.equal(
@@ -56,7 +57,7 @@ describe('translateSystemMessageText with actor attribution', () => {
     )
     assert.equal(
       translateSystemMessageText('An đã bị xóa khỏi nhóm!', tVi, 'Quản Trị Viên'),
-      'An đã bị Quản Trị Viên xóa khỏi nhóm!',
+      'An đã bị Quản Trị Viên xóa khỏi nhóm',
     )
     assert.equal(
       translateSystemMessageText('Đã đổi tên nhóm thành Nhóm Mới', tEn, 'Duy'),
@@ -69,7 +70,7 @@ describe('translateSystemMessageText with actor attribution', () => {
   })
 
   it('falls back gracefully without actor and avoids duplicate actor on self-join/leave', () => {
-    assert.equal(translateSystemMessageText('Đã tạo nhóm Test!', tEn), 'Created group Test!')
+    assert.equal(translateSystemMessageText('Đã tạo nhóm Test!', tEn), 'Created group Test')
     assert.equal(
       translateSystemMessageText('Trần Hoàng Duy đã được hạ xuống thành viên', tEn, '   '),
       'Trần Hoàng Duy was demoted to Member',
@@ -84,11 +85,11 @@ describe('translateSystemMessageText with actor attribution', () => {
     )
     assert.equal(
       translateSystemMessageText('An đã rời nhóm!', tEn, 'An'),
-      'An left the group!',
+      'An left the group',
     )
     assert.equal(
       translateSystemMessageText('Nhóm Test đã bị giải tán bởi Duy!', tEn, 'Duy'),
-      'Nhóm Test was disbanded by Duy!',
+      'Nhóm Test was disbanded by Duy',
     )
   })
 })
@@ -139,5 +140,21 @@ describe('classifySystemMessageVisual', () => {
       classifySystemMessageVisual('Trạng thái khác của hệ thống'),
       { kind: 'info', tone: 'neutral' },
     )
+  })
+})
+
+describe('isPinNoticeText', () => {
+  it('matches pin and unpin notice messages without matching ordinary prose', () => {
+    assert.equal(isPinNoticeText('Pinned a message'), true)
+    assert.equal(isPinNoticeText('Unpinned a message'), true)
+    assert.equal(isPinNoticeText('You pinned a message'), true)
+    assert.equal(isPinNoticeText('📌 Pinned a message'), true)
+    assert.equal(isPinNoticeText('Đã ghim một tin nhắn'), true)
+    assert.equal(isPinNoticeText('Đã bỏ ghim một tin nhắn'), true)
+    assert.equal(isPinNoticeText('Minh Anh đã ghim một tin nhắn'), true)
+    assert.equal(isPinNoticeText('Tôi mới thấy tính năng ghim một tin nhắn trong app'), false)
+    assert.equal(isPinNoticeText('Bạn đã ghim một tin nhắn chưa?'), false)
+    assert.equal(isPinNoticeText('Hello world'), false)
+    assert.equal(isPinNoticeText(''), false)
   })
 })

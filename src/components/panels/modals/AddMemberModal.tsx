@@ -65,7 +65,7 @@ export function AddMemberModal({
                 type="search"
                 value={addMemberQuery}
                 onChange={(e) => setAddMemberQuery(e.target.value)}
-                placeholder={t('searchFriendPlaceholder', { defaultValue: 'Tìm bạn bè để thêm vào nhóm...' })}
+                placeholder={t('searchFriendPlaceholder', { defaultValue: 'Tìm bạn bè để thêm vào nhóm' })}
                 style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: '13px' }}
               />
             </label>

@@ -126,7 +126,7 @@ export function MembersModal({
                 type="search"
                 value={memberSearchQuery}
                 onChange={(e) => setMemberSearchQuery(e.target.value)}
-                placeholder={t('searchMemberPlaceholder', { defaultValue: 'Tìm thành viên theo tên, biệt danh...' })}
+                placeholder={t('searchMemberPlaceholder', { defaultValue: 'Tìm thành viên theo tên, biệt danh' })}
                 style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--text)', fontSize: '14px' }}
               />
             </label>

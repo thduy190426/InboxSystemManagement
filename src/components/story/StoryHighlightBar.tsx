@@ -110,12 +110,12 @@ export function StoryHighlightBar({
           await storyApi.deleteHighlight(highlight.id)
           setHighlights(prev => prev.filter(h => h.id !== highlight.id))
           if (pushToast) {
-            pushToast(t('deleteHighlightSuccess', { defaultValue: 'Đã xóa Tin nổi bật!' }), 'info')
+            pushToast(t('deleteHighlightSuccess', { defaultValue: 'Đã xóa Tin nổi bật' }), 'info')
           }
           setConfirmDeleteDialog(null)
         } catch (err: any) {
           if (pushToast) {
-            pushToast(err?.message || t('deleteHighlightError', { defaultValue: 'Không thể xóa Tin nổi bật!' }), 'error')
+            pushToast(err?.message || t('deleteHighlightError', { defaultValue: 'Không thể xóa Tin nổi bật' }), 'error')
           }
         } finally {
           setIsDeletingHighlight(false)
@@ -240,7 +240,7 @@ export function StoryHighlightBar({
         {isLoading && highlights.length === 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '16px 8px', color: 'var(--muted)', fontSize: '0.82rem' }}>
             <Loader2 size={16} className="animate-spin" />
-            <span>{t('loadingHighlights', { defaultValue: 'Đang tải tin nổi bật...' })}</span>
+            <span>{t('loadingHighlights', { defaultValue: 'Đang tải tin nổi bật' })}</span>
           </div>
         )}
       </div>

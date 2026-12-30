@@ -24,6 +24,7 @@ import type { MessageReportPayload } from '../../utils/messageReportValidation'
 import { THREAD_VIRTUOSO_COMPONENTS, type ThreadVirtuosoContext } from '../chat/ThreadVirtuosoSlots'
 import { useHasOpenChatDropdown } from '../../hooks/chat/useChatDropdownScrollLock'
 import { computeGroupMemberCounts } from '../../utils/groupPresence'
+import { computeMessageReceipts } from '../../utils/messageReceipts'
 import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 import { Virtuoso } from 'react-virtuoso'
 import {
@@ -311,9 +312,9 @@ export function ChatPanel(props: ChatPanelProps) {
       return t('typingIndicator', { name: otherTypingUsers[0].userName })
     }
     if (otherTypingUsers.length === 2) {
-      return `${otherTypingUsers[0].userName}, ${otherTypingUsers[1].userName} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
+      return `${otherTypingUsers[0].userName}, ${otherTypingUsers[1].userName} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập' })}`
     }
-    return `${otherTypingUsers[0].userName}, ${otherTypingUsers[1].userName} +${otherTypingUsers.length - 2} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập...' })}`
+    return `${otherTypingUsers[0].userName}, ${otherTypingUsers[1].userName} +${otherTypingUsers.length - 2} ${t('typingMultipleSuffix', { defaultValue: 'đang nhập' })}`
   }, [otherTypingUsers, activeConversation.name, t])
 
   const handleToggleSelectMessage = useCallback(
@@ -378,6 +379,18 @@ export function ChatPanel(props: ChatPanelProps) {
     ],
   )
 
+  const receiptState = useMemo(
+    () =>
+      computeMessageReceipts({
+        messages: displayMessages,
+        members: members as any,
+        currentUserId,
+        showReadReceipts,
+        restricted: Boolean(activeConversation.restricted),
+      }),
+    [displayMessages, members, currentUserId, showReadReceipts, activeConversation.restricted],
+  )
+
   const chatStateValue = useMemo(() => ({
     activeConversation: stableMessageConversation, currentUserId, members: members as any, searchMatches,
     activeSearchMessageId: activeSearchMessageId as string, focusedMessageId: focusedMessageId as string,
@@ -385,12 +398,14 @@ export function ChatPanel(props: ChatPanelProps) {
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
     unreadAnchorMessageId: resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
     activeCommentMessageId: props.activeCommentMessageId || '',
+    receiptState,
   }), [
     stableMessageConversation, currentUserId, members, searchMatches,
     activeSearchMessageId, focusedMessageId, editingMessageId, busyMessageId,
     editingText, openActionMenuId, openReactionPickerId, showReadReceipts,
     resolvedUnreadAnchorId, isMultiSelectMode, selectedMessageIds, canManageGroup,
     props.activeCommentMessageId,
+    receiptState,
   ])
 
   const boundFormatMessageTime = useCallback(

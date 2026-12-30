@@ -246,7 +246,7 @@ export function StoryViewerOverlay({
                   </div>
                 ) : myHighlights.length === 0 ? (
                   <div style={{ padding: '10px', fontSize: '0.8rem', opacity: 0.75 }}>
-                    {t('noHighlightsYet', { defaultValue: 'Bạn chưa có Tin nổi bật nào. Hãy tạo trong trang Hồ sơ!' })}
+                    {t('noHighlightsYet', { defaultValue: 'Bạn chưa có Tin nổi bật nào. Hãy tạo trong trang Hồ sơ.' })}
                   </div>
                 ) : (
                   <div className="story-highlight-quick-list">

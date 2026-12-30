@@ -73,22 +73,22 @@ export function EditGroupModal({
 
   const trimmedTitle = groupTitle.trim()
   const titleError = !trimmedTitle
-    ? t('groupNameRequired', { defaultValue: 'Vui lòng nhập tên nhóm!' })
+    ? t('groupNameRequired', { defaultValue: 'Vui lòng nhập tên nhóm' })
     : trimmedTitle.length < GROUP_NAME_MIN
-      ? t('groupNameMinLen', { defaultValue: 'Tên nhóm phải có ít nhất 2 ký tự!' })
+      ? t('groupNameMinLen', { defaultValue: 'Tên nhóm phải có ít nhất 2 ký tự' })
       : trimmedTitle.length > GROUP_NAME_MAX
-        ? t('groupNameMaxLen', { defaultValue: 'Tên nhóm tối đa 60 ký tự!' })
+        ? t('groupNameMaxLen', { defaultValue: 'Tên nhóm tối đa 60 ký tự' })
         : ''
 
   let avatarError = ''
   if (groupAvatar) {
     if (!ALLOWED_IMAGE_MIME_TYPES.includes(groupAvatar.type)) {
       avatarError = t('groupAvatarInvalidType', {
-        defaultValue: 'Chỉ hỗ trợ ảnh JPG, PNG, WEBP hoặc GIF!',
+        defaultValue: 'Chỉ hỗ trợ ảnh JPG, PNG, WEBP hoặc GIF',
       })
     } else if (groupAvatar.size > PROFILE_LIMITS.MAX_AVATAR_SIZE) {
       avatarError = t('groupAvatarTooLarge', {
-        defaultValue: 'Dung lượng ảnh đại diện không được vượt quá 5MB!',
+        defaultValue: 'Dung lượng ảnh đại diện không được vượt quá 5MB',
       })
     }
   }

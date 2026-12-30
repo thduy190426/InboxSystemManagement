@@ -49,9 +49,9 @@ export function DetailCallHistorySection({
             item.isMissed
               ? t('missedCallShort', { defaultValue: 'Cuộc gọi nhỡ' })
               : item.status === 'declined'
-                ? t('inboxDeclined', { defaultValue: 'Đã từ chối!' })
+                ? t('inboxDeclined', { defaultValue: 'Đã từ chối' })
                 : item.status === 'cancelled'
-                  ? t('inboxCanceled', { defaultValue: 'Đã hủy!' })
+                  ? t('inboxCanceled', { defaultValue: 'Đã hủy' })
                   : item.durationSeconds > 0
                     ? `${endedLabel} · ${formatLocalizedCallDuration(item.durationLabel, isEnglishLocale)}`
                     : endedLabel

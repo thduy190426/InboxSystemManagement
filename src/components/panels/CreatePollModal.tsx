@@ -120,7 +120,7 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
         const parsedEnd = new Date(endTimeValue)
         if (Number.isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= Date.now()) {
           endTimeError = t('pollEndTimeInvalid', {
-            defaultValue: 'Thời gian kết thúc phải ở tương lai!',
+            defaultValue: 'Thời gian kết thúc phải ở tương lai',
           })
         } else {
           parsedEndIso = parsedEnd.toISOString()

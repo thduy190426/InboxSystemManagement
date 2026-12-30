@@ -116,7 +116,7 @@ export function StoryMusicPicker({
     if (!file) return
 
     if (file.size > MAX_SOURCE_AUDIO_BYTES) {
-      setLocalError(t('audioSourceTooLarge', { defaultValue: 'Tệp âm thanh vượt quá giới hạn tối đa 30 MB!' }))
+      setLocalError(t('audioSourceTooLarge', { defaultValue: 'Tệp âm thanh vượt quá giới hạn tối đa 30 MB' }))
       return
     }
 
@@ -221,8 +221,8 @@ export function StoryMusicPicker({
             className="story-music-search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ...' })}
-            aria-label={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ...' })}
+            placeholder={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ' })}
+            aria-label={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ' })}
           />
           {query && (
             <button
@@ -314,7 +314,7 @@ export function StoryMusicPicker({
           </div>
         ) : visibleTracks.length === 0 ? (
           <div className="story-music-empty-state">
-            <p>{t('musicNoResults', { defaultValue: 'Không tìm thấy bài hát phù hợp. Hãy thử từ khóa khác!' })}</p>
+            <p>{t('musicNoResults', { defaultValue: 'Không tìm thấy bài hát phù hợp. Hãy thử từ khóa khác.' })}</p>
           </div>
         ) : (
           visibleTracks.map(track => {

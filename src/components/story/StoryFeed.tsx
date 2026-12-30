@@ -3,6 +3,7 @@ import { Music, Plus, Star } from 'lucide-react'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { storyApi } from '../../services/api/storyApi'
 import { noteApi } from '../../services/api/noteApi'
+import { ApiRequestError } from '../../services/api/apiClient'
 import type { UserNoteItem, UserStoryGroup } from '../../types'
 import { getRealtimeSocket } from '../../services/realtime/realtime'
 import { getStoredAuthSession } from '../../services/storage/authStorage'
@@ -113,6 +114,7 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
   }, [user?.id, t, pushToast])
 
   async function loadNotes() {
+    if (!getStoredAuthSession()) return
     const seq = ++notesSeqRef.current
     try {
       const res = await noteApi.getActiveNotes()
@@ -129,13 +131,14 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
         setFriendsNotes(nextFriends)
       }
     } catch (err) {
-      if (isMountedRef.current) {
-        console.error('Failed to load notes', err)
-      }
+      if (!isMountedRef.current || seq !== notesSeqRef.current) return
+      if (err instanceof ApiRequestError && err.status === 401) return
+      console.error('Failed to load notes', err)
     }
   }
 
   async function loadStories() {
+    if (!getStoredAuthSession()) return
     const seq = ++storiesSeqRef.current
     try {
       const res = await storyApi.getActiveStories()
@@ -151,9 +154,9 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
         setStoryGroups(activeGroups)
       }
     } catch (err) {
-      if (isMountedRef.current) {
-        console.error('Failed to load stories', err)
-      }
+      if (!isMountedRef.current || seq !== storiesSeqRef.current) return
+      if (err instanceof ApiRequestError && err.status === 401) return
+      console.error('Failed to load stories', err)
     }
   }
 
@@ -165,7 +168,7 @@ export function StoryFeed({ onCreateClick, onStoryClick, pushToast }: StoryFeedP
 
   const myNotePreview = myNote
     ? (myNote.content || (myNote.music ? myNote.music.title : ''))
-    : t('addNoteBubblePlaceholder', { defaultValue: 'Đăng ghi chú...' })
+    : t('addNoteBubblePlaceholder', { defaultValue: 'Đăng ghi chú' })
 
   return (
     <div className="story-feed" data-tour="story-feed">

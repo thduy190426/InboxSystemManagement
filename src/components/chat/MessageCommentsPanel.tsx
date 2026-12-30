@@ -240,7 +240,7 @@ export function MessageCommentsPanel({
         const errMsg =
           err instanceof Error
             ? err.message
-            : t('comments.loadError', { defaultValue: 'Không thể tải bình luận. Vui lòng thử lại!' })
+            : t('comments.loadError', { defaultValue: 'Không thể tải bình luận. Vui lòng thử lại.' })
         setThreadsByMessage((prev) => {
           const curr = prev[targetMessageId] ?? createEmptyThreadState(messageCommentCountRef.current)
           return {
@@ -401,7 +401,7 @@ export function MessageCommentsPanel({
         const errMsg =
           err instanceof Error
             ? err.message
-            : t('comments.loadRepliesError', { defaultValue: 'Không thể tải phản hồi!' })
+            : t('comments.loadRepliesError', { defaultValue: 'Không thể tải phản hồi' })
         setThreadsByMessage((prev) => {
           const tState = prev[messageId] ?? createEmptyThreadState(message?.commentCount ?? 0)
           const bState = tState.branches[parentCommentId] ?? createEmptyBranchState()
@@ -498,7 +498,7 @@ export function MessageCommentsPanel({
         setSubmitError(
           t('comments.tooLong', {
             max: MAX_COMMENT_LENGTH,
-            defaultValue: `Bình luận không được vượt quá ${MAX_COMMENT_LENGTH} ký tự!`,
+            defaultValue: `Bình luận không được vượt quá ${MAX_COMMENT_LENGTH} ký tự`,
           }),
         )
         return
@@ -537,7 +537,7 @@ export function MessageCommentsPanel({
         setSubmitError(
           err instanceof Error
             ? err.message
-            : t('comments.submitError', { defaultValue: 'Không thể gửi bình luận. Vui lòng thử lại!' }),
+            : t('comments.submitError', { defaultValue: 'Không thể gửi bình luận. Vui lòng thử lại.' }),
         )
       } finally {
         setIsSubmitting(false)
@@ -574,7 +574,7 @@ export function MessageCommentsPanel({
         setSubmitError(
           err instanceof Error
             ? err.message
-            : t('comments.likeError', { defaultValue: 'Không thể cập nhật lượt thích!' }),
+            : t('comments.likeError', { defaultValue: 'Không thể cập nhật lượt thích' }),
         )
       } finally {
         setPendingLikeIds((prev) => {
@@ -613,7 +613,7 @@ export function MessageCommentsPanel({
         setSubmitError(
           err instanceof Error
             ? err.message
-            : t('comments.deleteError', { defaultValue: 'Không thể xóa bình luận!' }),
+            : t('comments.deleteError', { defaultValue: 'Không thể xóa bình luận' }),
         )
       } finally {
         setPendingDeleteIds((prev) => {
@@ -658,7 +658,7 @@ export function MessageCommentsPanel({
       setEditingCommentId(null)
       setEditingContent('')
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : t('comments.editError', { defaultValue: 'Không thể sửa bình luận!' }))
+      setSubmitError(err instanceof Error ? err.message : t('comments.editError', { defaultValue: 'Không thể sửa bình luận' }))
     } finally {
       setIsSavingEdit(false)
     }
@@ -821,7 +821,7 @@ export function MessageCommentsPanel({
         {branch?.isLoading ? (
           <span className="mc-branch-status">
             <Loader2 size={13} className="mc-spin" />
-            <span>{t('comments.loadingReplies', { defaultValue: 'Đang tải phản hồi...' })}</span>
+            <span>{t('comments.loadingReplies', { defaultValue: 'Đang tải phản hồi' })}</span>
           </span>
         ) : null}
         {branch?.error ? (
@@ -1044,7 +1044,7 @@ export function MessageCommentsPanel({
           {thread.isLoadingRoots && thread.roots.length === 0 ? (
             <div className="mc-state-box">
               <Loader2 size={20} className="mc-spin" />
-              <span>{t('comments.loading', { defaultValue: 'Đang tải bình luận...' })}</span>
+              <span>{t('comments.loading', { defaultValue: 'Đang tải bình luận' })}</span>
             </div>
           ) : thread.rootsError && thread.roots.length === 0 ? (
             <div className="mc-state-box is-error">
@@ -1136,8 +1136,8 @@ export function MessageCommentsPanel({
                 ref={inputRef}
                 aria-label={
                   replyTarget
-                    ? t('comments.replyPlaceholder', { defaultValue: 'Viết phản hồi…' })
-                    : t('comments.commentPlaceholder', { defaultValue: 'Viết bình luận…' })
+                    ? t('comments.replyPlaceholder', { defaultValue: 'Viết phản hồi' })
+                    : t('comments.commentPlaceholder', { defaultValue: 'Viết bình luận' })
                 }
                 disabled={isBlocked || !message}
                 maxLength={MAX_COMMENT_LENGTH}
@@ -1151,8 +1151,8 @@ export function MessageCommentsPanel({
                   isBlocked
                     ? t('comments.blockedPlaceholder', { defaultValue: 'Hội thoại đã bị chặn' })
                     : replyTarget
-                      ? t('comments.replyPlaceholder', { defaultValue: 'Viết phản hồi…' })
-                      : t('comments.commentPlaceholder', { defaultValue: 'Viết bình luận…' })
+                      ? t('comments.replyPlaceholder', { defaultValue: 'Viết phản hồi' })
+                      : t('comments.commentPlaceholder', { defaultValue: 'Viết bình luận' })
                 }
                 rows={1}
                 value={draft}

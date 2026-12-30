@@ -163,15 +163,15 @@ export function StoryCreatorModal({
     const isImageFile =
       (mimeLower.startsWith('image/') && mimeLower !== 'image/svg+xml') || (!mimeLower && isImageExt)
     if (!isVideoFile && !isImageFile) {
-      pushToast(t('invalidMediaType', { defaultValue: 'Chỉ hỗ trợ tệp ảnh hoặc video hợp lệ!' }), 'error')
+      pushToast(t('invalidMediaType', { defaultValue: 'Chỉ hỗ trợ tệp ảnh hoặc video hợp lệ' }), 'error')
       return
     }
     if (isVideoFile && selectedFile.size > MAX_VIDEO_SIZE_BYTES) {
-      pushToast(t('videoTooLarge', { defaultValue: 'Video vượt quá giới hạn tối đa 50 MB!' }), 'error')
+      pushToast(t('videoTooLarge', { defaultValue: 'Video vượt quá giới hạn tối đa 50 MB' }), 'error')
       return
     }
     if (isImageFile && selectedFile.size > MAX_IMAGE_SIZE_BYTES) {
-      pushToast(t('imageTooLarge', { defaultValue: 'Ảnh vượt quá giới hạn tối đa 15 MB!' }), 'error')
+      pushToast(t('imageTooLarge', { defaultValue: 'Ảnh vượt quá giới hạn tối đa 15 MB' }), 'error')
       return
     }
     setFile(selectedFile)
@@ -240,7 +240,7 @@ export function StoryCreatorModal({
         }
 
         if (customMusicFile.size > 10 * 1024 * 1024) {
-          pushToast(t('audioTooLarge', { defaultValue: 'Tệp âm thanh vượt quá giới hạn tối đa 10 MB!' }), 'error')
+          pushToast(t('audioTooLarge', { defaultValue: 'Tệp âm thanh vượt quá giới hạn tối đa 10 MB' }), 'error')
           setIsUploading(false)
           return
         }
@@ -318,7 +318,7 @@ export function StoryCreatorModal({
           >
             <Loader2 size={42} className="cp-spinner" style={{ animation: 'spin 1s linear infinite' }} />
             <p style={{ fontWeight: 600, fontSize: '1rem' }}>
-              {t('uploading', { defaultValue: 'Đang tải lên và xuất bản Story...' })}
+              {t('uploading', { defaultValue: 'Đang tải lên và xuất bản Story' })}
             </p>
           </div>
         )}

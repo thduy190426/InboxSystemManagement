@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertCircle, Download, FileText, Loader2, RefreshCw, X } from 'lucide-react'
+import { AlertCircle, Download, FileCode2, FileSpreadsheet, FileText, Loader2, RefreshCw, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { MessageAttachment } from '../../types'
 import {
   MAX_TEXT_PREVIEW_BYTES,
   getTextPreviewMeta,
 } from '../../utils/textFilePreview'
+import { getDocumentPreviewMeta } from '../../utils/documentPreview'
 import { toSafeUrl } from '../../utils/urlExtract'
 import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 import { recordAttachmentLocal } from '../../hooks/chat/useLocalAttachmentStatus'
@@ -75,6 +76,12 @@ async function fetchTextSnippet(
     }
   }
   return { text: fullText, truncated: false }
+}
+
+function TextFormatIcon({ kind }: { kind: 'markdown' | 'json' | 'csv' | 'text' }) {
+  if (kind === 'csv') return <FileSpreadsheet size={13} aria-hidden="true" />
+  if (kind === 'json' || kind === 'markdown') return <FileCode2 size={13} aria-hidden="true" />
+  return <FileText size={13} aria-hidden="true" />
 }
 
 export function TextFilePreviewModal({ attachment, onClose }: TextFilePreviewModalProps) {
@@ -177,10 +184,15 @@ export function TextFilePreviewModal({ attachment, onClose }: TextFilePreviewMod
       >
         <header className="text-preview-modal-header">
           <div className="text-preview-modal-title-group">
-            <span className={`text-file-ext-badge is-${meta.kind}`}>{meta.badge}</span>
+            <span className={`text-file-ext-badge is-with-icon is-${meta.kind}`}>
+              <TextFormatIcon kind={meta.kind} />
+              <span>{meta.badge}</span>
+            </span>
             <div className="text-preview-modal-copy">
               <strong title={attachment.name}>{attachment.name}</strong>
-              <small>{attachment.meta || attachment.mimeType}</small>
+              <small title={attachment.meta || attachment.mimeType}>
+                {attachment.meta || attachment.mimeType}
+              </small>
             </div>
           </div>
 
@@ -193,8 +205,10 @@ export function TextFilePreviewModal({ attachment, onClose }: TextFilePreviewMod
                 onClick={() => recordAttachmentLocal(attachment, 'downloaded')}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label={t('downloadBtn')}
+                title={t('downloadBtn')}
               >
-                <Download size={15} />
+                <Download size={15} aria-hidden="true" />
                 <span>{t('downloadBtn')}</span>
               </a>
             ) : null}
@@ -205,20 +219,20 @@ export function TextFilePreviewModal({ attachment, onClose }: TextFilePreviewMod
               aria-label={t('closePreviewBtn', { defaultValue: 'Đóng xem trước' })}
               title={t('closePreviewBtn', { defaultValue: 'Đóng xem trước' })}
             >
-              <X size={18} />
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
         </header>
 
         <div className="text-preview-modal-content">
           {loading ? (
-            <div className="text-preview-state">
-              <Loader2 size={24} className="spin" />
-              <span>{t('previewLoading', { defaultValue: 'Đang tải nội dung tệp...' })}</span>
+            <div className="text-preview-state" role="status" aria-live="polite">
+              <Loader2 size={24} className="spin" aria-hidden="true" />
+              <span>{t('previewLoading', { defaultValue: 'Đang tải nội dung tệp' })}</span>
             </div>
           ) : errorMessage ? (
             <div className="text-preview-state is-error">
-              <AlertCircle size={24} />
+              <AlertCircle size={24} aria-hidden="true" />
               <span>{errorMessage}</span>
               <div className="text-preview-state-actions">
                 <button
@@ -226,9 +240,22 @@ export function TextFilePreviewModal({ attachment, onClose }: TextFilePreviewMod
                   className="text-preview-retry-btn"
                   onClick={() => setRetrySeq((s) => s + 1)}
                 >
-                  <RefreshCw size={14} />
+                  <RefreshCw size={14} aria-hidden="true" />
                   <span>{t('previewRetryBtn', { defaultValue: 'Thử lại' })}</span>
                 </button>
+                {safeUrl ? (
+                  <a
+                    className="doc-preview-primary-btn"
+                    href={safeUrl}
+                    download={attachment.name}
+                    onClick={() => recordAttachmentLocal(attachment, 'downloaded')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Download size={15} aria-hidden="true" />
+                    <span>{t('previewDownloadToView', { defaultValue: 'Tải xuống để xem' })}</span>
+                  </a>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -253,9 +280,13 @@ export function FileExtensionIconBadge({
   fileName?: string
   mimeType?: string
 }) {
-  const meta = getTextPreviewMeta(fileName, mimeType)
-  if (!meta) {
-    return <FileText size={17} />
+  const textMeta = getTextPreviewMeta(fileName, mimeType)
+  if (textMeta) {
+    return <span className={`text-file-ext-badge is-compact is-${textMeta.kind}`}>{textMeta.badge}</span>
   }
-  return <span className={`text-file-ext-badge is-compact is-${meta.kind}`}>{meta.badge}</span>
+  const docMeta = getDocumentPreviewMeta(fileName, mimeType)
+  if (docMeta) {
+    return <span className={`text-file-ext-badge is-compact is-${docMeta.kind}`}>{docMeta.badge}</span>
+  }
+  return <FileText size={17} />
 }

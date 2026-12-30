@@ -278,7 +278,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             <input
               type="text"
               className="cp-input"
-              placeholder={t('pollQuestionPlaceholder', { defaultValue: 'Đặt câu hỏi (ví dụ: Tối nay ăn gì?)...' })}
+              placeholder={t('pollQuestionPlaceholder', { defaultValue: 'Đặt câu hỏi (ví dụ: Tối nay ăn gì?)' })}
               value={pollQuestion}
               onChange={e => setPollQuestion(e.target.value)}
               autoFocus
@@ -333,7 +333,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             <input
               type="text"
               className="cp-input"
-              placeholder={t('sliderQuestionPlaceholder', { defaultValue: 'Hỏi cảm xúc (ví dụ: Bạn thấy thế nào?)...' })}
+              placeholder={t('sliderQuestionPlaceholder', { defaultValue: 'Hỏi cảm xúc (ví dụ: Bạn thấy thế nào?)' })}
               value={sliderQuestion}
               onChange={e => setSliderQuestion(e.target.value)}
               autoFocus
@@ -388,7 +388,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
             <input
               type="text"
               className="cp-input"
-              placeholder={t('countdownTitlePlaceholder', { defaultValue: 'Tên sự kiện (ví dụ: Sinh nhật, Ra mắt sản phẩm)...' })}
+              placeholder={t('countdownTitlePlaceholder', { defaultValue: 'Tên sự kiện (ví dụ: Sinh nhật, Ra mắt sản phẩm)' })}
               value={countdownTitle}
               onChange={e => setCountdownTitle(e.target.value)}
               autoFocus
@@ -429,7 +429,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               <input
                 type="text"
                 className="cp-input"
-                placeholder={t('locationPlaceholder', { defaultValue: 'Nhập địa điểm (ví dụ: Hà Nội)...' })}
+                placeholder={t('locationPlaceholder', { defaultValue: 'Nhập địa điểm (ví dụ: Hà Nội)' })}
                 value={locationInput}
                 onChange={e => setLocationInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAddLocation(locationInput)}
@@ -471,7 +471,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               <input
                 type="text"
                 className="cp-input"
-                placeholder={t('hashtagPlaceholder', { defaultValue: 'Nhập hashtag (ví dụ: #dulich)...' })}
+                placeholder={t('hashtagPlaceholder', { defaultValue: 'Nhập hashtag (ví dụ: #dulich)' })}
                 value={hashtagInput}
                 onChange={e => setHashtagInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAddHashtag(hashtagInput)}
@@ -512,7 +512,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               <input
                 type="text"
                 className="cp-input"
-                placeholder={t('mentionPlaceholder', { defaultValue: 'Nhập tên người dùng (ví dụ: linh_dan)...' })}
+                placeholder={t('mentionPlaceholder', { defaultValue: 'Nhập tên người dùng (ví dụ: linh_dan)' })}
                 value={mentionInput}
                 onChange={e => setMentionInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAddMention(mentionInput)}

@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
 import type { Conversation, Message, MessageReply } from '../../types'
+import type { ComputedMessageReceipts } from '../../utils/messageReceipts'
 
 export type MessageActionContextType = {
   startReplying: (message: Message) => void
@@ -45,6 +46,7 @@ export type ChatStateContextType = {
   canManageGroup?: boolean
   systemGroupCountById?: Record<string, number>
   activeCommentMessageId?: string
+  receiptState?: ComputedMessageReceipts
 }
 
 export type ChatUIContextType = {

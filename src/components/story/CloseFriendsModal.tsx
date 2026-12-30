@@ -201,7 +201,7 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
           {loading ? (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
               <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 8px' }} />
-              <span>{t('loadingList', { defaultValue: 'Đang tải danh sách...' })}</span>
+              <span>{t('loadingList', { defaultValue: 'Đang tải danh sách' })}</span>
             </div>
           ) : loadError ? (
             <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>

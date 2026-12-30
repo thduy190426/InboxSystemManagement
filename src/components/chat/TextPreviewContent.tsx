@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Check, Code2, Copy, Eye, Table2 } from 'lucide-react'
+import { AlertTriangle, AlignLeft, Check, Code2, Copy, Eye, FileText, Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   formatTextPreviewContent,
@@ -111,10 +111,13 @@ export function TextPreviewContent({
             </div>
           ) : null}
           <span className="text-preview-meta-chip">
-            {t('previewLinesCount', {
-              count: lineCount,
-              defaultValue: `${lineCount} dòng`,
-            })}
+            <AlignLeft size={13} aria-hidden="true" />
+            <span>
+              {t('previewLinesCount', {
+                count: lineCount,
+                defaultValue: `${lineCount} dòng`,
+              })}
+            </span>
           </span>
         </div>
 
@@ -136,16 +139,20 @@ export function TextPreviewContent({
 
       {truncated ? (
         <div className="text-preview-truncated-banner" role="note">
-          {t('previewTruncatedNotice', {
-            defaultValue: 'Đang hiển thị 128 KB đầu tiên — tải xuống để xem toàn bộ nội dung.',
-          })}
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>
+            {t('previewTruncatedNotice', {
+              defaultValue: 'Đang hiển thị 128 KB đầu tiên — tải xuống để xem toàn bộ nội dung.',
+            })}
+          </span>
         </div>
       ) : null}
 
       <div className="text-preview-body" data-chat-dropdown-scroll="true">
         {displayText.length === 0 ? (
           <div className="text-preview-empty">
-            {t('previewEmptyFile', { defaultValue: 'Tệp văn bản trống.' })}
+            <FileText size={26} aria-hidden="true" />
+            <span>{t('previewEmptyFile', { defaultValue: 'Tệp văn bản trống.' })}</span>
           </div>
         ) : kind === 'markdown' && viewMode === 'formatted' ? (
           <article className="text-preview-markdown">
@@ -213,10 +220,13 @@ export function TextPreviewContent({
               </tbody>
             </table>
             {csvData.truncatedRows ? (
-              <div className="text-preview-csv-note">
-                {t('previewTruncatedNotice', {
-                  defaultValue: 'Đang hiển thị 128 KB đầu tiên — tải xuống để xem toàn bộ nội dung.',
-                })}
+              <div className="text-preview-csv-note" role="note">
+                <AlertTriangle size={13} aria-hidden="true" />
+                <span>
+                  {t('previewTruncatedNotice', {
+                    defaultValue: 'Đang hiển thị 128 KB đầu tiên — tải xuống để xem toàn bộ nội dung.',
+                  })}
+                </span>
               </div>
             ) : null}
           </div>

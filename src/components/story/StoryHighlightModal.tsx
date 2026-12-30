@@ -258,7 +258,7 @@ export function StoryHighlightModal({
                 <input
                   type="text"
                   className="cp-input"
-                  placeholder={t('highlightNamePlaceholder', { defaultValue: 'Nhập tên bộ sưu tập (ví dụ: Du lịch, Kỷ niệm)...' })}
+                  placeholder={t('highlightNamePlaceholder', { defaultValue: 'Nhập tên bộ sưu tập (ví dụ: Du lịch, Kỷ niệm)' })}
                   value={title}
                   maxLength={30}
                   onChange={e => setTitle(e.target.value)}
@@ -281,7 +281,7 @@ export function StoryHighlightModal({
               {isLoading ? (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '36px', gap: '8px', color: 'var(--muted)' }}>
                   <Loader2 size={20} className="animate-spin" />
-                  <span>{t('loadingArchive', { defaultValue: 'Đang tải tin lưu trữ...' })}</span>
+                  <span>{t('loadingArchive', { defaultValue: 'Đang tải tin lưu trữ' })}</span>
                 </div>
               ) : archiveStories.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '30px 16px', background: 'var(--surface-soft)', border: '1px solid var(--line)', borderRadius: '14px', color: 'var(--muted)', fontSize: '0.88rem' }}>

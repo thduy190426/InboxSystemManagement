@@ -554,7 +554,7 @@ export function MessageInput({}: MessageInputProps) {
                   isBlocked
                     ? t('blockedPlaceholder')
                     : isSendRestrictedByGroup
-                      ? t('onlyAdminsCanSendPlaceholder', { defaultValue: 'Chỉ Quản trị viên mới có thể nhắn tin...' })
+                      ? t('onlyAdminsCanSendPlaceholder', { defaultValue: 'Chỉ Quản trị viên mới có thể nhắn tin' })
                       : t('messagePlaceholder', { name: activeConversation.name })
                 }
                 rows={1}

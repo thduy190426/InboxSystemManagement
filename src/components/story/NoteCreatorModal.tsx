@@ -28,7 +28,7 @@ const QUICK_VIBE_TAGS = [
   '✨ Chill vibes',
   '☕ Coffee time',
   '💻 Deep focus',
-  '🎧 Listening...',
+  '🎧 Listening',
   '🔥 Busy day',
   '🌙 Night owl',
 ]
@@ -125,11 +125,11 @@ export function NoteCreatorModal({
       })
       if (res.success && res.note) {
         onSaved(res.note)
-        pushToast?.(t('noteSavedToast', { defaultValue: 'Đã chia sẻ ghi chú!' }), 'info')
+        pushToast?.(t('noteSavedToast', { defaultValue: 'Đã chia sẻ ghi chú' }), 'info')
         onClose()
       }
     } catch (err: any) {
-      pushToast?.(err?.message || t('noteSaveError', { defaultValue: 'Không thể lưu ghi chú!' }), 'error')
+      pushToast?.(err?.message || t('noteSaveError', { defaultValue: 'Không thể lưu ghi chú' }), 'error')
     } finally {
       setIsSaving(false)
     }
@@ -142,10 +142,10 @@ export function NoteCreatorModal({
     try {
       await noteApi.deleteMyNote()
       onDeleted()
-      pushToast?.(t('noteDeletedToast', { defaultValue: 'Đã gỡ ghi chú!' }), 'info')
+      pushToast?.(t('noteDeletedToast', { defaultValue: 'Đã gỡ ghi chú' }), 'info')
       onClose()
     } catch (err: any) {
-      pushToast?.(err?.message || t('noteDeleteError', { defaultValue: 'Không thể gỡ ghi chú!' }), 'error')
+      pushToast?.(err?.message || t('noteDeleteError', { defaultValue: 'Không thể gỡ ghi chú' }), 'error')
     } finally {
       setIsDeleting(false)
     }
@@ -219,7 +219,7 @@ export function NoteCreatorModal({
               <textarea
                 className="note-editor-textarea"
                 maxLength={MAX_NOTE_LENGTH}
-                placeholder={t('shareThoughtPlaceholder', { defaultValue: 'Chia sẻ suy nghĩ...' })}
+                placeholder={t('shareThoughtPlaceholder', { defaultValue: 'Chia sẻ suy nghĩ' })}
                 rows={2}
                 value={content}
                 onChange={(e) => setContent(e.target.value.slice(0, MAX_NOTE_LENGTH))}
@@ -279,8 +279,8 @@ export function NoteCreatorModal({
                   className="note-music-search-input"
                   value={musicQuery}
                   onChange={(e) => setMusicQuery(e.target.value)}
-                  placeholder={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ...' })}
-                  aria-label={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ...' })}
+                  placeholder={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ' })}
+                  aria-label={t('musicSearchPlaceholder', { defaultValue: 'Tìm tên bài hát, ca sĩ' })}
                 />
                 {musicQuery && (
                   <button
@@ -338,7 +338,7 @@ export function NoteCreatorModal({
                   </div>
                 ) : remoteMusicTracks.length === 0 ? (
                   <div className="note-music-empty">
-                    <p>{t('musicNoResults', { defaultValue: 'Không tìm thấy bài hát phù hợp. Hãy thử từ khóa khác!' })}</p>
+                    <p>{t('musicNoResults', { defaultValue: 'Không tìm thấy bài hát phù hợp. Hãy thử từ khóa khác.' })}</p>
                   </div>
                 ) : (
                   remoteMusicTracks.map((track) => {

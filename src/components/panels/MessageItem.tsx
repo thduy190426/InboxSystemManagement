@@ -19,7 +19,8 @@ import { LinkPreview } from '../ui/LinkPreview'
 import { StoryReplyCard } from '../chat/StoryReplyCard'
 import { isCallSystemText } from '../../utils/callFormatters'
 import { extractFirstUrl, toSafeUrl } from '../../utils/urlExtract'
-import { classifySystemMessageVisual, type SystemMessageKind } from '../../utils/systemMessageFormatters'
+import { classifySystemMessageVisual, isPinNoticeText, type SystemMessageKind } from '../../utils/systemMessageFormatters'
+import { MAX_VISIBLE_READ_AVATARS } from '../../utils/messageReceipts'
 import {
   recordAttachmentLocal,
   resolveActiveDeviceUserId,
@@ -56,6 +57,55 @@ export function clearE2eePlaintextCache() {
 const QUICK_REACTIONS = ['❤️', '😆', '😮', '😢', '😠', '👍']
 
 const SYSTEM_ICON_SIZE = 12
+
+function PushpinThumbtackSvg() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      focusable="false"
+    >
+      {/* Steel needle pointing down-left into the top-right bubble corner */}
+      <path
+        d="M11.6 12.4L4.2 19.8"
+        stroke="#cbd5e1"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11.6 12.4L4.2 19.8"
+        stroke="#64748b"
+        strokeWidth="0.9"
+        strokeLinecap="round"
+        strokeOpacity="0.65"
+      />
+      {/* Pin collar */}
+      <ellipse
+        cx="12.6"
+        cy="11.4"
+        rx="3.2"
+        ry="2.2"
+        transform="rotate(45 12.6 11.4)"
+        fill="#b91c1c"
+      />
+      {/* Spherical glossy red pinhead */}
+      <circle cx="15.2" cy="8.8" r="5.1" fill="#ef4444" />
+      <circle cx="15.2" cy="8.8" r="5.1" stroke="#b91c1c" strokeWidth="0.8" strokeOpacity="0.55" />
+      <ellipse
+        cx="13.6"
+        cy="7"
+        rx="1.8"
+        ry="1.15"
+        transform="rotate(-32 13.6 7)"
+        fill="#ffffff"
+        fillOpacity="0.72"
+      />
+    </svg>
+  )
+}
 
 function renderSystemMessageIcon(kind: SystemMessageKind) {
   switch (kind) {
@@ -113,7 +163,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     activeSearchMessageId, focusedMessageId, activeConversation, members,
     showReadReceipts = true, unreadAnchorMessageId = '', isMultiSelectMode = false,
     selectedMessageIds, canManageGroup = false,
-    activeCommentMessageId = '',
+    activeCommentMessageId = '', receiptState,
   } = useChatState()
 
   const { 
@@ -146,7 +196,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
       ? ''
       : originalMessage.isE2ee
         ? (getCachedE2eePlaintextSync(currentUserId, originalMessage.id)
-          ?? t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
+          ?? t('e2eeDecrypting', { defaultValue: 'Đang giải mã' }))
         : originalMessage.text,
   )
 
@@ -181,7 +231,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     let cancelled = false
     const snapshot = vault.snapshot()
     setIsDecryptFailed(false)
-    setDecryptedText(t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
+    setDecryptedText(t('e2eeDecrypting', { defaultValue: 'Đang giải mã' }))
 
     const memHit = getCachedE2eePlaintextSync(currentUserId, originalMessage.id)
     if (memHit !== undefined) {
@@ -264,14 +314,15 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
     !isRecalled &&
     originalMessage.isE2ee &&
     (decryptedText === t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }) ||
-      decryptedText === t('e2eeDecrypting', { defaultValue: 'Đang giải mã...' }))
+      decryptedText === t('e2eeDecrypting', { defaultValue: 'Đang giải mã' }))
   const canCopyText = !isRecalled && Boolean(message.text) && !isDecryptFailed && !isPlaceholderSecretText && (!secretMessage || vaultOpen)
   
   const canShowRead = showReadReceipts && !activeConversation?.restricted
-  const seenByMembers = (canShowRead ? (members || []) : []).filter(
-    (m) => String(m.lastReadMessageId) === String(message.id) && String(m.userId) !== String(currentUserId) && m.id !== currentUserId
-  )
-  const hasSeenReceipts = !isRecalled && seenByMembers.length > 0
+  const seenByMembers = canShowRead
+    ? receiptState?.seenByMessageId.get(message.id) ?? []
+    : []
+  const receiptStatusToShow = receiptState?.statusToShowByMessageId.get(message.id) ?? null
+  const hasSeenReceipts = seenByMembers.length > 0
   const isSelectedForMulti = Boolean(isMultiSelectMode && selectedMessageIds?.has(message.id))
   const isJumboEmoji =
     !isRecalled &&
@@ -307,13 +358,24 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
             const prevEffectiveAuthor = getEffectiveAuthor(previousMessage)
             const nextEffectiveAuthor = getEffectiveAuthor(nextMessage)
 
+            const hasVisualSeparatorAbove =
+              Boolean(dateDividerLabel) ||
+              Boolean(unreadAnchorMessageId && unreadAnchorMessageId === message.id)
+            const hasVisualSeparatorBelow = Boolean(
+              nextMessage &&
+                (Boolean(getDateDividerLabel(nextMessage, message)) ||
+                  (unreadAnchorMessageId && unreadAnchorMessageId === nextMessage.id)),
+            )
+
             const isPollOrPrevPoll = message.type === 'poll' || previousMessage?.type === 'poll'
             const isPollOrNextPoll = message.type === 'poll' || nextMessage?.type === 'poll'
             const isGroupedWithPrevious =
+              !hasVisualSeparatorAbove &&
               !isPollOrPrevPoll &&
               isSameMessageGroup(message, previousMessage) &&
               effectiveAuthor === prevEffectiveAuthor
             const isGroupedWithNext =
+              !hasVisualSeparatorBelow &&
               !isPollOrNextPoll &&
               isSameMessageGroup(message, nextMessage) &&
               effectiveAuthor === nextEffectiveAuthor
@@ -332,16 +394,14 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
               !shouldRenderMessageText(message) &&
               editingMessageId !== message.id &&
               hasOnlyImageAttachments
-            const isSendingOrFailedImage =
-              isImageOnlyMessage &&
-              effectiveAuthor === 'me' &&
-              (message.state === 'sending' || message.state === 'failed')
-
-            const shouldShowExternalHeader = !isImageOnlyMessage
+            const shouldShowExternalHeader = !isImageOnlyMessage && !isGroupedWithPrevious
             const hasReactions = Boolean(message.reactions && message.reactions.length > 0)
             const showEditedLabel = Boolean(message.isEdited && !isCallMessage && !isImageOnlyMessage)
             const showOutgoingStatus = Boolean(
-              effectiveAuthor === 'me' && !isCallMessage && (!isImageOnlyMessage || isSendingOrFailedImage),
+              effectiveAuthor === 'me' &&
+                !isCallMessage &&
+                receiptStatusToShow !== null &&
+                (!isImageOnlyMessage || receiptStatusToShow === 'sending' || receiptStatusToShow === 'failed'),
             )
             const showFooterRow = !isRecalled && hasReactions
             const showExternalStatus = !isRecalled && (showEditedLabel || showOutgoingStatus)
@@ -415,6 +475,10 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
               : ''
 
             const systemVisual = isSystem ? classifySystemMessageVisual(message.text) : null
+            const isPinnedMessage = Boolean(message.isPinned && !isRecalled)
+            const isPinNoticeMessage = Boolean(
+              !isRecalled && !message.attachments?.length && isPinNoticeText(message.text),
+            )
             const isCompactSpacing = isGroupedWithPrevious || (isSystem && prevEffectiveAuthor === 'system')
 
             return (
@@ -463,6 +527,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                     activeCommentMessageId === message.id ? 'has-active-comments' : '',
                     isSelectedForMulti ? 'is-multi-selected' : '',
                     hasOpenMessageMenu ? 'is-menu-open' : '',
+                    isPinnedMessage ? 'is-pinned' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -547,16 +612,26 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                             )}
                           </span>
                         ) : null}
+                        {isPinnedMessage ? (
+                          <span className={`message-pin-label${effectiveAuthor === 'me' ? ' is-outgoing' : ''}`}>
+                            {t('pinnedLabel')}
+                          </span>
+                        ) : null}
                         <div className="message-bubble-line">
                       <div 
-                        className={`message-bubble ${isRecalled ? 'is-recalled' : ''} ${(!isRecalled && ((!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)))) ? 'media-only' : ''} ${isImageOnlyMessage ? 'image-only' : ''} ${isCallMsg(message) ? 'call-only' : ''} ${!isRecalled && message.type === 'poll' && Boolean(message.poll) ? 'poll-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
+                        className={`message-bubble ${isPinnedMessage ? 'is-pinned' : ''} ${isRecalled ? 'is-recalled' : ''} ${isPinNoticeMessage ? 'is-pin-notice' : ''} ${(!isRecalled && ((!shouldRenderMessageText(message) && message.attachments && message.attachments.length > 0) || isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)))) ? 'media-only' : ''} ${isImageOnlyMessage ? 'image-only' : ''} ${isCallMsg(message) ? 'call-only' : ''} ${!isRecalled && message.type === 'poll' && Boolean(message.poll) ? 'poll-only' : ''} ${isJumboEmoji ? 'is-jumbo-emoji' : ''}`}
                         style={!isRecalled && (isCallMsg(message) || (message.type === 'poll' && Boolean(message.poll)) || isImageOnlyMessage) ? { padding: 0, background: 'transparent', border: 'none', boxShadow: 'none' } : undefined}
-                        title={isImageOnlyMessage ? formatMessageTime(message) : undefined}
+                        title={isImageOnlyMessage || !shouldShowExternalHeader ? formatMessageTime(message) : undefined}
                         onTouchStart={handleBubbleTouchStart}
                         onTouchMove={handleBubbleTouchMove}
                         onTouchEnd={cancelLongPress}
                         onTouchCancel={cancelLongPress}
                       >
+                        {isPinnedMessage && editingMessageId !== message.id ? (
+                          <span className="message-pin-thumbtack" aria-hidden="true">
+                            <PushpinThumbtackSvg />
+                          </span>
+                        ) : null}
                         {isRecalled ? (
                           <p className="message-recalled-text">{recalledPlaceholderText}</p>
                         ) : editingMessageId === message.id ? (
@@ -593,12 +668,6 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                           </form>
                         ) : (
                           <>
-                            {message.isPinned ? (
-                              <span className="message-pin-badge">
-                                <Pin size={12} />
-                                <span>{t('pinnedLabel')}</span>
-                              </span>
-                            ) : null}
                             {message.replyTo ? renderReplyPreview(message.replyTo) : null}
                             <StoryReplyCard message={message} />
                             {message.type === 'poll' && message.poll ? (
@@ -806,7 +875,13 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                               </button>
                             </span>
                             {showFullEmojiPicker ? (
-                              <Suspense fallback={<span className="reaction-picker-loading">...</span>}>
+                              <Suspense
+                                fallback={
+                                  <span className="reaction-picker-loading">
+                                    {i18n.language?.toLowerCase().startsWith('en') ? 'Loading' : 'Đang tải'}
+                                  </span>
+                                }
+                              >
                                 <EmojiPicker
                                   emojiStyle={'native' as EmojiStyle}
                                   height={300}
@@ -956,7 +1031,7 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                     title={
                                       message.reportedByMe
                                         ? t('reportMsgAlreadyReported', {
-                                            defaultValue: 'Bạn đã báo cáo tin nhắn này trước đó!',
+                                            defaultValue: 'Bạn đã báo cáo tin nhắn này trước đó',
                                           })
                                         : t('reportBtn')
                                     }
@@ -994,14 +1069,14 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                             ) : null}
                             {showOutgoingStatus ? (
                               <span className="message-status-badge" title={getMessageStateLabel(message)}>
-                                {message.state === 'sending' ? (
+                                {receiptStatusToShow === 'sending' ? (
                                   <>
                                     <Clock className="message-status-icon message-status-sending" size={12} aria-label={t('sending')} />
                                     <span>{t('sending')}</span>
                                   </>
-                                ) : message.state === 'failed' ? (
+                                ) : receiptStatusToShow === 'failed' ? (
                                   <>
-                                    <span className="message-status-failed">{t('sendError', { defaultValue: 'Gửi lỗi!' })}</span>
+                                    <span className="message-status-failed">{t('sendError', { defaultValue: 'Gửi lỗi' })}</span>
                                     <button
                                       className="message-retry-button"
                                       onClick={() => onRetryMessage(message)}
@@ -1021,12 +1096,12 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                                       </button>
                                     ) : null}
                                   </>
-                                ) : message.state === 'seen' && canShowRead ? (
+                                ) : receiptStatusToShow === 'seen' ? (
                                   <>
                                     <CheckCheck className="message-status-icon message-status-seen" size={14} aria-label={getMessageStateLabel(message)} />
-                                    <span className="message-status-seen-label">{getMessageStateLabel(message)}</span>
+                                    <span className="message-status-seen-label">{t('statusSeen')}</span>
                                   </>
-                                ) : message.state === 'seen' || message.state === 'delivered' ? (
+                                ) : receiptStatusToShow === 'delivered' ? (
                                   <>
                                     <CheckCheck className="message-status-icon message-status-delivered" size={14} aria-label={t('statusReceived')} />
                                     <span>{t('statusReceived')}</span>
@@ -1045,14 +1120,19 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                     </>
                   )}
                 </div>
-                {hasSeenReceipts && effectiveAuthor === 'me' ? (
-                  <div className="message-read-receipts">
-                    {seenByMembers.slice(0, 4).map((m) => {
+                {hasSeenReceipts ? (
+                  <div
+                    className={`message-read-receipts${seenByMembers.length > 1 ? ' is-group-stack' : ''}`}
+                    aria-label={seenByMembers
+                      .map((m) => m.nickname || m.fullName || m.handle || t('defaultReaderName', { defaultValue: 'Người dùng' }))
+                      .join(', ')}
+                  >
+                    {seenByMembers.slice(0, MAX_VISIBLE_READ_AVATARS).map((m) => {
                       const formattedReadTime = m.lastReadAt
                         ? new Date(m.lastReadAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
                         : ''
                       const readerName =
-                        m.fullName || m.handle || t('defaultReaderName', { defaultValue: 'Người dùng' })
+                        m.nickname || m.fullName || m.handle || t('defaultReaderName', { defaultValue: 'Người dùng' })
                       const seenTitle = formattedReadTime
                         ? t('seenByAt', {
                             name: readerName,
@@ -1065,21 +1145,24 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                           })
 
                       return (
-                        <div key={m.userId} className="message-read-avatar-wrap" title={seenTitle}>
+                        <div key={String(m.userId ?? m.id)} className="message-read-avatar-wrap" title={seenTitle}>
                           <AvatarFallback
                             className="message-read-avatar"
-                            name={m.fullName || m.handle || ''}
+                            name={readerName}
                             src={m.avatarUrl || ''}
                           />
                         </div>
                       )
                     })}
-                    {seenByMembers.length > 4 ? (
+                    {seenByMembers.length > MAX_VISIBLE_READ_AVATARS ? (
                       <span
                         className="message-read-overflow"
-                        title={seenByMembers.slice(4).map((m) => m.fullName || m.handle || (isEnglish ? 'User' : 'Người dùng')).join(', ')}
+                        title={seenByMembers
+                          .slice(MAX_VISIBLE_READ_AVATARS)
+                          .map((m) => m.nickname || m.fullName || m.handle || (isEnglish ? 'User' : 'Người dùng'))
+                          .join(', ')}
                       >
-                        +{seenByMembers.length - 4}
+                        +{seenByMembers.length - MAX_VISIBLE_READ_AVATARS}
                       </span>
                     ) : null}
                   </div>

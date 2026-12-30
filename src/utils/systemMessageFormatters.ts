@@ -44,9 +44,9 @@ export function translateSystemMessageText(
       t,
       actor,
       'sysGroupCreatedBy',
-      `${actor} đã tạo nhóm ${title}!`,
+      `${actor} đã tạo nhóm ${title}`,
       'sysGroupCreated',
-      `Đã tạo nhóm ${title}!`,
+      `Đã tạo nhóm ${title}`,
       { title },
     )
   }
@@ -56,7 +56,7 @@ export function translateSystemMessageText(
     const name = joinedViaLinkMatch[1].trim()
     return t('sysGroupJoinedViaLink', {
       name,
-      defaultValue: `${name} đã tham gia nhóm qua link mời!`,
+      defaultValue: `${name} đã tham gia nhóm qua link mời`,
     })
   }
 
@@ -67,9 +67,9 @@ export function translateSystemMessageText(
       t,
       actor,
       'sysGroupJoinedChatBy',
-      `${name} đã tham gia nhóm chat (do ${actor} duyệt)!`,
+      `${name} đã tham gia nhóm chat (do ${actor} duyệt)`,
       'sysGroupJoinedChat',
-      `${name} đã tham gia nhóm chat!`,
+      `${name} đã tham gia nhóm chat`,
       { name },
       name,
     )
@@ -194,9 +194,9 @@ export function translateSystemMessageText(
       t,
       actor,
       'sysGroupMemberRemovedBy',
-      `${name} đã bị ${actor} xóa khỏi nhóm!`,
+      `${name} đã bị ${actor} xóa khỏi nhóm`,
       'sysGroupMemberRemoved',
-      `${name} đã bị xóa khỏi nhóm!`,
+      `${name} đã bị xóa khỏi nhóm`,
       { name },
     )
   }
@@ -206,7 +206,7 @@ export function translateSystemMessageText(
     const name = leftMatch[1].trim()
     return t('sysGroupMemberLeft', {
       name,
-      defaultValue: `${name} đã rời nhóm!`,
+      defaultValue: `${name} đã rời nhóm`,
     })
   }
 
@@ -215,7 +215,7 @@ export function translateSystemMessageText(
     return t('sysGroupDisbanded', {
       group: disbandedMatch[1].trim(),
       actor: disbandedMatch[2].trim(),
-      defaultValue: `${disbandedMatch[1].trim()} đã bị giải tán bởi ${disbandedMatch[2].trim()}!`,
+      defaultValue: `${disbandedMatch[1].trim()} đã bị giải tán bởi ${disbandedMatch[2].trim()}`,
     })
   }
 
@@ -291,6 +291,17 @@ const SYSTEM_VISUAL_RULES: Array<{
     visual: { kind: 'declined', tone: 'warning' },
   },
 ]
+
+const PIN_NOTICE_EXACT_PATTERN =
+  /^(?:(?:.+?\s+)?đã\s+(?:bỏ\s+)?ghim một tin nhắn|(?:.+?\s+)?(?:pinned|unpinned) a message)$/i
+
+/** Returns true when a chat message text is a pin/unpin event notice rather than ordinary prose. */
+export function isPinNoticeText(rawText?: string | null): boolean {
+  if (!rawText) return false
+  const cleaned = rawText.trim().replace(/^[📌\s]+/, '').replace(/[!.]$/, '').trim()
+  if (!cleaned) return false
+  return PIN_NOTICE_EXACT_PATTERN.test(cleaned)
+}
 
 /** Classifies a chat system event string into a semantic icon kind and subtle color tone. */
 export function classifySystemMessageVisual(rawText: string): SystemMessageVisual {

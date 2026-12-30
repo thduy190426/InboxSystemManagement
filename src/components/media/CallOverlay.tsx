@@ -472,7 +472,7 @@ export function CallOverlay(props: CallOverlayProps) {
                             <AvatarFallback name={remoteName} src={remoteAvatarUrl} />
                             <strong>{remoteName}</strong>
                             <span className="call-video-waiting-text">
-                              {fullStatusLabel || t('waitingToJoin', { defaultValue: 'Đang chờ kết nối...' })}
+                              {fullStatusLabel || t('waitingToJoin', { defaultValue: 'Đang chờ kết nối' })}
                             </span>
                           </div>
                         </div>

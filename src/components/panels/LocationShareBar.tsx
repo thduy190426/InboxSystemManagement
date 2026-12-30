@@ -42,7 +42,7 @@ export function LocationShareBar({
           <Loader2 size={16} className="spin" />
         </div>
         <div className="location-share-bar__body">
-          <strong>{t('geoLocatingTitle', { defaultValue: 'Đang lấy vị trí thực từ thiết bị...' })}</strong>
+          <strong>{t('geoLocatingTitle', { defaultValue: 'Đang lấy vị trí thực từ thiết bị' })}</strong>
           <span>
             {liveAcc
               ? t('geoLocatingRefining', {
@@ -110,7 +110,7 @@ export function LocationShareBar({
           </div>
           {state.isGeocoding ? (
             <small className="location-share-bar__address is-loading">
-              {t('geoResolvingAddress', { defaultValue: 'Đang tra cứu địa chỉ tham khảo...' })}
+              {t('geoResolvingAddress', { defaultValue: 'Đang tra cứu địa chỉ tham khảo' })}
             </small>
           ) : state.address ? (
             <small className="location-share-bar__address">{state.address}</small>

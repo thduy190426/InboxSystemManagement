@@ -289,16 +289,16 @@ export function ContactsPanel({
             onChange={(e) => handleQueryChange(e.target.value)}
             placeholder={
               activeTab === 'friends'
-                ? t('searchPlaceholderFriends', { defaultValue: 'Tìm nhanh trong bạn bè hoặc tìm toàn hệ thống...' })
+                ? t('searchPlaceholderFriends', { defaultValue: 'Tìm nhanh trong bạn bè hoặc tìm toàn hệ thống' })
                 : activeTab === 'requests'
-                ? t('searchPlaceholderRequests', { defaultValue: 'Tìm trong danh sách lời mời...' })
+                ? t('searchPlaceholderRequests', { defaultValue: 'Tìm trong danh sách lời mời' })
                 : activeTab === 'sent'
-                ? t('searchPlaceholderSent', { defaultValue: 'Tìm trong lời mời đã gửi...' })
+                ? t('searchPlaceholderSent', { defaultValue: 'Tìm trong lời mời đã gửi' })
                 : activeTab === 'blocked'
-                ? t('searchPlaceholderBlocked', { defaultValue: 'Tìm trong danh sách đã chặn...' })
+                ? t('searchPlaceholderBlocked', { defaultValue: 'Tìm trong danh sách đã chặn' })
                 : activeTab === 'suggestions'
-                ? t('searchPlaceholderSuggestions', { defaultValue: 'Tìm trong danh sách gợi ý...' })
-                : t('searchPlaceholderContact', { defaultValue: 'Tìm theo tên hoặc số điện thoại...' })
+                ? t('searchPlaceholderSuggestions', { defaultValue: 'Tìm trong danh sách gợi ý' })
+                : t('searchPlaceholderContact', { defaultValue: 'Tìm theo tên hoặc số điện thoại' })
             }
             value={query}
           />
@@ -447,7 +447,7 @@ export function ContactsPanel({
                           type="text"
                           className="cp-adv-input"
                           tabIndex={isAdvancedFilterOpen ? 0 : -1}
-                          placeholder={t('filterLocationPlaceholder', { defaultValue: 'VD: Đà Lạt, Hà Nội...' })}
+                          placeholder={t('filterLocationPlaceholder', { defaultValue: 'VD: Đà Lạt, Hà Nội' })}
                           value={advancedFilters.location}
                           onChange={(e) => updateAdvancedFilter('location', e.target.value)}
                         />
@@ -656,11 +656,11 @@ export function ContactsPanel({
             title={t('friendsSection')}
             count={filteredFriends.length}
             isLoading={isDirectoryLoading}
-            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ' })}
             emptyIcon={<Users size={28} strokeWidth={1.5} />}
             emptyText={
               hasActiveFilters
-                ? t('noFilteredFriends', { defaultValue: 'Không tìm thấy bạn bè phù hợp!' })
+                ? t('noFilteredFriends', { defaultValue: 'Không tìm thấy bạn bè phù hợp' })
                 : t('noFriends')
             }
           >
@@ -688,7 +688,7 @@ export function ContactsPanel({
             title={t('friendRequestsSection')}
             count={filteredRequests.length}
             isLoading={isDirectoryLoading}
-            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ' })}
             emptyIcon={<Ghost size={28} strokeWidth={1.5} />}
             emptyText={
               hasActiveFilters
@@ -790,7 +790,7 @@ export function ContactsPanel({
             title={t('sentRequestsSection', { defaultValue: 'Lời mời đã gửi' })}
             count={filteredSentRequests.length}
             isLoading={isDirectoryLoading}
-            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ' })}
             emptyIcon={<Send size={28} strokeWidth={1.5} />}
             emptyText={
               hasActiveFilters
@@ -831,7 +831,7 @@ export function ContactsPanel({
             title={t('suggestionsSection')}
             count={filteredSuggestions.length}
             isLoading={isDirectoryLoading}
-            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
+            loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ' })}
             emptyIcon={<UserPlus size={28} strokeWidth={1.5} />}
             emptyText={
               hasActiveFilters
@@ -873,7 +873,7 @@ export function ContactsPanel({
               title={t('blockedSection', { defaultValue: 'Người dùng đã chặn' })}
               count={filteredBlockedUsers.length}
               isLoading={isDirectoryLoading}
-              loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ...' })}
+              loadingText={t('loadingDirectory', { defaultValue: 'Đang tải danh bạ' })}
               emptyIcon={<ShieldCheck size={28} strokeWidth={1.5} />}
               emptyText={t('noBlockedUsers', { defaultValue: 'Bạn chưa chặn người dùng nào.' })}
             >

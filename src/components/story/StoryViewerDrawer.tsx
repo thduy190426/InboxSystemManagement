@@ -159,7 +159,7 @@ export function StoryViewerDrawer({
           {loading ? (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
               <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 8px' }} />
-              <span>{t('loadingViewers', { defaultValue: 'Đang tải danh sách người xem...' })}</span>
+              <span>{t('loadingViewers', { defaultValue: 'Đang tải danh sách người xem' })}</span>
             </div>
           ) : filteredViewers.length === 0 ? (
             <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>

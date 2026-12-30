@@ -200,6 +200,8 @@ export type AppNotification = {
   eventDate?: string | null
   title: string
   body: string
+  contentFormat?: 'plain' | 'markdown' | 'html'
+  richBody?: string | null
   readAt: string | null
   createdAt: string
   time: string

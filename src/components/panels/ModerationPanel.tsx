@@ -46,16 +46,16 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
       case 'too_short':
         return t('keywordMinLengthErr', {
           min: BANNED_WORD_MIN_LENGTH,
-          defaultValue: `Mỗi từ khóa phải có ít nhất ${BANNED_WORD_MIN_LENGTH} ký tự!`,
+          defaultValue: `Mỗi từ khóa phải có ít nhất ${BANNED_WORD_MIN_LENGTH} ký tự`,
         })
       case 'too_long':
         return t('keywordMaxLengthErr', {
           max: BANNED_WORD_MAX_LENGTH,
-          defaultValue: `Mỗi từ khóa tối đa ${BANNED_WORD_MAX_LENGTH} ký tự!`,
+          defaultValue: `Mỗi từ khóa tối đa ${BANNED_WORD_MAX_LENGTH} ký tự`,
         })
       case 'invalid_format':
         return t('keywordInvalidErr', {
-          defaultValue: 'Từ khóa không hợp lệ (phải chứa chữ cái hoặc chữ số)!',
+          defaultValue: 'Từ khóa không hợp lệ (phải chứa chữ cái hoặc chữ số)',
         })
       case 'duplicate':
         return t('keywordExistsErr')
@@ -63,7 +63,7 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
         return t('keywordLimitErr', {
           max: BANNED_WORDS_MAX_COUNT,
           current: settings.bannedWords.length,
-          defaultValue: `Tối đa ${BANNED_WORDS_MAX_COUNT} từ khóa cấm (hiện có ${settings.bannedWords.length}/${BANNED_WORDS_MAX_COUNT})!`,
+          defaultValue: `Tối đa ${BANNED_WORDS_MAX_COUNT} từ khóa cấm (hiện có ${settings.bannedWords.length}/${BANNED_WORDS_MAX_COUNT})`,
         })
       default:
         return null
@@ -78,12 +78,12 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
       case 'too_long':
         return t('formatMaxLengthErr', {
           max: BLOCKED_EXT_MAX_LENGTH,
-          defaultValue: `Đuôi tệp tối đa ${BLOCKED_EXT_MAX_LENGTH} ký tự!`,
+          defaultValue: `Đuôi tệp tối đa ${BLOCKED_EXT_MAX_LENGTH} ký tự`,
         })
       case 'invalid_format':
         return t('formatInvalidErr', {
           max: BLOCKED_EXT_MAX_LENGTH,
-          defaultValue: `Định dạng tệp không hợp lệ (chỉ gồm chữ và số, vd: .exe, .bat, tối đa ${BLOCKED_EXT_MAX_LENGTH} ký tự)!`,
+          defaultValue: `Định dạng tệp không hợp lệ (chỉ gồm chữ và số, vd: .exe, .bat, tối đa ${BLOCKED_EXT_MAX_LENGTH} ký tự)`,
         })
       case 'duplicate':
         return t('formatExistsErr')
@@ -91,7 +91,7 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
         return t('formatLimitErr', {
           max: BLOCKED_EXT_MAX_COUNT,
           current: settings.blockedFileTypes.length,
-          defaultValue: `Tối đa ${BLOCKED_EXT_MAX_COUNT} định dạng tệp chặn (hiện có ${settings.blockedFileTypes.length}/${BLOCKED_EXT_MAX_COUNT})!`,
+          defaultValue: `Tối đa ${BLOCKED_EXT_MAX_COUNT} định dạng tệp chặn (hiện có ${settings.blockedFileTypes.length}/${BLOCKED_EXT_MAX_COUNT})`,
         })
       default:
         return null
@@ -116,7 +116,7 @@ export function ModerationPanel({ pushToast }: { pushToast?: (text: string, tone
       return true
     } catch (error) {
       pushToast?.(
-        error instanceof Error ? error.message : t('moderationSaveErr', { defaultValue: 'Không thể lưu cấu hình kiểm duyệt!' }),
+        error instanceof Error ? error.message : t('moderationSaveErr', { defaultValue: 'Không thể lưu cấu hình kiểm duyệt' }),
         'error',
       )
       return false

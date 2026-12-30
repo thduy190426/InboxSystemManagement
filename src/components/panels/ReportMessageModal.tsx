@@ -136,7 +136,7 @@ export function ReportMessageModal({
   const reasonErrorText =
     submitAttempted && validation.reasonError
       ? t('reportMsgReasonRequired', {
-          defaultValue: 'Vui lòng chọn một lý do báo cáo tin nhắn!',
+          defaultValue: 'Vui lòng chọn một lý do báo cáo tin nhắn',
         })
       : null
 
@@ -150,26 +150,26 @@ export function ReportMessageModal({
     switch (validation.customReasonError) {
       case 'required':
         return t('reportMsgCustomRequired', {
-          defaultValue: 'Vui lòng nhập lý do báo cáo cụ thể!',
+          defaultValue: 'Vui lòng nhập lý do báo cáo cụ thể',
         })
       case 'too_short':
         return t('reportMsgCustomMinErr', {
           min: MESSAGE_REPORT_CUSTOM_MIN_LENGTH,
-          defaultValue: `Vui lòng mô tả lý do cụ thể tối thiểu ${MESSAGE_REPORT_CUSTOM_MIN_LENGTH} ký tự!`,
+          defaultValue: `Vui lòng mô tả lý do cụ thể tối thiểu ${MESSAGE_REPORT_CUSTOM_MIN_LENGTH} ký tự`,
         })
       case 'too_long':
         return isOtherReason
           ? t('reportMsgCustomMaxErr', {
               max: MESSAGE_REPORT_CUSTOM_MAX_LENGTH,
-              defaultValue: `Lý do báo cáo tối đa ${MESSAGE_REPORT_CUSTOM_MAX_LENGTH} ký tự!`,
+              defaultValue: `Lý do báo cáo tối đa ${MESSAGE_REPORT_CUSTOM_MAX_LENGTH} ký tự`,
             })
           : t('reportMsgDetailsMaxErr', {
               max: MESSAGE_REPORT_PRESET_DETAILS_MAX_LENGTH,
-              defaultValue: `Chi tiết bổ sung tối đa ${MESSAGE_REPORT_PRESET_DETAILS_MAX_LENGTH} ký tự!`,
+              defaultValue: `Chi tiết bổ sung tối đa ${MESSAGE_REPORT_PRESET_DETAILS_MAX_LENGTH} ký tự`,
             })
       case 'invalid_chars':
         return t('reportMsgCustomInvalidErr', {
-          defaultValue: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ!',
+          defaultValue: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ',
         })
       default:
         return null
@@ -266,7 +266,7 @@ export function ReportMessageModal({
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <span>
                   {t('reportMsgAlreadyReported', {
-                    defaultValue: 'Bạn đã báo cáo tin nhắn này trước đó!',
+                    defaultValue: 'Bạn đã báo cáo tin nhắn này trước đó',
                   })}
                 </span>
               </div>
@@ -350,10 +350,10 @@ export function ReportMessageModal({
                       isOtherReason
                         ? t('reportMsgCustomPlaceholder', {
                             min: MESSAGE_REPORT_CUSTOM_MIN_LENGTH,
-                            defaultValue: `Mô tả rõ lý do vi phạm (tối thiểu ${MESSAGE_REPORT_CUSTOM_MIN_LENGTH} ký tự)...`,
+                            defaultValue: `Mô tả rõ lý do vi phạm (tối thiểu ${MESSAGE_REPORT_CUSTOM_MIN_LENGTH} ký tự)`,
                           })
                         : t('reportMsgDetailsPlaceholder', {
-                            defaultValue: 'Thêm thông tin giúp quản trị viên xem xét nhanh hơn...',
+                            defaultValue: 'Thêm thông tin giúp quản trị viên xem xét nhanh hơn',
                           })
                     }
                   />
@@ -391,7 +391,7 @@ export function ReportMessageModal({
                 )}
                 <span>
                   {isSubmitting
-                    ? t('reportMsgSubmitting', { defaultValue: 'Đang gửi...' })
+                    ? t('reportMsgSubmitting', { defaultValue: 'Đang gửi' })
                     : t('reportMsgConfirmBtn', { defaultValue: 'Gửi báo cáo' })}
                 </span>
               </button>

@@ -328,7 +328,7 @@ export function InteractiveCountdownWidget({
 
       {timeLeft.isPast ? (
         <div className="story-countdown-finished">
-          <span>{t('countdownStarted', { defaultValue: 'Sự kiện đã bắt đầu!' })}</span>
+          <span>{t('countdownStarted', { defaultValue: 'Sự kiện đã bắt đầu' })}</span>
         </div>
       ) : (
         <div className="story-countdown-grid">

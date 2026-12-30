@@ -83,7 +83,7 @@ export function NoteViewerModal({ note, onClose, pushToast }: NoteViewerModalPro
     setIsSending(true)
     try {
       await noteApi.replyToNote(activeNote.id, trimmed)
-      pushToast?.(t('noteReplySent', { defaultValue: 'Đã gửi phản hồi ghi chú!' }), 'info')
+      pushToast?.(t('noteReplySent', { defaultValue: 'Đã gửi phản hồi ghi chú' }), 'info')
       onClose()
     } catch (err: any) {
       pushToast?.(err?.message || t('replyError', { defaultValue: 'Không thể gửi phản hồi' }), 'error')
@@ -192,7 +192,7 @@ export function NoteViewerModal({ note, onClose, pushToast }: NoteViewerModalPro
             <input
               type="text"
               className="note-reply-input"
-              placeholder={t('noteReplyPlaceholder', { defaultValue: 'Gửi tin nhắn trả lời ghi chú...' })}
+              placeholder={t('noteReplyPlaceholder', { defaultValue: 'Gửi tin nhắn trả lời ghi chú' })}
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
             />

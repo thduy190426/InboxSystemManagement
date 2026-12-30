@@ -23,8 +23,38 @@ function isSameCalendarDay(left: Date | null, right: Date | null): boolean {
   )
 }
 
+export const MESSAGE_GROUP_TIME_WINDOW_MS = 10 * 60 * 1000
+
 function isCollapsibleSystemMessage(message?: Message): boolean {
   return Boolean(message && message.author === 'system' && !isCallSystemText(message.text))
+}
+
+export function shouldGroupConsecutiveMessages(
+  message: Message,
+  sibling?: Message,
+  timeWindowMs = MESSAGE_GROUP_TIME_WINDOW_MS,
+): boolean {
+  if (!sibling) return false
+
+  const isMessageNonCallSystem = message.author === 'system' && !isCallSystemText(message.text)
+  const isSiblingNonCallSystem = sibling.author === 'system' && !isCallSystemText(sibling.text)
+  if (isMessageNonCallSystem || isSiblingNonCallSystem) {
+    return false
+  }
+
+  const sameAuthor =
+    message.author === sibling.author &&
+    (message.author === 'me' || (message.senderName || '') === (sibling.senderName || ''))
+  if (!sameAuthor) return false
+
+  const date1 = parseDateSafe(message)
+  const date2 = parseDateSafe(sibling)
+  if (!date1 || !date2) return false
+
+  return (
+    isSameCalendarDay(date1, date2) &&
+    Math.abs(date1.getTime() - date2.getTime()) <= timeWindowMs
+  )
 }
 
 /**

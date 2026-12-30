@@ -721,7 +721,7 @@ export function StoryStudioEditor({
                 borderRadius: '16px',
                 padding: '12px 18px',
               }}
-              placeholder={t('textEditorPlaceholder', { defaultValue: 'Nhập nội dung văn bản...' })}
+              placeholder={t('textEditorPlaceholder', { defaultValue: 'Nhập nội dung văn bản' })}
               value={textDraft}
               onChange={e => setTextDraft(e.target.value)}
               autoFocus
@@ -748,15 +748,9 @@ export function StoryStudioEditor({
           <div style={{ position: 'relative' }}>
             <button
               type="button"
-              className="cp-btn cp-btn--secondary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 12px',
-                fontSize: '0.85rem',
-                borderRadius: '20px',
-              }}
+              className="story-privacy-trigger"
+              aria-haspopup="menu"
+              aria-expanded={showPrivacyDropdown}
               onClick={() => setShowPrivacyDropdown(prev => !prev)}
             >
               {privacy === 'public' && <Globe size={15} color="#3b82f6" />}

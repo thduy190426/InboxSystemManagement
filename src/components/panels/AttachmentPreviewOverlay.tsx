@@ -2,10 +2,12 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Cropper from 'react-easy-crop'
 import type { Area } from 'react-easy-crop'
-import { X, Crop, RotateCw, Send, EyeOff, Play, Trash2, Check, FileText, Music, ZoomIn } from 'lucide-react'
+import { X, Crop, RotateCw, Send, Eye, EyeOff, Play, Trash2, Check, FileCode2, FileSpreadsheet, FileText, MonitorOff, Music, ZoomIn } from 'lucide-react'
 import { getCroppedImg } from '../../utils/cropImage'
 import { MAX_TEXT_PREVIEW_BYTES, getTextPreviewMeta } from '../../utils/textFilePreview'
+import { detectDocumentPreviewSupport, getDocumentPreviewMeta } from '../../utils/documentPreview'
 import { TextPreviewContent } from '../chat/TextPreviewContent'
+import { DocumentFormatIcon, DocumentPreviewBody } from '../chat/DocumentPreviewModal'
 import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
 
 export type PendingAttachment = {
@@ -55,6 +57,19 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
     activeAttachment?.type === 'file'
       ? getTextPreviewMeta(activeAttachment.file.name, activeAttachment.file.type)
       : null
+  const activeDocumentPreviewMeta =
+    activeAttachment?.type === 'file' && !activeTextPreviewMeta
+      ? getDocumentPreviewMeta(activeAttachment.file.name, activeAttachment.file.type)
+      : null
+  const activeDocumentSupport = activeDocumentPreviewMeta
+    ? detectDocumentPreviewSupport(activeDocumentPreviewMeta.kind)
+    : null
+  const isShowingInlineFileCard =
+    activeAttachment?.type === 'file' &&
+    Boolean(
+      (activeTextPreviewMeta && textPreviewState?.id === activeAttachment.id) ||
+        activeDocumentPreviewMeta,
+    )
 
   useEffect(() => {
     if (!activeAttachment || activeAttachment.type !== 'file' || !activeTextPreviewMeta) {
@@ -480,7 +495,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
                     opacity: isApplyingCrop || !croppedAreaPixels ? 0.65 : 1,
                   }}
                 >
-                  <Check size={13} /> {isApplyingCrop ? t('processing', { defaultValue: 'Đang xử lý...' }) : t('applyCropBtn', { defaultValue: 'Áp dụng' })}
+                  <Check size={13} /> {isApplyingCrop ? t('processing', { defaultValue: 'Đang xử lý' }) : t('applyCropBtn', { defaultValue: 'Áp dụng' })}
                 </button>
               </div>
             </div>
@@ -523,15 +538,26 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
           activeTextPreviewMeta && textPreviewState?.id === activeAttachment.id ? (
             <div className="overlay-text-preview-card">
               <div className="overlay-text-preview-head">
-                <span className={`text-file-ext-badge is-${activeTextPreviewMeta.kind}`}>
-                  {activeTextPreviewMeta.badge}
+                <span className={`text-file-ext-badge is-with-icon is-${activeTextPreviewMeta.kind}`}>
+                  {activeTextPreviewMeta.kind === 'csv' ? (
+                    <FileSpreadsheet size={13} aria-hidden="true" />
+                  ) : activeTextPreviewMeta.kind === 'json' || activeTextPreviewMeta.kind === 'markdown' ? (
+                    <FileCode2 size={13} aria-hidden="true" />
+                  ) : (
+                    <FileText size={13} aria-hidden="true" />
+                  )}
+                  <span>{activeTextPreviewMeta.badge}</span>
                 </span>
                 <div className="overlay-text-preview-title">
                   <strong title={activeAttachment.file.name}>{activeAttachment.file.name}</strong>
-                  <small>
+                  <small title={activeAttachment.file.type || t('attachment', { defaultValue: 'Tệp đính kèm' })}>
                     {activeAttachment.file.type || t('attachment', { defaultValue: 'Tệp đính kèm' })} · {formatBytes(activeAttachment.size)}
                   </small>
                 </div>
+                <span className="overlay-preview-status-pill is-supported">
+                  <Eye size={13} aria-hidden="true" />
+                  <span>{t('previewFileBtn', { defaultValue: 'Xem trước' })}</span>
+                </span>
               </div>
               <TextPreviewContent
                 text={textPreviewState.text}
@@ -539,6 +565,49 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
                 truncated={textPreviewState.truncated}
                 surface="overlay"
               />
+            </div>
+          ) : activeDocumentPreviewMeta ? (
+            <div className="overlay-text-preview-card overlay-doc-preview-card">
+              <div className="overlay-text-preview-head">
+                <span className={`text-file-ext-badge is-with-icon is-${activeDocumentPreviewMeta.kind}`}>
+                  <DocumentFormatIcon kind={activeDocumentPreviewMeta.kind} size={13} />
+                  <span>{activeDocumentPreviewMeta.badge}</span>
+                </span>
+                <div className="overlay-text-preview-title">
+                  <strong title={activeAttachment.file.name}>{activeAttachment.file.name}</strong>
+                  <small title={activeAttachment.file.type || t('attachment', { defaultValue: 'Tệp đính kèm' })}>
+                    {activeAttachment.file.type || t('attachment', { defaultValue: 'Tệp đính kèm' })} · {formatBytes(activeAttachment.size)}
+                  </small>
+                </div>
+                <span
+                  className={`overlay-preview-status-pill ${activeDocumentSupport?.supported ? 'is-supported' : 'is-unsupported'}`}
+                  title={
+                    activeDocumentSupport?.supported
+                      ? t('previewFileBtn', { defaultValue: 'Xem trước' })
+                      : t('previewDownloadOnlyBadge', { defaultValue: 'Tải xuống để xem' })
+                  }
+                >
+                  {activeDocumentSupport?.supported ? (
+                    <Eye size={13} aria-hidden="true" />
+                  ) : (
+                    <MonitorOff size={13} aria-hidden="true" />
+                  )}
+                  <span>
+                    {activeDocumentSupport?.supported
+                      ? t('previewFileBtn', { defaultValue: 'Xem trước' })
+                      : t('previewDownloadOnlyBadge', { defaultValue: 'Tải xuống để xem' })}
+                  </span>
+                </span>
+              </div>
+              <div className="overlay-doc-preview-body">
+                <DocumentPreviewBody
+                  meta={activeDocumentPreviewMeta}
+                  fileName={activeAttachment.file.name}
+                  file={activeAttachment.file}
+                  sizeBytes={activeAttachment.size}
+                  surface="overlay"
+                />
+              </div>
             </div>
           ) : (
             <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', maxWidth: '420px' }}>
@@ -551,19 +620,21 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
           )
         ) : null}
 
-        <div className="preview-metadata" style={{
-          position: 'absolute', top: '20px', right: '20px',
-          background: 'rgba(0,0,0,0.6)', padding: '8px 12px', borderRadius: '8px',
-          fontSize: '13px'
-        }}>
-          {formatBytes(activeAttachment.size)}
-        </div>
+        {!isShowingInlineFileCard ? (
+          <div className="preview-metadata" style={{
+            position: 'absolute', top: '20px', right: '20px',
+            background: 'rgba(0,0,0,0.6)', padding: '8px 12px', borderRadius: '8px',
+            fontSize: '13px'
+          }}>
+            {formatBytes(activeAttachment.size)}
+          </div>
+        ) : null}
       </div>
 
       {isUploading && (
         <div style={{ padding: '0 24px 10px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '6px', opacity: 0.9 }}>
-            <span>{t('uploadingFiles', { defaultValue: 'Đang tải tệp lên...' })}</span>
+            <span>{t('uploadingFiles', { defaultValue: 'Đang tải tệp lên' })}</span>
             <span>{uploadProgress}%</span>
           </div>
           <div style={{ height: '6px', borderRadius: '999px', background: 'rgba(255,255,255,0.18)', overflow: 'hidden' }}>
@@ -579,7 +650,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
           disabled={isUploading}
           value={activeAttachment.caption || ''}
           onChange={(e) => onUpdate(activeAttachment.id, { caption: e.target.value })}
-          placeholder={t('captionPlaceholder', { defaultValue: 'Thêm chú thích cho tệp này...' })}
+          placeholder={t('captionPlaceholder', { defaultValue: 'Thêm chú thích cho tệp này' })}
           style={{
             width: '100%', maxWidth: '560px', padding: '10px 14px', borderRadius: '12px',
             border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(255,255,255,0.1)',
