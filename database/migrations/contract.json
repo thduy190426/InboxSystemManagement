@@ -100,6 +100,16 @@
       "version": 20,
       "file": "020_notification_rich_content.sql",
       "checksum": "ed40b7345b1cde65792281a49578a8ea789d35ffb7940450925dc1086b821d6b"
+    },
+    {
+      "version": 21,
+      "file": "021_billing_provider_enums.sql",
+      "checksum": "463c61e832dbc2b2e4e69ceb2109af6b5c7a7ca2839341f85cd0d6d0874927ca"
+    },
+    {
+      "version": 22,
+      "file": "022_post_tags_and_checkins.sql",
+      "checksum": "eb0fa3d42dfe80f26784f392e1fe2552abe15c9549e9c4f35a448b1cd2aed346"
     }
   ]
 }
