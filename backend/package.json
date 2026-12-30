@@ -27,7 +27,7 @@
     "google-auth-library": "^11.1.0",
     "helmet": "^8.0.0",
     "ioredis": "^6.2.0",
-    "link-preview-js": "^5.0.0",
+    "link-preview-js": "^6.0.2",
     "multer": "^2.2.0",
     "mysql2": "^3.11.5",
     "nodemailer": "^9.1.1",
