@@ -105,6 +105,7 @@ export type ChatPanelProps = {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   showReadReceipts?: boolean
   currentUserId?: string
+  hasCustomTheme?: boolean
   onSendPoll?: (poll: Omit<import('../../types').MessagePoll, 'id' | 'totalVotes' | 'isClosed'>) => Promise<void> | void
   onVotePoll?: (messageId: string, optionIds: string[]) => Promise<void> | void
   onClosePoll?: (messageId: string) => Promise<void> | void
@@ -591,11 +592,8 @@ export function ChatPanel(props: ChatPanelProps) {
             backgroundRepeat: 'no-repeat',
           }
         : {}),
-      ...(activeConversation.themeColor
-        ? ({ '--chat-theme-color': activeConversation.themeColor } as React.CSSProperties)
-        : {}),
     }),
-    [activeConversation.backgroundImage, activeConversation.themeColor],
+    [activeConversation.backgroundImage],
   )
 
   const computeVirtuosoItemKey = useCallback((_vIndex: number, message: Message) => message.id, [])
@@ -640,7 +638,7 @@ export function ChatPanel(props: ChatPanelProps) {
       <MessageActionContext.Provider value={messageActionValue}>
         <ChatUIContext.Provider value={chatUIValue}>
     <section
-      className={`chat-panel ui-view-enter ${activeConversation.backgroundImage ? 'has-custom-bg' : ''} ${activeConversation.themeColor ? 'has-custom-theme' : ''} ${hasOpenDropdown ? 'has-open-dropdown' : ''}`}
+      className={`chat-panel ui-view-enter ${activeConversation.backgroundImage ? 'has-custom-bg' : ''} ${props.hasCustomTheme ? 'has-custom-theme' : ''} ${hasOpenDropdown ? 'has-open-dropdown' : ''}`}
       data-chat-dropdown-open={hasOpenDropdown ? 'true' : undefined}
       aria-label={t('chatAriaLabel', { name: activeConversation.name })}
       style={chatSectionStyle}

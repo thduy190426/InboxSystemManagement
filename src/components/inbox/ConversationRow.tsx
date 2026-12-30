@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from 'react'
+import { memo } from 'react'
 import { ArchiveRestore, BellOff, Check, Lock, Pin } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Conversation, Message } from '../../types'
@@ -73,7 +73,6 @@ export const ConversationRow = memo(function ConversationRow({
             onStartLongPress(conversation.id, touch.clientX, touch.clientY)
           }
         }}
-        style={{ '--conversation-accent': conversation.themeColor || conversation.accent } as CSSProperties}
         type="button"
       >
         <span className="avatar-wrap">

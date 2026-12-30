@@ -1,21 +1,10 @@
 import { lazy, Suspense, type Dispatch, type SetStateAction } from 'react'
 import type { Theme } from 'emoji-picker-react'
-import { Check, ImagePlus, Palette, Smile, Trash2 } from 'lucide-react'
+import { ChevronRight, ImagePlus, Palette, Smile, Trash2 } from 'lucide-react'
 import type { Conversation } from '../../../types'
 import { LikeIcon, isDefaultLikeEmoji } from '../../ui/LikeIcon'
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'))
-
-const THEME_COLOR_SWATCHES: { label: string; value: string | null }[] = [
-  { label: 'Default', value: null },
-  { label: 'Ocean', value: '#2563eb' },
-  { label: 'Violet', value: '#7c3aed' },
-  { label: 'Berry', value: '#db2777' },
-  { label: 'Sunset', value: '#ea580c' },
-  { label: 'Emerald', value: '#059669' },
-  { label: 'Cyan', value: '#0891b2' },
-  { label: 'Crimson', value: '#dc2626' },
-]
 
 type DetailBackgroundSectionProps = {
   activeConversation: Conversation
@@ -33,13 +22,11 @@ type DetailBackgroundSectionProps = {
 export function DetailBackgroundSection({
   activeConversation,
   busyAction,
-  canManageGroup,
   appTheme,
   isEmojiPickerOpen,
   setIsEmojiPickerOpen,
   onUpdateBackground,
   onUpdateQuickEmoji,
-  onUpdateThemeColor,
   t,
 }: DetailBackgroundSectionProps) {
   return (
@@ -109,33 +96,42 @@ export function DetailBackgroundSection({
             </div>
           )}
         </div>
-        {onUpdateThemeColor && (activeConversation.type !== 'group' || canManageGroup) ? (
-          <div className="detail-theme-picker">
-            <div className="detail-theme-label">
-              <Palette size={15} />
-              <span>{t('chatThemeColorLabel', { defaultValue: 'Màu chủ đề tin nhắn' })}</span>
-            </div>
-            <div className="detail-theme-swatches">
-              {THEME_COLOR_SWATCHES.map((swatch) => {
-                const isActive = (activeConversation.themeColor || null) === swatch.value
-                return (
-                  <button
-                    key={swatch.label}
-                    type="button"
-                    disabled={Boolean(busyAction)}
-                    className={`detail-theme-swatch ${isActive ? 'is-active' : ''}`}
-                    style={{ background: swatch.value || 'var(--primary)' }}
-                    title={swatch.label}
-                    aria-label={swatch.label}
-                    onClick={() => onUpdateThemeColor(swatch.value)}
-                  >
-                    {isActive ? <Check size={13} color="#fff" /> : null}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        ) : null}
+        <button
+          className="detail-soft-btn"
+          onClick={() => {
+            if (typeof window === 'undefined') return
+            window.history.pushState(null, '', '/settings?section=app-settings')
+            window.dispatchEvent(new PopStateEvent('popstate'))
+          }}
+          type="button"
+        >
+          <span className="detail-soft-btn-icon">
+            <Palette size={15} />
+          </span>
+          <span>{t('systemThemeSettingsLink', { defaultValue: 'Màu chủ đề hệ thống' })}</span>
+          <span
+            aria-hidden="true"
+            style={{
+              marginLeft: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: 'var(--muted)',
+              fontSize: '12px',
+            }}
+          >
+            <span
+              style={{
+                width: '12px',
+                height: '12px',
+                borderRadius: '50%',
+                background: 'var(--chat-theme-color, var(--primary, #0f9f8e))',
+                border: '1px solid rgba(148, 163, 184, 0.45)',
+              }}
+            />
+            <ChevronRight size={14} />
+          </span>
+        </button>
         {activeConversation.backgroundImage && (
           <button
             className="detail-soft-btn detail-soft-btn--danger"

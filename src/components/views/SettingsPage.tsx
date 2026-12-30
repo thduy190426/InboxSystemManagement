@@ -125,6 +125,8 @@ export function SettingsPage(props: SettingsPageProps) {
     showGender,
     showPhone,
     showReadReceipts,
+    allowPostTagging,
+    reviewTaggedPosts,
     showStatusMessage,
     showTypingIndicator,
     t,
@@ -180,6 +182,15 @@ export function SettingsPage(props: SettingsPageProps) {
       icon: <Eye size={14} />,
     },
     {
+      id: 'post-tagging',
+      label: t('postTaggingTitle', { defaultValue: 'Gắn thẻ & Bài viết' }),
+      description: t('postTaggingDesc', {
+        defaultValue: 'Kiểm soát ai có thể gắn thẻ bạn và xét duyệt thẻ trước khi hiển thị trên trang cá nhân.',
+      }),
+      keywords: ['tag', 'gan the', 'review', 'xet duyet', 'post', 'bai viet', 'privacy'],
+      icon: <Eye size={15} />,
+    },
+    {
       id: 'device-settings',
       label: t('navDevice'),
       description: t('deviceDesc'),
@@ -208,7 +219,7 @@ export function SettingsPage(props: SettingsPageProps) {
       id: 'app-settings',
       label: t('appTitle'),
       description: t('appDesc'),
-      keywords: ['theme', 'dark', 'light', 'language', 'ngon ngu', 'giao dien', 'app'],
+      keywords: ['theme', 'dark', 'light', 'color', 'accent', 'mau', 'chu de', 'language', 'ngon ngu', 'giao dien', 'app'],
       icon: <Settings size={15} />,
     },
     {
@@ -665,6 +676,8 @@ export function SettingsPage(props: SettingsPageProps) {
             showActivityStatus={showActivityStatus}
             showTypingIndicator={showTypingIndicator}
             showReadReceipts={showReadReceipts}
+            allowPostTagging={allowPostTagging}
+            reviewTaggedPosts={reviewTaggedPosts}
             isSavingPrivacy={isSavingPrivacy}
             handlePrivacyChange={handlePrivacyChange}
             allowCamera={allowCamera}
@@ -680,6 +693,7 @@ export function SettingsPage(props: SettingsPageProps) {
             showGender={showGender}
             showBirthDate={showBirthDate}
             showBio={showBio}
+            currentUserId={currentUser?.id}
             pushToast={pushToast}
             t={t}
           />
@@ -752,6 +766,8 @@ export function SettingsPage(props: SettingsPageProps) {
             handleToggleSessionHistory={handleToggleSessionHistory}
             i18n={i18n}
             currentUser={currentUser}
+            isSwitchAccountsExpanded={Boolean(expandedSections['switch-accounts'])}
+            onToggleSwitchAccounts={() => toggleSectionExpanded('switch-accounts')}
             onSwitchAccount={props.onSwitchAccount}
             onAddAccount={props.onAddAccount}
             setConfirmDialog={setConfirmDialog}

@@ -1677,14 +1677,14 @@ html.dark .conversation-context-menu button.is-danger:hover {
   --ec-line-strong: #c2d0da;
   --ec-text: #16232b;
   --ec-muted: #52626e;
-  --ec-accent: #0b7c6f;
-  --ec-accent-hover: #08635a;
-  --ec-accent-soft: #e6f6f4;
-  --ec-accent-ink: #08635a;
+  --ec-accent: var(--chat-theme-color, var(--primary, #0b7c6f));
+  --ec-accent-hover: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0b7c6f)) 84%, #000000);
+  --ec-accent-soft: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0b7c6f)) 11%, transparent);
+  --ec-accent-ink: var(--primary-strong, var(--chat-theme-color, var(--primary, #08635a)));
   --ec-danger-soft: #fef2f2;
   --ec-danger-ink: #b91c1c;
   --ec-dot: rgba(15, 23, 42, 0.065);
-  --ec-focus: #0a756b;
+  --ec-focus: var(--chat-theme-color, var(--primary, #0a756b));
 
   container-type: inline-size;
   display: grid;
@@ -1721,6 +1721,14 @@ html.dark .empty-chat-panel {
   --ec-danger-ink: #fca5a5;
   --ec-dot: rgba(148, 163, 184, 0.1);
   --ec-focus: #5eead4;
+}
+
+html.dark .app-shell.has-custom-theme .empty-chat-panel {
+  --ec-accent: var(--chat-theme-color, #14b8a6);
+  --ec-accent-hover: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 86%, #ffffff);
+  --ec-accent-soft: color-mix(in srgb, var(--chat-theme-color, #14b8a6) 16%, transparent);
+  --ec-accent-ink: var(--primary-strong, var(--chat-theme-color, #5eead4));
+  --ec-focus: var(--primary-strong, var(--chat-theme-color, #5eead4));
 }
 
 .empty-chat-topbar {
@@ -1915,6 +1923,10 @@ html.dark .empty-chat-panel {
 
 html.dark .empty-chat-btn.is-primary {
   color: #042f2e;
+}
+
+html.dark .app-shell.has-custom-theme .empty-chat-btn.is-primary {
+  color: #ffffff;
 }
 
 .empty-chat-btn.is-primary:hover {

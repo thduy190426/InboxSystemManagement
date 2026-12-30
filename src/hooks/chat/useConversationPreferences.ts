@@ -1,4 +1,5 @@
 import { getErrorMessage } from '../../utils/errorMessage'
+import { writeSystemThemeColor } from '../../utils/systemThemeColor'
 import {
   fetchConversations,
   markConversationRead,
@@ -12,6 +13,7 @@ import type { Conversation } from '../../types'
 
 interface UseConversationPreferencesProps {
   activeConversation?: Conversation
+  currentUserId?: string | number | null
   busyConversationAction: string
   conversations: Conversation[]
   t: any
@@ -24,6 +26,7 @@ interface UseConversationPreferencesProps {
 
 export function useConversationPreferences({
   activeConversation,
+  currentUserId,
   busyConversationAction,
   conversations,
   t,
@@ -203,15 +206,17 @@ export function useConversationPreferences({
       const updatedConversation = await updateConversationSettings(activeConversation.id, {
         themeColor,
       })
+      const nextThemeColor = updatedConversation.themeColor ?? null
       setConversations((current: Conversation[] = []) =>
         current.map((conversation) =>
           conversation.id === activeConversation.id
-            ? { ...conversation, themeColor: updatedConversation.themeColor ?? null }
+            ? { ...conversation, themeColor: nextThemeColor }
             : conversation,
         ),
       )
+      writeSystemThemeColor(currentUserId, nextThemeColor)
       pushToast(
-        updatedConversation.themeColor
+        nextThemeColor
           ? t('panels:themeUpdated', { defaultValue: 'Đã cập nhật màu chủ đề' })
           : t('panels:themeReset', { defaultValue: 'Đã khôi phục màu chủ đề mặc định' }),
         'info',

@@ -417,9 +417,6 @@ export function MiniChatPopup({
 
   const popupThemeStyle: CSSProperties = {
     ...dockStyle,
-    ...(conversation.themeColor
-      ? ({ '--chat-theme-color': conversation.themeColor } as CSSProperties)
-      : {}),
   }
 
   return (

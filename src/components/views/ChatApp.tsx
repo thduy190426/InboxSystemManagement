@@ -1,6 +1,12 @@
 import '../../styles/story.css'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import {
+  getSystemThemeStorageKey,
+  normalizeThemeHexColor,
+  readSystemThemeColor,
+  SYSTEM_THEME_COLOR_EVENT,
+} from '../../utils/systemThemeColor'
+import {
   ArrowUpRight,
   FilterX,
   Lock,
@@ -266,7 +272,39 @@ export function ChatApp(props: ChatAppProps) {
     ) : null
   }
 
-  const activeThemeColor = ctrl.activeConversation?.themeColor || null
+  const [systemThemeColor, setSystemThemeColor] = useState<string | null>(() =>
+    readSystemThemeColor(props.currentUser?.id),
+  )
+
+  useEffect(() => {
+    const userId = props.currentUser?.id
+    setSystemThemeColor(readSystemThemeColor(userId))
+    if (typeof window === 'undefined') return
+
+    const storageKey = getSystemThemeStorageKey(userId)
+    const handleThemeEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId?: string | null; color?: string | null }>).detail
+      if (!detail) return
+      if (detail.userId && userId !== undefined && userId !== null && String(detail.userId) !== String(userId)) {
+        return
+      }
+      setSystemThemeColor(normalizeThemeHexColor(detail.color))
+    }
+    const handleStorage = (event: StorageEvent) => {
+      if (storageKey && event.key === storageKey) {
+        setSystemThemeColor(normalizeThemeHexColor(event.newValue))
+      }
+    }
+
+    window.addEventListener(SYSTEM_THEME_COLOR_EVENT, handleThemeEvent)
+    window.addEventListener('storage', handleStorage)
+    return () => {
+      window.removeEventListener(SYSTEM_THEME_COLOR_EVENT, handleThemeEvent)
+      window.removeEventListener('storage', handleStorage)
+    }
+  }, [props.currentUser?.id])
+
+  const activeThemeColor = systemThemeColor
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -796,6 +834,7 @@ export function ChatApp(props: ChatAppProps) {
         <ChatPanel
           showReadReceipts={props.currentUser?.showReadReceipts ?? true}
           currentUserId={props.currentUser?.id}
+          hasCustomTheme={Boolean(activeThemeColor)}
           activeConversation={ctrl.activeConversation}
           draft={ctrl.draft}
           busyMessageId={ctrl.busyMessageId}

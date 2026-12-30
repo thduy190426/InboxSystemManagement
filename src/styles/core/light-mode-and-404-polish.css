@@ -1123,8 +1123,8 @@ html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card .call-info sm
 }
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card .call-icon:not(.is-danger) {
-  background: #f1f5f9 !important;
-  color: #0f9f8e !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 12%, #f1f5f9) !important;
+  color: var(--primary-strong, var(--chat-theme-color, var(--primary, #0f9f8e))) !important;
 }
 
 html:not(.dark) .chat-panel:not(.has-custom-bg) .message-call-card.is-missed .call-icon,

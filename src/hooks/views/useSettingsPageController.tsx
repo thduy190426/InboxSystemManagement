@@ -58,6 +58,8 @@ export function useSettingsPageController(props: SettingsPageProps) {
   const [showActivityStatus, setShowActivityStatus] = useState(currentUser?.showActivityStatus ?? true)
   const [showTypingIndicator, setShowTypingIndicator] = useState(currentUser?.showTypingIndicator ?? true)
   const [showReadReceipts, setShowReadReceipts] = useState(currentUser?.showReadReceipts ?? true)
+  const [allowPostTagging, setAllowPostTagging] = useState(currentUser?.allowPostTagging ?? true)
+  const [reviewTaggedPosts, setReviewTaggedPosts] = useState(currentUser?.reviewTaggedPosts ?? false)
   const [showPhone, setShowPhone] = useState(currentUser?.showPhone ?? false)
   const [showAddress, setShowAddress] = useState(currentUser?.showAddress ?? false)
   const [showGender, setShowGender] = useState(currentUser?.showGender ?? true)
@@ -317,6 +319,8 @@ export function useSettingsPageController(props: SettingsPageProps) {
     setShowActivityStatus(currentUser?.showActivityStatus ?? true)
     setShowTypingIndicator(currentUser?.showTypingIndicator ?? true)
     setShowReadReceipts(currentUser?.showReadReceipts ?? true)
+    setAllowPostTagging(currentUser?.allowPostTagging ?? true)
+    setReviewTaggedPosts(currentUser?.reviewTaggedPosts ?? false)
     setShowPhone(currentUser?.showPhone ?? false)
     setShowAddress(currentUser?.showAddress ?? false)
     setShowGender(currentUser?.showGender ?? true)
@@ -325,6 +329,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
     setShowStatusMessage(currentUser?.showStatusMessage ?? true)
   }, [
     currentUser?.showActivityStatus, currentUser?.showTypingIndicator, currentUser?.showReadReceipts,
+    currentUser?.allowPostTagging, currentUser?.reviewTaggedPosts,
     currentUser?.showPhone, currentUser?.showAddress, currentUser?.showGender,
     currentUser?.showBirthDate, currentUser?.showBio, currentUser?.showStatusMessage,
   ])
@@ -376,14 +381,16 @@ export function useSettingsPageController(props: SettingsPageProps) {
   }
 
   async function handlePrivacyChange(
-    key: 'showActivityStatus' | 'showTypingIndicator' | 'showReadReceipts' | 'showPhone' | 'showAddress' |
-         'showGender' | 'showBirthDate' | 'showBio' | 'showStatusMessage',
+    key: 'showActivityStatus' | 'showTypingIndicator' | 'showReadReceipts' | 'allowPostTagging' | 'reviewTaggedPosts' |
+         'showPhone' | 'showAddress' | 'showGender' | 'showBirthDate' | 'showBio' | 'showStatusMessage',
     value: boolean,
   ) {
     const setters: Record<typeof key, (v: boolean) => void> = {
       showActivityStatus: setShowActivityStatus,
       showTypingIndicator: setShowTypingIndicator,
       showReadReceipts: setShowReadReceipts,
+      allowPostTagging: setAllowPostTagging,
+      reviewTaggedPosts: setReviewTaggedPosts,
       showPhone: setShowPhone,
       showAddress: setShowAddress,
       showGender: setShowGender,
@@ -550,6 +557,8 @@ export function useSettingsPageController(props: SettingsPageProps) {
     showGender,
     showPhone,
     showReadReceipts,
+    allowPostTagging,
+    reviewTaggedPosts,
     showStatusMessage,
     showTypingIndicator,
     t,

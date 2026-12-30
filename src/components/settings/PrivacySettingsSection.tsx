@@ -7,6 +7,7 @@ import {
   Ban,
   Calendar,
   Camera,
+  Check,
   CheckCheck,
   Eye,
   EyeOff,
@@ -18,15 +19,25 @@ import {
   MessageSquareDot,
   Mic,
   Moon,
+  Palette,
   Phone,
   Settings,
   ShieldOff,
   Sun,
+  Tag,
   UserCheck,
 } from 'lucide-react'
 import { fetchBlockedUsers } from '../../services/api/contactApi'
 import { unblockUserById } from '../../services/api/userApi'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
+import {
+  getSystemThemeStorageKey,
+  normalizeThemeHexColor,
+  readSystemThemeColor,
+  SYSTEM_THEME_COLOR_EVENT,
+  SYSTEM_THEME_COLOR_SWATCHES,
+  writeSystemThemeColor,
+} from '../../utils/systemThemeColor'
 import type { ContactUser } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { Card, ToggleRow } from './SettingsPrimitives'
@@ -35,6 +46,8 @@ type PrivacyField =
   | 'showActivityStatus'
   | 'showTypingIndicator'
   | 'showReadReceipts'
+  | 'allowPostTagging'
+  | 'reviewTaggedPosts'
   | 'showPhone'
   | 'showStatusMessage'
   | 'showAddress'
@@ -49,6 +62,8 @@ type PrivacySettingsSectionProps = {
   showActivityStatus: boolean
   showTypingIndicator: boolean
   showReadReceipts: boolean
+  allowPostTagging: boolean
+  reviewTaggedPosts: boolean
   isSavingPrivacy: boolean
   handlePrivacyChange: (field: PrivacyField, value: boolean) => void
   allowCamera: boolean
@@ -64,6 +79,7 @@ type PrivacySettingsSectionProps = {
   showGender: boolean
   showBirthDate: boolean
   showBio: boolean
+  currentUserId?: string | number | null
   pushToast?: (text: string, tone?: 'info' | 'error') => void
   t: any
 }
@@ -75,6 +91,8 @@ export function PrivacySettingsSection({
   showActivityStatus,
   showTypingIndicator,
   showReadReceipts,
+  allowPostTagging,
+  reviewTaggedPosts,
   isSavingPrivacy,
   handlePrivacyChange,
   allowCamera,
@@ -90,12 +108,52 @@ export function PrivacySettingsSection({
   showGender,
   showBirthDate,
   showBio,
+  currentUserId,
   pushToast,
   t,
 }: PrivacySettingsSectionProps) {
   const [blockedUsers, setBlockedUsers] = useState<ContactUser[]>([])
   const [isLoadingBlocked, setIsLoadingBlocked] = useState(false)
   const [unblockingId, setUnblockingId] = useState<string | null>(null)
+  const [systemAccentColor, setSystemAccentColor] = useState<string | null>(() =>
+    readSystemThemeColor(currentUserId),
+  )
+
+  useEffect(() => {
+    setSystemAccentColor(readSystemThemeColor(currentUserId))
+    if (typeof window === 'undefined') return
+    const storageKey = getSystemThemeStorageKey(currentUserId)
+    const handleThemeEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId?: string | null; color?: string | null }>).detail
+      if (!detail) return
+      if (detail.userId && currentUserId !== undefined && currentUserId !== null && String(detail.userId) !== String(currentUserId)) {
+        return
+      }
+      setSystemAccentColor(normalizeThemeHexColor(detail.color))
+    }
+    const handleStorage = (event: StorageEvent) => {
+      if (storageKey && event.key === storageKey) {
+        setSystemAccentColor(normalizeThemeHexColor(event.newValue))
+      }
+    }
+    window.addEventListener(SYSTEM_THEME_COLOR_EVENT, handleThemeEvent)
+    window.addEventListener('storage', handleStorage)
+    return () => {
+      window.removeEventListener(SYSTEM_THEME_COLOR_EVENT, handleThemeEvent)
+      window.removeEventListener('storage', handleStorage)
+    }
+  }, [currentUserId])
+
+  function handleSelectSystemColor(color: string | null) {
+    const next = writeSystemThemeColor(currentUserId, color)
+    setSystemAccentColor(next)
+    pushToast?.(
+      next
+        ? t('systemThemeColorUpdated', { defaultValue: 'Đã đồng bộ màu chủ đề toàn hệ thống' })
+        : t('systemThemeColorReset', { defaultValue: 'Đã khôi phục màu chủ đề mặc định' }),
+      'info',
+    )
+  }
 
   useEffect(() => {
     let active = true
@@ -184,6 +242,50 @@ export function PrivacySettingsSection({
       </Card>
 
       <Card
+        id="post-tagging"
+        isHighlighted={highlightedSection === 'post-tagging'}
+        icon={<Tag size={16} />}
+        title={t('postTaggingTitle', { defaultValue: 'Gắn thẻ & Bài viết' })}
+        description={t('postTaggingDesc', {
+          defaultValue: 'Kiểm soát ai có thể gắn thẻ bạn và xét duyệt thẻ trước khi hiển thị trên trang cá nhân.',
+        })}
+        collapsible
+        isExpanded={Boolean(expandedSections['post-tagging'])}
+        onToggleExpand={() => onToggleSection('post-tagging')}
+        itemCount={2}
+        itemCountLabel={t('itemsCountBadge', { count: 2, defaultValue: '2 mục' })}
+        expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
+        collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
+      >
+        <div className="sp-toggle-group">
+          <ToggleRow
+            icon={<Tag size={15} />}
+            label={t('allowPostTaggingLabel', { defaultValue: 'Cho phép gắn thẻ bạn' })}
+            description={
+              allowPostTagging
+                ? t('allowPostTaggingOnDesc', { defaultValue: 'Bạn bè và người dùng khác có thể gắn thẻ bạn vào bài viết, ảnh hoặc video.' })
+                : t('allowPostTaggingOffDesc', { defaultValue: 'Không ai có thể gắn thẻ bạn vào bài viết mới.' })
+            }
+            checked={allowPostTagging}
+            disabled={isSavingPrivacy}
+            onChange={(v) => handlePrivacyChange('allowPostTagging', v)}
+          />
+          <ToggleRow
+            icon={<Eye size={15} />}
+            label={t('reviewTaggedPostsLabel', { defaultValue: 'Xét duyệt thẻ trước khi hiển thị' })}
+            description={
+              reviewTaggedPosts
+                ? t('reviewTaggedPostsOnDesc', { defaultValue: 'Thẻ mới sẽ ở trạng thái chờ duyệt trước khi hiển thị công khai và lên trang cá nhân.' })
+                : t('reviewTaggedPostsOffDesc', { defaultValue: 'Thẻ mới được hiển thị ngay. Bạn vẫn có thể ẩn khỏi trang cá nhân hoặc gỡ thẻ bất cứ lúc nào.' })
+            }
+            checked={reviewTaggedPosts}
+            disabled={isSavingPrivacy}
+            onChange={(v) => handlePrivacyChange('reviewTaggedPosts', v)}
+          />
+        </div>
+      </Card>
+
+      <Card
         id="device-settings"
         isHighlighted={highlightedSection === 'device-settings'}
         icon={<Camera size={16} />}
@@ -225,8 +327,8 @@ export function PrivacySettingsSection({
         collapsible
         isExpanded={Boolean(expandedSections['app-settings'])}
         onToggleExpand={() => onToggleSection('app-settings')}
-        itemCount={2}
-        itemCountLabel={t('itemsCountBadge', { count: 2, defaultValue: '2 mục' })}
+        itemCount={3}
+        itemCountLabel={t('itemsCountBadge', { count: 3, defaultValue: '3 mục' })}
         expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
         collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
       >
@@ -242,6 +344,44 @@ export function PrivacySettingsSection({
             checked={theme === 'dark'}
             onChange={() => toggleTheme()}
           />
+          <div className="sp-toggle-row sp-toggle-row--language">
+            <div className="sp-toggle-text">
+              <strong>
+                <span className="sp-label-icon">
+                  <Palette size={15} />
+                </span>
+                <span>{t('systemThemeColorTitle', { defaultValue: 'Màu nhấn hệ thống' })}</span>
+              </strong>
+              <small>
+                {t('systemThemeColorDesc', {
+                  defaultValue: 'Áp dụng đồng nhất cho toàn bộ ứng dụng, bao gồm mọi đoạn chat cá nhân và nhóm.',
+                })}
+              </small>
+            </div>
+            <div
+              aria-label={t('systemThemeColorTitle', { defaultValue: 'Màu nhấn hệ thống' })}
+              className="detail-theme-swatches"
+              role="group"
+            >
+              {SYSTEM_THEME_COLOR_SWATCHES.map((swatch) => {
+                const isActive = (systemAccentColor || null) === swatch.value
+                return (
+                  <button
+                    aria-label={swatch.label}
+                    aria-pressed={isActive}
+                    className={`detail-theme-swatch${isActive ? ' is-active' : ''}`}
+                    key={swatch.id}
+                    onClick={() => handleSelectSystemColor(swatch.value)}
+                    style={{ background: swatch.value || '#0f9f8e' }}
+                    title={swatch.label}
+                    type="button"
+                  >
+                    {isActive ? <Check size={13} color="#fff" /> : null}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
           <div className="sp-toggle-row sp-toggle-row--language">
             <div className="sp-toggle-text">
               <strong>
@@ -300,7 +440,6 @@ export function PrivacySettingsSection({
         id="privacy-profile"
         isHighlighted={highlightedSection === 'privacy-profile'}
         icon={<IdCard size={16} />}
-        iconVariant="neutral"
         title={t('profileDisplay')}
         description={t('profileDisplayDesc')}
         collapsible
@@ -325,11 +464,20 @@ export function PrivacySettingsSection({
         id="blocked-users"
         isHighlighted={highlightedSection === 'blocked-users'}
         icon={<Ban size={16} />}
-        iconVariant="neutral"
         title={t('blockedUsersTitle', { defaultValue: 'Danh sách đã chặn' })}
         description={t('blockedUsersDesc', {
           defaultValue: 'Quản lý các tài khoản bạn đã chặn nhắn tin và xem hồ sơ.',
         })}
+        collapsible
+        isExpanded={Boolean(expandedSections['blocked-users'])}
+        onToggleExpand={() => onToggleSection('blocked-users')}
+        itemCount={blockedUsers.length}
+        itemCountLabel={t('itemsCountBadge', {
+          count: blockedUsers.length,
+          defaultValue: `${blockedUsers.length} mục`,
+        })}
+        expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
+        collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
       >
         {isLoadingBlocked ? (
           <div

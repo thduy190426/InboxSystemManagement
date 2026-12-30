@@ -96,9 +96,21 @@ html.dark .chat-panel.has-custom-theme .message-row.outgoing .message-bubble:not
   background: var(--chat-theme-color, var(--primary)) !important;
 }
 
+html.dark .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-sender-name,
+html:not(.dark) .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-sender-name,
+.app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-sender-name,
 html.dark .chat-panel.has-custom-theme .message-sender-name,
 html:not(.dark) .chat-panel.has-custom-theme .message-sender-name,
 .chat-panel.has-custom-theme .message-sender-name {
+  color: var(--primary-strong, var(--chat-theme-color)) !important;
+}
+
+html.dark .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-external-status svg.message-status-seen,
+html.dark .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-external-status .message-status-seen,
+html.dark .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-external-status .message-status-seen-label,
+html:not(.dark) .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-external-status svg.message-status-seen,
+html:not(.dark) .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-external-status .message-status-seen,
+html:not(.dark) .app-shell.has-custom-theme .chat-panel.has-custom-theme:not(.has-custom-bg) .message-external-status .message-status-seen-label {
   color: var(--primary-strong, var(--chat-theme-color)) !important;
 }
 
@@ -336,6 +348,7 @@ html.dark .app-shell.has-custom-theme .inbox-panel .inbox-brand-title {
 .cp-search input:focus:not(:focus-visible),
 .cp-search-input:focus:not(:focus-visible),
 .forward-search input:focus:not(:focus-visible),
+.share-post-link-field input:focus:not(:focus-visible),
 .share-post-search input:focus:not(:focus-visible),
 .share-post-note-box input:focus:not(:focus-visible),
 .auth-input-row input:focus,
@@ -356,6 +369,7 @@ html.dark .app-shell.has-custom-theme .inbox-panel .inbox-brand-title {
 .search-field:has(:focus-visible),
 .cp-search:has(:focus-visible),
 .forward-search:has(:focus-visible),
+.share-post-link-field:has(:focus-visible),
 .share-post-search:has(:focus-visible),
 .share-post-note-box:has(:focus-visible),
 .auth-input-row:has(> input:focus-visible, > select:focus-visible),
@@ -417,7 +431,9 @@ html.dark .app-shell.has-custom-theme .message-search-button.is-active svg,
   box-shadow: none !important;
 }
 
-.app-shell.has-custom-theme .message-call-card .call-icon:not(.is-danger),
+.app-shell.has-custom-theme .message-call-card:not(.is-missed):not(.is-canceled):not(.is-declined):not(.is-failed) .call-icon:not(.is-danger),
+html:not(.dark) .app-shell.has-custom-theme .chat-panel:not(.has-custom-bg) .message-call-card:not(.is-missed):not(.is-canceled):not(.is-declined):not(.is-failed) .call-icon:not(.is-danger),
+html.dark .app-shell.has-custom-theme .chat-panel:not(.has-custom-bg) .message-call-card:not(.is-missed):not(.is-canceled):not(.is-declined):not(.is-failed) .call-icon:not(.is-danger),
 .app-shell.has-custom-theme .chat-active-call-banner,
 .app-shell.has-custom-theme .detail-call-history-icon:not(.is-danger),
 .app-shell.has-custom-theme .chat-pinned-message > svg,

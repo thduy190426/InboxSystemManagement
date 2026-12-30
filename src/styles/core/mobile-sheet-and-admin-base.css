@@ -1884,29 +1884,29 @@ html.dark .admin-edit-actions button.admin-btn-cancel:hover:not(:disabled),
 }
 
 .admin-btn-excel {
-  border-color: rgba(16, 185, 129, 0.36) !important;
-  color: #047857 !important;
-  background: rgba(16, 185, 129, 0.08) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 38%, transparent) !important;
+  color: var(--primary-strong, var(--chat-theme-color, var(--primary, #0f9f8e))) !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 10%, transparent) !important;
 }
 
 .admin-btn-excel:hover:not(:disabled) {
-  border-color: rgba(16, 185, 129, 0.56) !important;
-  background: rgba(16, 185, 129, 0.16) !important;
-  color: #065f46 !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 58%, transparent) !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 18%, transparent) !important;
+  color: var(--primary-strong, var(--chat-theme-color, var(--primary, #0f9f8e))) !important;
 }
 
 html.dark .admin-btn-excel,
 [data-theme='dark'] .admin-btn-excel {
-  border-color: rgba(52, 211, 153, 0.38) !important;
-  color: #6ee7b7 !important;
-  background: rgba(16, 185, 129, 0.12) !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 42%, transparent) !important;
+  color: var(--primary-strong, var(--chat-theme-color, var(--primary, #2dd4bf))) !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 14%, transparent) !important;
 }
 
 html.dark .admin-btn-excel:hover:not(:disabled),
 [data-theme='dark'] .admin-btn-excel:hover:not(:disabled) {
-  border-color: rgba(52, 211, 153, 0.6) !important;
-  background: rgba(16, 185, 129, 0.22) !important;
-  color: #a7f3d0 !important;
+  border-color: color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 64%, transparent) !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #14b8a6)) 24%, transparent) !important;
+  color: var(--primary-strong, var(--chat-theme-color, var(--primary, #5eead4))) !important;
 }
 
 .admin-edit-actions button:last-child {

@@ -407,15 +407,15 @@ html.dark .chat-panel .message-call-card,
   height: 38px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: rgba(15, 159, 142, 0.14) !important;
-  color: #0f9f8e !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 14%, transparent) !important;
+  color: var(--primary-strong, var(--chat-theme-color, var(--primary, #0f9f8e))) !important;
   box-shadow: none !important;
 }
 
 html.dark .chat-panel .message-call-card .call-icon:not(.is-danger),
 .chat-panel.has-custom-bg .message-call-card .call-icon:not(.is-danger) {
-  background: rgba(45, 212, 191, 0.16) !important;
-  color: #2dd4bf !important;
+  background: color-mix(in srgb, var(--chat-theme-color, var(--primary, #2dd4bf)) 18%, transparent) !important;
+  color: var(--primary-strong, var(--chat-theme-color, var(--primary, #2dd4bf))) !important;
 }
 
 .chat-panel .message-call-card.is-missed .call-icon,

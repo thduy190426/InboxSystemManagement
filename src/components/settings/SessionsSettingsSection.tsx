@@ -53,6 +53,8 @@ type SessionsSettingsSectionProps = {
   handleToggleSessionHistory: () => void
   i18n: I18nInstance
   currentUser: AuthUser | null
+  isSwitchAccountsExpanded: boolean
+  onToggleSwitchAccounts: () => void
   onSwitchAccount?: (account: SavedAccount) => Promise<boolean> | void
   onAddAccount?: () => void
   setConfirmDialog: (dialog: ConfirmDialogState | null) => void
@@ -83,6 +85,8 @@ export function SessionsSettingsSection({
   handleToggleSessionHistory,
   i18n,
   currentUser,
+  isSwitchAccountsExpanded,
+  onToggleSwitchAccounts,
   onSwitchAccount,
   onAddAccount,
   setConfirmDialog,
@@ -189,18 +193,26 @@ export function SessionsSettingsSection({
         </div>
       </section>
 
-      <section id="switch-accounts" className={`sp-card${highlightedSection === 'switch-accounts' ? ' sp-card--flash' : ''}`} aria-labelledby="switch-accounts-title">
-        <div className="sp-card-header">
-          <div className="sp-card-icon sp-card-icon--default">
-            <Users size={16} />
-          </div>
-          <div className="sp-card-header-text">
-            <h2 id="switch-accounts-title">{t('accountSwitcher.title', { defaultValue: 'Chuyển tài khoản' })}</h2>
-            <p>{t('accountSwitcher.recentAccountsSub', { defaultValue: 'Chuyển đổi nhanh giữa các tài khoản đã đăng nhập trên thiết bị này.' })}</p>
-          </div>
-        </div>
-        <div className="sp-card-body">
-          <div className="sp-account-list">
+      <Card
+        id="switch-accounts"
+        isHighlighted={highlightedSection === 'switch-accounts'}
+        icon={<Users size={16} />}
+        title={t('accountSwitcher.title', { defaultValue: 'Chuyển tài khoản' })}
+        description={t('accountSwitcher.recentAccountsSub', {
+          defaultValue: 'Chuyển đổi nhanh giữa các tài khoản đã đăng nhập trên thiết bị này.',
+        })}
+        collapsible
+        isExpanded={isSwitchAccountsExpanded}
+        onToggleExpand={onToggleSwitchAccounts}
+        itemCount={savedAccounts.length}
+        itemCountLabel={t('itemsCountBadge', {
+          count: savedAccounts.length,
+          defaultValue: `${savedAccounts.length} mục`,
+        })}
+        expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
+        collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
+      >
+        <div className="sp-account-list">
             {savedAccounts.length === 0 && (
               <p className="sp-account-empty">
                 {t('accountSwitcher.noSavedAccounts', { defaultValue: 'Chưa có tài khoản nào được lưu trên thiết bị này.' })}
@@ -324,8 +336,7 @@ export function SessionsSettingsSection({
               </button>
             )}
           </div>
-        </div>
-      </section>
+      </Card>
 
       <Card
         id="tutorial-settings"

@@ -250,12 +250,9 @@ export function FloatingChatHeads({
           const unreadCount = conv.unread ?? (conv.markedUnread ? 1 : 0)
           const isActive = activeBubbleConversation?.id === conv.id
           const isGroup = conv.type === 'group'
-          const bubbleStyle: CSSProperties = conv.themeColor
-            ? ({ '--bubble-accent': conv.themeColor } as CSSProperties)
-            : {}
 
           return (
-            <div key={conv.id} className="fch-bubble-item" style={bubbleStyle}>
+            <div key={conv.id} className="fch-bubble-item">
               <button
                 type="button"
                 className={`fch-bubble-btn ${isActive ? 'is-active' : ''} ${
