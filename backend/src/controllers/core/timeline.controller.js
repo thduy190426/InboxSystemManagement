@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const { pool } = require('../../config/db');
 const {
   uploadBufferToCloudinary,
+  readUploadHeaderBytes,
+  cleanupTempUploadFiles,
   deleteStoredMedia,
   validateMediaMagicBytes,
   deliverTimelineMedia,
@@ -18,6 +20,7 @@ const {
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns');
 const { resolveVerifiedBadge } = require('../../utils/userDto');
 const { assertTargetUserAccess } = require('../../utils/adminAccessPolicy');
+const { ROLE_RANK } = require('../../services/admin/adminFormatters.service');
 const { emitToUsers } = require('../../realtime/socket');
 const { sendWebPushToUsers } = require('../../services/push.service');
 const {
@@ -26,6 +29,18 @@ const {
   getPlanDefinition,
   resolveEffectiveTier,
 } = require('../../services/subscriptions/subscriptionPlans');
+const {
+  normalizePostLocation,
+  serializePostLocation,
+} = require('../../services/postPlaces.service');
+const {
+  createPostTagManagementHandlers,
+  finalizeNewMediaTagBindings,
+  hydratePostTagsForPosts,
+  parseTaggedUsersInput,
+  resolveAndValidatePostTags,
+  syncPostTags,
+} = require('./postMeta.controller');
 const logger = require('../../utils/logger');
 
 const VALID_POST_PRIVACIES = new Set(['public', 'friends', 'only_me'])
@@ -488,10 +503,11 @@ async function hydratePosts(postRows, viewerId = null) {
   const likesByPost = new Map()
   for (const l of likeRows) {
     if (!likesByPost.has(l.post_id)) likesByPost.set(l.post_id, [])
+    const normalizedType = VALID_POST_REACTIONS.has(l.reaction) ? l.reaction : 'like'
     likesByPost.get(l.post_id).push({
       userId: l.user_public_id,
       userName: l.display_name || l.full_name,
-      type: l.reaction || 'like',
+      type: normalizedType,
       createdAt: l.created_at,
     })
   }
@@ -500,8 +516,10 @@ async function hydratePosts(postRows, viewerId = null) {
   const reactionTotalsByPost = new Map()
   for (const row of likeSummaryRows) {
     const count = Number(row.total || 0)
+    const normalizedType = VALID_POST_REACTIONS.has(row.reaction) ? row.reaction : 'like'
     if (!reactionSummaryByPost.has(row.post_id)) reactionSummaryByPost.set(row.post_id, {})
-    reactionSummaryByPost.get(row.post_id)[row.reaction || 'like'] = count
+    const summary = reactionSummaryByPost.get(row.post_id)
+    summary[normalizedType] = (summary[normalizedType] || 0) + count
     reactionTotalsByPost.set(row.post_id, (reactionTotalsByPost.get(row.post_id) || 0) + count)
   }
 
@@ -544,6 +562,14 @@ async function hydratePosts(postRows, viewerId = null) {
     savedPostIds.add(s.post_id)
   }
 
+  let tagsByPost = new Map()
+  let myTagByPost = new Map()
+  if (typeof hydratePostTagsForPosts === 'function') {
+    const tagResult = await hydratePostTagsForPosts(postRows, viewerId, mediaRows)
+    tagsByPost = tagResult.tagsByPost
+    myTagByPost = tagResult.myTagByPost
+  }
+
   return postRows.map((p) => {
     const hydratedComments = commentsByPost.get(p.id) || []
     const totalComments = commentCountByPost.get(p.id) ?? hydratedComments.length
@@ -560,6 +586,9 @@ async function hydratePosts(postRows, viewerId = null) {
       content: p.content || '',
       mediaUrls: mediaByPost.get(p.id) || [],
       privacy: p.privacy || 'public',
+      location: serializePostLocation(p),
+      tags: tagsByPost.get(p.id) || [],
+      myTag: myTagByPost.get(p.id) || null,
       reactions: hydratedReactions,
       reactionsCount: totalReactions,
       reactionSummary: reactionSummaryByPost.get(p.id) || {},
@@ -620,16 +649,75 @@ exports.listUserPosts = async (req, res, next) => {
     const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 50) : 20
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
 
-    const privacyFilter = isOwner
+    const isViewerPrivileged = String(req.user.role || '').toLowerCase() === 'admin' || String(req.user.role || '').toLowerCase() === 'owner'
+    const viewerFriendWithAuthorSql = `
+      EXISTS (
+        SELECT 1 FROM contacts cf
+        WHERE cf.status = 'accepted'
+          AND ((cf.owner_user_id = ? AND cf.contact_user_id = p.user_id)
+            OR (cf.owner_user_id = p.user_id AND cf.contact_user_id = ?))
+      )
+    `
+    const notBlockedWithAuthorSql = `
+      NOT EXISTS (
+        SELECT 1 FROM contacts cb
+        WHERE cb.status = 'blocked'
+          AND ((cb.owner_user_id = ? AND cb.contact_user_id = p.user_id)
+            OR (cb.owner_user_id = p.user_id AND cb.contact_user_id = ?))
+      )
+    `
+    const taggedVisibleSql = `
+      EXISTS (
+        SELECT 1 FROM profile_post_tags pt
+        WHERE pt.post_id = p.id
+          AND pt.tagged_user_id = ?
+          AND pt.status = 'approved'
+          AND pt.is_hidden_from_profile = 0
+      )
+    `
+    const visibilityGuardSql = isOwner
+      ? `(p.user_id = ? OR (${taggedVisibleSql} AND (p.privacy = 'public' OR (p.privacy = 'friends' AND ${viewerFriendWithAuthorSql}))))`
+      : `(
+          (p.user_id = ? AND ${isFriend ? "p.privacy IN ('public', 'friends')" : "p.privacy = 'public'"})
+          OR (
+            ${taggedVisibleSql}
+            AND (
+              p.user_id = ?
+              OR p.privacy = 'public'
+              OR (p.privacy = 'friends' AND ${viewerFriendWithAuthorSql})
+            )
+          )
+        )`
+    const roleGuardSql = isOwner || isViewerPrivileged
       ? '1 = 1'
-      : isFriend
-        ? "p.privacy IN ('public', 'friends')"
-        : "p.privacy = 'public'"
+      : `(u.role NOT IN ('admin', 'owner') OR p.user_id = ? OR ${viewerFriendWithAuthorSql})`
+    const whereParams = isOwner
+      ? [viewerId, viewerId, targetId, targetId, viewerId, viewerId]
+      : [
+          viewerId,
+          viewerId,
+          targetId,
+          targetId,
+          viewerId,
+          viewerId,
+          viewerId,
+          ...(isViewerPrivileged ? [] : [viewerId, viewerId, viewerId]),
+        ]
 
     const [[[countRow]], [rows]] = await Promise.all([
       pool.query(
-        `SELECT COUNT(*) AS total FROM profile_posts p WHERE p.user_id = ? AND p.deleted_at IS NULL AND ${privacyFilter}`,
-        [targetId],
+        `SELECT COUNT(*) AS total
+         FROM profile_posts p
+         JOIN users u ON u.id = p.user_id
+         WHERE p.deleted_at IS NULL
+           AND u.is_active = 1
+           AND u.deleted_at IS NULL
+           AND u.deactivated_at IS NULL
+           AND u.deletion_scheduled_at IS NULL
+           AND ${notBlockedWithAuthorSql}
+           AND ${visibilityGuardSql}
+           AND ${roleGuardSql}`,
+        whereParams,
       ),
       pool.query(
         `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
@@ -637,10 +725,17 @@ exports.listUserPosts = async (req, res, next) => {
                 u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge
          FROM profile_posts p
          JOIN users u ON u.id = p.user_id
-         WHERE p.user_id = ? AND p.deleted_at IS NULL AND ${privacyFilter}
+         WHERE p.deleted_at IS NULL
+           AND u.is_active = 1
+           AND u.deleted_at IS NULL
+           AND u.deactivated_at IS NULL
+           AND u.deletion_scheduled_at IS NULL
+           AND ${notBlockedWithAuthorSql}
+           AND ${visibilityGuardSql}
+           AND ${roleGuardSql}
          ORDER BY p.created_at DESC
          LIMIT ? OFFSET ?`,
-        [targetId, limit, offset],
+        [...whereParams, limit, offset],
       ),
     ])
 
@@ -710,6 +805,32 @@ exports.createPost = async (req, res, next) => {
       return res.status(422).json({ code: 'MODERATION_BLOCKED', message: mod.errorMessage })
     }
 
+    const parsedLocation = normalizePostLocation(req.body?.location)
+    if (parsedLocation.error) {
+      return res.status(422).json({ message: parsedLocation.error })
+    }
+    const locationData = parsedLocation.provided ? parsedLocation.value : null
+
+    const parsedTags = parseTaggedUsersInput(req.body?.tags)
+    if (parsedTags.error) {
+      return res.status(422).json({ message: parsedTags.error })
+    }
+    const validatedTags = parsedTags.provided
+      ? await resolveAndValidatePostTags({
+          actorUser: req.user,
+          inputTags: parsedTags.tags,
+          keptMediaList: [],
+          postId: null,
+          existingTags: [],
+        })
+      : { resolved: [] }
+    if (validatedTags.error) {
+      return res.status(validatedTags.statusCode || 422).json({
+        ...(validatedTags.code ? { code: validatedTags.code } : {}),
+        message: validatedTags.error,
+      })
+    }
+
     // Validate all uploaded files before uploading any
     for (const file of files) {
       const isVideo = String(file.mimetype || '').startsWith('video/')
@@ -733,7 +854,7 @@ exports.createPost = async (req, res, next) => {
       if (!check.allowed) {
         return res.status(check.statusCode || 422).json({ message: check.message })
       }
-      if (!validateMediaMagicBytes(file.buffer, file.mimetype)) {
+      if (!validateMediaMagicBytes(await readUploadHeaderBytes(file, 64), file.mimetype)) {
         return res.status(422).json({ message: 'Nội dung tệp ảnh/video không hợp lệ' })
       }
     }
@@ -757,24 +878,54 @@ exports.createPost = async (req, res, next) => {
 
     const postId = crypto.randomUUID()
     await pool.query(
-      `INSERT INTO profile_posts (id, user_id, content, privacy) VALUES (?, ?, ?, ?)`,
-      [postId, userId, mod.text, rawPrivacy],
+      `INSERT INTO profile_posts
+         (id, user_id, content, privacy, location_name, location_address, location_lat, location_lng, location_place_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        postId,
+        userId,
+        mod.text,
+        rawPrivacy,
+        locationData?.name || null,
+        locationData?.address || null,
+        locationData?.lat ?? null,
+        locationData?.lng ?? null,
+        locationData?.placeId || null,
+      ],
     )
 
+    const uploadedMediaIds = []
     if (uploadedMedia.length > 0) {
-      const placeholders = uploadedMedia.map(() => '(?, ?, ?, ?, ?)').join(', ')
-      const values = uploadedMedia.flatMap((m, idx) => [postId, m.url, m.publicId, m.type, idx])
-      await pool.query(
-        `INSERT INTO profile_post_media (post_id, media_url, media_public_id, media_type, order_index)
-         VALUES ${placeholders}`,
-        values,
-      )
+      for (let idx = 0; idx < uploadedMedia.length; idx += 1) {
+        const m = uploadedMedia[idx]
+        const [insertResult] = await pool.query(
+          `INSERT INTO profile_post_media (post_id, media_url, media_public_id, media_type, order_index)
+           VALUES (?, ?, ?, ?, ?)`,
+          [postId, m.url, m.publicId, m.type, idx],
+        )
+        uploadedMediaIds.push(insertResult?.insertId ?? null)
+      }
+    }
+
+    if (validatedTags.resolved.length > 0) {
+      const boundTags = finalizeNewMediaTagBindings(validatedTags.resolved, uploadedMediaIds)
+      await syncPostTags({
+        postId,
+        actorUser: req.user,
+        postContent: mod.text,
+        postPrivacy: rawPrivacy,
+        resolvedTags: boundTags,
+        existingTags: [],
+        isCreate: true,
+      })
     }
 
     const post = await fetchSingleHydratedPost(postId, userId)
     res.status(201).json({ post })
   } catch (error) {
     next(error)
+  } finally {
+    await cleanupTempUploadFiles(Array.isArray(req.files) ? req.files : req.file ? [req.file] : [])
   }
 }
 
@@ -906,13 +1057,46 @@ exports.updatePost = async (req, res, next) => {
       if (!check.allowed) {
         return res.status(check.statusCode || 422).json({ message: check.message })
       }
-      if (!validateMediaMagicBytes(file.buffer, file.mimetype)) {
+      if (!validateMediaMagicBytes(await readUploadHeaderBytes(file, 64), file.mimetype)) {
         return res.status(422).json({ message: 'Nội dung tệp ảnh/video không hợp lệ' })
       }
     }
 
     if (!mod.text && keptMedia.length === 0 && files.length === 0) {
       return res.status(422).json({ message: 'Bài viết phải có nội dung hoặc ít nhất 1 ảnh/video' })
+    }
+
+    const parsedLocation = normalizePostLocation(req.body?.location)
+    if (parsedLocation.error) {
+      return res.status(422).json({ message: parsedLocation.error })
+    }
+
+    const parsedTags = parseTaggedUsersInput(req.body?.tags)
+    if (parsedTags.error) {
+      return res.status(422).json({ message: parsedTags.error })
+    }
+    let existingPostTags = []
+    let validatedTags = { resolved: [] }
+    if (parsedTags.provided) {
+      const [existingTagRows] = await pool.query(
+        `SELECT id, tagged_user_id, media_id, status, is_hidden_from_profile
+         FROM profile_post_tags WHERE post_id = ?`,
+        [postId],
+      )
+      existingPostTags = existingTagRows || []
+      validatedTags = await resolveAndValidatePostTags({
+        actorUser: req.user,
+        inputTags: parsedTags.tags,
+        keptMediaList: keptMedia,
+        postId,
+        existingTags: existingPostTags,
+      })
+      if (validatedTags.error) {
+        return res.status(validatedTags.statusCode || 422).json({
+          ...(validatedTags.code ? { code: validatedTags.code } : {}),
+          message: validatedTags.error,
+        })
+      }
     }
 
     if (keepSet) {
@@ -927,6 +1111,7 @@ exports.updatePost = async (req, res, next) => {
       }
     }
 
+    const uploadedMediaIds = []
     if (files.length > 0) {
       const uploadedMedia = await Promise.all(
         files.map(async (file) => {
@@ -949,30 +1134,61 @@ exports.updatePost = async (req, res, next) => {
         (max, m) => Math.max(max, Number(m.order_index || 0)),
         -1,
       )
-      const placeholders = uploadedMedia.map(() => '(?, ?, ?, ?, ?)').join(', ')
-      const values = uploadedMedia.flatMap((m, idx) => [
-        postId,
-        m.url,
-        m.publicId,
-        m.type,
-        maxOrderIndex + 1 + idx,
-      ])
+      for (let idx = 0; idx < uploadedMedia.length; idx += 1) {
+        const m = uploadedMedia[idx]
+        const [insertResult] = await pool.query(
+          `INSERT INTO profile_post_media (post_id, media_url, media_public_id, media_type, order_index)
+           VALUES (?, ?, ?, ?, ?)`,
+          [postId, m.url, m.publicId, m.type, maxOrderIndex + 1 + idx],
+        )
+        uploadedMediaIds.push(insertResult?.insertId ?? null)
+      }
+    }
+
+    if (parsedLocation.provided) {
+      const loc = parsedLocation.value
       await pool.query(
-        `INSERT INTO profile_post_media (post_id, media_url, media_public_id, media_type, order_index)
-         VALUES ${placeholders}`,
-        values,
+        `UPDATE profile_posts
+         SET content = ?, privacy = ?, location_name = ?, location_address = ?,
+             location_lat = ?, location_lng = ?, location_place_id = ?, updated_at = NOW()
+         WHERE id = ?`,
+        [
+          mod.text,
+          nextPrivacy,
+          loc?.name || null,
+          loc?.address || null,
+          loc?.lat ?? null,
+          loc?.lng ?? null,
+          loc?.placeId || null,
+          postId,
+        ],
+      )
+    } else {
+      await pool.query(
+        'UPDATE profile_posts SET content = ?, privacy = ?, updated_at = NOW() WHERE id = ?',
+        [mod.text, nextPrivacy, postId],
       )
     }
 
-    await pool.query(
-      'UPDATE profile_posts SET content = ?, privacy = ?, updated_at = NOW() WHERE id = ?',
-      [mod.text, nextPrivacy, postId],
-    )
+    if (parsedTags.provided) {
+      const boundTags = finalizeNewMediaTagBindings(validatedTags.resolved, uploadedMediaIds)
+      await syncPostTags({
+        postId,
+        actorUser: req.user,
+        postContent: mod.text,
+        postPrivacy: nextPrivacy,
+        resolvedTags: boundTags,
+        existingTags: existingPostTags,
+        isCreate: false,
+      })
+    }
 
     const post = await fetchSingleHydratedPost(postId, userId)
     res.json({ post })
   } catch (error) {
     next(error)
+  } finally {
+    await cleanupTempUploadFiles(Array.isArray(req.files) ? req.files : req.file ? [req.file] : [])
   }
 }
 
@@ -983,7 +1199,11 @@ exports.deletePost = async (req, res, next) => {
     const postId = String(req.params.postId || '').trim()
 
     const [rows] = await pool.query(
-      'SELECT id, user_id FROM profile_posts WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      `SELECT p.id, p.user_id, u.role AS author_role
+       FROM profile_posts p
+       INNER JOIN users u ON u.id = p.user_id
+       WHERE p.id = ? AND p.deleted_at IS NULL
+       LIMIT 1`,
       [postId],
     )
     const existing = rows[0]
@@ -993,6 +1213,12 @@ exports.deletePost = async (req, res, next) => {
     const isAdmin = req.user.role === 'admin' || req.user.role === 'owner'
     if (Number(existing.user_id) !== userId && !isAdmin) {
       return res.status(403).json({ message: 'Bạn không có quyền xóa bài viết này' })
+    }
+    if (
+      Number(existing.user_id) !== userId &&
+      (ROLE_RANK[existing.author_role] || 0) >= (ROLE_RANK[req.user.role] || 0)
+    ) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa bài viết của tài khoản ngang hàng hoặc cao hơn' })
     }
 
     await pool.query(
@@ -1077,6 +1303,135 @@ exports.togglePostReaction = async (req, res, next) => {
 
     const post = await fetchSingleHydratedPost(postId, userId)
     res.json({ post })
+  } catch (error) {
+    next(error)
+  } finally {
+    await cleanupTempUploadFiles(Array.isArray(req.files) ? req.files : req.file ? [req.file] : [])
+  }
+}
+
+exports.listPostReactions = async (req, res, next) => {
+  try {
+    await ensureTimelineSchema()
+    await ensureUserProfileColumns()
+    const viewerId = Number(req.user.id)
+    const postId = String(req.params.postId || '').trim()
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(postId)) {
+      return res.status(404).json({ message: 'Không tìm thấy bài viết' })
+    }
+
+    const rawType = String(req.query.type || 'all').trim().toLowerCase()
+    if (rawType !== 'all' && !VALID_POST_REACTIONS.has(rawType)) {
+      return res.status(400).json({ message: 'Loại cảm xúc lọc không hợp lệ' })
+    }
+
+    const rawLimit = Number(req.query.limit)
+    const rawOffset = Number(req.query.offset)
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 30
+    const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+
+    const [postRows] = await pool.query(
+      `SELECT p.id, p.user_id, p.privacy, p.deleted_at, u.role AS author_role
+       FROM profile_posts p
+       JOIN users u ON u.id = p.user_id
+       WHERE p.id = ?
+         AND p.deleted_at IS NULL
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
+         AND u.deactivated_at IS NULL
+         AND u.deletion_scheduled_at IS NULL
+       LIMIT 1`,
+      [postId],
+    )
+    const rawPost = postRows[0]
+    if (!rawPost) {
+      return res.status(404).json({ message: 'Không tìm thấy bài viết' })
+    }
+
+    const access = await assertTargetUserAccess(pool, req.user, {
+      id: rawPost.user_id,
+      role: rawPost.author_role,
+    })
+    if (!access.allowed) {
+      return res.status(access.statusCode).json({ message: access.message })
+    }
+
+    if (!(await canViewPost(viewerId, rawPost))) {
+      return res.status(403).json({ message: 'Bạn không có quyền xem bài viết này' })
+    }
+
+    const activeReactorGuard = `
+      pl.post_id = ?
+      AND u.is_active = 1
+      AND u.deleted_at IS NULL
+      AND u.deactivated_at IS NULL
+      AND u.deletion_scheduled_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM contacts blk
+        WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = pl.user_id)
+            OR (blk.owner_user_id = pl.user_id AND blk.contact_user_id = ?))
+          AND blk.status = 'blocked'
+      )
+    `
+    const normalizedExpr = `CASE WHEN pl.reaction IN ('like', 'love', 'haha', 'wow', 'sad', 'angry') THEN pl.reaction ELSE 'like' END`
+    const filterSql = rawType === 'all' ? '' : `AND (${normalizedExpr}) = ?`
+
+    const [[summaryRows], [reactionRows]] = await Promise.all([
+      pool.query(
+        `SELECT ${normalizedExpr} AS reaction, COUNT(*) AS total
+         FROM profile_post_likes pl
+         JOIN users u ON u.id = pl.user_id
+         WHERE ${activeReactorGuard}
+         GROUP BY ${normalizedExpr}`,
+        [postId, viewerId, viewerId],
+      ),
+      pool.query(
+        `SELECT ${normalizedExpr} AS reaction, pl.created_at,
+                u.public_id AS user_public_id, u.full_name, u.display_name,
+                u.avatar_url, u.handle, u.role AS user_role, u.is_verified_badge AS user_verified_badge
+         FROM profile_post_likes pl
+         JOIN users u ON u.id = pl.user_id
+         WHERE ${activeReactorGuard}
+           ${filterSql}
+         ORDER BY CASE WHEN pl.user_id = ? THEN 0 ELSE 1 END, pl.created_at DESC, pl.id DESC
+         LIMIT ? OFFSET ?`,
+        rawType === 'all'
+          ? [postId, viewerId, viewerId, viewerId, limit, offset]
+          : [postId, viewerId, viewerId, rawType, viewerId, limit, offset],
+      ),
+    ])
+
+    const summary = {}
+    let totalCount = 0
+    for (const row of summaryRows) {
+      const kind = VALID_POST_REACTIONS.has(row.reaction) ? row.reaction : 'like'
+      const count = Number(row.total || 0)
+      if (count > 0) {
+        summary[kind] = (summary[kind] || 0) + count
+        totalCount += count
+      }
+    }
+    const totalFiltered = rawType === 'all' ? totalCount : Number(summary[rawType] || 0)
+    const reactions = reactionRows.map((row) => ({
+      userId: row.user_public_id,
+      userName: row.display_name || row.full_name,
+      userAvatar: row.avatar_url || null,
+      userHandle: row.handle || null,
+      userRole: row.user_role || 'user',
+      userVerifiedBadge: resolveVerifiedBadge(row.user_verified_badge, row.user_role),
+      type: VALID_POST_REACTIONS.has(row.reaction) ? row.reaction : 'like',
+      createdAt: row.created_at,
+    }))
+
+    return res.json({
+      postId,
+      filter: rawType,
+      totalCount,
+      totalFiltered,
+      summary,
+      reactions,
+      hasMore: offset + reactions.length < totalFiltered,
+    })
   } catch (error) {
     next(error)
   }
@@ -1196,6 +1551,16 @@ exports.listSavedPosts = async (req, res, next) => {
   }
 }
 
+const postTagHandlers = createPostTagManagementHandlers({
+  ensureTimelineSchema,
+  hydratePosts,
+  fetchSingleHydratedPost,
+  canViewPost,
+})
+
+exports.listMyTaggedPosts = postTagHandlers.listMyTaggedPosts
+exports.manageMyPostTag = postTagHandlers.manageMyPostTag
+exports.removeMyPostTag = postTagHandlers.removeMyPostTag
 exports.ensureTimelineSchema = ensureTimelineSchema
 exports.resolveTargetUser = resolveTargetUser
 exports.isBlockedBetween = isBlockedBetween

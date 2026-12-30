@@ -162,6 +162,7 @@ async function facebookLogin(req, res, next) {
               password_hash, two_factor_enabled, last_seen_at, online_since,
               show_activity_status, show_phone, show_address, show_gender, show_birth_date,
               show_bio, show_status_message, show_typing_indicator, show_read_receipts,
+              allow_post_tagging, review_tagged_posts,
               deactivated_at, deactivation_reason, deletion_scheduled_at, deletion_requested_at,
               deletion_reason, deleted_at, created_at, updated_at,
               (deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= CURRENT_TIMESTAMP) AS is_deletion_expired

@@ -115,6 +115,8 @@ async function resolveAuthenticatedUserFromToken(token) {
         users.show_activity_status,
         users.show_typing_indicator,
         users.show_read_receipts,
+        users.allow_post_tagging,
+        users.review_tagged_posts,
         user_sessions.id AS session_id
       FROM user_sessions
       INNER JOIN users ON users.id = user_sessions.user_id
@@ -163,6 +165,8 @@ async function resolveAuthenticatedUserFromToken(token) {
       users.show_activity_status,
       users.show_typing_indicator,
       users.show_read_receipts,
+      users.allow_post_tagging,
+      users.review_tagged_posts,
       user_sessions.id AS session_id
     FROM user_sessions
     INNER JOIN users ON users.id = user_sessions.user_id

@@ -33,6 +33,8 @@ function validatePrivacyPayload(payload) {
     'showStatusMessage',
     'showTypingIndicator',
     'showReadReceipts',
+    'allowPostTagging',
+    'reviewTaggedPosts',
   ]
 
   let hasAny = false

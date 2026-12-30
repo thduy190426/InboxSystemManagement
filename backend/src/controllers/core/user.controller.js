@@ -69,6 +69,8 @@ async function getCurrentUser(userId) {
       show_status_message,
       show_typing_indicator,
       show_read_receipts,
+      allow_post_tagging,
+      review_tagged_posts,
       created_at,
       updated_at
     FROM users
@@ -371,6 +373,16 @@ async function updateProfile(request, response, next) {
       }
     }
 
+    const existingPhone = String(request.user?.phone || '').replace(/\s+/g, '')
+    const nextPhone = String(phone || '').replace(/\s+/g, '')
+    const smsEnabled = String(process.env.SMS_PROVIDER_ENABLED || '').trim().toLowerCase() === 'true'
+    if ((process.env.NODE_ENV === 'production' || smsEnabled) && nextPhone !== existingPhone) {
+      return response.status(403).json({
+        code: 'PHONE_CHANGE_REQUIRES_OTP',
+        message: 'Không thể đổi số điện thoại trực tiếp mà không qua xác minh OTP',
+      })
+    }
+
     try {
       await pool.execute(
         `UPDATE users
@@ -551,6 +563,8 @@ async function updatePrivacy(request, response, next) {
       showStatusMessage: 'show_status_message',
       showTypingIndicator: 'show_typing_indicator',
       showReadReceipts: 'show_read_receipts',
+      allowPostTagging: 'allow_post_tagging',
+      reviewTaggedPosts: 'review_tagged_posts',
     }
     const setClauses = []
     const params = []
@@ -675,7 +689,24 @@ async function changePassword(request, response, next) {
         reason: 'password_changed',
         message: 'Mật khẩu đã thay đổi trên thiết bị khác.',
       })
+    } else {
+      await pool.execute(
+        `UPDATE user_sessions
+        SET revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = ?
+          AND revoked_at IS NULL`,
+        [request.user.id],
+      )
+      await deleteInactivePushSubscriptionsByUser(request.user.id)
+      await disconnectUserSessions(request.user.id, {
+        reason: 'password_changed',
+        message: 'Mật khẩu đã thay đổi trên thiết bị khác.',
+      })
     }
+    await Promise.allSettled([
+      pool.execute('DELETE FROM two_factor_challenges WHERE user_id = ?', [request.user.id]),
+      pool.execute('DELETE FROM account_recovery_challenges WHERE user_id = ?', [request.user.id]),
+    ])
 
     invalidateUserSessionCache(request.user.id)
     const updatedUser = await getCurrentUser(request.user.id)

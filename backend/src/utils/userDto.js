@@ -76,6 +76,8 @@ function toPublicUser(row) {
     showStatusMessage: row.show_status_message === undefined ? true : Boolean(row.show_status_message),
     showTypingIndicator: row.show_typing_indicator === undefined ? true : Boolean(row.show_typing_indicator),
     showReadReceipts: row.show_read_receipts === undefined ? true : Boolean(row.show_read_receipts),
+    allowPostTagging: row.allow_post_tagging === undefined ? true : Boolean(row.allow_post_tagging),
+    reviewTaggedPosts: row.review_tagged_posts === undefined ? false : Boolean(row.review_tagged_posts),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

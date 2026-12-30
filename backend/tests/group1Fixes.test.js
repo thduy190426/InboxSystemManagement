@@ -294,6 +294,29 @@ describe('timeline.controller getPostById access checks', () => {
           }
         }
         if (name === '../../services/schemaReadiness.service') return { assertSchemaReady: async () => {} }
+        if (name === '../../services/admin/adminFormatters.service') {
+          return { ROLE_RANK: { user: 1, agent: 2, admin: 3, owner: 4 } }
+        }
+        if (name === '../../services/postPlaces.service') {
+          return {
+            normalizePostLocation: (v) => ({ provided: false, value: v }),
+            serializePostLocation: () => null,
+          }
+        }
+        if (name === './postMeta.controller') {
+          return {
+            createPostTagManagementHandlers: () => ({
+              listMyTaggedPosts: async () => {},
+              manageMyPostTag: async () => {},
+              removeMyPostTag: async () => {},
+            }),
+            finalizeNewMediaTagBindings: (tags) => tags,
+            hydratePostTagsForPosts: async () => ({ tagsByPost: new Map(), myTagByPost: new Map() }),
+            parseTaggedUsersInput: () => ({ provided: false, tags: [] }),
+            resolveAndValidatePostTags: async () => ({ resolved: [] }),
+            syncPostTags: async () => {},
+          }
+        }
         if (name === 'crypto') return require('node:crypto')
         throw new Error(`Unexpected require: ${name}`)
       },
