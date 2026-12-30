@@ -59,7 +59,7 @@ async function deleteCallHistoryEntry(request, response, next) {
     const currentUserId = Number(request.user.id)
     const callPublicId = String(request.params.callId || '').trim()
     if (!callPublicId) {
-      return response.status(400).json({ message: 'Mã cuộc gọi không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã cuộc gọi không hợp lệ' })
     }
     const [rows] = await pool.execute(
       `SELECT call_logs.id
@@ -73,7 +73,7 @@ async function deleteCallHistoryEntry(request, response, next) {
       [currentUserId, callPublicId],
     )
     if (!rows[0]) {
-      return response.status(404).json({ message: 'Không tìm thấy bản ghi cuộc gọi!' })
+      return response.status(404).json({ message: 'Không tìm thấy bản ghi cuộc gọi' })
     }
     await pool.execute(
       `INSERT INTO call_log_hidden_entries (call_log_id, user_id)
@@ -101,7 +101,7 @@ async function clearAllCallHistory(request, response, next) {
          AND cp.left_at IS NULL`,
       [currentUserId, currentUserId],
     )
-    response.json({ cleared: true, message: 'Đã xóa toàn bộ lịch sử cuộc gọi của bạn!' })
+    response.json({ cleared: true, message: 'Đã xóa toàn bộ lịch sử cuộc gọi của bạn' })
   } catch (error) {
     next(error)
   }
@@ -494,7 +494,7 @@ async function createOneToOneConversation(request, response, next, conversationT
 
     if (!targetPublicId) {
       return response.status(422).json({
-        message: 'Vui lòng chọn người nhận tin nhắn!',
+        message: 'Vui lòng chọn người nhận tin nhắn',
       })
     }
 
@@ -512,13 +512,13 @@ async function createOneToOneConversation(request, response, next, conversationT
 
     if (!targetUser) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng!',
+        message: 'Không tìm thấy người dùng',
       })
     }
 
     if (targetUser.id === currentUserId) {
       return response.status(422).json({
-        message: 'Bạn không thể tự nhắn tin cho chính mình!',
+        message: 'Bạn không thể tự nhắn tin cho chính mình',
       })
     }
 
@@ -527,7 +527,7 @@ async function createOneToOneConversation(request, response, next, conversationT
       const isAcceptedFriend = existingDirectId ? true : await areUsersAcceptedFriends(connection, currentUserId, targetUser.id)
       if (!isAcceptedFriend) {
         return response.status(403).json({
-          message: 'Bạn không có quyền nhắn tin trực tiếp cho tài khoản quản trị viên này!',
+          message: 'Bạn không có quyền nhắn tin trực tiếp cho tài khoản quản trị viên này',
         })
       }
     }
@@ -743,7 +743,7 @@ async function listConversationCalls(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -751,7 +751,7 @@ async function listConversationCalls(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -888,7 +888,7 @@ async function getActiveConversationCall(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -896,7 +896,7 @@ async function getActiveConversationCall(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1006,7 +1006,7 @@ async function getTypingStatus(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1014,7 +1014,7 @@ async function getTypingStatus(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1038,7 +1038,7 @@ async function updateTypingStatus(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1046,13 +1046,13 @@ async function updateTypingStatus(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -1107,7 +1107,7 @@ async function updateConversationSettings(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1121,7 +1121,7 @@ async function updateConversationSettings(request, response, next) {
       !hasOnlyAdminsCanSend
     ) {
       return response.status(422).json({
-        message: 'Cần chọn thiết lập cần cập nhật!',
+        message: 'Cần chọn thiết lập cần cập nhật',
       })
     }
 
@@ -1132,7 +1132,7 @@ async function updateConversationSettings(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1148,14 +1148,14 @@ async function updateConversationSettings(request, response, next) {
     ) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin nhóm mới có quyền thay đổi cài đặt nhóm!',
+        message: 'Chỉ Owner hoặc Admin nhóm mới có quyền thay đổi cài đặt nhóm',
       })
     }
 
     if (hasThemeColor && convType === 'group' && !canManageGroup(participant.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin nhóm mới có quyền đổi chủ đề màu!',
+        message: 'Chỉ Owner hoặc Admin nhóm mới có quyền đổi chủ đề màu',
       })
     }
 
@@ -1189,7 +1189,7 @@ async function updateConversationSettings(request, response, next) {
                 requiredTier,
                 currentTier,
                 limit: maxPinned,
-                message: `Gói hiện tại cho phép ghim tối đa ${maxPinned} hội thoại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để ghim thêm!`,
+                message: `Gói hiện tại cho phép ghim tối đa ${maxPinned} hội thoại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để ghim thêm.`,
               }),
             )
           }
@@ -1213,7 +1213,7 @@ async function updateConversationSettings(request, response, next) {
           const parsedDate = new Date(rawUntil)
           if (Number.isNaN(parsedDate.getTime())) {
             await connection.rollback()
-            return response.status(422).json({ message: 'Thời gian tắt thông báo không hợp lệ!' })
+            return response.status(422).json({ message: 'Thời gian tắt thông báo không hợp lệ' })
           }
           participantUpdates.push('muted_until = ?')
           participantParams.push(parsedDate)
@@ -1256,7 +1256,7 @@ async function updateConversationSettings(request, response, next) {
               requiredTier: 'pro',
               currentTier,
               limit: null,
-              message: 'Tùy chỉnh màu chủ đề cuộc trò chuyện yêu cầu gói Pro!',
+              message: 'Tùy chỉnh màu chủ đề cuộc trò chuyện yêu cầu gói Pro',
             }),
           )
         }
@@ -1264,7 +1264,7 @@ async function updateConversationSettings(request, response, next) {
         convParams.push(rawColor.trim())
       } else {
         await connection.rollback()
-        return response.status(422).json({ message: 'Mã màu chủ đề không hợp lệ!' })
+        return response.status(422).json({ message: 'Mã màu chủ đề không hợp lệ' })
       }
     }
 
@@ -1328,7 +1328,7 @@ async function archiveConversation(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1339,7 +1339,7 @@ async function archiveConversation(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1382,7 +1382,7 @@ async function hideConversation(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1393,7 +1393,7 @@ async function hideConversation(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1434,7 +1434,7 @@ async function unarchiveConversation(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1445,7 +1445,7 @@ async function unarchiveConversation(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1488,13 +1488,13 @@ async function updateConversationBackground(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
     if (!backgroundImage && !isRemoving) {
       return response.status(422).json({
-        message: 'Vui lòng chọn ảnh nền để tải lên!',
+        message: 'Vui lòng chọn ảnh nền để tải lên',
       })
     }
 
@@ -1505,14 +1505,14 @@ async function updateConversationBackground(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -1520,7 +1520,7 @@ async function updateConversationBackground(request, response, next) {
     if (convTypeRows[0]?.type === 'group' && !canManageGroup(participant.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi ảnh nền!',
+        message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi ảnh nền',
       })
     }
 
@@ -1533,7 +1533,7 @@ async function updateConversationBackground(request, response, next) {
     await emitConversationChanged(connection, conversationId, currentUserId, 'background:changed')
 
     response.json({
-      message: isRemoving ? 'Đã xoá ảnh nền hội thoại' : 'Cập nhật ảnh nền thành công!',
+      message: isRemoving ? 'Đã xoá ảnh nền hội thoại' : 'Cập nhật ảnh nền thành công',
       conversation
     })
   } catch (error) {
@@ -1554,13 +1554,13 @@ async function updateConversationQuickEmoji(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
     if (!emoji || typeof emoji !== 'string' || emoji.trim().length === 0 || emoji.trim().length > 20) {
       return response.status(422).json({
-        message: 'Thiếu emoji hợp lệ!',
+        message: 'Thiếu emoji hợp lệ',
       })
     }
 
@@ -1571,14 +1571,14 @@ async function updateConversationQuickEmoji(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -1586,7 +1586,7 @@ async function updateConversationQuickEmoji(request, response, next) {
     if (convTypeRows[0]?.type === 'group' && !canManageGroup(participant.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi emoji nhanh!',
+        message: 'Chỉ quản trị viên nhóm mới có quyền thay đổi emoji nhanh',
       })
     }
 
@@ -1603,7 +1603,7 @@ async function updateConversationQuickEmoji(request, response, next) {
     await emitConversationChanged(connection, conversationId, currentUserId, 'quick_emoji:changed')
 
     response.json({
-      message: 'Cập nhật emoji thành công!',
+      message: 'Cập nhật emoji thành công',
       conversation
     })
   } catch (error) {
@@ -1621,13 +1621,13 @@ async function acceptMessageRequest(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     await connection.beginTransaction()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     await connection.execute(
       `UPDATE conversation_participants SET message_request_status = 'none', hidden_at = NULL WHERE conversation_id = ? AND user_id = ?`,
@@ -1640,7 +1640,7 @@ async function acceptMessageRequest(request, response, next) {
       actorUserId: String(currentUserId),
       eventType: 'message_request:accepted',
     })
-    response.json({ message: 'Đã chấp nhận tin nhắn chờ!', conversation })
+    response.json({ message: 'Đã chấp nhận tin nhắn chờ', conversation })
   } catch (error) {
     await connection.rollback()
     next(error)
@@ -1656,13 +1656,13 @@ async function declineMessageRequest(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     await connection.beginTransaction()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     await connection.execute(
       `UPDATE conversation_participants
@@ -1680,7 +1680,7 @@ async function declineMessageRequest(request, response, next) {
       actorUserId: String(currentUserId),
       eventType: 'message_request:declined',
     })
-    response.json({ message: 'Đã từ chối và ẩn tin nhắn chờ!' })
+    response.json({ message: 'Đã từ chối và ẩn tin nhắn chờ' })
   } catch (error) {
     await connection.rollback()
     next(error)
@@ -1696,13 +1696,13 @@ async function markConversationUnread(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     await connection.beginTransaction()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     await connection.execute(
       `UPDATE conversation_participants

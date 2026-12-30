@@ -43,39 +43,39 @@ function getCallStatusLabel(status, participantStatus) {
   }
 
   if (participantStatus === 'declined' || status === 'declined') {
-    return 'Đã từ chối!'
+    return 'Đã từ chối'
   }
 
   if (status === 'cancelled') {
-    return 'Đã hủy!'
+    return 'Đã hủy'
   }
 
   if (status === 'ongoing') {
-    return 'Đang diễn ra!'
+    return 'Đang diễn ra'
   }
 
   if (status === 'ringing') {
-    return 'Đang đổ chuông!'
+    return 'Đang đổ chuông'
   }
 
-  return 'Đã kết thúc!'
+  return 'Đã kết thúc'
 }
 
 function getRealtimeCallStatusLabel(status) {
   if (status === 'missed') {
-    return 'Cuộc gọi nhỡ!'
+    return 'Cuộc gọi nhỡ'
   }
 
   if (status === 'completed') {
-    return 'Đã kết thúc!'
+    return 'Đã kết thúc'
   }
 
   if (status === 'declined') {
-    return 'Đã từ chối!'
+    return 'Đã từ chối'
   }
 
   if (status === 'cancelled') {
-    return 'Đã hủy!'
+    return 'Đã hủy'
   }
 
   return status

@@ -480,7 +480,7 @@ async function completeAuthenticatedLogin(
   user,
   request,
   response,
-  { loginMessage = 'Đăng nhập thành công!', wasReactivated = false, recoveryMode = null, authMethod = 'password' } = {},
+  { loginMessage = 'Đăng nhập thành công', wasReactivated = false, recoveryMode = null, authMethod = 'password' } = {},
 ) {
   if (user.deleted_at || user.deactivated_at || user.deletion_scheduled_at) {
     return response.status(403).json({
@@ -542,7 +542,7 @@ async function rotateRefreshSession(request, response) {
   if (!assertRefreshCsrfOrigin(request)) {
     return response.status(403).json({
       code: 'CSRF_ORIGIN_MISMATCH',
-      message: 'Yêu cầu làm mới phiên không hợp lệ!',
+      message: 'Yêu cầu làm mới phiên không hợp lệ',
     })
   }
 
@@ -551,7 +551,7 @@ async function rotateRefreshSession(request, response) {
     clearRefreshTokenCookie(response, request)
     return response.status(401).json({
       code: 'REFRESH_TOKEN_MISSING',
-      message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!',
+      message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn',
     })
   }
 
@@ -578,7 +578,7 @@ async function rotateRefreshSession(request, response) {
     clearRefreshTokenCookie(response, request)
     return response.status(401).json({
       code: 'REFRESH_TOKEN_INVALID',
-      message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!',
+      message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn',
     })
   }
 
@@ -612,7 +612,7 @@ async function rotateRefreshSession(request, response) {
     })
     return response.status(401).json({
       code: 'REFRESH_TOKEN_REUSED',
-      message: 'Phát hiện sử dụng lại mã làm mới phiên. Phiên đã bị thu hồi để bảo vệ tài khoản!',
+      message: 'Phát hiện sử dụng lại mã làm mới phiên. Phiên đã bị thu hồi để bảo vệ tài khoản.',
     })
   }
 
@@ -620,7 +620,7 @@ async function rotateRefreshSession(request, response) {
     clearRefreshTokenCookie(response, request)
     return response.status(401).json({
       code: 'SESSION_EXPIRED',
-      message: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi!',
+      message: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi',
     })
   }
 
@@ -634,7 +634,7 @@ async function rotateRefreshSession(request, response) {
     clearRefreshTokenCookie(response, request)
     return response.status(401).json({
       code: 'ACCOUNT_UNAVAILABLE',
-      message: 'Tài khoản hiện không khả dụng!',
+      message: 'Tài khoản hiện không khả dụng',
     })
   }
 
@@ -657,7 +657,7 @@ async function rotateRefreshSession(request, response) {
     clearRefreshTokenCookie(response, request)
     return response.status(401).json({
       code: 'REFRESH_ROTATION_CONFLICT',
-      message: 'Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại!',
+      message: 'Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.',
     })
   }
 

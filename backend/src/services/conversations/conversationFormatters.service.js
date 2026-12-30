@@ -93,23 +93,23 @@ function mapAttachment(row) {
 
 function getAttachmentPreview(type, mimeType = '') {
   if (type === 'image' && mimeType === 'image/gif') {
-    return 'Đã gửi một GIF!'
+    return 'Đã gửi một GIF'
   }
 
   if (type === 'image') {
-    return 'Đã gửi một ảnh!'
+    return 'Đã gửi một ảnh'
   }
 
   if (type === 'audio') {
-    return 'Đã gửi một tin nhắn thoại!'
+    return 'Đã gửi một tin nhắn thoại'
   }
 
   if (type === 'video') {
-    return 'Đã gửi một video!'
+    return 'Đã gửi một video'
   }
 
   if (type === 'file') {
-    return 'Đã gửi một tệp!'
+    return 'Đã gửi một tệp'
   }
 
   return ''
@@ -149,7 +149,7 @@ function getConversationLastMessagePreview(row) {
   }
 
   return {
-    text: row.last_message_body || 'Chưa có tin nhắn!',
+    text: row.last_message_body || 'Chưa có tin nhắn',
     isAttachment: false,
     isE2ee: false,
     isRecalled: false,
@@ -177,7 +177,7 @@ function mapMessage(
         text: row.parent_recalled_at
           ? ''
           : row.parent_deleted_at
-            ? 'Tin nhắn đã bị xoá!'
+            ? 'Tin nhắn đã bị xoá'
             : row.parent_is_e2ee
               ? '[Tin nhắn được mã hóa đầu cuối]'
               : row.parent_body ||

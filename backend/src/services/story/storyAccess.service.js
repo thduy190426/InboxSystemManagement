@@ -231,12 +231,12 @@ async function isInCloseFriends(authorId, viewerId) {
 async function canUserAccessStory(viewerId, story, options = {}) {
   const { allowExpired = false } = options;
   if (!story) {
-    return { allowed: false, status: 404, message: 'Story không tồn tại hoặc đã bị xóa!' };
+    return { allowed: false, status: 404, message: 'Story không tồn tại hoặc đã bị xóa' };
   }
 
   const isExpired = story.expires_at ? new Date(story.expires_at).getTime() <= Date.now() : false;
   if (!allowExpired && isExpired) {
-    return { allowed: false, status: 404, message: 'Story không tồn tại hoặc đã hết hạn!' };
+    return { allowed: false, status: 404, message: 'Story không tồn tại hoặc đã hết hạn' };
   }
 
   if (String(story.user_id) === String(viewerId)) {
@@ -244,21 +244,21 @@ async function canUserAccessStory(viewerId, story, options = {}) {
   }
 
   if (story.author_is_active === 0 || story.author_deleted_at) {
-    return { allowed: false, status: 404, message: 'Story không khả dụng!' };
+    return { allowed: false, status: 404, message: 'Story không khả dụng' };
   }
 
   if (await isBlockedBetween(viewerId, story.user_id)) {
-    return { allowed: false, status: 403, message: 'Bạn không có quyền truy cập story này!' };
+    return { allowed: false, status: 403, message: 'Bạn không có quyền truy cập story này' };
   }
 
   if (story.privacy === 'only_me') {
-    return { allowed: false, status: 403, message: 'Bạn không có quyền xem story này!' };
+    return { allowed: false, status: 403, message: 'Bạn không có quyền xem story này' };
   }
 
   if (story.privacy === 'close_friends') {
     const allowedCf = await isInCloseFriends(story.user_id, viewerId);
     if (!allowedCf) {
-      return { allowed: false, status: 403, message: 'Story này chỉ dành cho Bạn thân!' };
+      return { allowed: false, status: 403, message: 'Story này chỉ dành cho Bạn thân' };
     }
     return { allowed: true };
   }
@@ -266,7 +266,7 @@ async function canUserAccessStory(viewerId, story, options = {}) {
   if (story.privacy === 'friends') {
     const isFriend = await areAcceptedFriends(viewerId, story.user_id);
     if (!isFriend) {
-      return { allowed: false, status: 403, message: 'Story này chỉ dành cho bạn bè!' };
+      return { allowed: false, status: 403, message: 'Story này chỉ dành cho bạn bè' };
     }
     return { allowed: true };
   }

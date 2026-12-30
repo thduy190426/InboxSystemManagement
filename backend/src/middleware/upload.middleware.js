@@ -31,7 +31,7 @@ const postMediaUpload = multer({
     const mime = rawMime === 'video/x-matroska' ? 'video/webm' : rawMime;
     const okExt = /\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|m4v)$/i.test(name);
     if (!ALLOWED_POST_MIMES.has(mime) || !okExt) {
-      const err = new Error('Chỉ hỗ trợ ảnh hoặc video hợp lệ cho bài viết!');
+      const err = new Error('Chỉ hỗ trợ ảnh hoặc video hợp lệ cho bài viết');
       err.statusCode = 422;
       return cb(err);
     }
@@ -50,7 +50,7 @@ async function storyModerationUploadMiddleware(req, res, next) {
       if (!validateMediaMagicBytes(mediaFile.buffer, mediaFile.mimetype)) {
         return res.status(422).json({
           success: false,
-          message: 'Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story!',
+          message: 'Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story',
         });
       }
       const isVideo = String(mediaFile.mimetype || '').startsWith('video/');
@@ -67,7 +67,7 @@ async function storyModerationUploadMiddleware(req, res, next) {
       if (!validateMediaMagicBytes(musicFile.buffer, musicFile.mimetype)) {
         return res.status(422).json({
           success: false,
-          message: 'Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)!',
+          message: 'Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)',
         });
       }
       const check = await validateUploadFileAgainstModeration(musicFile, {

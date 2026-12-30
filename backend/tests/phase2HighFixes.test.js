@@ -144,7 +144,8 @@ test('accountExtras exportMyData redacts sensitive columns and sets download hea
     assert.equal(parsed.account.password_hash, undefined)
     assert.equal(parsed.account.two_factor_secret, undefined)
     const userSql = executedSql.find((s) => /FROM users/i.test(s)) || ''
-    assert.doesNotMatch(userSql, /password_hash|two_factor_secret|two_factor_recovery_codes/)
+    assert.doesNotMatch(userSql, /password_hash|two_factor_secret|two_factor_recovery_codes|\bshow_email\b/)
+    assert.match(userSql, /\bshow_activity_status\b/)
   } finally {
     pool.execute = originalExecute
   }

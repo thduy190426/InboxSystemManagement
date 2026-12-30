@@ -28,12 +28,12 @@ function buildMilestoneNotificationCopy(candidate) {
   if (candidate.eventType === 'birthday') {
     if (candidate.leadDays === 0) {
       return {
-        title: `Hôm nay là sinh nhật của ${peerName}!`,
+        title: `Hôm nay là sinh nhật của ${peerName}`,
         body: 'Hãy gửi một lời chúc ấm áp tới bạn của bạn ngay nhé.',
       }
     }
     return {
-      title: `Sắp tới sinh nhật của ${peerName}!`,
+      title: `Sắp tới sinh nhật của ${peerName}`,
       body: `Còn ${candidate.leadDays} ngày nữa (${dayMonth}) là sinh nhật của ${peerName}.`,
     }
   }
@@ -41,12 +41,12 @@ function buildMilestoneNotificationCopy(candidate) {
   const yearsLabel = candidate.yearsCount ? `${candidate.yearsCount} năm ` : ''
   if (candidate.leadDays === 0) {
     return {
-      title: `Kỷ niệm ${yearsLabel}kết bạn với ${peerName}!`,
+      title: `Kỷ niệm ${yearsLabel}kết bạn với ${peerName}`,
       body: `Hôm nay đánh dấu ${yearsLabel}hai bạn trở thành bạn bè trên TDuyyMessage.`,
     }
   }
   return {
-    title: `Sắp tới kỷ niệm ${yearsLabel}kết bạn với ${peerName}!`,
+    title: `Sắp tới kỷ niệm ${yearsLabel}kết bạn với ${peerName}`,
     body: `Còn ${candidate.leadDays} ngày nữa (${dayMonth}) là tròn ${yearsLabel}hai bạn kết nối cùng nhau.`,
   }
 }

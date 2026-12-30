@@ -66,6 +66,7 @@ function toTransactionDto(row) {
     userId: row.user_public_id || undefined,
     userName: row.user_name || undefined,
     userEmail: row.user_email || undefined,
+    userAvatarUrl: row.user_avatar_url || undefined,
     planTier: normalizePlanTier(row.plan_tier),
     billingCycle: row.billing_cycle || 'monthly',
     amount,
@@ -207,7 +208,7 @@ async function getMySubscriptionSummary(userId, options = {}) {
   )
 
   if (!userRow) {
-    throw createHttpError(404, 'Không tìm thấy tài khoản người dùng!', 'USER_NOT_FOUND')
+    throw createHttpError(404, 'Không tìm thấy tài khoản người dùng', 'USER_NOT_FOUND')
   }
 
   const storedTier = normalizePlanTier(userRow.plan_tier)
@@ -311,10 +312,10 @@ async function quoteSubscriptionCheckout({
   const nextTier = String(planTier || '').trim().toLowerCase()
   const nextCycle = String(billingCycle || '').trim().toLowerCase()
   if (!PAID_PLAN_TIERS.has(nextTier)) {
-    throw createHttpError(422, 'Gói đăng ký cần chọn là Plus hoặc Pro!', 'INVALID_PLAN_TIER')
+    throw createHttpError(422, 'Gói đăng ký cần chọn là Plus hoặc Pro', 'INVALID_PLAN_TIER')
   }
   if (!CHECKOUT_BILLING_CYCLES.has(nextCycle)) {
-    throw createHttpError(422, 'Chu kỳ thanh toán phải là tháng (monthly) hoặc năm (yearly)!', 'INVALID_BILLING_CYCLE')
+    throw createHttpError(422, 'Chu kỳ thanh toán phải là tháng (monthly) hoặc năm (yearly)', 'INVALID_BILLING_CYCLE')
   }
   const nowDate = now instanceof Date ? now : new Date(now)
   const [currentSub, activePromoRows] = await Promise.all([
@@ -335,7 +336,7 @@ async function quoteSubscriptionCheckout({
     now: nowDate,
   })
   if (trimmedCode && !coupon) {
-    pricing.couponError = { valid: false, code: 'COUPON_NOT_FOUND', message: 'Mã giảm giá không tồn tại!' }
+    pricing.couponError = { valid: false, code: 'COUPON_NOT_FOUND', message: 'Mã giảm giá không tồn tại' }
   }
   return {
     planTier: nextTier,
@@ -512,12 +513,12 @@ async function checkoutSubscription({
 }) {
   const chosenProvider = String(provider || 'sandbox').trim().toLowerCase()
   if (!['sandbox', 'vnpay', 'momo', 'stripe'].includes(chosenProvider)) {
-    throw createHttpError(400, 'Cổng thanh toán không hợp lệ!', 'UNSUPPORTED_GATEWAY')
+    throw createHttpError(400, 'Cổng thanh toán không hợp lệ', 'UNSUPPORTED_GATEWAY')
   }
   if (chosenProvider === 'sandbox' && !isSandboxCheckoutEnabled()) {
     throw createHttpError(
       503,
-      'Thanh toán Sandbox bị vô hiệu hóa trên môi trường Production. Vui lòng chọn cổng thanh toán chính thức!',
+      'Thanh toán Sandbox bị vô hiệu hóa trên môi trường Production. Vui lòng chọn cổng thanh toán chính thức.',
       'SANDBOX_CHECKOUT_DISABLED',
     )
   }
@@ -527,10 +528,10 @@ async function checkoutSubscription({
   const nextCycle = String(billingCycle || '').trim().toLowerCase()
 
   if (!PAID_PLAN_TIERS.has(nextTier)) {
-    throw createHttpError(422, 'Gói đăng ký cần chọn là Plus hoặc Pro!', 'INVALID_PLAN_TIER')
+    throw createHttpError(422, 'Gói đăng ký cần chọn là Plus hoặc Pro', 'INVALID_PLAN_TIER')
   }
   if (!CHECKOUT_BILLING_CYCLES.has(nextCycle)) {
-    throw createHttpError(422, 'Chu kỳ thanh toán phải là tháng (monthly) hoặc năm (yearly)!', 'INVALID_BILLING_CYCLE')
+    throw createHttpError(422, 'Chu kỳ thanh toán phải là tháng (monthly) hoặc năm (yearly)', 'INVALID_BILLING_CYCLE')
   }
 
   const safeIdempotencyKey = normalizeIdempotencyKey(idempotencyKey, userId)
@@ -549,7 +550,7 @@ async function checkoutSubscription({
     const userRow = userRows[0]
     if (!userRow) {
       await connection.rollback()
-      throw createHttpError(404, 'Không tìm thấy tài khoản người dùng!', 'USER_NOT_FOUND')
+      throw createHttpError(404, 'Không tìm thấy tài khoản người dùng', 'USER_NOT_FOUND')
     }
 
     const [existingTxRows] = await connection.execute(
@@ -561,7 +562,7 @@ async function checkoutSubscription({
         await connection.rollback()
         throw createHttpError(
           409,
-          'Khóa idempotency đã được sử dụng cho một giao dịch khác!',
+          'Khóa idempotency đã được sử dụng cho một giao dịch khác',
           'IDEMPOTENCY_KEY_CONFLICT',
         )
       }
@@ -614,7 +615,7 @@ async function checkoutSubscription({
       await connection.rollback()
       throw createHttpError(
         409,
-        'Bạn đang sử dụng gói cao hơn. Vui lòng hủy gia hạn và chờ hết chu kỳ hiện tại để chuyển xuống gói thấp hơn!',
+        'Bạn đang sử dụng gói cao hơn. Vui lòng hủy gia hạn và chờ hết chu kỳ hiện tại để chuyển xuống gói thấp hơn.',
         'DOWNGRADE_NOT_ALLOWED_IMMEDIATELY',
       )
     }
@@ -636,8 +637,8 @@ async function checkoutSubscription({
       throw createHttpError(
         409,
         endDateStr
-          ? `Bạn đang sử dụng gói ${nextTier.toUpperCase()} còn hiệu lực đến ngày ${endDateStr}. Không thể đăng ký trùng gói cùng loại khi chưa hết chu kỳ hiện tại!`
-          : `Bạn đang sử dụng gói ${nextTier.toUpperCase()} vĩnh viễn. Không thể đăng ký trùng gói cùng loại!`,
+          ? `Bạn đang sử dụng gói ${nextTier.toUpperCase()} còn hiệu lực đến ngày ${endDateStr}. Không thể đăng ký trùng gói cùng loại khi chưa hết chu kỳ hiện tại.`
+          : `Bạn đang sử dụng gói ${nextTier.toUpperCase()} vĩnh viễn. Không thể đăng ký trùng gói cùng loại.`,
         'SUBSCRIPTION_ALREADY_ACTIVE',
       )
     }
@@ -650,7 +651,7 @@ async function checkoutSubscription({
 
     if (trimmedCode && !coupon) {
       await connection.rollback()
-      throw createHttpError(422, 'Mã giảm giá không tồn tại!', 'COUPON_NOT_FOUND')
+      throw createHttpError(422, 'Mã giảm giá không tồn tại', 'COUPON_NOT_FOUND')
     }
 
     const pricing = calculateFinalCheckoutPricing({
@@ -781,7 +782,7 @@ async function processPaymentIntentWebhook({
 }) {
   if (!skipReadiness) await assertSchemaReady(pool)
   if (!intentPublicId) {
-    throw createHttpError(400, 'Thiếu mã payment intent!', 'MISSING_INTENT_ID')
+    throw createHttpError(400, 'Thiếu mã payment intent', 'MISSING_INTENT_ID')
   }
   const connection = await pool.getConnection()
   try {
@@ -793,11 +794,11 @@ async function processPaymentIntentWebhook({
     const intent = intentRows[0]
     if (!intent) {
       await connection.rollback()
-      throw createHttpError(404, 'Không tìm thấy giao dịch chờ thanh toán!', 'INTENT_NOT_FOUND')
+      throw createHttpError(404, 'Không tìm thấy giao dịch chờ thanh toán', 'INTENT_NOT_FOUND')
     }
     if (String(intent.provider) !== String(provider)) {
       await connection.rollback()
-      throw createHttpError(400, 'Sai cổng thanh toán cho giao dịch này!', 'PROVIDER_MISMATCH')
+      throw createHttpError(400, 'Sai cổng thanh toán cho giao dịch này', 'PROVIDER_MISMATCH')
     }
     if (intent.status === 'succeeded' || intent.status === 'refunded') {
       await connection.commit()
@@ -834,7 +835,7 @@ async function processPaymentIntentWebhook({
     const userRow = userRows[0]
     if (!userRow) {
       await connection.rollback()
-      throw createHttpError(404, 'Không tìm thấy người dùng!', 'USER_NOT_FOUND')
+      throw createHttpError(404, 'Không tìm thấy người dùng', 'USER_NOT_FOUND')
     }
     const [currentSubRows] = await connection.execute(
       `SELECT *
@@ -918,7 +919,7 @@ async function refundSubscriptionTransaction({
   if (!skipReadiness) await assertSchemaReady(pool)
   const txId = String(transactionPublicId || '').trim()
   if (!txId) {
-    throw createHttpError(400, 'Mã giao dịch không hợp lệ!', 'INVALID_TRANSACTION_ID')
+    throw createHttpError(400, 'Mã giao dịch không hợp lệ', 'INVALID_TRANSACTION_ID')
   }
   const connection = await pool.getConnection()
   try {
@@ -930,15 +931,15 @@ async function refundSubscriptionTransaction({
     const tx = txRows[0]
     if (!tx) {
       await connection.rollback()
-      throw createHttpError(404, 'Không tìm thấy giao dịch!', 'TRANSACTION_NOT_FOUND')
+      throw createHttpError(404, 'Không tìm thấy giao dịch', 'TRANSACTION_NOT_FOUND')
     }
     if (tx.status === 'refunded') {
       await connection.rollback()
-      throw createHttpError(409, 'Giao dịch này đã được hoàn tiền trước đó!', 'ALREADY_REFUNDED')
+      throw createHttpError(409, 'Giao dịch này đã được hoàn tiền trước đó', 'ALREADY_REFUNDED')
     }
     if (tx.status !== 'succeeded') {
       await connection.rollback()
-      throw createHttpError(409, 'Chỉ có thể hoàn tiền giao dịch đã thành công!', 'INVALID_TX_STATUS')
+      throw createHttpError(409, 'Chỉ có thể hoàn tiền giao dịch đã thành công', 'INVALID_TX_STATUS')
     }
 
     const nowDate = now instanceof Date ? now : new Date(now)
@@ -1029,10 +1030,10 @@ async function getTransactionForInvoice({
   )
   const row = rows[0]
   if (!row) {
-    throw createHttpError(404, 'Không tìm thấy hóa đơn giao dịch!', 'TRANSACTION_NOT_FOUND')
+    throw createHttpError(404, 'Không tìm thấy hóa đơn giao dịch', 'TRANSACTION_NOT_FOUND')
   }
   if (!isAdmin && Number(row.user_id) !== Number(requestUserId)) {
-    throw createHttpError(403, 'Bạn không có quyền tải hóa đơn này!', 'FORBIDDEN')
+    throw createHttpError(403, 'Bạn không có quyền tải hóa đơn này', 'FORBIDDEN')
   }
   return {
     transaction: toTransactionDto(row),
@@ -1101,7 +1102,7 @@ async function createCoupon({ payload, actorUserId, pool = defaultPool, skipRead
     )
   } catch (error) {
     if (error && error.code === 'ER_DUP_ENTRY') {
-      throw createHttpError(409, `Mã giảm giá "${v.code}" đã tồn tại!`, 'COUPON_DUPLICATE')
+      throw createHttpError(409, `Mã giảm giá "${v.code}" đã tồn tại`, 'COUPON_DUPLICATE')
     }
     throw error
   }
@@ -1117,7 +1118,7 @@ async function updateCoupon({ couponId, payload, actorUserId, pool = defaultPool
     [String(couponId || '').trim()],
   )
   const existing = existingRows[0]
-  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá!', 'COUPON_NOT_FOUND')
+  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá', 'COUPON_NOT_FOUND')
   const parsed = validateCouponInput({ ...payload, code: payload.code || existing.code })
   if (parsed.error) throw createHttpError(422, parsed.error, 'INVALID_COUPON')
   const v = parsed.value
@@ -1138,7 +1139,7 @@ async function updateCoupon({ couponId, payload, actorUserId, pool = defaultPool
     )
   } catch (error) {
     if (error && error.code === 'ER_DUP_ENTRY') {
-      throw createHttpError(409, `Mã giảm giá "${v.code}" đã tồn tại!`, 'COUPON_DUPLICATE')
+      throw createHttpError(409, `Mã giảm giá "${v.code}" đã tồn tại`, 'COUPON_DUPLICATE')
     }
     throw error
   }
@@ -1154,7 +1155,7 @@ async function toggleCoupon({ couponId, isActive, actorUserId, pool = defaultPoo
     [String(couponId || '').trim()],
   )
   const existing = existingRows[0]
-  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá!', 'COUPON_NOT_FOUND')
+  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá', 'COUPON_NOT_FOUND')
   const nextActive = typeof isActive === 'boolean' ? isActive : !existing.is_active
   await pool.execute(
     'UPDATE subscription_coupons SET is_active = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
@@ -1172,7 +1173,7 @@ async function deleteCoupon({ couponId, pool = defaultPool, skipReadiness = fals
     [String(couponId || '').trim()],
   )
   const existing = existingRows[0]
-  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá!', 'COUPON_NOT_FOUND')
+  if (!existing) throw createHttpError(404, 'Không tìm thấy mã giảm giá', 'COUPON_NOT_FOUND')
   await pool.execute('DELETE FROM subscription_coupons WHERE id = ?', [existing.id])
   const coupons = await listAdminCoupons({ pool, skipReadiness: true, now })
   return { deleted: { id: existing.public_id, code: existing.code }, coupons }
@@ -1204,11 +1205,11 @@ async function setSubscriptionCancelAtPeriodEnd({
     const activeSub = subRows[0]
     if (!activeSub || normalizePlanTier(activeSub.plan_tier) === 'free') {
       await connection.rollback()
-      throw createHttpError(404, 'Bạn chưa có gói trả phí đang hoạt động!', 'NO_ACTIVE_SUBSCRIPTION')
+      throw createHttpError(404, 'Bạn chưa có gói trả phí đang hoạt động', 'NO_ACTIVE_SUBSCRIPTION')
     }
     if (!activeSub.current_period_end) {
       await connection.rollback()
-      throw createHttpError(409, 'Gói vĩnh viễn không cần hủy gia hạn!', 'LIFETIME_SUBSCRIPTION')
+      throw createHttpError(409, 'Gói vĩnh viễn không cần hủy gia hạn', 'LIFETIME_SUBSCRIPTION')
     }
 
     const nextFlag = cancelAtPeriodEnd ? 1 : 0
@@ -1252,10 +1253,10 @@ async function adminAssignSubscription({
   const nextCycle = String(billingCycle || 'monthly').trim().toLowerCase()
 
   if (!ALLOWED_PLAN_TIERS.has(nextTier)) {
-    throw createHttpError(422, 'Gói đăng ký phải là free, plus hoặc pro!', 'INVALID_PLAN_TIER')
+    throw createHttpError(422, 'Gói đăng ký phải là free, plus hoặc pro', 'INVALID_PLAN_TIER')
   }
   if (nextTier !== 'free' && !ADMIN_BILLING_CYCLES.has(nextCycle)) {
-    throw createHttpError(422, 'Chu kỳ cấp gói không hợp lệ!', 'INVALID_BILLING_CYCLE')
+    throw createHttpError(422, 'Chu kỳ cấp gói không hợp lệ', 'INVALID_BILLING_CYCLE')
   }
 
   const parsedDurationDays =
@@ -1268,7 +1269,7 @@ async function adminAssignSubscription({
     parsedDurationDays !== null &&
     (!Number.isInteger(parsedDurationDays) || parsedDurationDays < 1 || parsedDurationDays > 3650)
   ) {
-    throw createHttpError(422, 'Số ngày hiệu lực phải từ 1 đến 3650 ngày!', 'INVALID_DURATION_DAYS')
+    throw createHttpError(422, 'Số ngày hiệu lực phải từ 1 đến 3650 ngày', 'INVALID_DURATION_DAYS')
   }
 
   const safeNote = typeof note === 'string' && note.trim() ? note.trim().slice(0, 480) : null
@@ -1288,7 +1289,7 @@ async function adminAssignSubscription({
     const targetUser = userRows[0]
     if (!targetUser) {
       await connection.rollback()
-      throw createHttpError(404, 'Không tìm thấy tài khoản người dùng!', 'USER_NOT_FOUND')
+      throw createHttpError(404, 'Không tìm thấy tài khoản người dùng', 'USER_NOT_FOUND')
     }
 
     const previousTier = normalizePlanTier(targetUser.plan_tier)
@@ -1547,7 +1548,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
   }
   const whereClause = whereParts.join(' AND ')
 
-  const [[totalRow], [rows], [txRows], promotions] = await Promise.all([
+  const [[totalRows], [rows], [txRows], promotions] = await Promise.all([
     db.execute(
       `SELECT COUNT(*) AS total FROM users u WHERE ${whereClause}`,
       params,
@@ -1591,6 +1592,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
          u.public_id AS user_public_id,
          COALESCE(u.display_name, u.full_name) AS user_name,
          u.email AS user_email,
+         u.avatar_url AS user_avatar_url,
          t.plan_tier,
          t.billing_cycle,
          t.amount,
@@ -1617,7 +1619,7 @@ async function getAdminSubscriptionsOverview(options = {}) {
   ])
   const coupons = await listAdminCoupons({ pool: db, skipReadiness: true }).catch(() => [])
 
-  const total = Number(totalRow?.total || 0)
+  const total = Number(totalRows[0]?.total || 0)
 
   return {
     stats: {
@@ -1690,7 +1692,7 @@ async function updatePlanConfig({
   try {
     validated = validatePlanConfigUpdate(planTier, payload)
   } catch (err) {
-    throw createHttpError(422, err.message || 'Thông tin gói đăng ký không hợp lệ!', 'INVALID_PLAN_CONFIG')
+    throw createHttpError(422, err.message || 'Thông tin gói đăng ký không hợp lệ', 'INVALID_PLAN_CONFIG')
   }
 
   await pool.execute(
@@ -1739,7 +1741,7 @@ async function resetPlanConfig({
   if (!skipReadiness) await assertSchemaReady(pool)
   const tier = String(planTier || '').trim().toLowerCase()
   if (!ALLOWED_PLAN_TIERS.has(tier)) {
-    throw createHttpError(422, 'Hạng gói đăng ký không hợp lệ!', 'INVALID_PLAN_TIER')
+    throw createHttpError(422, 'Hạng gói đăng ký không hợp lệ', 'INVALID_PLAN_TIER')
   }
   await pool.execute(`DELETE FROM subscription_plan_configs WHERE plan_tier = ?`, [tier])
   const plans = await loadPlanOverridesFromDb(pool)
@@ -1787,7 +1789,7 @@ async function createPromotion({
   try {
     validated = validatePromotionInput(payload)
   } catch (err) {
-    throw createHttpError(422, err.message || 'Thông tin khuyến mãi không hợp lệ!', 'INVALID_PROMOTION')
+    throw createHttpError(422, err.message || 'Thông tin khuyến mãi không hợp lệ', 'INVALID_PROMOTION')
   }
 
   const publicId = randomUUID()
@@ -1843,14 +1845,14 @@ async function updatePromotion({
   if (!skipReadiness) await assertSchemaReady(pool)
   const id = String(promotionId || '').trim()
   if (!id) {
-    throw createHttpError(400, 'Mã khuyến mãi không hợp lệ!', 'INVALID_PROMOTION_ID')
+    throw createHttpError(400, 'Mã khuyến mãi không hợp lệ', 'INVALID_PROMOTION_ID')
   }
 
   let validated
   try {
     validated = validatePromotionInput(payload)
   } catch (err) {
-    throw createHttpError(422, err.message || 'Thông tin khuyến mãi không hợp lệ!', 'INVALID_PROMOTION')
+    throw createHttpError(422, err.message || 'Thông tin khuyến mãi không hợp lệ', 'INVALID_PROMOTION')
   }
 
   const [result] = await pool.execute(
@@ -1883,7 +1885,7 @@ async function updatePromotion({
     ],
   )
   if (!result || Number(result.affectedRows || 0) === 0) {
-    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi!', 'PROMOTION_NOT_FOUND')
+    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi', 'PROMOTION_NOT_FOUND')
   }
 
   const [updatedRows] = await pool.execute(
@@ -1923,7 +1925,7 @@ async function togglePromotion({
   )
   const existing = existingRows[0]
   if (!existing) {
-    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi!', 'PROMOTION_NOT_FOUND')
+    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi', 'PROMOTION_NOT_FOUND')
   }
   const nextActive = typeof isActive === 'boolean' ? isActive : !Boolean(existing.is_active)
   await pool.execute(
@@ -1967,7 +1969,7 @@ async function deletePromotion({
   )
   const existing = existingRows[0]
   if (!existing) {
-    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi!', 'PROMOTION_NOT_FOUND')
+    throw createHttpError(404, 'Không tìm thấy chương trình khuyến mãi', 'PROMOTION_NOT_FOUND')
   }
   await pool.execute(`DELETE FROM subscription_promotions WHERE id = ?`, [existing.id])
   const plans = await loadPromotionsFromDb(pool)

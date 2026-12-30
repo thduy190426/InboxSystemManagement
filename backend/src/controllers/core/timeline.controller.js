@@ -327,7 +327,7 @@ exports.getPostById = async (req, res, next) => {
     const viewerId = Number(req.user.id)
     const postId = String(req.params.postId || '').trim()
     if (!postId) {
-      return res.status(400).json({ message: 'Mã bài viết không hợp lệ!' })
+      return res.status(400).json({ message: 'Mã bài viết không hợp lệ' })
     }
 
     const [rows] = await pool.query(
@@ -349,7 +349,7 @@ exports.getPostById = async (req, res, next) => {
     )
     const rawPost = rows[0]
     if (!rawPost) {
-      return res.status(404).json({ message: 'Không tìm thấy bài viết!' })
+      return res.status(404).json({ message: 'Không tìm thấy bài viết' })
     }
 
     const access = await assertTargetUserAccess(pool, req.user, {
@@ -362,7 +362,7 @@ exports.getPostById = async (req, res, next) => {
 
     const allowed = await canViewPost(viewerId, rawPost)
     if (!allowed) {
-      return res.status(403).json({ message: 'Bạn không có quyền xem bài viết này!' })
+      return res.status(403).json({ message: 'Bạn không có quyền xem bài viết này' })
     }
 
     const [post] = await hydratePosts([rawPost], viewerId)
@@ -601,7 +601,7 @@ exports.listUserPosts = async (req, res, next) => {
     const viewerId = Number(req.user.id)
     const target = await resolveTargetUser(req.params.userId)
     if (!target) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     const targetId = Number(target.id)
@@ -611,7 +611,7 @@ exports.listUserPosts = async (req, res, next) => {
     }
     const isOwner = targetId === viewerId
     if (!isOwner && (await isBlockedBetween(viewerId, targetId))) {
-      return res.status(403).json({ message: 'Bạn không có quyền xem bài viết của người dùng này!' })
+      return res.status(403).json({ message: 'Bạn không có quyền xem bài viết của người dùng này' })
     }
 
     const isFriend = isOwner ? true : await areAcceptedFriends(viewerId, targetId)
@@ -666,16 +666,16 @@ exports.createPost = async (req, res, next) => {
     const files = Array.isArray(req.files) ? req.files : []
 
     if (!VALID_POST_PRIVACIES.has(rawPrivacy)) {
-      return res.status(422).json({ message: 'Quyền riêng tư bài viết không hợp lệ!' })
+      return res.status(422).json({ message: 'Quyền riêng tư bài viết không hợp lệ' })
     }
     if (!rawContent && files.length === 0) {
-      return res.status(422).json({ message: 'Vui lòng nhập nội dung hoặc đính kèm ảnh/video!' })
+      return res.status(422).json({ message: 'Vui lòng nhập nội dung hoặc đính kèm ảnh/video' })
     }
     if (rawContent.length > 2000) {
-      return res.status(422).json({ message: 'Nội dung bài viết không được vượt quá 2000 ký tự!' })
+      return res.status(422).json({ message: 'Nội dung bài viết không được vượt quá 2000 ký tự' })
     }
     if (files.length > 10) {
-      return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết!' })
+      return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết' })
     }
     const currentTier = resolveEffectiveTier(req.user.plan_tier, req.user.role)
     const entitlements = getEntitlements(req.user.plan_tier, req.user.role)
@@ -688,7 +688,7 @@ exports.createPost = async (req, res, next) => {
           requiredTier,
           currentTier,
           limit: entitlements.maxPostLength,
-          message: `Gói hiện tại giới hạn bài đăng tối đa ${entitlements.maxPostLength} ký tự. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để viết dài hơn!`,
+          message: `Gói hiện tại giới hạn bài đăng tối đa ${entitlements.maxPostLength} ký tự. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để viết dài hơn.`,
         }),
       )
     }
@@ -700,7 +700,7 @@ exports.createPost = async (req, res, next) => {
           requiredTier,
           currentTier,
           limit: entitlements.maxPostMedia,
-          message: `Gói hiện tại cho phép đính kèm tối đa ${entitlements.maxPostMedia} ảnh/video mỗi bài. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để đăng thêm!`,
+          message: `Gói hiện tại cho phép đính kèm tối đa ${entitlements.maxPostMedia} ảnh/video mỗi bài. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để đăng thêm.`,
         }),
       )
     }
@@ -722,7 +722,7 @@ exports.createPost = async (req, res, next) => {
             requiredTier,
             currentTier,
             limit: entitlements.maxAttachmentSizeMB,
-            message: `Gói hiện tại hỗ trợ tải tệp tối đa ${entitlements.maxAttachmentSizeMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tải tệp lớn hơn!`,
+            message: `Gói hiện tại hỗ trợ tải tệp tối đa ${entitlements.maxAttachmentSizeMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tải tệp lớn hơn.`,
           }),
         )
       }
@@ -734,7 +734,7 @@ exports.createPost = async (req, res, next) => {
         return res.status(check.statusCode || 422).json({ message: check.message })
       }
       if (!validateMediaMagicBytes(file.buffer, file.mimetype)) {
-        return res.status(422).json({ message: 'Nội dung tệp ảnh/video không hợp lệ!' })
+        return res.status(422).json({ message: 'Nội dung tệp ảnh/video không hợp lệ' })
       }
     }
 
@@ -807,7 +807,7 @@ exports.updatePost = async (req, res, next) => {
     )
     const existing = rows[0]
     if (!existing || Number(existing.user_id) !== userId) {
-      return res.status(404).json({ message: 'Bài viết không tồn tại hoặc bạn không có quyền chỉnh sửa!' })
+      return res.status(404).json({ message: 'Bài viết không tồn tại hoặc bạn không có quyền chỉnh sửa' })
     }
 
     const nextContent =
@@ -817,14 +817,14 @@ exports.updatePost = async (req, res, next) => {
     const files = Array.isArray(req.files) ? req.files : []
 
     if (!VALID_POST_PRIVACIES.has(nextPrivacy)) {
-      return res.status(422).json({ message: 'Quyền riêng tư bài viết không hợp lệ!' })
+      return res.status(422).json({ message: 'Quyền riêng tư bài viết không hợp lệ' })
     }
     const currentTier = resolveEffectiveTier(req.user.plan_tier, req.user.role)
     const entitlements = getEntitlements(req.user.plan_tier, req.user.role)
     const plusEntitlements = getPlanDefinition('plus').entitlements
     if (nextContent.length > entitlements.maxPostLength) {
       if (nextContent.length > 2000) {
-        return res.status(422).json({ message: 'Nội dung bài viết không được vượt quá 2000 ký tự!' })
+        return res.status(422).json({ message: 'Nội dung bài viết không được vượt quá 2000 ký tự' })
       }
       const requiredTier = nextContent.length > plusEntitlements.maxPostLength ? 'pro' : 'plus'
       return res.status(403).json(
@@ -833,7 +833,7 @@ exports.updatePost = async (req, res, next) => {
           requiredTier,
           currentTier,
           limit: entitlements.maxPostLength,
-          message: `Gói hiện tại giới hạn bài đăng tối đa ${entitlements.maxPostLength} ký tự. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để viết dài hơn!`,
+          message: `Gói hiện tại giới hạn bài đăng tối đa ${entitlements.maxPostLength} ký tự. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để viết dài hơn.`,
         }),
       )
     }
@@ -856,7 +856,7 @@ exports.updatePost = async (req, res, next) => {
 
     if (requestedKeepList?.some((url) => !currentMedia.some((m) =>
       m.media_url === url || timelineMediaUrl({ ...m, post_id: postId }) === url))) {
-      return res.status(422).json({ message: 'Danh sách media bài viết không hợp lệ!' })
+      return res.status(422).json({ message: 'Danh sách media bài viết không hợp lệ' })
     }
     // Changing a DB visibility flag cannot revoke a legacy public Cloudinary URL.
     if (nextPrivacy !== 'public' && nextPrivacy !== existing.privacy &&
@@ -868,7 +868,7 @@ exports.updatePost = async (req, res, next) => {
     }
 
     if (keptMedia.length + files.length > 10) {
-      return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết!' })
+      return res.status(422).json({ message: 'Chỉ được đính kèm tối đa 10 tệp cho mỗi bài viết' })
     }
     if (keptMedia.length + files.length > entitlements.maxPostMedia && files.length > 0) {
       const requiredTier = keptMedia.length + files.length > plusEntitlements.maxPostMedia ? 'pro' : 'plus'
@@ -878,7 +878,7 @@ exports.updatePost = async (req, res, next) => {
           requiredTier,
           currentTier,
           limit: entitlements.maxPostMedia,
-          message: `Gói hiện tại cho phép đính kèm tối đa ${entitlements.maxPostMedia} ảnh/video mỗi bài. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để đính kèm thêm!`,
+          message: `Gói hiện tại cho phép đính kèm tối đa ${entitlements.maxPostMedia} ảnh/video mỗi bài. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để đính kèm thêm.`,
         }),
       )
     }
@@ -895,7 +895,7 @@ exports.updatePost = async (req, res, next) => {
             requiredTier,
             currentTier,
             limit: entitlements.maxAttachmentSizeMB,
-            message: `Gói hiện tại hỗ trợ tải tệp tối đa ${entitlements.maxAttachmentSizeMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tải tệp lớn hơn!`,
+            message: `Gói hiện tại hỗ trợ tải tệp tối đa ${entitlements.maxAttachmentSizeMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tải tệp lớn hơn.`,
           }),
         )
       }
@@ -907,12 +907,12 @@ exports.updatePost = async (req, res, next) => {
         return res.status(check.statusCode || 422).json({ message: check.message })
       }
       if (!validateMediaMagicBytes(file.buffer, file.mimetype)) {
-        return res.status(422).json({ message: 'Nội dung tệp ảnh/video không hợp lệ!' })
+        return res.status(422).json({ message: 'Nội dung tệp ảnh/video không hợp lệ' })
       }
     }
 
     if (!mod.text && keptMedia.length === 0 && files.length === 0) {
-      return res.status(422).json({ message: 'Bài viết phải có nội dung hoặc ít nhất 1 ảnh/video!' })
+      return res.status(422).json({ message: 'Bài viết phải có nội dung hoặc ít nhất 1 ảnh/video' })
     }
 
     if (keepSet) {
@@ -988,11 +988,11 @@ exports.deletePost = async (req, res, next) => {
     )
     const existing = rows[0]
     if (!existing) {
-      return res.status(404).json({ message: 'Bài viết không tồn tại!' })
+      return res.status(404).json({ message: 'Bài viết không tồn tại' })
     }
     const isAdmin = req.user.role === 'admin' || req.user.role === 'owner'
     if (Number(existing.user_id) !== userId && !isAdmin) {
-      return res.status(403).json({ message: 'Bạn không có quyền xóa bài viết này!' })
+      return res.status(403).json({ message: 'Bạn không có quyền xóa bài viết này' })
     }
 
     await pool.query(
@@ -1000,7 +1000,7 @@ exports.deletePost = async (req, res, next) => {
       [postId],
     )
 
-    res.json({ success: true, softDeleted: true, message: 'Đã xóa bài viết!' })
+    res.json({ success: true, softDeleted: true, message: 'Đã xóa bài viết' })
   } catch (error) {
     next(error)
   }
@@ -1018,10 +1018,10 @@ exports.togglePostReaction = async (req, res, next) => {
       [postId],
     )
     if (!rows[0]) {
-      return res.status(404).json({ message: 'Không tìm thấy bài viết!' })
+      return res.status(404).json({ message: 'Không tìm thấy bài viết' })
     }
     if (!(await canViewPost(userId, rows[0]))) {
-      return res.status(403).json({ message: 'Bạn không thể tương tác với bài viết này!' })
+      return res.status(403).json({ message: 'Bạn không thể tương tác với bài viết này' })
     }
 
     const [existing] = await pool.query(
@@ -1094,10 +1094,10 @@ exports.toggleSavePost = async (req, res, next) => {
     )
     const post = rows[0]
     if (!post) {
-      return res.status(404).json({ message: 'Bài viết không tồn tại!' })
+      return res.status(404).json({ message: 'Bài viết không tồn tại' })
     }
     if (!(await canViewPost(userId, post))) {
-      return res.status(403).json({ message: 'Bạn không có quyền lưu bài viết này!' })
+      return res.status(403).json({ message: 'Bạn không có quyền lưu bài viết này' })
     }
 
     const [existing] = await pool.query(

@@ -205,18 +205,18 @@ async function updateAdminSupportTicket(request, response, next) {
     const adminReplyText = hasAdminReplyField ? request.body.adminReply.trim() : null
 
     if (!ticketCode) {
-      return response.status(400).json({ message: 'Mã phiếu hỗ trợ không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã phiếu hỗ trợ không hợp lệ' })
     }
 
     if (!ALLOWED_TICKET_STATUSES.has(status)) {
       return response.status(422).json({
-        message: 'Trạng thái phiếu hỗ trợ không hợp lệ! Chỉ chấp nhận open, in_progress hoặc resolved.',
+        message: 'Trạng thái phiếu hỗ trợ không hợp lệ. Chỉ chấp nhận open, in_progress hoặc resolved.',
       })
     }
 
     if (adminReplyText !== null && adminReplyText.length > 2000) {
       return response.status(422).json({
-        message: 'Nội dung phản hồi quản trị tối đa 2000 ký tự!',
+        message: 'Nội dung phản hồi quản trị tối đa 2000 ký tự',
       })
     }
 
@@ -287,7 +287,7 @@ async function updateAdminSupportTicket(request, response, next) {
     })
 
     if (txResult.notFound) {
-      return response.status(404).json({ message: 'Không tìm thấy phiếu hỗ trợ!' })
+      return response.status(404).json({ message: 'Không tìm thấy phiếu hỗ trợ' })
     }
 
     const [updatedRows] = await pool.execute(
@@ -382,7 +382,7 @@ async function updateAdminSupportTicket(request, response, next) {
     }
 
     response.json({
-      message: 'Đã cập nhật trạng thái phiếu hỗ trợ!',
+      message: 'Đã cập nhật trạng thái phiếu hỗ trợ',
       ticket: formatSupportTicketRow(updatedRow, emailMatchMap),
     })
   } catch (error) {

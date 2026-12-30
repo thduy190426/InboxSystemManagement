@@ -1070,10 +1070,21 @@ function buildSubscriptionRenewalReminderEmailHtml({
   `;
 }
 
+const {
+  SUBSCRIPTION_RENEWAL_FAILURE_REASONS,
+  buildSubscriptionRenewalFailedEmailHtml,
+  buildSubscriptionRenewalSuccessEmailHtml,
+  resolveRenewalFailureMeta,
+} = require('./subscriptionRenewalMailTemplates');
+
 module.exports = {
+  SUBSCRIPTION_RENEWAL_FAILURE_REASONS,
   buildEmailVerificationHtml,
   buildPasswordResetEmailHtml,
   buildSecurityAlertEmailHtml,
   buildSubscriptionInvoiceEmailHtml,
+  buildSubscriptionRenewalFailedEmailHtml,
   buildSubscriptionRenewalReminderEmailHtml,
+  buildSubscriptionRenewalSuccessEmailHtml,
+  resolveRenewalFailureMeta,
 };

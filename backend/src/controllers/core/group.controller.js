@@ -49,13 +49,13 @@ async function createGroupConversation(request, response, next) {
 
     if (!title) {
       return response.status(422).json({
-        message: 'Tên nhóm là bắt buộc!',
+        message: 'Tên nhóm là bắt buộc',
       })
     }
 
     if (!Array.isArray(memberIds) || memberIds.length === 0) {
       return response.status(422).json({
-        message: 'Cần chọn ít nhất một thành viên!',
+        message: 'Cần chọn ít nhất một thành viên',
       })
     }
 
@@ -63,7 +63,7 @@ async function createGroupConversation(request, response, next) {
 
     if (uniquePublicIds.length === 0) {
       return response.status(422).json({
-        message: 'Danh sách thành viên không hợp lệ!',
+        message: 'Danh sách thành viên không hợp lệ',
       })
     }
 
@@ -80,14 +80,14 @@ async function createGroupConversation(request, response, next) {
 
     if (memberRows.length === 0) {
       return response.status(422).json({
-        message: 'Không tìm thấy thành viên phù hợp!',
+        message: 'Không tìm thấy thành viên phù hợp',
       })
     }
 
     const requestedMemberCount = memberRows.length + 1
     if (requestedMemberCount > 200) {
       return response.status(422).json({
-        message: 'Nhóm chỉ được tối đa 200 thành viên!',
+        message: 'Nhóm chỉ được tối đa 200 thành viên',
       })
     }
     const currentTier = resolveEffectiveTier(request.user.plan_tier, request.user.role)
@@ -101,7 +101,7 @@ async function createGroupConversation(request, response, next) {
           requiredTier,
           currentTier,
           limit: maxGroupMembers,
-          message: `Gói hiện tại cho phép tạo nhóm tối đa ${maxGroupMembers} thành viên. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để mở rộng nhóm!`,
+          message: `Gói hiện tại cho phép tạo nhóm tối đa ${maxGroupMembers} thành viên. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để mở rộng nhóm.`,
         }),
       )
     }
@@ -112,7 +112,7 @@ async function createGroupConversation(request, response, next) {
           const isFriend = await areUsersAcceptedFriends(connection, currentUserId, candidate.id)
           if (!isFriend) {
             return response.status(403).json({
-              message: 'Bạn không có quyền thêm tài khoản quản trị viên này vào nhóm!',
+              message: 'Bạn không có quyền thêm tài khoản quản trị viên này vào nhóm',
             })
           }
         }
@@ -165,7 +165,7 @@ async function createGroupConversation(request, response, next) {
       )
     }
 
-    await createSystemMessage(connection, conversationId, currentUserId, `Đã tạo nhóm ${title}!`)
+    await createSystemMessage(connection, conversationId, currentUserId, `Đã tạo nhóm ${title}`)
 
     const conversation = await loadConversationSummary(connection, conversationId, currentUserId)
 
@@ -192,7 +192,7 @@ async function getConversationMembers(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -200,7 +200,7 @@ async function getConversationMembers(request, response, next) {
 
     if (!members) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -225,7 +225,7 @@ async function updateGroupMemberRole(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !targetPublicId || !ASSIGNABLE_GROUP_ROLES.has(nextRole)) {
       return response.status(400).json({
-        message: 'Yêu cầu cập nhật quyền không hợp lệ!',
+        message: 'Yêu cầu cập nhật quyền không hợp lệ',
       })
     }
 
@@ -236,14 +236,14 @@ async function updateGroupMemberRole(request, response, next) {
     if (!actor) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
     if (actor.role !== 'owner' && actor.role !== 'admin') {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin mới có thể cập nhật quyền thành viên!',
+        message: 'Chỉ Owner hoặc Admin mới có thể cập nhật quyền thành viên',
       })
     }
 
@@ -263,14 +263,14 @@ async function updateGroupMemberRole(request, response, next) {
     if (!target) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy thành viên trong nhóm!',
+        message: 'Không tìm thấy thành viên trong nhóm',
       })
     }
 
     if (target.id === currentUserId) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Không thể tự thay đổi quyền của chính bạn!',
+        message: 'Không thể tự thay đổi quyền của chính bạn',
       })
     }
 
@@ -278,8 +278,8 @@ async function updateGroupMemberRole(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         message: actor.role === 'admin'
-          ? 'Admin chỉ có thể bổ nhiệm hoặc thu hồi quyền Phó nhóm!'
-          : 'Không thể thay đổi quyền của Owner!',
+          ? 'Admin chỉ có thể bổ nhiệm hoặc thu hồi quyền Phó nhóm'
+          : 'Không thể thay đổi quyền của Owner',
       })
     }
 
@@ -328,7 +328,7 @@ async function transferGroupOwner(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !targetPublicId) {
       return response.status(400).json({
-        message: 'Yêu cầu chuyển quyền Owner không hợp lệ!',
+        message: 'Yêu cầu chuyển quyền Owner không hợp lệ',
       })
     }
 
@@ -339,14 +339,14 @@ async function transferGroupOwner(request, response, next) {
     if (!actor) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
     if (actor.role !== 'owner') {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner hiện tại mới có thể chuyển Owner!',
+        message: 'Chỉ Owner hiện tại mới có thể chuyển Owner',
       })
     }
 
@@ -367,7 +367,7 @@ async function transferGroupOwner(request, response, next) {
     if (!target) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy thành viên nhận Owner!',
+        message: 'Không tìm thấy thành viên nhận Owner',
       })
     }
 
@@ -412,13 +412,13 @@ async function updateGroupConversation(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
     if (!title && !request.file) {
       return response.status(422).json({
-        message: 'Cần tên nhóm hoặc avatar mới!',
+        message: 'Cần tên nhóm hoặc avatar mới',
       })
     }
 
@@ -441,7 +441,7 @@ async function updateGroupConversation(request, response, next) {
     if (!conversationRows[0]) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
@@ -450,7 +450,7 @@ async function updateGroupConversation(request, response, next) {
     if (!canManageGroup(participant?.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin mới có thể cập nhật nhóm!',
+        message: 'Chỉ Owner hoặc Admin mới có thể cập nhật nhóm',
       })
     }
 
@@ -508,7 +508,7 @@ async function addGroupMember(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !targetPublicId) {
       return response.status(400).json({
-        message: 'Yêu cầu thêm thành viên không hợp lệ!',
+        message: 'Yêu cầu thêm thành viên không hợp lệ',
       })
     }
 
@@ -531,7 +531,7 @@ async function addGroupMember(request, response, next) {
     if (!groupRows[0]) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
@@ -540,7 +540,7 @@ async function addGroupMember(request, response, next) {
     if (!canManageGroup(participant?.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin mới có thể thêm thành viên!',
+        message: 'Chỉ Owner hoặc Admin mới có thể thêm thành viên',
       })
     }
 
@@ -559,7 +559,7 @@ async function addGroupMember(request, response, next) {
     if (!targetUser) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy thành viên!',
+        message: 'Không tìm thấy thành viên',
       })
     }
 
@@ -567,7 +567,7 @@ async function addGroupMember(request, response, next) {
       connection,
       request.user,
       targetUser,
-      'Bạn không có quyền thêm tài khoản quản trị viên này vào nhóm!',
+      'Bạn không có quyền thêm tài khoản quản trị viên này vào nhóm',
     )
     if (!access.allowed) {
       await connection.rollback()
@@ -588,7 +588,7 @@ async function addGroupMember(request, response, next) {
     if (nextMemberCount > 200) {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Nhóm đã đạt giới hạn tối đa 200 thành viên!',
+        message: 'Nhóm đã đạt giới hạn tối đa 200 thành viên',
       })
     }
     if (Number(memberCountRow?.cnt || 0) >= maxGroupMembers) {
@@ -601,7 +601,7 @@ async function addGroupMember(request, response, next) {
           requiredTier,
           currentTier,
           limit: maxGroupMembers,
-          message: `Nhóm đã đạt giới hạn ${maxGroupMembers} thành viên của gói hiện tại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để thêm thành viên!`,
+          message: `Nhóm đã đạt giới hạn ${maxGroupMembers} thành viên của gói hiện tại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để thêm thành viên.`,
         }),
       )
     }
@@ -670,7 +670,7 @@ async function removeGroupMember(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !targetPublicId) {
       return response.status(400).json({
-        message: 'Yêu cầu xóa thành viên không hợp lệ!',
+        message: 'Yêu cầu xóa thành viên không hợp lệ',
       })
     }
 
@@ -693,7 +693,7 @@ async function removeGroupMember(request, response, next) {
     if (!groupRows[0]) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
@@ -702,7 +702,7 @@ async function removeGroupMember(request, response, next) {
     if (!canManageGroup(participant?.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin mới có thể xoá thành viên!',
+        message: 'Chỉ Owner hoặc Admin mới có thể xoá thành viên',
       })
     }
 
@@ -722,14 +722,14 @@ async function removeGroupMember(request, response, next) {
     if (!targetUser) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy thành viên trong nhóm!',
+        message: 'Không tìm thấy thành viên trong nhóm',
       })
     }
 
     if (targetUser.id === currentUserId || targetUser.role === 'owner') {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Không thể xóa Owner hoặc chính bạn khỏi nhóm!',
+        message: 'Không thể xóa Owner hoặc chính bạn khỏi nhóm',
       })
     }
 
@@ -737,8 +737,8 @@ async function removeGroupMember(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         message: participant.role === 'admin'
-          ? 'Admin chỉ có thể xóa Phó nhóm hoặc thành viên thường!'
-          : 'Phó nhóm chỉ có thể xóa thành viên thường!',
+          ? 'Admin chỉ có thể xóa Phó nhóm hoặc thành viên thường'
+          : 'Phó nhóm chỉ có thể xóa thành viên thường',
       })
     }
 
@@ -761,7 +761,7 @@ async function removeGroupMember(request, response, next) {
       )
     }
 
-    await createSystemMessage(connection, conversationId, currentUserId, `${targetUser.full_name} đã bị xóa khỏi nhóm!`)
+    await createSystemMessage(connection, conversationId, currentUserId, `${targetUser.full_name} đã bị xóa khỏi nhóm`)
     const members = await loadConversationMembers(connection, conversationId, currentUserId)
 
     await connection.commit()
@@ -790,13 +790,13 @@ async function updateGroupMemberNickname(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !targetPublicId) {
       return response.status(400).json({
-        message: 'Yêu cầu cập nhật biệt danh không hợp lệ!',
+        message: 'Yêu cầu cập nhật biệt danh không hợp lệ',
       })
     }
 
     if (nickname === false) {
       return response.status(400).json({
-        message: 'Biệt danh không được vượt quá 80 ký tự!',
+        message: 'Biệt danh không được vượt quá 80 ký tự',
       })
     }
 
@@ -819,7 +819,7 @@ async function updateGroupMemberNickname(request, response, next) {
     if (!groupRows[0]) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
@@ -839,7 +839,7 @@ async function updateGroupMemberNickname(request, response, next) {
     if (!targetUser) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy thành viên trong nhóm!',
+        message: 'Không tìm thấy thành viên trong nhóm',
       })
     }
 
@@ -848,14 +848,14 @@ async function updateGroupMemberNickname(request, response, next) {
       if (!canManageGroup(groupRows[0].caller_role)) {
         await connection.rollback()
         return response.status(403).json({
-          message: 'Chỉ Owner, Admin hoặc chính thành viên đó mới có thể đổi biệt danh!',
+          message: 'Chỉ Owner, Admin hoặc chính thành viên đó mới có thể đổi biệt danh',
         })
       }
       if (getGroupRoleRank(groupRows[0].caller_role) <= getGroupRoleRank(targetUser.target_role)) {
         await connection.rollback()
         return response.status(403).json({
           code: 'NICKNAME_RANK_FORBIDDEN',
-          message: 'Bạn không thể đổi biệt danh của thành viên có quyền ngang hàng hoặc cao hơn!',
+          message: 'Bạn không thể đổi biệt danh của thành viên có quyền ngang hàng hoặc cao hơn',
         })
       }
     }
@@ -893,7 +893,7 @@ async function leaveGroupConversation(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -918,7 +918,7 @@ async function leaveGroupConversation(request, response, next) {
     if (!currentMember) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
@@ -945,7 +945,7 @@ async function leaveGroupConversation(request, response, next) {
           await connection.rollback()
           return response.status(422).json({
             code: 'INVALID_SUCCESSOR',
-            message: 'Người kế nhiệm quyền trưởng nhóm không hợp lệ hoặc không còn trong nhóm!',
+            message: 'Người kế nhiệm quyền trưởng nhóm không hợp lệ hoặc không còn trong nhóm',
           })
         }
         successor = matched
@@ -980,7 +980,7 @@ async function leaveGroupConversation(request, response, next) {
         [conversationId],
       )
     } else {
-      await createSystemMessage(connection, conversationId, currentUserId, `${currentMember.full_name} đã rời nhóm!`)
+      await createSystemMessage(connection, conversationId, currentUserId, `${currentMember.full_name} đã rời nhóm`)
     }
 
     await connection.commit()
@@ -1005,7 +1005,7 @@ async function disbandGroupConversation(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1029,14 +1029,14 @@ async function disbandGroupConversation(request, response, next) {
     if (!group) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
     if (group.role !== 'owner') {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ owner nhóm mới có quyền giải tán!',
+        message: 'Chỉ owner nhóm mới có quyền giải tán',
       })
     }
 
@@ -1052,7 +1052,7 @@ async function disbandGroupConversation(request, response, next) {
       connection,
       conversationId,
       currentUserId,
-      `${group.title || 'Nhóm'} đã bị giải tán bởi ${request.user.full_name || 'Chủ nhóm'}!`,
+      `${group.title || 'Nhóm'} đã bị giải tán bởi ${request.user.full_name || 'Chủ nhóm'}`,
     )
 
     await connection.execute(
@@ -1079,7 +1079,7 @@ async function disbandGroupConversation(request, response, next) {
     })
 
     response.json({
-      message: 'Nhóm đã được giải tán!',
+      message: 'Nhóm đã được giải tán',
     })
   } catch (error) {
     await connection.rollback()

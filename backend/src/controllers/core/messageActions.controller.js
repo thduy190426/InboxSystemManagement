@@ -37,20 +37,20 @@ async function updateMessage(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
       return response.status(400).json({
-        message: 'Đường dẫn tin nhắn không hợp lệ!',
+        message: 'Đường dẫn tin nhắn không hợp lệ',
       })
     }
 
     if (!text) {
       return response.status(422).json({
-        message: 'Nội dung tin nhắn là bắt buộc!',
+        message: 'Nội dung tin nhắn là bắt buộc',
       })
     }
 
     if (text.length > MAX_MESSAGE_LENGTH) {
       return response.status(422).json({
         code: 'MESSAGE_TOO_LONG',
-        message: `Tin nhắn không được vượt quá ${MAX_MESSAGE_LENGTH} ký tự!`,
+        message: `Tin nhắn không được vượt quá ${MAX_MESSAGE_LENGTH} ký tự`,
       })
     }
 
@@ -61,14 +61,14 @@ async function updateMessage(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -76,7 +76,7 @@ async function updateMessage(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         code: 'PEER_UNAVAILABLE',
-        message: 'Người dùng hiện không khả dụng!',
+        message: 'Người dùng hiện không khả dụng',
       })
     }
 
@@ -84,7 +84,7 @@ async function updateMessage(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         code: 'ONLY_ADMINS_CAN_SEND',
-        message: 'Chỉ quản trị viên nhóm mới có thể chỉnh sửa tin nhắn lúc này!',
+        message: 'Chỉ quản trị viên nhóm mới có thể chỉnh sửa tin nhắn lúc này',
       })
     }
 
@@ -103,7 +103,7 @@ async function updateMessage(request, response, next) {
     if (!message) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy tin nhắn!',
+        message: 'Không tìm thấy tin nhắn',
       })
     }
 
@@ -111,7 +111,7 @@ async function updateMessage(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_RECALLED',
-        message: 'Tin nhắn đã được thu hồi!',
+        message: 'Tin nhắn đã được thu hồi',
       })
     }
 
@@ -119,15 +119,15 @@ async function updateMessage(request, response, next) {
       await connection.rollback()
       return response.status(422).json({
         message: message.is_e2ee
-          ? 'Không thể chỉnh sửa tin nhắn mã hóa đầu cuối!'
-          : 'Chỉ có thể chỉnh sửa tin nhắn văn bản!',
+          ? 'Không thể chỉnh sửa tin nhắn mã hóa đầu cuối'
+          : 'Chỉ có thể chỉnh sửa tin nhắn văn bản',
       })
     }
 
     if (message.sender_id !== currentUserId) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Bạn chỉ có thể sửa tin nhắn của mình!',
+        message: 'Bạn chỉ có thể sửa tin nhắn của mình',
       })
     }
 
@@ -200,7 +200,7 @@ async function deleteMessage(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
       return response.status(400).json({
-        message: 'Đường dẫn tin nhắn không hợp lệ!',
+        message: 'Đường dẫn tin nhắn không hợp lệ',
       })
     }
 
@@ -211,7 +211,7 @@ async function deleteMessage(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -230,7 +230,7 @@ async function deleteMessage(request, response, next) {
     if (!message) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy tin nhắn!',
+        message: 'Không tìm thấy tin nhắn',
       })
     }
 
@@ -269,7 +269,7 @@ async function recallMessage(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
       return response.status(400).json({
-        message: 'Đường dẫn tin nhắn không hợp lệ!',
+        message: 'Đường dẫn tin nhắn không hợp lệ',
       })
     }
 
@@ -280,14 +280,14 @@ async function recallMessage(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -306,14 +306,14 @@ async function recallMessage(request, response, next) {
     if (!message) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy tin nhắn!',
+        message: 'Không tìm thấy tin nhắn',
       })
     }
 
     if (message.sender_id !== currentUserId || message.type === 'system') {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Bạn chỉ có thể thu hồi tin nhắn do mình đã gửi!',
+        message: 'Bạn chỉ có thể thu hồi tin nhắn do mình đã gửi',
       })
     }
 
@@ -442,7 +442,7 @@ async function toggleMessagePin(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
       return response.status(400).json({
-        message: 'Đường dẫn tin nhắn không hợp lệ!',
+        message: 'Đường dẫn tin nhắn không hợp lệ',
       })
     }
 
@@ -453,14 +453,14 @@ async function toggleMessagePin(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -472,7 +472,7 @@ async function toggleMessagePin(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         code: 'GROUP_PIN_FORBIDDEN',
-        message: 'Chỉ Owner, Admin hoặc Phó nhóm mới có thể ghim hoặc bỏ ghim tin nhắn!',
+        message: 'Chỉ Owner, Admin hoặc Phó nhóm mới có thể ghim hoặc bỏ ghim tin nhắn',
       })
     }
 
@@ -489,7 +489,7 @@ async function toggleMessagePin(request, response, next) {
     if (!messageRows[0]) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy tin nhắn!',
+        message: 'Không tìm thấy tin nhắn',
       })
     }
 
@@ -497,14 +497,14 @@ async function toggleMessagePin(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_RECALLED',
-        message: 'Tin nhắn đã được thu hồi!',
+        message: 'Tin nhắn đã được thu hồi',
       })
     }
 
     if (messageRows[0].type === 'system') {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Không thể ghim tin nhắn hệ thống!',
+        message: 'Không thể ghim tin nhắn hệ thống',
       })
     }
 
@@ -536,7 +536,7 @@ async function toggleMessagePin(request, response, next) {
         await connection.rollback()
         return response.status(409).json({
           code: 'PIN_LIMIT_REACHED',
-          message: `Mỗi cuộc trò chuyện chỉ có thể ghim tối đa ${MAX_PINNED_MESSAGES_PER_CONVERSATION} tin nhắn!`,
+          message: `Mỗi cuộc trò chuyện chỉ có thể ghim tối đa ${MAX_PINNED_MESSAGES_PER_CONVERSATION} tin nhắn`,
         })
       }
       await connection.execute(
@@ -597,14 +597,14 @@ async function listPinnedMessages(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Hội thoại không hợp lệ!',
+        message: 'Hội thoại không hợp lệ',
       })
     }
 
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -639,7 +639,7 @@ async function forwardMessage(request, response, next) {
       !Number.isInteger(targetConversationId)
     ) {
       return response.status(400).json({
-        message: 'Yêu cầu chuyển tiếp tin nhắn không hợp lệ!',
+        message: 'Yêu cầu chuyển tiếp tin nhắn không hợp lệ',
       })
     }
 
@@ -655,14 +655,14 @@ async function forwardMessage(request, response, next) {
     if (!sourceParticipant || !targetParticipant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại phù hợp!',
+        message: 'Không tìm thấy hội thoại phù hợp',
       })
     }
 
     if (await hasBlockedDirectContact(connection, targetConversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đích đã bị chặn!',
+        message: 'Hội thoại đích đã bị chặn',
       })
     }
 
@@ -677,7 +677,7 @@ async function forwardMessage(request, response, next) {
     if (await isGroupSendRestricted(connection, targetConversationId, targetParticipant.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Nhóm đích chỉ cho phép Quản trị viên gửi tin nhắn!',
+        message: 'Nhóm đích chỉ cho phép Quản trị viên gửi tin nhắn',
       })
     }
 
@@ -697,7 +697,7 @@ async function forwardMessage(request, response, next) {
     if (!sourceMessage) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy tin nhắn cần chuyển tiếp!',
+        message: 'Không tìm thấy tin nhắn cần chuyển tiếp',
       })
     }
 
@@ -705,7 +705,7 @@ async function forwardMessage(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_RECALLED',
-        message: 'Không thể chuyển tiếp tin nhắn đã thu hồi!',
+        message: 'Không thể chuyển tiếp tin nhắn đã thu hồi',
       })
     }
 
@@ -716,7 +716,7 @@ async function forwardMessage(request, response, next) {
     if (sourceMessage.is_e2ee || targetConvRows[0]?.type === 'secret') {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Không thể chuyển tiếp tin nhắn mã hóa đầu cuối!',
+        message: 'Không thể chuyển tiếp tin nhắn mã hóa đầu cuối',
       })
     }
 
@@ -838,15 +838,15 @@ async function forwardMessage(request, response, next) {
     )
     if (pushRecipientIds.length > 0) {
       const fwdBody = sourceMessage.is_e2ee
-        ? 'Đã chuyển tiếp một tin nhắn được mã hóa!'
+        ? 'Đã chuyển tiếp một tin nhắn được mã hóa'
         : sourceMessage.type === 'image'
-          ? 'Đã chuyển tiếp một hình ảnh!'
+          ? 'Đã chuyển tiếp một hình ảnh'
           : sourceMessage.type === 'video'
-            ? 'Đã chuyển tiếp một video!'
+            ? 'Đã chuyển tiếp một video'
             : sourceMessage.type === 'audio'
-              ? 'Đã chuyển tiếp một tin nhắn thoại!'
+              ? 'Đã chuyển tiếp một tin nhắn thoại'
               : sourceMessage.type === 'file'
-                ? 'Đã chuyển tiếp một tệp!'
+                ? 'Đã chuyển tiếp một tệp'
                 : (sourceMessage.body || 'Đã chuyển tiếp một tin nhắn!').slice(0, 250)
       pushWebNotificationToUsers(pushRecipientIds, {
         type: 'message',
@@ -883,13 +883,13 @@ async function toggleMessageReaction(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
       return response.status(400).json({
-        message: 'Đường dẫn tin nhắn không hợp lệ!',
+        message: 'Đường dẫn tin nhắn không hợp lệ',
       })
     }
 
     if (!emoji || emoji.length > 16) {
       return response.status(422).json({
-        message: 'Emoji không hợp lệ!',
+        message: 'Emoji không hợp lệ',
       })
     }
 
@@ -900,14 +900,14 @@ async function toggleMessageReaction(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -924,7 +924,7 @@ async function toggleMessageReaction(request, response, next) {
     if (!messageRows[0]) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy tin nhắn!',
+        message: 'Không tìm thấy tin nhắn',
       })
     }
 
@@ -932,14 +932,14 @@ async function toggleMessageReaction(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_RECALLED',
-        message: 'Tin nhắn đã được thu hồi!',
+        message: 'Tin nhắn đã được thu hồi',
       })
     }
 
     if (messageRows[0].type === 'system') {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Không thể bày tỏ cảm xúc với tin nhắn hệ thống!',
+        message: 'Không thể bày tỏ cảm xúc với tin nhắn hệ thống',
       })
     }
 
@@ -1007,7 +1007,7 @@ async function toggleMessageReaction(request, response, next) {
       })
       pushWebNotificationToUsers([reactionTargetUserId], {
         type: 'reaction',
-        title: `${reactorName} đã thả cảm xúc vào tin nhắn!`,
+        title: `${reactorName} đã thả cảm xúc vào tin nhắn`,
         body: `Cảm xúc: ${emoji}`,
         tag: `reaction:${messageId}:${currentUserId}`,
         renotify: true,
@@ -1040,13 +1040,13 @@ async function removeMessageReaction(request, response, next) {
       emoji = typeof request.params.emoji === 'string' ? decodeURIComponent(request.params.emoji) : ''
     } catch {
       return response.status(400).json({
-        message: 'Biểu cảm không hợp lệ!',
+        message: 'Biểu cảm không hợp lệ',
       })
     }
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId) || !emoji) {
       return response.status(400).json({
-        message: 'Yêu cầu thu hồi reaction không hợp lệ!',
+        message: 'Yêu cầu thu hồi reaction không hợp lệ',
       })
     }
 
@@ -1057,14 +1057,14 @@ async function removeMessageReaction(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -1082,7 +1082,7 @@ async function removeMessageReaction(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_RECALLED',
-        message: 'Tin nhắn đã được thu hồi!',
+        message: 'Tin nhắn đã được thu hồi',
       })
     }
 
@@ -1143,31 +1143,31 @@ function parseMessageReportPayload(body = {}) {
   if (hasReasonCode) {
     if (reasonCode === 'other') {
       if (!normalizedCustom) {
-        return { error: 'Vui lòng nhập lý do báo cáo cụ thể!' }
+        return { error: 'Vui lòng nhập lý do báo cáo cụ thể' }
       }
       if (MESSAGE_REPORT_CONTROL_RE.test(String(rawCustom ?? '')) || !MESSAGE_REPORT_HAS_ALNUM_RE.test(normalizedCustom)) {
-        return { error: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ!' }
+        return { error: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ' }
       }
       if (normalizedCustom.length < MESSAGE_REPORT_MIN_CUSTOM_LEN) {
-        return { error: 'Vui lòng mô tả lý do báo cáo tối thiểu 10 ký tự!' }
+        return { error: 'Vui lòng mô tả lý do báo cáo tối thiểu 10 ký tự' }
       }
       if (normalizedCustom.length > MESSAGE_REPORT_MAX_CUSTOM_LEN) {
-        return { error: 'Lý do báo cáo tối đa 200 ký tự!' }
+        return { error: 'Lý do báo cáo tối đa 200 ký tự' }
       }
       return { reason: `Khác: ${normalizedCustom}`.slice(0, 255) }
     }
 
     const presetLabel = MESSAGE_REPORT_PRESET_LABELS[reasonCode]
     if (!presetLabel) {
-      return { error: 'Lý do báo cáo tin nhắn không hợp lệ!' }
+      return { error: 'Lý do báo cáo tin nhắn không hợp lệ' }
     }
 
     if (normalizedCustom) {
       if (MESSAGE_REPORT_CONTROL_RE.test(String(rawCustom ?? ''))) {
-        return { error: 'Chi tiết bổ sung chứa ký tự không hợp lệ!' }
+        return { error: 'Chi tiết bổ sung chứa ký tự không hợp lệ' }
       }
       if (normalizedCustom.length > MESSAGE_REPORT_MAX_PRESET_DETAILS_LEN) {
-        return { error: 'Chi tiết bổ sung tối đa 180 ký tự!' }
+        return { error: 'Chi tiết bổ sung tối đa 180 ký tự' }
       }
       return { reason: `${presetLabel} — ${normalizedCustom}`.slice(0, 255) }
     }
@@ -1178,16 +1178,16 @@ function parseMessageReportPayload(body = {}) {
   // Backward-compatible direct `reason` string support with validation
   const directReason = normalizeReportText(source.reason)
   if (!directReason) {
-    return { error: 'Vui lòng chọn hoặc nhập lý do báo cáo tin nhắn!' }
+    return { error: 'Vui lòng chọn hoặc nhập lý do báo cáo tin nhắn' }
   }
   if (MESSAGE_REPORT_CONTROL_RE.test(String(source.reason ?? '')) || !MESSAGE_REPORT_HAS_ALNUM_RE.test(directReason)) {
-    return { error: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ!' }
+    return { error: 'Lý do báo cáo phải chứa chữ cái hoặc chữ số hợp lệ' }
   }
   if (directReason.length < 3) {
-    return { error: 'Lý do báo cáo tin nhắn quá ngắn!' }
+    return { error: 'Lý do báo cáo tin nhắn quá ngắn' }
   }
   if (directReason.length > 255) {
-    return { error: 'Lý do báo cáo không được vượt quá 255 ký tự!' }
+    return { error: 'Lý do báo cáo không được vượt quá 255 ký tự' }
   }
   return { reason: directReason }
 }
@@ -1204,7 +1204,7 @@ async function reportMessage(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
       return response.status(400).json({
-        message: 'Đường dẫn báo cáo tin nhắn không hợp lệ!',
+        message: 'Đường dẫn báo cáo tin nhắn không hợp lệ',
       })
     }
 
@@ -1223,7 +1223,7 @@ async function reportMessage(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1240,7 +1240,7 @@ async function reportMessage(request, response, next) {
     if (!message || message.deleted_at) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy tin nhắn cần báo cáo!',
+        message: 'Không tìm thấy tin nhắn cần báo cáo',
       })
     }
 
@@ -1248,21 +1248,21 @@ async function reportMessage(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_RECALLED',
-        message: 'Không thể báo cáo tin nhắn đã thu hồi!',
+        message: 'Không thể báo cáo tin nhắn đã thu hồi',
       })
     }
 
     if (message.sender_id === currentUserId) {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Bạn không thể báo cáo tin nhắn của chính mình!',
+        message: 'Bạn không thể báo cáo tin nhắn của chính mình',
       })
     }
 
     if (message.type === 'system') {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Không thể báo cáo tin nhắn hệ thống!',
+        message: 'Không thể báo cáo tin nhắn hệ thống',
       })
     }
 
@@ -1278,7 +1278,7 @@ async function reportMessage(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_ALREADY_REPORTED',
-        message: 'Bạn đã báo cáo tin nhắn này trước đó!',
+        message: 'Bạn đã báo cáo tin nhắn này trước đó',
       })
     }
 
@@ -1300,7 +1300,7 @@ async function reportMessage(request, response, next) {
         await connection.rollback()
         return response.status(409).json({
           code: 'MESSAGE_ALREADY_REPORTED',
-          message: 'Bạn đã báo cáo tin nhắn này trước đó!',
+          message: 'Bạn đã báo cáo tin nhắn này trước đó',
         })
       }
       throw insertError
@@ -1315,7 +1315,7 @@ async function reportMessage(request, response, next) {
     }
 
     response.status(201).json({
-      message: 'Đã gửi báo cáo đến Admin!',
+      message: 'Đã gửi báo cáo đến Admin',
       reportedByMe: true,
       reason,
     })

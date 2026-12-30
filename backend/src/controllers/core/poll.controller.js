@@ -31,10 +31,10 @@ async function createPollMessage(request, response, next) {
     const parentMessageId = request.body?.parentMessageId ? Number(request.body.parentMessageId) : null
 
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     if (!question || question.length > 255 || options.length < 2) {
-      return response.status(422).json({ message: 'Bình chọn cần câu hỏi và ít nhất 2 lựa chọn!' })
+      return response.status(422).json({ message: 'Bình chọn cần câu hỏi và ít nhất 2 lựa chọn' })
     }
 
     const questionMod = await applyTextModeration(question)
@@ -56,11 +56,11 @@ async function createPollMessage(request, response, next) {
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
-      return response.status(403).json({ message: 'Hội thoại đã bị chặn!' })
+      return response.status(403).json({ message: 'Hội thoại đã bị chặn' })
     }
     const [convTypeRows] = await connection.execute(
       `SELECT type FROM conversations WHERE id = ? LIMIT 1`,
@@ -69,13 +69,13 @@ async function createPollMessage(request, response, next) {
     if (convTypeRows[0]?.type === 'secret') {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối',
       })
     }
 
     if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
       await connection.rollback()
-      return response.status(403).json({ message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!' })
+      return response.status(403).json({ message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn' })
     }
     if (parentMessageId !== null) {
       if (!Number.isInteger(parentMessageId)) {
@@ -184,18 +184,18 @@ async function votePollMessage(request, response, next) {
         : []
 
     if (!Number.isInteger(conversationId) || (!Number.isInteger(paramPollId) && !Number.isInteger(paramMessageId))) {
-      return response.status(400).json({ message: 'Yêu cầu bình chọn không hợp lệ!' })
+      return response.status(400).json({ message: 'Yêu cầu bình chọn không hợp lệ' })
     }
 
     await connection.beginTransaction()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
-      return response.status(403).json({ message: 'Hội thoại đã bị chặn!' })
+      return response.status(403).json({ message: 'Hội thoại đã bị chặn' })
     }
 
     const [pollRows] = await connection.execute(
@@ -211,12 +211,12 @@ async function votePollMessage(request, response, next) {
     const poll = pollRows[0]
     if (!poll) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy bình chọn!' })
+      return response.status(404).json({ message: 'Không tìm thấy bình chọn' })
     }
     const pollId = Number(poll.id)
     if (poll.is_closed) {
       await connection.rollback()
-      return response.status(422).json({ message: 'Bình chọn này đã đóng!' })
+      return response.status(422).json({ message: 'Bình chọn này đã đóng' })
     }
 
     const [validOptions] = await connection.execute(
@@ -266,13 +266,13 @@ async function closePollMessage(request, response, next) {
     const conversationId = Number(request.params.conversationId)
     const messageId = Number(request.params.messageId)
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
-      return response.status(400).json({ message: 'Yêu cầu đóng bình chọn không hợp lệ!' })
+      return response.status(400).json({ message: 'Yêu cầu đóng bình chọn không hợp lệ' })
     }
     await connection.beginTransaction()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     const [rows] = await connection.execute(
       `SELECT p.id, m.sender_id
@@ -287,11 +287,11 @@ async function closePollMessage(request, response, next) {
     const poll = rows[0]
     if (!poll) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy bình chọn!' })
+      return response.status(404).json({ message: 'Không tìm thấy bình chọn' })
     }
     if (Number(poll.sender_id) !== currentUserId && !canManageGroup(participant.role)) {
       await connection.rollback()
-      return response.status(403).json({ message: 'Chỉ người tạo hoặc Quản trị viên mới có thể đóng bình chọn!' })
+      return response.status(403).json({ message: 'Chỉ người tạo hoặc Quản trị viên mới có thể đóng bình chọn' })
     }
     await connection.execute(
       `UPDATE message_polls SET is_closed = 1 WHERE id = ?`,

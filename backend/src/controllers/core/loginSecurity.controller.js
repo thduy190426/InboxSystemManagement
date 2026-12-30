@@ -115,7 +115,7 @@ async function verifyStepUpProof(user, verification, dbPool = defaultPool) {
       ok: false,
       status: 422,
       code: 'REAUTH_REQUIRED',
-      message: 'Vui lòng xác minh lại danh tính qua kênh tin cậy trước khi xử lý!',
+      message: 'Vui lòng xác minh lại danh tính qua kênh tin cậy trước khi xử lý',
     }
   }
 
@@ -125,7 +125,7 @@ async function verifyStepUpProof(user, verification, dbPool = defaultPool) {
     }
     const valid = await bcrypt.compare(value, user.password_hash)
     if (!valid) {
-      return { ok: false, status: 403, code: 'REAUTH_INVALID', message: 'Mật khẩu hiện tại không đúng!' }
+      return { ok: false, status: 403, code: 'REAUTH_INVALID', message: 'Mật khẩu hiện tại không đúng' }
     }
     return { ok: true, method: 'password' }
   }
@@ -149,7 +149,7 @@ async function verifyStepUpProof(user, verification, dbPool = defaultPool) {
       }
     }
     if (!valid) {
-      return { ok: false, status: 403, code: 'REAUTH_INVALID', message: 'Mã xác thực 2FA không đúng!' }
+      return { ok: false, status: 403, code: 'REAUTH_INVALID', message: 'Mã xác thực 2FA không đúng' }
     }
     return { ok: true, method: 'totp' }
   }
@@ -165,11 +165,11 @@ async function verifyStepUpProof(user, verification, dbPool = defaultPool) {
     const entry = rows[0]
     if (!entry || new Date(entry.expires_at).getTime() <= Date.now()) {
       await dbPool.execute('DELETE FROM security_reauth_challenges WHERE user_id = ?', [user.id]).catch(() => undefined)
-      return { ok: false, status: 400, code: 'REAUTH_OTP_EXPIRED', message: 'Mã xác minh Email đã hết hạn. Vui lòng gửi mã mới!' }
+      return { ok: false, status: 400, code: 'REAUTH_OTP_EXPIRED', message: 'Mã xác minh Email đã hết hạn. Vui lòng gửi mã mới.' }
     }
     if (Number(entry.attempts || 0) >= REAUTH_OTP_MAX_ATTEMPTS) {
       await dbPool.execute('DELETE FROM security_reauth_challenges WHERE user_id = ?', [user.id]).catch(() => undefined)
-      return { ok: false, status: 429, code: 'OTP_ATTEMPTS_EXHAUSTED', message: 'Bạn đã nhập sai mã xác minh quá nhiều lần. Vui lòng gửi mã mới!' }
+      return { ok: false, status: 429, code: 'OTP_ATTEMPTS_EXHAUSTED', message: 'Bạn đã nhập sai mã xác minh quá nhiều lần. Vui lòng gửi mã mới.' }
     }
     const candidateHash = hashToken(`${user.id}:reauth:${value}`)
     if (!hashesEqual(entry.token_hash, candidateHash)) {
@@ -181,7 +181,7 @@ async function verifyStepUpProof(user, verification, dbPool = defaultPool) {
           status: 429,
           code: 'OTP_ATTEMPTS_EXHAUSTED',
           remainingAttempts: 0,
-          message: 'Bạn đã nhập sai mã xác minh quá nhiều lần. Vui lòng gửi mã mới!',
+          message: 'Bạn đã nhập sai mã xác minh quá nhiều lần. Vui lòng gửi mã mới.',
         }
       }
       await dbPool.execute('UPDATE security_reauth_challenges SET attempts = ? WHERE user_id = ?', [nextAttempts, user.id])
@@ -190,14 +190,14 @@ async function verifyStepUpProof(user, verification, dbPool = defaultPool) {
         status: 403,
         code: 'REAUTH_INVALID',
         remainingAttempts: Math.max(0, REAUTH_OTP_MAX_ATTEMPTS - nextAttempts),
-        message: 'Mã xác minh Email không đúng!',
+        message: 'Mã xác minh Email không đúng',
       }
     }
     await dbPool.execute('DELETE FROM security_reauth_challenges WHERE user_id = ?', [user.id])
     return { ok: true, method: 'email_otp' }
   }
 
-  return { ok: false, status: 400, code: 'REAUTH_METHOD_INVALID', message: 'Phương thức xác minh lại không hợp lệ!' }
+  return { ok: false, status: 400, code: 'REAUTH_METHOD_INVALID', message: 'Phương thức xác minh lại không hợp lệ' }
 }
 
 async function listLoginActivity(request, response, next) {
@@ -286,7 +286,7 @@ async function revokeTrustedDevice(request, response, next) {
   try {
     const deviceId = Number(request.params.deviceId)
     if (!Number.isSafeInteger(deviceId) || deviceId <= 0) {
-      return response.status(400).json({ message: 'Thiết bị không hợp lệ!' })
+      return response.status(400).json({ message: 'Thiết bị không hợp lệ' })
     }
 
     const [result] = await defaultPool.execute(
@@ -296,9 +296,9 @@ async function revokeTrustedDevice(request, response, next) {
       [deviceId, request.user.id],
     )
     if (!result.affectedRows) {
-      return response.status(404).json({ message: 'Không tìm thấy thiết bị tin cậy!' })
+      return response.status(404).json({ message: 'Không tìm thấy thiết bị tin cậy' })
     }
-    response.json({ message: 'Đã bỏ ghi nhớ thiết bị tin cậy!' })
+    response.json({ message: 'Đã bỏ ghi nhớ thiết bị tin cậy' })
   } catch (error) {
     next(error)
   }
@@ -313,7 +313,7 @@ async function requestSecurityReauthOtp(request, response, next, deps = {}) {
     if (!user || !user.email || !user.is_email_verified) {
       return response.status(400).json({
         code: 'EMAIL_NOT_VERIFIED',
-        message: 'Tài khoản chưa có Email đã xác minh để nhận mã xác nhận!',
+        message: 'Tài khoản chưa có Email đã xác minh để nhận mã xác nhận',
       })
     }
 
@@ -329,7 +329,7 @@ async function requestSecurityReauthOtp(request, response, next, deps = {}) {
       return response.status(429).json({
         code: 'OTP_RESEND_COOLDOWN',
         retryAfterSeconds,
-        message: `Vui lòng đợi ${retryAfterSeconds} giây trước khi gửi lại mã xác minh!`,
+        message: `Vui lòng đợi ${retryAfterSeconds} giây trước khi gửi lại mã xác minh`,
       })
     }
 
@@ -345,7 +345,7 @@ async function requestSecurityReauthOtp(request, response, next, deps = {}) {
     if (mailRes?.failed) {
       return response.status(503).json({
         code: 'EMAIL_DELIVERY_FAILED',
-        message: 'Chưa gửi được Email xác minh. Vui lòng thử lại sau ít phút!',
+        message: 'Chưa gửi được Email xác minh. Vui lòng thử lại sau ít phút.',
       })
     }
 
@@ -364,8 +364,8 @@ async function requestSecurityReauthOtp(request, response, next, deps = {}) {
     const devCode = mailRes?.skipped && process.env.NODE_ENV !== 'production' ? code : null
     response.json({
       message: devCode
-        ? 'Đã tạo mã xác minh bảo mật (môi trường phát triển)!'
-        : 'Đã gửi mã xác minh tới Email đã xác minh của bạn!',
+        ? 'Đã tạo mã xác minh bảo mật (môi trường phát triển)'
+        : 'Đã gửi mã xác minh tới Email đã xác minh của bạn',
       devCode,
       expiresInSeconds: Math.floor(REAUTH_OTP_TTL_MS / 1000),
       resendCooldownSeconds: Math.floor(REAUTH_OTP_COOLDOWN_MS / 1000),
@@ -381,7 +381,7 @@ async function confirmLoginActivity(request, response, next, deps = {}) {
   try {
     const eventPublicId = String(request.params.eventId || '').trim()
     if (!eventPublicId) {
-      return response.status(400).json({ message: 'Sự kiện đăng nhập không hợp lệ!' })
+      return response.status(400).json({ message: 'Sự kiện đăng nhập không hợp lệ' })
     }
 
     const [eventRows] = await dbPool.execute(
@@ -394,21 +394,21 @@ async function confirmLoginActivity(request, response, next, deps = {}) {
     )
     const event = eventRows[0]
     if (!event) {
-      return response.status(404).json({ message: 'Không tìm thấy sự kiện đăng nhập!' })
+      return response.status(404).json({ message: 'Không tìm thấy sự kiện đăng nhập' })
     }
     if (event.outcome !== 'success') {
-      return response.status(400).json({ message: 'Chỉ có thể xác nhận "Đây là tôi" cho lần đăng nhập thành công!' })
+      return response.status(400).json({ message: 'Chỉ có thể xác nhận "Đây là tôi" cho lần đăng nhập thành công' })
     }
     if (!event.is_anomaly || event.resolution_status !== 'pending') {
       return response.status(409).json({
         code: 'EVENT_ALREADY_RESOLVED',
-        message: 'Sự kiện đăng nhập này đã được xử lý trước đó!',
+        message: 'Sự kiện đăng nhập này đã được xử lý trước đó',
       })
     }
 
     const user = await getUserSecurityRecord(request.user.id, dbPool)
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
 
     const check = await verifyStepUpProof(user, request.body?.verification, dbPool)
@@ -433,7 +433,7 @@ async function confirmLoginActivity(request, response, next, deps = {}) {
     if (!updateRes?.affectedRows) {
       return response.status(409).json({
         code: 'EVENT_ALREADY_RESOLVED',
-        message: 'Sự kiện đăng nhập này đã được xử lý trước đó!',
+        message: 'Sự kiện đăng nhập này đã được xử lý trước đó',
       })
     }
 
@@ -521,7 +521,7 @@ async function rejectLoginActivity(request, response, next, deps = {}) {
   try {
     const eventPublicId = String(request.params.eventId || '').trim()
     if (!eventPublicId) {
-      return response.status(400).json({ message: 'Sự kiện đăng nhập không hợp lệ!' })
+      return response.status(400).json({ message: 'Sự kiện đăng nhập không hợp lệ' })
     }
 
     const [eventRows] = await dbPool.execute(
@@ -534,22 +534,22 @@ async function rejectLoginActivity(request, response, next, deps = {}) {
     )
     const event = eventRows[0]
     if (!event) {
-      return response.status(404).json({ message: 'Không tìm thấy sự kiện đăng nhập!' })
+      return response.status(404).json({ message: 'Không tìm thấy sự kiện đăng nhập' })
     }
 
     if (event.outcome !== 'success') {
-      return response.status(400).json({ message: 'Chỉ có thể thu hồi phiên cho sự kiện đăng nhập thành công!' })
+      return response.status(400).json({ message: 'Chỉ có thể thu hồi phiên cho sự kiện đăng nhập thành công' })
     }
     if (!event.is_anomaly || event.resolution_status !== 'pending') {
       return response.status(409).json({
         code: 'EVENT_ALREADY_RESOLVED',
-        message: 'Sự kiện đăng nhập này đã được xử lý trước đó!',
+        message: 'Sự kiện đăng nhập này đã được xử lý trước đó',
       })
     }
 
     const user = await getUserSecurityRecord(request.user.id, dbPool)
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
 
     const check = await verifyStepUpProof(user, request.body?.verification, dbPool)
@@ -573,7 +573,7 @@ async function rejectLoginActivity(request, response, next, deps = {}) {
     if (!updateRes?.affectedRows) {
       return response.status(409).json({
         code: 'EVENT_ALREADY_RESOLVED',
-        message: 'Sự kiện đăng nhập này đã được xử lý trước đó!',
+        message: 'Sự kiện đăng nhập này đã được xử lý trước đó',
       })
     }
 
@@ -644,7 +644,7 @@ async function acknowledgeLoginActivity(request, response, next, deps = {}) {
   try {
     const eventPublicId = String(request.params.eventId || '').trim()
     if (!eventPublicId) {
-      return response.status(400).json({ message: 'Sự kiện đăng nhập không hợp lệ!' })
+      return response.status(400).json({ message: 'Sự kiện đăng nhập không hợp lệ' })
     }
 
     const [eventRows] = await dbPool.execute(
@@ -657,19 +657,19 @@ async function acknowledgeLoginActivity(request, response, next, deps = {}) {
     )
     const event = eventRows[0]
     if (!event) {
-      return response.status(404).json({ message: 'Không tìm thấy sự kiện đăng nhập!' })
+      return response.status(404).json({ message: 'Không tìm thấy sự kiện đăng nhập' })
     }
 
     if (!event.is_anomaly || !['failed_password', 'failed_2fa'].includes(event.outcome)) {
       return response.status(400).json({
         code: 'INVALID_EVENT_FOR_ACKNOWLEDGE',
-        message: 'Chỉ áp dụng thao tác này cho cảnh báo đăng nhập hoặc xác thực 2FA thất bại!',
+        message: 'Chỉ áp dụng thao tác này cho cảnh báo đăng nhập hoặc xác thực 2FA thất bại',
       })
     }
     if (event.resolution_status !== 'pending') {
       return response.status(409).json({
         code: 'EVENT_ALREADY_RESOLVED',
-        message: 'Sự kiện đăng nhập này đã được xử lý trước đó!',
+        message: 'Sự kiện đăng nhập này đã được xử lý trước đó',
       })
     }
 
@@ -685,7 +685,7 @@ async function acknowledgeLoginActivity(request, response, next, deps = {}) {
     if (!updateRes?.affectedRows) {
       return response.status(409).json({
         code: 'EVENT_ALREADY_RESOLVED',
-        message: 'Sự kiện đăng nhập này đã được xử lý trước đó!',
+        message: 'Sự kiện đăng nhập này đã được xử lý trước đó',
       })
     }
 

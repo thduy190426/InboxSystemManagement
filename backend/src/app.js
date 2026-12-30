@@ -61,7 +61,7 @@ const corsOptions = {
       return
     }
 
-    const corsError = new Error('Nguồn gốc không được phép bởi CORS!')
+    const corsError = new Error('Nguồn gốc không được phép bởi CORS')
     corsError.statusCode = 403
     callback(corsError)
   },
@@ -112,7 +112,7 @@ function denyPrivateUploadsStatic(req, res, next) {
       cleanPath === '/stories' ||
       cleanPath.startsWith('/stories/')
     ) {
-      return res.status(403).json({ message: 'Tệp đính kèm riêng tư yêu cầu xác thực!' })
+      return res.status(403).json({ message: 'Tệp đính kèm riêng tư yêu cầu xác thực' })
     }
   }
   return next()

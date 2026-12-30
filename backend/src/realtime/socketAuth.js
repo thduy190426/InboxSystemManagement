@@ -59,7 +59,7 @@ async function authenticateSocket(socket, next) {
     const token = socket.handshake.auth?.token
 
     if (!token) {
-      next(new Error('Missing auth token!'))
+      next(new Error('Missing auth token'))
       return
     }
 
@@ -67,7 +67,7 @@ async function authenticateSocket(socket, next) {
     if (isSignedAccessToken(token)) {
       const payload = verifyAccessToken(token)
       if (!payload) {
-        next(new Error('Invalid or expired access token!'))
+        next(new Error('Invalid or expired access token'))
         return
       }
       ;[rows] = await pool.execute(
@@ -120,7 +120,7 @@ async function authenticateSocket(socket, next) {
     }
 
     if (!rows[0]) {
-      next(new Error('Invalid auth token!'))
+      next(new Error('Invalid auth token'))
       return
     }
 

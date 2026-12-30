@@ -146,24 +146,24 @@ async function createAdminUser(request, response, next) {
     const errors = { ...validation.errors }
 
     if (rawGender && rawGender !== 'unknown' && !ALLOWED_GENDERS.has(rawGender)) {
-      errors.gender = 'Giới tính không hợp lệ!'
+      errors.gender = 'Giới tính không hợp lệ'
     }
 
     if (!ALLOWED_ROLES.has(role)) {
-      errors.role = 'Vai trò không hợp lệ!'
+      errors.role = 'Vai trò không hợp lệ'
     } else if (ROLE_RANK[role] >= (ROLE_RANK[request.user?.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền tạo tài khoản với vai trò ngang hàng hoặc cao hơn mình!',
+        message: 'Bạn không có quyền tạo tài khoản với vai trò ngang hàng hoặc cao hơn mình',
       })
     }
 
     if (displayName.length > 80) {
-      errors.displayName = 'Tên hiển thị không được vượt quá 80 ký tự!'
+      errors.displayName = 'Tên hiển thị không được vượt quá 80 ký tự'
     }
 
     if (Object.keys(errors).length > 0) {
       return response.status(422).json({
-        message: 'Dữ liệu tạo người dùng không hợp lệ!',
+        message: 'Dữ liệu tạo người dùng không hợp lệ',
         errors,
       })
     }
@@ -181,10 +181,10 @@ async function createAdminUser(request, response, next) {
 
     if (existingUser) {
       return response.status(409).json({
-        message: 'Tài khoản đã tồn tại!',
+        message: 'Tài khoản đã tồn tại',
         errors: {
-          ...(existingUser.email === email ? { email: 'Email này đã được sử dụng!' } : {}),
-          ...(phone && existingUser.phone === phone ? { phone: 'Số điện thoại này đã được sử dụng!' } : {}),
+          ...(existingUser.email === email ? { email: 'Email này đã được sử dụng' } : {}),
+          ...(phone && existingUser.phone === phone ? { phone: 'Số điện thoại này đã được sử dụng' } : {}),
         },
       })
     }
@@ -238,13 +238,13 @@ async function createAdminUser(request, response, next) {
     })
 
     response.status(201).json({
-      message: 'Tạo người dùng thành công!',
+      message: 'Tạo người dùng thành công',
       user: toAdminUser(rows[0]),
     })
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
       error.statusCode = 409
-      error.message = 'Email hoặc số điện thoại này đã được sử dụng!'
+      error.message = 'Email hoặc số điện thoại này đã được sử dụng'
     }
 
     next(error)
@@ -276,36 +276,36 @@ async function updateAdminUser(request, response, next) {
     const errors = {}
 
     if (role !== undefined && !ALLOWED_ROLES.has(role)) {
-      errors.role = 'Vai trò không hợp lệ!'
+      errors.role = 'Vai trò không hợp lệ'
     }
 
     if (fullName !== undefined && fullName.length < 2) {
-      errors.fullName = 'Họ tên phải có ít nhất 2 ký tự!'
+      errors.fullName = 'Họ tên phải có ít nhất 2 ký tự'
     }
 
     if (displayName !== undefined && displayName.length > 80) {
-      errors.displayName = 'Tên hiển thị không được vượt quá 80 ký tự!'
+      errors.displayName = 'Tên hiển thị không được vượt quá 80 ký tự'
     }
 
     if (email !== undefined && !EMAIL_PATTERN.test(email)) {
-      errors.email = 'Email không hợp lệ!'
+      errors.email = 'Email không hợp lệ'
     }
 
     if (phone !== undefined && phone !== null && !/^\+?[0-9]{9,15}$/.test(phone)) {
-      errors.phone = 'Số điện thoại không hợp lệ!'
+      errors.phone = 'Số điện thoại không hợp lệ'
     }
 
     if (gender !== undefined && gender !== null && !ALLOWED_GENDERS.has(gender)) {
-      errors.gender = 'Giới tính không hợp lệ!'
+      errors.gender = 'Giới tính không hợp lệ'
     }
 
     if (role === undefined && fullName === undefined && displayName === undefined && email === undefined && phone === undefined && gender === undefined && isVerifiedBadge === undefined) {
-      errors.form = 'Vui lòng chọn thông tin cần cập nhật!'
+      errors.form = 'Vui lòng chọn thông tin cần cập nhật'
     }
 
     if (Object.keys(errors).length > 0) {
       return response.status(422).json({
-        message: 'Dữ liệu cập nhật người dùng không hợp lệ!',
+        message: 'Dữ liệu cập nhật người dùng không hợp lệ',
         errors,
       })
     }
@@ -321,7 +321,7 @@ async function updateAdminUser(request, response, next) {
     const targetUser = targetRows[0]
     if (!targetUser) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng!',
+        message: 'Không tìm thấy người dùng',
       })
     }
 
@@ -331,19 +331,19 @@ async function updateAdminUser(request, response, next) {
 
     if (isSelfTarget && role !== undefined && role !== targetUser.role) {
       return response.status(403).json({
-        message: 'Không thể tự thay đổi vai trò của chính mình!',
+        message: 'Không thể tự thay đổi vai trò của chính mình',
       })
     }
 
     if (!isSelfTarget && targetRank >= actorRank) {
       return response.status(403).json({
-        message: 'Bạn không có quyền chỉnh sửa tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền chỉnh sửa tài khoản có vai trò ngang hàng hoặc cao hơn',
       })
     }
 
     if (role !== undefined && role !== targetUser.role && (ROLE_RANK[role] || 0) >= actorRank) {
       return response.status(403).json({
-        message: 'Bạn không có quyền gán vai trò ngang hàng hoặc cao hơn mình!',
+        message: 'Bạn không có quyền gán vai trò ngang hàng hoặc cao hơn mình',
       })
     }
 
@@ -388,9 +388,9 @@ async function updateAdminUser(request, response, next) {
 
       if (emailRows[0]) {
         return response.status(422).json({
-          message: 'Dữ liệu cập nhật người dùng không hợp lệ!',
+          message: 'Dữ liệu cập nhật người dùng không hợp lệ',
           errors: {
-            email: 'Email này đã được sử dụng!',
+            email: 'Email này đã được sử dụng',
           },
         })
       }
@@ -407,9 +407,9 @@ async function updateAdminUser(request, response, next) {
         )
         if (phoneRows[0]) {
           return response.status(422).json({
-            message: 'Dữ liệu cập nhật người dùng không hợp lệ!',
+            message: 'Dữ liệu cập nhật người dùng không hợp lệ',
             errors: {
-              phone: 'Số điện thoại này đã được sử dụng!',
+              phone: 'Số điện thoại này đã được sử dụng',
             },
           })
         }
@@ -463,7 +463,7 @@ async function updateAdminUser(request, response, next) {
       return updatedRows
     })
     if (!rows) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     invalidateUserSessionCache(targetUser.id)
@@ -475,16 +475,16 @@ async function updateAdminUser(request, response, next) {
     }
 
     response.json({
-      message: 'Cập nhật người dùng thành công!',
+      message: 'Cập nhật người dùng thành công',
       user: toAdminUser(rows[0]),
     })
   } catch (error) {
     if (error?.code === 'ER_DUP_ENTRY') {
       const errorMsg = String(error.message || '').toLowerCase()
       const field = errorMsg.includes('phone') ? 'phone' : 'email'
-      const duplicateLabel = field === 'phone' ? 'Số điện thoại này đã được sử dụng!' : 'Email này đã được sử dụng!'
+      const duplicateLabel = field === 'phone' ? 'Số điện thoại này đã được sử dụng' : 'Email này đã được sử dụng'
       return response.status(409).json({
-        message: 'Dữ liệu cập nhật người dùng bị trùng lặp!',
+        message: 'Dữ liệu cập nhật người dùng bị trùng lặp',
         errors: { [field]: duplicateLabel },
       })
     }
@@ -509,19 +509,19 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
 
     if (!user) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng!',
+        message: 'Không tìm thấy người dùng',
       })
     }
 
     if (Number(user.id) === Number(request.user?.id)) {
       return response.status(403).json({
-        message: 'Không thể tự khóa hoặc mở khóa tài khoản của chính mình!',
+        message: 'Không thể tự khóa hoặc mở khóa tài khoản của chính mình',
       })
     }
 
     if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền khóa/mở khóa tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền khóa/mở khóa tài khoản có vai trò ngang hàng hoặc cao hơn',
       })
     }
 
@@ -584,7 +584,7 @@ async function setAdminUserLockState(request, response, next, shouldLock) {
     }
 
     response.json({
-      message: shouldLock ? 'Đã khóa tài khoản thành công!' : 'Đã mở khóa tài khoản thành công!',
+      message: shouldLock ? 'Đã khóa tài khoản thành công' : 'Đã mở khóa tài khoản thành công',
       user: toAdminUser(updatedRows[0]),
     })
   } catch (error) {
@@ -620,19 +620,19 @@ async function deleteAdminUser(request, response, next) {
 
     if (!user) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng!',
+        message: 'Không tìm thấy người dùng',
       })
     }
 
     if (Number(user.id) === Number(request.user?.id)) {
       return response.status(403).json({
-        message: 'Không thể tự xóa tài khoản của chính mình!',
+        message: 'Không thể tự xóa tài khoản của chính mình',
       })
     }
 
     if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền xóa tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền xóa tài khoản có vai trò ngang hàng hoặc cao hơn',
       })
     }
 
@@ -678,7 +678,7 @@ async function deleteAdminUser(request, response, next) {
     })
 
     response.json({
-      message: 'Đã xóa người dùng khỏi hệ thống!',
+      message: 'Đã xóa người dùng khỏi hệ thống',
       deletedUserId: userId,
     })
   } catch (error) {
@@ -696,7 +696,7 @@ async function getAdminUserDetails(request, response, next) {
     await ensureAdminAuditLogsTable()
     const userId = String(request.params.id || '').trim()
     if (!userId) {
-      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ' })
     }
     const isNumericId = /^\d+$/.test(userId)
 
@@ -730,13 +730,13 @@ async function getAdminUserDetails(request, response, next) {
 
     const user = userRows[0]
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     const isSelf = Number(user.id) === Number(request.user?.id)
     if (!isSelf && (ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền xem chi tiết phiên đăng nhập hoặc nhật ký của tài khoản cùng cấp hoặc cao hơn!',
+        message: 'Bạn không có quyền xem chi tiết phiên đăng nhập hoặc nhật ký của tài khoản cùng cấp hoặc cao hơn',
       })
     }
 
@@ -843,7 +843,7 @@ async function revokeAdminUserSession(request, response, next) {
     const userId = String(request.params.id || '').trim()
     const sessionId = toPositiveInteger(request.params.sessionId, 0)
     if (!userId || !sessionId) {
-      return response.status(400).json({ message: 'Thông tin phiên đăng nhập không hợp lệ!' })
+      return response.status(400).json({ message: 'Thông tin phiên đăng nhập không hợp lệ' })
     }
 
     const [userRows] = await pool.execute(
@@ -852,13 +852,13 @@ async function revokeAdminUserSession(request, response, next) {
     )
     const user = userRows[0]
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     const isSelf = Number(user.id) === Number(request.user.id)
     if (!isSelf && (ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền thu hồi phiên của tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền thu hồi phiên của tài khoản có vai trò ngang hàng hoặc cao hơn',
       })
     }
 
@@ -875,7 +875,7 @@ async function revokeAdminUserSession(request, response, next) {
       return updated
     })
     if (!result.affectedRows) {
-      return response.status(404).json({ message: 'Phiên đăng nhập không tồn tại hoặc đã bị thu hồi!' })
+      return response.status(404).json({ message: 'Phiên đăng nhập không tồn tại hoặc đã bị thu hồi' })
     }
 
     invalidateUserSessionCache(user.id)
@@ -886,7 +886,7 @@ async function revokeAdminUserSession(request, response, next) {
         message: 'Phiên đăng nhập này đã bị Quản trị viên thu hồi.',
       })
     }
-    response.json({ message: 'Đã thu hồi phiên đăng nhập!' })
+    response.json({ message: 'Đã thu hồi phiên đăng nhập' })
   } catch (error) {
     next(error)
   }
@@ -896,7 +896,7 @@ async function revokeAllAdminUserSessions(request, response, next) {
   try {
     const userId = String(request.params.id || '').trim()
     if (!userId) {
-      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ' })
     }
 
     const [userRows] = await pool.execute(
@@ -905,19 +905,19 @@ async function revokeAllAdminUserSessions(request, response, next) {
     )
     const user = userRows[0]
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     const isSelf = Number(user.id) === Number(request.user.id)
     if (isSelf) {
       return response.status(403).json({
-        message: 'Không thể thu hồi toàn bộ phiên của chính mình từ trang Quản trị!',
+        message: 'Không thể thu hồi toàn bộ phiên của chính mình từ trang Quản trị',
       })
     }
 
     if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền đăng xuất tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền đăng xuất tài khoản có vai trò ngang hàng hoặc cao hơn',
       })
     }
 
@@ -944,7 +944,7 @@ async function revokeAllAdminUserSessions(request, response, next) {
       message: 'Tất cả phiên đăng nhập của bạn đã bị Quản trị viên thu hồi.',
     })
     response.json({
-      message: 'Đã đăng xuất toàn bộ phiên đăng nhập của người dùng!',
+      message: 'Đã đăng xuất toàn bộ phiên đăng nhập của người dùng',
       revokedCount: Number(result.affectedRows || 0),
     })
   } catch (error) {
@@ -956,7 +956,7 @@ async function verifyAdminUserEmail(request, response, next) {
   try {
     const userId = String(request.params.id || '').trim()
     if (!userId) {
-      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ' })
     }
 
     const [userRows] = await pool.execute(
@@ -965,19 +965,19 @@ async function verifyAdminUserEmail(request, response, next) {
     )
     const user = userRows[0]
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     const isSelf = Number(user.id) === Number(request.user?.id)
     if (!isSelf && (ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền xác minh email cho tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền xác minh email cho tài khoản có vai trò ngang hàng hoặc cao hơn',
       })
     }
 
     if (user.is_email_verified) {
       return response.json({
-        message: 'Email tài khoản này đã được xác minh trước đó!',
+        message: 'Email tài khoản này đã được xác minh trước đó',
         alreadyVerified: true,
         isEmailVerified: true,
       })
@@ -997,7 +997,7 @@ async function verifyAdminUserEmail(request, response, next) {
 
     invalidateUserSessionCache(user.id)
     response.json({
-      message: 'Đã xác minh email cho tài khoản thành công!',
+      message: 'Đã xác minh email cho tài khoản thành công',
       isEmailVerified: true,
     })
   } catch (error) {
@@ -1009,7 +1009,7 @@ async function resetAdminUserTwoFactor(request, response, next) {
   try {
     const userId = String(request.params.id || '').trim()
     if (!userId) {
-      return response.status(400).json({ message: 'Mã người dùng không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã người dùng không hợp lệ' })
     }
 
     const [userRows] = await pool.execute(
@@ -1018,24 +1018,24 @@ async function resetAdminUserTwoFactor(request, response, next) {
     )
     const user = userRows[0]
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     if (Number(user.id) === Number(request.user?.id)) {
       return response.status(403).json({
-        message: 'Không thể tự gỡ 2FA của chính mình từ trang Quản trị! Vui lòng thao tác trong Cài đặt bảo mật.',
+        message: 'Không thể tự gỡ 2FA của chính mình từ trang Quản trị. Vui lòng thao tác trong Cài đặt bảo mật.',
       })
     }
 
     if ((ROLE_RANK[user.role] || 0) >= (ROLE_RANK[request.user?.role] || 0)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền gỡ 2FA của tài khoản có vai trò ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền gỡ 2FA của tài khoản có vai trò ngang hàng hoặc cao hơn',
       })
     }
 
     if (!user.two_factor_enabled) {
       return response.json({
-        message: 'Tài khoản này chưa bật xác thực 2 bước (2FA)!',
+        message: 'Tài khoản này chưa bật xác thực 2 bước (2FA)',
         alreadyDisabled: true,
         twoFactorEnabled: false,
       })
@@ -1068,7 +1068,7 @@ async function resetAdminUserTwoFactor(request, response, next) {
       message: 'Xác thực 2 bước (2FA) của bạn đã được Quản trị viên đặt lại. Vui lòng đăng nhập lại.',
     })
     response.json({
-      message: 'Đã gỡ xác thực 2 bước (2FA) và thu hồi các phiên hiện có!',
+      message: 'Đã gỡ xác thực 2 bước (2FA) và thu hồi các phiên hiện có',
       twoFactorEnabled: false,
     })
   } catch (error) {

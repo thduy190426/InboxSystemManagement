@@ -34,7 +34,7 @@ exports.createStory = async (req, res, next) => {
     if (!VALID_PRIVACIES.has(rawPrivacy)) {
       return res.status(422).json({
         success: false,
-        message: 'Quyền riêng tư Story không hợp lệ!',
+        message: 'Quyền riêng tư Story không hợp lệ',
       });
     }
     const privacy = rawPrivacy;
@@ -43,20 +43,20 @@ exports.createStory = async (req, res, next) => {
     const musicFile = req.files?.music?.[0] || null;
 
     if (!file) {
-      return res.status(400).json({ success: false, message: 'Vui lòng chọn ảnh hoặc video cho Story!' });
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn ảnh hoặc video cho Story' });
     }
 
     if (!validateMediaMagicBytes(file.buffer, file.mimetype)) {
       return res.status(422).json({
         success: false,
-        message: 'Nội dung tệp ảnh/video không hợp lệ hoặc không khớp định dạng!',
+        message: 'Nội dung tệp ảnh/video không hợp lệ hoặc không khớp định dạng',
       });
     }
 
     if (musicFile && !validateMediaMagicBytes(musicFile.buffer, musicFile.mimetype)) {
       return res.status(422).json({
         success: false,
-        message: 'Nội dung tệp âm thanh không hợp lệ hoặc không khớp định dạng!',
+        message: 'Nội dung tệp âm thanh không hợp lệ hoặc không khớp định dạng',
       });
     }
 
@@ -298,12 +298,12 @@ exports.deleteStory = async (req, res, next) => {
       [storyId],
     );
     if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Story không tồn tại hoặc đã bị xóa!' });
+      return res.status(404).json({ success: false, message: 'Story không tồn tại hoặc đã bị xóa' });
     }
 
     const story = storyRows[0];
     if (String(story.user_id) !== String(userId)) {
-      return res.status(403).json({ success: false, message: 'Bạn không có quyền xóa story này!' });
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền xóa story này' });
     }
 
     await pool.query('DELETE FROM stories WHERE id = ?', [storyId]);

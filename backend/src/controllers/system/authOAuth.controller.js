@@ -14,13 +14,13 @@ async function googleLogin(req, res, next) {
     if (!process.env.GOOGLE_CLIENT_ID) {
       return res.status(503).json({
         code: 'OAUTH_NOT_CONFIGURED',
-        message: 'Đăng nhập bằng Google chưa được cấu hình trên máy chủ!',
+        message: 'Đăng nhập bằng Google chưa được cấu hình trên máy chủ',
       })
     }
 
     const { token } = req.body || {}
     if (!token || typeof token !== 'string') {
-      return res.status(400).json({ message: 'Thiếu mã xác thực Google!' })
+      return res.status(400).json({ message: 'Thiếu mã xác thực Google' })
     }
 
     const [response, tokenInfoRes] = await Promise.all([
@@ -33,7 +33,7 @@ async function googleLogin(req, res, next) {
       }),
     ])
     if (!response.ok) {
-      return res.status(401).json({ message: 'Token Google không hợp lệ!' })
+      return res.status(401).json({ message: 'Token Google không hợp lệ' })
     }
     const [payload, tokenInfo] = await Promise.all([
       response.json(),
@@ -41,12 +41,12 @@ async function googleLogin(req, res, next) {
     ])
 
     if (!payload.email || payload.email_verified === false) {
-      return res.status(400).json({ message: 'Tài khoản Google chưa có Email hoặc chưa được xác thực!' })
+      return res.status(400).json({ message: 'Tài khoản Google chưa có Email hoặc chưa được xác thực' })
     }
 
     const aud = tokenInfo?.aud || tokenInfo?.azp
     if (!aud || aud !== process.env.GOOGLE_CLIENT_ID) {
-      return res.status(401).json({ message: 'Google token không khớp ứng dụng đã cấu hình!' })
+      return res.status(401).json({ message: 'Google token không khớp ứng dụng đã cấu hình' })
     }
 
     const normalizedEmail = String(payload.email).trim().toLowerCase()
@@ -63,7 +63,7 @@ async function googleLogin(req, res, next) {
       if (!sysSettings.allowRegistration) {
         return res.status(403).json({
           code: 'REGISTRATION_DISABLED',
-          message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới!',
+          message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới',
         })
       }
 
@@ -84,7 +84,7 @@ async function googleLogin(req, res, next) {
     if (!user.is_active) {
       return res.status(403).json({
         code: 'ACCOUNT_DISABLED',
-        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết.',
       })
     }
 
@@ -92,7 +92,7 @@ async function googleLogin(req, res, next) {
     if (oauthSysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
       return res.status(503).json({
         code: 'MAINTENANCE_MODE',
-        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau.',
       })
     }
 
@@ -105,7 +105,7 @@ async function googleLogin(req, res, next) {
       return lifecycleResponse
     }
 
-    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!', authMethod: 'google' })
+    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công', authMethod: 'google' })
   } catch (error) {
     next(error)
   }
@@ -116,13 +116,13 @@ async function facebookLogin(req, res, next) {
     if (!process.env.FACEBOOK_APP_ID || !process.env.FACEBOOK_APP_SECRET) {
       return res.status(503).json({
         code: 'OAUTH_NOT_CONFIGURED',
-        message: 'Đăng nhập bằng Facebook chưa được cấu hình trên máy chủ!',
+        message: 'Đăng nhập bằng Facebook chưa được cấu hình trên máy chủ',
       })
     }
 
     const { token } = req.body || {}
     if (!token || typeof token !== 'string') {
-      return res.status(400).json({ message: 'Thiếu mã xác thực Facebook!' })
+      return res.status(400).json({ message: 'Thiếu mã xác thực Facebook' })
     }
 
     const appAccessToken = `${process.env.FACEBOOK_APP_ID}|${process.env.FACEBOOK_APP_SECRET}`
@@ -142,11 +142,11 @@ async function facebookLogin(req, res, next) {
     ])
 
     if (!response.ok || payload.error || !payload.id) {
-      return res.status(400).json({ message: 'Token Facebook không hợp lệ!' })
+      return res.status(400).json({ message: 'Token Facebook không hợp lệ' })
     }
 
     if (!debugData?.data?.is_valid || String(debugData?.data?.app_id) !== String(process.env.FACEBOOK_APP_ID)) {
-      return res.status(401).json({ message: 'Facebook token không khớp ứng dụng đã cấu hình!' })
+      return res.status(401).json({ message: 'Facebook token không khớp ứng dụng đã cấu hình' })
     }
 
     const hasRealEmail = Boolean(payload.email && typeof payload.email === 'string')
@@ -174,7 +174,7 @@ async function facebookLogin(req, res, next) {
     if (user && hasRealEmail && user.password_hash && !user.is_email_verified) {
       return res.status(403).json({
         code: 'OAUTH_EMAIL_VERIFICATION_REQUIRED',
-        message: 'Email này đã gắn với tài khoản chưa xác thực. Vui lòng xác thực email trước khi đăng nhập bằng Facebook!',
+        message: 'Email này đã gắn với tài khoản chưa xác thực. Vui lòng xác thực email trước khi đăng nhập bằng Facebook.',
       })
     }
 
@@ -183,7 +183,7 @@ async function facebookLogin(req, res, next) {
       if (!sysSettings.allowRegistration) {
         return res.status(403).json({
           code: 'REGISTRATION_DISABLED',
-          message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới!',
+          message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới',
         })
       }
 
@@ -206,7 +206,7 @@ async function facebookLogin(req, res, next) {
     if (!user.is_active) {
       return res.status(403).json({
         code: 'ACCOUNT_DISABLED',
-        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết.',
       })
     }
 
@@ -214,7 +214,7 @@ async function facebookLogin(req, res, next) {
     if (fbSysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
       return res.status(503).json({
         code: 'MAINTENANCE_MODE',
-        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau.',
       })
     }
 
@@ -227,7 +227,7 @@ async function facebookLogin(req, res, next) {
       return lifecycleResponse
     }
 
-    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!', authMethod: 'facebook' })
+    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công', authMethod: 'facebook' })
   } catch (error) {
     next(error)
   }

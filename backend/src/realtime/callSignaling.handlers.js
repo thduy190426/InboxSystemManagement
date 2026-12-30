@@ -28,7 +28,7 @@ function registerCallSignalingHandlers(io, socket) {
     socket.on('call:start', async (payload = {}, ack) => {
       ack = logSocketEvent(socket, 'call:start', payload, ack)
       if (!checkSocketRateLimit(`call:start:${socket.user?.id || socket.id}`, 10, 30_000)) {
-        ack?.({ ok: false, message: 'Bạn thực hiện cuộc gọi quá nhanh. Vui lòng thử lại sau!' })
+        ack?.({ ok: false, message: 'Bạn thực hiện cuộc gọi quá nhanh. Vui lòng thử lại sau.' })
         return
       }
       const connection = await pool.getConnection()
@@ -39,7 +39,7 @@ function registerCallSignalingHandlers(io, socket) {
         const type = payload.type === 'video' ? 'video' : 'audio'
 
         if (!Number.isInteger(conversationId)) {
-          ack?.({ ok: false, message: 'Hội thoại không hợp lệ!' })
+          ack?.({ ok: false, message: 'Hội thoại không hợp lệ' })
           return
         }
 
@@ -48,19 +48,19 @@ function registerCallSignalingHandlers(io, socket) {
 
         if (!participant) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Bạn không có quyền gọi trong hội thoại này!' })
+          ack?.({ ok: false, message: 'Bạn không có quyền gọi trong hội thoại này' })
           return
         }
 
         if (participant.is_restricted) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Bạn đang bị hạn chế nên không thể thực hiện cuộc gọi trong hội thoại này!' })
+          ack?.({ ok: false, message: 'Bạn đang bị hạn chế nên không thể thực hiện cuộc gọi trong hội thoại này' })
           return
         }
 
         if (participant.message_request_status === 'pending') {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Hãy chấp nhận yêu cầu nhắn tin trước khi gọi!' })
+          ack?.({ ok: false, message: 'Hãy chấp nhận yêu cầu nhắn tin trước khi gọi' })
           return
         }
 
@@ -70,7 +70,7 @@ function registerCallSignalingHandlers(io, socket) {
           participant.role === 'member'
         ) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Chỉ quản trị viên nhóm mới có thể bắt đầu cuộc gọi lúc này!' })
+          ack?.({ ok: false, message: 'Chỉ quản trị viên nhóm mới có thể bắt đầu cuộc gọi lúc này' })
           return
         }
 
@@ -85,12 +85,12 @@ function registerCallSignalingHandlers(io, socket) {
           const otherMember = otherMemberRows[0]
           if (otherMember && (otherMember.message_request_status === 'pending' || otherMember.is_restricted)) {
             await connection.rollback()
-            ack?.({ ok: false, message: 'Không thể bắt đầu cuộc gọi với người dùng này lúc này!' })
+            ack?.({ ok: false, message: 'Không thể bắt đầu cuộc gọi với người dùng này lúc này' })
             return
           }
           if (await hasUnavailableDirectPeer(connection, conversationId, socket.user.id)) {
             await connection.rollback()
-            ack?.({ ok: false, code: 'PEER_UNAVAILABLE', message: 'Người dùng hiện không khả dụng!' })
+            ack?.({ ok: false, code: 'PEER_UNAVAILABLE', message: 'Người dùng hiện không khả dụng' })
             return
           }
         }
@@ -114,7 +114,7 @@ function registerCallSignalingHandlers(io, socket) {
         )
         if (blockedRows[0]) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Không thể gọi trong hội thoại đã bị chặn!' })
+          ack?.({ ok: false, message: 'Không thể gọi trong hội thoại đã bị chặn' })
           return
         }
 
@@ -131,7 +131,7 @@ function registerCallSignalingHandlers(io, socket) {
             ok: false,
             code: 'CALL_ALREADY_ACTIVE',
             activeCallId: existingConvCallRows[0].public_id,
-            message: 'Hội thoại này đang có cuộc gọi diễn ra!',
+            message: 'Hội thoại này đang có cuộc gọi diễn ra',
           })
           return
         }
@@ -148,7 +148,7 @@ function registerCallSignalingHandlers(io, socket) {
         )
         if (callerBusyRows[0]) {
           await connection.rollback()
-          ack?.({ ok: false, code: 'CALLER_BUSY', message: 'Bạn đang tham gia một cuộc gọi khác!' })
+          ack?.({ ok: false, code: 'CALLER_BUSY', message: 'Bạn đang tham gia một cuộc gọi khác' })
           return
         }
 
@@ -160,7 +160,7 @@ function registerCallSignalingHandlers(io, socket) {
 
         if (!conversationPayload || conversationPayload.participants.length < 2) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Hội thoại cần ít nhất 2 thành viên để gọi!' })
+          ack?.({ ok: false, message: 'Hội thoại cần ít nhất 2 thành viên để gọi' })
           return
         }
 
@@ -181,7 +181,7 @@ function registerCallSignalingHandlers(io, socket) {
             )
             if (calleeBusyRows[0]) {
               await connection.rollback()
-              ack?.({ ok: false, code: 'USER_BUSY', message: 'Người nhận hiện đang bận trong cuộc gọi khác!' })
+              ack?.({ ok: false, code: 'USER_BUSY', message: 'Người nhận hiện đang bận trong cuộc gọi khác' })
               return
             }
           }
@@ -276,7 +276,7 @@ function registerCallSignalingHandlers(io, socket) {
       } catch (error) {
         await connection.rollback()
         logger.error('Không thể bắt đầu cuộc gọi:', error)
-        ack?.({ ok: false, message: 'Không thể bắt đầu cuộc gọi!' })
+        ack?.({ ok: false, message: 'Không thể bắt đầu cuộc gọi' })
       } finally {
         connection.release()
       }
@@ -294,7 +294,7 @@ function registerCallSignalingHandlers(io, socket) {
 
         if (!call || !['ringing', 'ongoing'].includes(call.status)) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Cuộc gọi không khả dụng!' })
+          ack?.({ ok: false, message: 'Cuộc gọi không khả dụng' })
           return
         }
 
@@ -306,7 +306,7 @@ function registerCallSignalingHandlers(io, socket) {
 
         if (!participant || participant.is_restricted || participant.message_request_status === 'pending') {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Bạn không thể tham gia cuộc gọi trong hội thoại này!' })
+          ack?.({ ok: false, message: 'Bạn không thể tham gia cuộc gọi trong hội thoại này' })
           return
         }
 
@@ -379,7 +379,7 @@ function registerCallSignalingHandlers(io, socket) {
       } catch (error) {
         await connection.rollback()
         logger.error('Không thể nhận cuộc gọi:', error)
-        ack?.({ ok: false, message: 'Không thể nhận cuộc gọi!' })
+        ack?.({ ok: false, message: 'Không thể nhận cuộc gọi' })
       } finally {
         connection.release()
       }
@@ -413,7 +413,7 @@ function registerCallSignalingHandlers(io, socket) {
 
         if (status === 'cancelled' && Number(call.started_by) !== Number(socket.user.id)) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Chỉ người gọi mới có thể hủy cuộc gọi!' })
+          ack?.({ ok: false, message: 'Chỉ người gọi mới có thể hủy cuộc gọi' })
           return
         }
 
@@ -424,7 +424,7 @@ function registerCallSignalingHandlers(io, socket) {
           )
           if (!cpRows[0]) {
             await connection.rollback()
-            ack?.({ ok: false, message: 'Bạn không thuộc cuộc gọi này!' })
+            ack?.({ ok: false, message: 'Bạn không thuộc cuộc gọi này' })
             return
           }
         }
@@ -578,7 +578,7 @@ function registerCallSignalingHandlers(io, socket) {
     async function upgradeCallToVideo(callId, ack) {
       const normalizedCallId = String(callId || '')
       if (!normalizedCallId) {
-        ack?.({ ok: false, message: 'Cuộc gọi không hợp lệ!' })
+        ack?.({ ok: false, message: 'Cuộc gọi không hợp lệ' })
         return
       }
       const connection = await pool.getConnection()
@@ -588,7 +588,7 @@ function registerCallSignalingHandlers(io, socket) {
 
         if (!call || !['ringing', 'ongoing'].includes(call.status)) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Cuộc gọi không khả dụng!' })
+          ack?.({ ok: false, message: 'Cuộc gọi không khả dụng' })
           return
         }
 
@@ -599,7 +599,7 @@ function registerCallSignalingHandlers(io, socket) {
         )
         if (!participant) {
           await connection.rollback()
-          ack?.({ ok: false, message: 'Bạn không thuộc cuộc gọi này!' })
+          ack?.({ ok: false, message: 'Bạn không thuộc cuộc gọi này' })
           return
         }
 
@@ -629,7 +629,7 @@ function registerCallSignalingHandlers(io, socket) {
       } catch (error) {
         await connection.rollback()
         logger.error('Không thể nâng cấp cuộc gọi sang video:', error)
-        ack?.({ ok: false, message: 'Không thể cập nhật loại cuộc gọi!' })
+        ack?.({ ok: false, message: 'Không thể cập nhật loại cuộc gọi' })
       } finally {
         connection.release()
       }
@@ -638,7 +638,7 @@ function registerCallSignalingHandlers(io, socket) {
     socket.on('call:upgrade-video', (payload = {}, ack) => {
       ack = logSocketEvent(socket, 'call:upgrade-video', payload, ack)
       if (!checkSocketRateLimit(`call:upgrade:${socket.user?.id || socket.id}`, 10, 30_000)) {
-        ack?.({ ok: false, message: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau!' })
+        ack?.({ ok: false, message: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau.' })
         return
       }
       upgradeCallToVideo(payload.callId, ack)

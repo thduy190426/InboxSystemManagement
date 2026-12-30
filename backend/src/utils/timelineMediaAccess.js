@@ -57,12 +57,12 @@ function createTimelineMediaHandler({ pool, canViewPost, assertTargetUserAccess,
     res.vary('Authorization')
     if (!Number.isSafeInteger(Number(req.user?.id)) || Number(req.user.id) <= 0 ||
         !/^[1-9][0-9]{0,19}$/.test(String(req.user?.session_id || ''))) {
-      return res.status(401).json({ message: 'Vui lòng đăng nhập!' })
+      return res.status(401).json({ message: 'Vui lòng đăng nhập' })
     }
     const { postId, mediaId, kind } = req.params
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(postId || '') ||
         !/^[1-9][0-9]{0,19}$/.test(mediaId || '') || !['image', 'video'].includes(kind)) {
-      return res.status(404).json({ message: 'Không tìm thấy media!' })
+      return res.status(404).json({ message: 'Không tìm thấy media' })
     }
     try {
       // The shared auth middleware caches sessions. Media must not inherit its revocation delay.
@@ -76,7 +76,7 @@ function createTimelineMediaHandler({ pool, canViewPost, assertTargetUserAccess,
          LIMIT 1`,
         [req.user.session_id, Number(req.user.id)],
       )
-      if (!sessions.length) return res.status(401).json({ message: 'Phiên đăng nhập không còn hợp lệ!' })
+      if (!sessions.length) return res.status(401).json({ message: 'Phiên đăng nhập không còn hợp lệ' })
       const [rows] = await pool.query(
         `SELECT m.media_url, m.media_public_id, m.media_type,
                 p.id, p.user_id, p.privacy, p.deleted_at, u.role AS author_role
@@ -90,10 +90,10 @@ function createTimelineMediaHandler({ pool, canViewPost, assertTargetUserAccess,
       )
       const media = rows[0]
       if (!media || media.media_type !== kind || !(await canViewPost(Number(req.user.id), media))) {
-        return res.status(404).json({ message: 'Không tìm thấy media!' })
+        return res.status(404).json({ message: 'Không tìm thấy media' })
       }
       const access = await assertTargetUserAccess(pool, req.user, { id: media.user_id, role: media.author_role })
-      if (!access.allowed) return res.status(404).json({ message: 'Không tìm thấy media!' })
+      if (!access.allowed) return res.status(404).json({ message: 'Không tìm thấy media' })
       const storage = resolveTimelineStorage(media)
       if (!storage) {
         // Proxying a public legacy asset cannot revoke copies of its old URL.
@@ -106,10 +106,10 @@ function createTimelineMediaHandler({ pool, canViewPost, assertTargetUserAccess,
     } catch (error) {
       if (res.headersSent) return res.destroy()
       if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
-        return res.status(404).json({ message: 'Không tìm thấy media!' })
+        return res.status(404).json({ message: 'Không tìm thấy media' })
       }
       // Never forward upstream errors: they can contain signed provider URLs.
-      const safeError = new Error('Không thể tải media bài viết!')
+      const safeError = new Error('Không thể tải media bài viết')
       safeError.statusCode = 502
       next(safeError)
     }

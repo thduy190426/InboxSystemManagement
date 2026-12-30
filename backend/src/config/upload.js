@@ -110,7 +110,7 @@ function getCloudinaryFolder(folderName) {
 
 function assertCloudinaryConfigured() {
   if (!isCloudinaryConfigured()) {
-    const error = new Error('Cloudinary chưa được cấu hình. Vui lòng kiểm tra biến môi trường!')
+    const error = new Error('Cloudinary chưa được cấu hình. Vui lòng kiểm tra biến môi trường.')
     error.statusCode = 500
     throw error
   }
@@ -207,7 +207,7 @@ function imageFileFilter(_request, file, callback) {
     !['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'].includes(ext) ||
     hasDangerousExtensionToken(originalName)
   ) {
-    const error = new Error('Chỉ hỗ trợ upload file ảnh hợp lệ (JPG, PNG, GIF, WEBP, AVIF)!')
+    const error = new Error('Chỉ hỗ trợ upload file ảnh hợp lệ (JPG, PNG, GIF, WEBP, AVIF)')
     error.statusCode = 422
     callback(error)
     return
@@ -227,7 +227,7 @@ function messageFileFilter(_request, file, callback) {
     mime === 'text/html' ||
     mime === 'application/xhtml+xml'
   ) {
-    const error = new Error('Định dạng tệp không được phép tải lên vì lý do bảo mật!')
+    const error = new Error('Định dạng tệp không được phép tải lên vì lý do bảo mật')
     error.statusCode = 422
     callback(error)
     return
@@ -236,7 +236,7 @@ function messageFileFilter(_request, file, callback) {
   const ext = extractExtension(originalName)
   const allowedMimes = MESSAGE_EXTENSION_MIMES[ext]
   if (!allowedMimes || !allowedMimes.includes(mime)) {
-    const error = new Error('Chỉ hỗ trợ gửi ảnh, âm thanh, video hoặc tài liệu hợp lệ trong cuộc trò chuyện!')
+    const error = new Error('Chỉ hỗ trợ gửi ảnh, âm thanh, video hoặc tài liệu hợp lệ trong cuộc trò chuyện')
     error.statusCode = 422
     callback(error)
     return
@@ -253,7 +253,7 @@ async function uploadBufferToLocalDisk(file, options = {}) {
     ? LOCAL_UPLOADS_DIR
     : `${LOCAL_UPLOADS_DIR}${path.sep}`
   if (!targetDir.startsWith(safeBasePrefix)) {
-    const error = new Error('Đường dẫn lưu trữ tệp cục bộ không hợp lệ!')
+    const error = new Error('Đường dẫn lưu trữ tệp cục bộ không hợp lệ')
     error.statusCode = 400
     throw error
   }
@@ -321,7 +321,7 @@ function uploadBufferToCloudinary(file, options = {}) {
         if (options.privateTimeline) {
           const format = String(result?.format || '').toLowerCase()
           if (result?.type !== 'authenticated' || !result?.public_id || !MEDIA_FORMATS[format]) {
-            const privateError = new Error('Không thể xác minh lưu trữ media riêng tư!')
+            const privateError = new Error('Không thể xác minh lưu trữ media riêng tư')
             privateError.statusCode = 503
             reject(privateError)
             return
@@ -338,7 +338,7 @@ function uploadBufferToCloudinary(file, options = {}) {
   }).catch((error) => {
     if (!options.privateTimeline) throw error
     // Provider exceptions may embed signed request URLs or credentials.
-    const safeError = new Error('Không thể lưu media riêng tư. Vui lòng thử lại sau!')
+    const safeError = new Error('Không thể lưu media riêng tư. Vui lòng thử lại sau.')
     safeError.statusCode = 503
     throw safeError
   })
@@ -409,7 +409,7 @@ function moderationUploadMiddleware(options = {}) {
         const fileSizeBytes = Number(request.file.size || 0)
         if (fileSizeBytes > 50 * 1024 * 1024) {
           return response.status(422).json({
-            message: 'Tệp vượt quá giới hạn dung lượng tối đa (50 MB)!',
+            message: 'Tệp vượt quá giới hạn dung lượng tối đa (50 MB)',
           })
         }
         const tierLimitMB = getEntitlements(request.user.plan_tier, request.user.role).maxAttachmentSizeMB
@@ -422,7 +422,7 @@ function moderationUploadMiddleware(options = {}) {
               requiredTier,
               currentTier,
               limit: tierLimitMB,
-              message: `Gói hiện tại hỗ trợ gửi tệp tối đa ${tierLimitMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để gửi tệp lớn hơn!`,
+              message: `Gói hiện tại hỗ trợ gửi tệp tối đa ${tierLimitMB} MB. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để gửi tệp lớn hơn.`,
             }),
           )
         }

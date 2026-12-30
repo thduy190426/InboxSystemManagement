@@ -122,14 +122,14 @@ async function register(request, response, next) {
     if (!sysSettings.allowRegistration) {
       return response.status(403).json({
         code: 'REGISTRATION_DISABLED',
-        message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới!',
+        message: 'Hệ thống hiện đang tạm đóng đăng ký tài khoản mới',
       })
     }
 
     const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
     if (!recaptchaOk) {
       return response.status(400).json({
-        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại!',
+        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
       })
     }
 
@@ -137,7 +137,7 @@ async function register(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu đăng ký không hợp lệ!',
+        message: 'Dữ liệu đăng ký không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -149,15 +149,15 @@ async function register(request, response, next) {
       const errors = {}
 
       if (existingUser.emailExists || existingUser.email === email) {
-        errors.email = 'Email này đã được sử dụng!'
+        errors.email = 'Email này đã được sử dụng'
       }
 
       if (phone && (existingUser.phoneExists || existingUser.phone === phone)) {
-        errors.phone = 'Số điện thoại này đã được sử dụng!'
+        errors.phone = 'Số điện thoại này đã được sử dụng'
       }
 
       return response.status(409).json({
-        message: 'Tài khoản đã tồn tại!',
+        message: 'Tài khoản đã tồn tại',
         errors,
       })
     }
@@ -210,10 +210,10 @@ async function register(request, response, next) {
 
     return response.status(201).json({
       message: mailResult.failed
-        ? 'Đăng ký tài khoản thành công, nhưng chưa gửi được Email xác thực. Vui lòng thử gửi lại mã OTP!'
+        ? 'Đăng ký tài khoản thành công, nhưng chưa gửi được Email xác thực. Vui lòng thử gửi lại mã OTP.'
         : devEmailCode
-          ? 'Đăng ký thành công! Vui lòng nhập mã xác thực Email (đang hiển thị ở môi trường phát triển).'
-          : 'Đăng ký thành công! Vui lòng kiểm tra Email để nhập mã OTP kích hoạt tài khoản.',
+          ? 'Đăng ký thành công. Vui lòng nhập mã xác thực Email (đang hiển thị ở môi trường phát triển).'
+          : 'Đăng ký thành công. Vui lòng kiểm tra Email để nhập mã OTP kích hoạt tài khoản.',
       requiresVerification: true,
       user: toPublicUser(createdUser),
       verification: {
@@ -232,7 +232,7 @@ async function register(request, response, next) {
 
     if (error.code === 'ER_DUP_ENTRY') {
       error.statusCode = 409
-      error.message = 'Email hoặc số điện thoại này đã được sử dụng!'
+      error.message = 'Email hoặc số điện thoại này đã được sử dụng'
     }
 
     next(error)
@@ -245,7 +245,7 @@ async function login(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu đăng nhập không hợp lệ!',
+        message: 'Dữ liệu đăng nhập không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -253,7 +253,7 @@ async function login(request, response, next) {
     const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
     if (!recaptchaOk) {
       return response.status(400).json({
-        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại!',
+        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
       })
     }
 
@@ -265,7 +265,7 @@ async function login(request, response, next) {
 
     if (!user) {
       return response.status(401).json({
-        message: 'Email, số điện thoại hoặc mật khẩu không đúng!',
+        message: 'Email, số điện thoại hoặc mật khẩu không đúng',
       })
     }
 
@@ -281,14 +281,14 @@ async function login(request, response, next) {
         request,
       })
       return response.status(401).json({
-        message: 'Email, số điện thoại hoặc mật khẩu không đúng!',
+        message: 'Email, số điện thoại hoặc mật khẩu không đúng',
       })
     }
 
     if (!user.is_active) {
       return response.status(403).json({
         code: 'ACCOUNT_DISABLED',
-        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết!',
+        message: 'Tài khoản của bạn đã bị khoá bởi Quản trị viên. Vui lòng liên hệ với Quản trị viên để biết thêm chi tiết.',
       })
     }
 
@@ -296,7 +296,7 @@ async function login(request, response, next) {
     if (sysSettings.maintenanceMode && user.role !== 'admin' && user.role !== 'owner') {
       return response.status(503).json({
         code: 'MAINTENANCE_MODE',
-        message: sysSettings.maintenanceMessage || 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+        message: sysSettings.maintenanceMessage || 'Hệ thống đang bảo trì. Vui lòng quay lại sau.',
       })
     }
 
@@ -306,7 +306,7 @@ async function login(request, response, next) {
       return response.status(403).json({
         code: 'EMAIL_VERIFICATION_REQUIRED',
         email: user.email,
-        message: 'Tài khoản chưa xác thực Email. Vui lòng nhập mã OTP để kích hoạt tài khoản!',
+        message: 'Tài khoản chưa xác thực Email. Vui lòng nhập mã OTP để kích hoạt tài khoản.',
         verification: {
           requiredChannels: getUnverifiedChannels(user),
           cooldownSecondsRemaining,
@@ -324,7 +324,7 @@ async function login(request, response, next) {
     }
 
     return completeAuthenticatedLogin(user, request, response, {
-      loginMessage: 'Đăng nhập thành công!',
+      loginMessage: 'Đăng nhập thành công',
       authMethod: 'password',
     })
   } catch (error) {
@@ -341,7 +341,7 @@ async function verifyAccount(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu xác thực không hợp lệ!',
+        message: 'Dữ liệu xác thực không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -351,13 +351,13 @@ async function verifyAccount(request, response, next) {
 
     if (!user || !user.is_active) {
       return response.status(404).json({
-        message: 'Không tìm thấy tài khoản cần xác thực!',
+        message: 'Không tìm thấy tài khoản cần xác thực',
       })
     }
 
     if (user.is_email_verified) {
       return response.json({
-        message: 'Email này đã được xác thực trước đó!',
+        message: 'Email này đã được xác thực trước đó',
         user: toPublicUser(user),
         verification: { requiredChannels: getUnverifiedChannels(user) },
       })
@@ -385,7 +385,7 @@ async function verifyAccount(request, response, next) {
       await connection.rollback()
       transactionOpen = false
       return response.status(400).json({
-        message: 'Mã xác thực không hợp lệ hoặc đã hết hạn!',
+        message: 'Mã xác thực không hợp lệ hoặc đã hết hạn',
       })
     }
 
@@ -396,7 +396,7 @@ async function verifyAccount(request, response, next) {
       return response.status(429).json({
         code: 'OTP_ATTEMPTS_EXHAUSTED',
         remainingAttempts: 0,
-        message: 'Bạn đã nhập sai mã xác thực quá nhiều lần. Vui lòng yêu cầu gửi lại mã mới!',
+        message: 'Bạn đã nhập sai mã xác thực quá nhiều lần. Vui lòng yêu cầu gửi lại mã mới.',
       })
     }
 
@@ -412,7 +412,7 @@ async function verifyAccount(request, response, next) {
         return response.status(429).json({
           code: 'OTP_ATTEMPTS_EXHAUSTED',
           remainingAttempts: 0,
-          message: 'Bạn đã nhập sai mã xác thực quá 5 lần. Vui lòng yêu cầu gửi lại mã mới!',
+          message: 'Bạn đã nhập sai mã xác thực quá 5 lần. Vui lòng yêu cầu gửi lại mã mới.',
         })
       }
       await connection.execute(
@@ -424,7 +424,7 @@ async function verifyAccount(request, response, next) {
       const remainingAttempts = MAX_OTP_ATTEMPTS - nextAttempts
       return response.status(400).json({
         remainingAttempts,
-        message: `Mã xác thực không đúng! Bạn còn ${remainingAttempts} lần thử.`,
+        message: `Mã xác thực không đúng. Bạn còn ${remainingAttempts} lần thử.`,
       })
     }
 
@@ -451,7 +451,7 @@ async function verifyAccount(request, response, next) {
     const updatedUser = await getUserByEmail(normalizedEmail)
 
     return response.json({
-      message: 'Xác thực Email thành công! Bạn có thể đăng nhập ngay.',
+      message: 'Xác thực Email thành công. Bạn có thể đăng nhập ngay.',
       user: toPublicUser(updatedUser),
       verification: {
         requiredChannels: getUnverifiedChannels(updatedUser),
@@ -478,7 +478,7 @@ async function resendVerification(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu gửi lại mã không hợp lệ!',
+        message: 'Dữ liệu gửi lại mã không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -488,13 +488,13 @@ async function resendVerification(request, response, next) {
 
     if (!user || !user.is_active) {
       return response.status(404).json({
-        message: 'Không tìm thấy tài khoản cần xác thực!',
+        message: 'Không tìm thấy tài khoản cần xác thực',
       })
     }
 
     if (user.is_email_verified) {
       return response.json({
-        message: 'Email này đã được xác thực trước đó!',
+        message: 'Email này đã được xác thực trước đó',
       })
     }
 
@@ -505,7 +505,7 @@ async function resendVerification(request, response, next) {
       return response.status(429).json({
         code: 'OTP_RESEND_COOLDOWN',
         retryAfterSeconds: cooldownSeconds,
-        message: `Vui lòng đợi ${cooldownSeconds} giây trước khi yêu cầu gửi lại mã mới!`,
+        message: `Vui lòng đợi ${cooldownSeconds} giây trước khi yêu cầu gửi lại mã mới`,
       })
     }
 
@@ -520,7 +520,7 @@ async function resendVerification(request, response, next) {
     if (mailResult.failed) {
       return response.status(503).json({
         code: 'EMAIL_DELIVERY_FAILED',
-        message: 'Chưa gửi được Email chứa mã xác thực. Vui lòng thử lại sau ít phút!',
+        message: 'Chưa gửi được Email chứa mã xác thực. Vui lòng thử lại sau ít phút.',
       })
     }
 
@@ -534,8 +534,8 @@ async function resendVerification(request, response, next) {
     const devCode = isDevMailFallbackExposed(mailResult) ? code : null
     return response.json({
       message: devCode
-        ? 'Đã tạo lại mã xác thực Email! Mã đang hiển thị ở môi trường phát triển!'
-        : 'Đã gửi lại mã xác thực Email! Vui lòng kiểm tra Email của bạn!',
+        ? 'Đã tạo lại mã xác thực Email. Mã đang hiển thị ở môi trường phát triển.'
+        : 'Đã gửi lại mã xác thực Email. Vui lòng kiểm tra Email của bạn.',
       verificationCode: devCode,
       expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
       resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
@@ -553,7 +553,7 @@ async function forgotPassword(request, response, next) {
     const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
     if (!recaptchaOk) {
       return response.status(400).json({
-        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại!',
+        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
       })
     }
 
@@ -561,7 +561,7 @@ async function forgotPassword(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu quên mật khẩu không hợp lệ!',
+        message: 'Dữ liệu quên mật khẩu không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -577,7 +577,7 @@ async function forgotPassword(request, response, next) {
       return response.status(429).json({
         code: 'OTP_RESEND_COOLDOWN',
         retryAfterSeconds: cooldownSeconds,
-        message: `Vui lòng đợi ${cooldownSeconds} giây trước khi yêu cầu mã mới!`,
+        message: `Vui lòng đợi ${cooldownSeconds} giây trước khi yêu cầu mã mới`,
       })
     }
 
@@ -599,7 +599,7 @@ async function forgotPassword(request, response, next) {
       if (mailResult.failed) {
         return response.status(503).json({
           code: 'EMAIL_DELIVERY_FAILED',
-          message: 'Chưa gửi được email đặt lại mật khẩu. Vui lòng thử lại sau ít phút!',
+          message: 'Chưa gửi được email đặt lại mật khẩu. Vui lòng thử lại sau ít phút.',
         })
       }
 
@@ -637,8 +637,8 @@ async function forgotPassword(request, response, next) {
 
     return response.json({
       message: devResetCode
-        ? 'Đã tạo mã đặt lại mật khẩu! Mã đang hiển thị ở môi trường phát triển!'
-        : 'Nếu Email tồn tại, hệ thống đã gửi mã đặt lại mật khẩu!',
+        ? 'Đã tạo mã đặt lại mật khẩu. Mã đang hiển thị ở môi trường phát triển.'
+        : 'Nếu Email tồn tại, hệ thống đã gửi mã đặt lại mật khẩu',
       resetCode: devResetCode,
       expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
       resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
@@ -704,7 +704,7 @@ async function resetPassword(request, response, next) {
       await connection.rollback()
       transactionOpen = false
       return response.status(422).json({
-        message: 'Dữ liệu đặt lại mật khẩu không hợp lệ!',
+        message: 'Dữ liệu đặt lại mật khẩu không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -718,7 +718,7 @@ async function resetPassword(request, response, next) {
       await connection.rollback()
       transactionOpen = false
       return response.status(400).json({
-        message: 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn!',
+        message: 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn',
       })
     }
 
@@ -727,7 +727,7 @@ async function resetPassword(request, response, next) {
       await connection.commit()
       transactionOpen = false
       return response.status(429).json({
-        message: 'Bạn đã nhập sai mã đặt lại mật khẩu quá nhiều lần. Vui lòng yêu cầu gửi lại mã mới!',
+        message: 'Bạn đã nhập sai mã đặt lại mật khẩu quá nhiều lần. Vui lòng yêu cầu gửi lại mã mới.',
       })
     }
 
@@ -741,7 +741,7 @@ async function resetPassword(request, response, next) {
         await connection.commit()
         transactionOpen = false
         return response.status(429).json({
-          message: 'Bạn đã nhập sai mã đặt lại mật khẩu quá 5 lần. Vui lòng yêu cầu mã mới!',
+          message: 'Bạn đã nhập sai mã đặt lại mật khẩu quá 5 lần. Vui lòng yêu cầu mã mới.',
         })
       }
       await connection.execute(
@@ -751,7 +751,7 @@ async function resetPassword(request, response, next) {
       await connection.commit()
       transactionOpen = false
       return response.status(400).json({
-        message: 'Mã đặt lại mật khẩu không đúng!',
+        message: 'Mã đặt lại mật khẩu không đúng',
       })
     }
 
@@ -799,7 +799,7 @@ async function resetPassword(request, response, next) {
     }).catch(() => undefined)
 
     return response.json({
-      message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới!',
+      message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.',
     })
   } catch (error) {
     if (connection && transactionOpen) {
@@ -886,7 +886,7 @@ async function logout(request, response, next) {
     clearRefreshTokenCookie(response, request)
 
     response.json({
-      message: 'Đăng xuất thành công!',
+      message: 'Đăng xuất thành công',
     })
   } catch (error) {
     next(error)

@@ -26,7 +26,7 @@ function errorMetadata(request, statusCode, error) {
 
 function notFoundHandler(request, response) {
   logger.warn('[BE][ERROR][NOT_FOUND]', errorMetadata(request, 404))
-  response.status(404).json({ message: 'Không tìm thấy tuyến đường được yêu cầu!' })
+  response.status(404).json({ message: 'Không tìm thấy tuyến đường được yêu cầu' })
 }
 
 function errorHandler(error, request, response, _next) {
@@ -35,8 +35,8 @@ function errorHandler(error, request, response, _next) {
     logger.error('[BE][ERROR][DETAIL]', errorMetadata(request, 422, error))
     return response.status(422).json({
       message: error.code === 'LIMIT_FILE_SIZE'
-        ? 'File tải lên vượt quá dung lượng cho phép!'
-        : 'Không thể xử lý file tải lên!',
+        ? 'File tải lên vượt quá dung lượng cho phép'
+        : 'Không thể xử lý file tải lên',
     })
   }
   const statusCode = Number.isInteger(error.statusCode) && error.statusCode >= 400 && error.statusCode <= 599
@@ -55,8 +55,8 @@ function errorHandler(error, request, response, _next) {
   }
   response.status(statusCode).json({
     message: isProd && isServerError
-      ? 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau!'
-      : error.message || 'Internal server error!',
+      ? 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.'
+      : error.message || 'Internal server error',
     ...(isProd && isServerError && request.requestId ? { requestId: request.requestId } : {}),
     ...(isProd && isServerError ? {} : { details: error.details }),
   })

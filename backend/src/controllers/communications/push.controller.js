@@ -43,7 +43,7 @@ async function registerPushSubscription(request, response, next) {
 
     if (!validateSubscription(subscription)) {
       return response.status(422).json({
-        message: 'Subscription thông báo không hợp lệ!',
+        message: 'Subscription thông báo không hợp lệ',
       })
     }
 
@@ -54,7 +54,7 @@ async function registerPushSubscription(request, response, next) {
       ['webPushEnabled', 'soundEnabled', 'hidePreviewOnLockScreen', 'doNotDisturb']
         .some((key) => typeof preferences[key] !== 'boolean')
     )) {
-      return response.status(422).json({ message: 'Cài đặt thông báo không hợp lệ!' })
+      return response.status(422).json({ message: 'Cài đặt thông báo không hợp lệ' })
     }
 
     const saved = await savePushSubscription(
@@ -65,7 +65,7 @@ async function registerPushSubscription(request, response, next) {
       preferences,
     )
     if (!saved) {
-      return response.status(401).json({ message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!' })
+      return response.status(401).json({ message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' })
     }
 
     response.status(204).send()
@@ -80,7 +80,7 @@ async function unregisterPushSubscription(request, response, next) {
 
     if (!endpoint || endpoint.length > 1024) {
       return response.status(422).json({
-        message: 'Endpoint thông báo không hợp lệ!',
+        message: 'Endpoint thông báo không hợp lệ',
       })
     }
 

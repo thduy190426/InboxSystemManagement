@@ -37,7 +37,7 @@ async function assertGroupMemberCapacity(connection, conversationId, actorUser =
       status: 422,
       body: {
         code: 'GROUP_MEMBER_LIMIT_REACHED',
-        message: `Nhóm đã đạt giới hạn tối đa ${HARD_MAX_GROUP_MEMBERS} thành viên!`,
+        message: `Nhóm đã đạt giới hạn tối đa ${HARD_MAX_GROUP_MEMBERS} thành viên`,
       },
     }
   }
@@ -73,7 +73,7 @@ async function assertGroupMemberCapacity(connection, conversationId, actorUser =
         requiredTier,
         currentTier,
         limit: maxGroupMembers,
-        message: `Nhóm đã đạt giới hạn ${maxGroupMembers} thành viên của gói hiện tại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để mở rộng nhóm!`,
+        message: `Nhóm đã đạt giới hạn ${maxGroupMembers} thành viên của gói hiện tại. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để mở rộng nhóm.`,
       }),
     }
   }
@@ -86,13 +86,13 @@ function parseInviteOptions(body = {}) {
   if (body.expiresAt) {
     const parsed = new Date(body.expiresAt)
     if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
-      return { error: 'Thời hạn link mời phải ở tương lai!' }
+      return { error: 'Thời hạn link mời phải ở tương lai' }
     }
     expiresAt = parsed
   } else if (body.expiresInHours !== undefined && body.expiresInHours !== null && body.expiresInHours !== '') {
     const hours = Number(body.expiresInHours)
     if (!Number.isFinite(hours) || hours < 1 || hours > 24 * 365) {
-      return { error: 'Thời hạn link mời phải từ 1 giờ đến 365 ngày!' }
+      return { error: 'Thời hạn link mời phải từ 1 giờ đến 365 ngày' }
     }
     expiresAt = new Date(Date.now() + Math.round(hours * 3600 * 1000))
   }
@@ -100,7 +100,7 @@ function parseInviteOptions(body = {}) {
   if (body.maxUses !== undefined && body.maxUses !== null && body.maxUses !== '') {
     const parsedUses = Number(body.maxUses)
     if (!Number.isInteger(parsedUses) || parsedUses < 1 || parsedUses > 10000) {
-      return { error: 'Số lượt tham gia tối đa phải là số nguyên từ 1 đến 10000!' }
+      return { error: 'Số lượt tham gia tối đa phải là số nguyên từ 1 đến 10000' }
     }
     maxUses = parsedUses
   }
@@ -134,7 +134,7 @@ async function getGroupInvite(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -142,13 +142,13 @@ async function getGroupInvite(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
     if (!canManageGroup(participant.role)) {
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin mới có thể tạo liên kết mời!',
+        message: 'Chỉ Owner hoặc Admin mới có thể tạo liên kết mời',
       })
     }
 
@@ -207,7 +207,7 @@ async function resetGroupInvite(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -220,13 +220,13 @@ async function resetGroupInvite(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
     if (!canManageGroup(participant.role)) {
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin mới có thể đổi liên kết mời!',
+        message: 'Chỉ Owner hoặc Admin mới có thể đổi liên kết mời',
       })
     }
 
@@ -275,20 +275,20 @@ async function revokeGroupInvite(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     const participant = await findActiveGroupParticipant(connection, conversationId, currentUserId)
     if (!participant) {
-      return response.status(404).json({ message: 'Không tìm thấy nhóm!' })
+      return response.status(404).json({ message: 'Không tìm thấy nhóm' })
     }
     if (!canManageGroup(participant.role)) {
-      return response.status(403).json({ message: 'Chỉ Owner hoặc Admin mới có thể thu hồi liên kết mời!' })
+      return response.status(403).json({ message: 'Chỉ Owner hoặc Admin mới có thể thu hồi liên kết mời' })
     }
     await connection.execute(
       `UPDATE group_invite_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE conversation_id = ? AND revoked_at IS NULL`,
       [conversationId],
     )
-    response.json({ revoked: true, message: 'Đã thu hồi liên kết mời nhóm!' })
+    response.json({ revoked: true, message: 'Đã thu hồi liên kết mời nhóm' })
   } catch (error) {
     next(error)
   } finally {
@@ -301,12 +301,12 @@ async function listGroupBannedUsers(request, response, next) {
     await assertSchemaReady()
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     const participant = await findActiveGroupParticipant(pool, conversationId, request.user.id)
-    if (!participant) return response.status(404).json({ message: 'Không tìm thấy nhóm!' })
+    if (!participant) return response.status(404).json({ message: 'Không tìm thấy nhóm' })
     if (!canManageGroup(participant.role)) {
-      return response.status(403).json({ message: 'Bạn không có quyền xem danh sách cấm của nhóm!' })
+      return response.status(403).json({ message: 'Bạn không có quyền xem danh sách cấm của nhóm' })
     }
     const [rows] = await pool.execute(
       `SELECT u.public_id AS id, u.full_name AS fullName, u.avatar_url AS avatarUrl,
@@ -329,15 +329,15 @@ async function unbanGroupUser(request, response, next) {
     const conversationId = Number(request.params.conversationId)
     const targetPublicId = String(request.params.userId || '').trim()
     if (!Number.isInteger(conversationId) || !targetPublicId) {
-      return response.status(400).json({ message: 'Yêu cầu gỡ cấm không hợp lệ!' })
+      return response.status(400).json({ message: 'Yêu cầu gỡ cấm không hợp lệ' })
     }
     const participant = await findActiveGroupParticipant(pool, conversationId, request.user.id)
-    if (!participant) return response.status(404).json({ message: 'Không tìm thấy nhóm!' })
+    if (!participant) return response.status(404).json({ message: 'Không tìm thấy nhóm' })
     if (!canManageGroup(participant.role)) {
-      return response.status(403).json({ message: 'Bạn không có quyền gỡ cấm thành viên!' })
+      return response.status(403).json({ message: 'Bạn không có quyền gỡ cấm thành viên' })
     }
     const [uRows] = await pool.execute('SELECT id FROM users WHERE public_id = ? LIMIT 1', [targetPublicId])
-    if (!uRows[0]) return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+    if (!uRows[0]) return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     await pool.execute(
       'DELETE FROM group_banned_users WHERE conversation_id = ? AND user_id = ?',
       [conversationId, uRows[0].id],
@@ -359,7 +359,7 @@ async function previewGroupInvite(request, response, next) {
     if (!token) {
       return response.status(400).json({
         status: 'invalid',
-        message: 'Link mời không hợp lệ!',
+        message: 'Link mời không hợp lệ',
       })
     }
 
@@ -388,7 +388,7 @@ async function previewGroupInvite(request, response, next) {
     if (!invite || !(await isInviteUsable(invite))) {
       return response.status(404).json({
         status: 'invalid',
-        message: 'Link mời đã hết hạn, đạt giới hạn lượt dùng hoặc không tồn tại!',
+        message: 'Link mời đã hết hạn, đạt giới hạn lượt dùng hoặc không tồn tại',
       })
     }
 
@@ -454,7 +454,7 @@ async function requestGroupJoin(request, response, next) {
 
     if (!token) {
       return response.status(400).json({
-        message: 'Link mời không hợp lệ!',
+        message: 'Link mời không hợp lệ',
       })
     }
 
@@ -484,7 +484,7 @@ async function requestGroupJoin(request, response, next) {
     if (!invite || !(await isInviteUsable(invite))) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Link mời đã hết hạn, đạt giới hạn lượt dùng hoặc không tồn tại!',
+        message: 'Link mời đã hết hạn, đạt giới hạn lượt dùng hoặc không tồn tại',
       })
     }
 
@@ -492,7 +492,7 @@ async function requestGroupJoin(request, response, next) {
       await connection.rollback()
       return response.status(403).json({
         code: 'GROUP_USER_BANNED',
-        message: 'Bạn đã bị chặn tham gia lại nhóm này!',
+        message: 'Bạn đã bị chặn tham gia lại nhóm này',
       })
     }
 
@@ -564,7 +564,7 @@ async function requestGroupJoin(request, response, next) {
         connection,
         invite.conversation_id,
         currentUserId,
-        `${request.user.full_name} đã tham gia nhóm qua link mời!`,
+        `${request.user.full_name} đã tham gia nhóm qua link mời`,
       )
       const conversation = await loadConversationSummary(connection, invite.conversation_id, currentUserId)
       await connection.commit()
@@ -655,7 +655,7 @@ async function requestGroupJoin(request, response, next) {
 
     response.status(202).json({
       status: 'pending',
-      message: `Đã gửi yêu cầu tham gia ${invite.title || 'nhóm'}!`,
+      message: `Đã gửi yêu cầu tham gia ${invite.title || 'nhóm'}`,
     })
   } catch (error) {
     await connection.rollback()
@@ -675,7 +675,7 @@ async function listGroupJoinRequests(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -683,13 +683,13 @@ async function listGroupJoinRequests(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
     if (!canManageGroup(participant.role)) {
       return response.status(403).json({
-        message: 'Chỉ Owner hoặc Admin mới có thể xem yêu cầu tham gia!',
+        message: 'Chỉ Owner hoặc Admin mới có thể xem yêu cầu tham gia',
       })
     }
 
@@ -743,7 +743,7 @@ async function reviewGroupJoinRequest(request, response, next) {
 
     if (!Number.isInteger(conversationId) || !requestPublicId) {
       return response.status(400).json({
-        message: 'Yêu cầu duyệt thành viên không hợp lệ!',
+        message: 'Yêu cầu duyệt thành viên không hợp lệ',
       })
     }
 
@@ -754,14 +754,14 @@ async function reviewGroupJoinRequest(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy nhóm!',
+        message: 'Không tìm thấy nhóm',
       })
     }
 
     if (!canManageGroup(participant.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Chỉ owner hoặc admin mới có thể duyệt thành viên!',
+        message: 'Chỉ owner hoặc admin mới có thể duyệt thành viên',
       })
     }
 
@@ -783,7 +783,7 @@ async function reviewGroupJoinRequest(request, response, next) {
     if (!joinRequest) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy yêu cầu đang chờ!',
+        message: 'Không tìm thấy yêu cầu đang chờ',
       })
     }
 
@@ -813,7 +813,7 @@ async function reviewGroupJoinRequest(request, response, next) {
         await connection.rollback()
         return response.status(403).json({
           code: 'GROUP_USER_BANNED',
-          message: 'Người dùng này đang nằm trong danh sách cấm của nhóm!',
+          message: 'Người dùng này đang nằm trong danh sách cấm của nhóm',
         })
       }
       const capacity = await assertGroupMemberCapacity(connection, conversationId, request.user)
@@ -863,7 +863,7 @@ async function reviewGroupJoinRequest(request, response, next) {
         [conversationId, joinRequest.user_id, currentLastMessageId],
       )
 
-      await createSystemMessage(connection, conversationId, currentUserId, `${joinRequest.full_name} đã tham gia nhóm chat!`)
+      await createSystemMessage(connection, conversationId, currentUserId, `${joinRequest.full_name} đã tham gia nhóm chat`)
     }
 
     const members = await loadConversationMembers(connection, conversationId, currentUserId)

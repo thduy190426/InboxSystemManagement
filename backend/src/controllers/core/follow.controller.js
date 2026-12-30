@@ -20,7 +20,7 @@ exports.getFollowStats = async (req, res, next) => {
     const viewerId = Number(req.user.id)
     const target = await resolveTargetUser(req.params.userId)
     if (!target) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
     const access = await assertTargetUserAccess(pool, req.user, target)
     if (!access.allowed) {
@@ -56,7 +56,7 @@ exports.toggleFollow = async (req, res, next) => {
     const viewerId = Number(req.user.id)
     const target = await resolveTargetUser(req.params.userId)
     if (!target) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
     const access = await assertTargetUserAccess(pool, req.user, target)
     if (!access.allowed) {
@@ -64,10 +64,10 @@ exports.toggleFollow = async (req, res, next) => {
     }
     const targetId = Number(target.id)
     if (targetId === viewerId) {
-      return res.status(400).json({ message: 'Không thể tự theo dõi chính mình!' })
+      return res.status(400).json({ message: 'Không thể tự theo dõi chính mình' })
     }
     if (await isBlockedBetween(viewerId, targetId)) {
-      return res.status(403).json({ message: 'Không thể theo dõi người dùng bị chặn!' })
+      return res.status(403).json({ message: 'Không thể theo dõi người dùng bị chặn' })
     }
 
     const [existing] = await pool.query(
@@ -137,7 +137,7 @@ exports.listFollowers = async (req, res, next) => {
     const viewerId = Number(req.user.id)
     const target = await resolveTargetUser(req.params.userId)
     if (!target) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
     const access = await assertTargetUserAccess(pool, req.user, target)
     if (!access.allowed) {
@@ -145,7 +145,7 @@ exports.listFollowers = async (req, res, next) => {
     }
     const targetId = Number(target.id)
     if (viewerId !== targetId && (await isBlockedBetween(viewerId, targetId))) {
-      return res.status(403).json({ message: 'Không thể xem danh sách người theo dõi này!' })
+      return res.status(403).json({ message: 'Không thể xem danh sách người theo dõi này' })
     }
 
     const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role)
@@ -187,7 +187,7 @@ exports.listFollowing = async (req, res, next) => {
     const viewerId = Number(req.user.id)
     const target = await resolveTargetUser(req.params.userId)
     if (!target) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
     const access = await assertTargetUserAccess(pool, req.user, target)
     if (!access.allowed) {
@@ -195,7 +195,7 @@ exports.listFollowing = async (req, res, next) => {
     }
     const targetId = Number(target.id)
     if (viewerId !== targetId && (await isBlockedBetween(viewerId, targetId))) {
-      return res.status(403).json({ message: 'Không thể xem danh sách đang theo dõi này!' })
+      return res.status(403).json({ message: 'Không thể xem danh sách đang theo dõi này' })
     }
 
     const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role)
@@ -237,7 +237,7 @@ exports.listUserFriends = async (req, res, next) => {
     const viewerId = Number(req.user.id)
     const target = await resolveTargetUser(req.params.userId)
     if (!target) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
     const access = await assertTargetUserAccess(pool, req.user, target)
     if (!access.allowed) {
@@ -245,7 +245,7 @@ exports.listUserFriends = async (req, res, next) => {
     }
     const targetId = Number(target.id)
     if (viewerId !== targetId && (await isBlockedBetween(viewerId, targetId))) {
-      return res.status(403).json({ message: 'Không thể xem danh sách bạn bè này!' })
+      return res.status(403).json({ message: 'Không thể xem danh sách bạn bè này' })
     }
 
     const viewerIsPrivileged = isPrivilegedAccountRole(req.user.role)

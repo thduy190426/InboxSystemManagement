@@ -26,6 +26,7 @@ const {
   adminAssignSubscription,
   checkoutSubscription,
   expireOverdueSubscriptions,
+  getAdminSubscriptionsOverview,
   isSandboxCheckoutEnabled,
   setSubscriptionCancelAtPeriodEnd,
 } = require('../src/services/subscriptions/subscription.service')
@@ -834,4 +835,82 @@ test('checkoutSubscription blocks sandbox activation in production unless explic
     if (prevAllow === undefined) delete process.env.ALLOW_SANDBOX_CHECKOUT
     else process.env.ALLOW_SANDBOX_CHECKOUT = prevAllow
   }
+})
+
+test('getAdminSubscriptionsOverview returns exact pagination.total from COUNT(*) query', async () => {
+  const fakePool = {
+    async execute(sql) {
+      const s = sql.replace(/\s+/g, ' ').trim()
+      if (s.includes('GROUP BY plan_tier')) {
+        return [[
+          { plan_tier: 'free', cnt: 3 },
+          { plan_tier: 'plus', cnt: 1 },
+          { plan_tier: 'pro', cnt: 2 },
+        ]]
+      }
+      if (s.includes('SUM(amount)')) {
+        return [[{ total_revenue: 148000, revenue_30d: 148000, tx_count: 2 }]]
+      }
+      if (s.startsWith('SELECT COUNT(*) AS cnt FROM user_subscriptions')) {
+        return [[{ cnt: 2 }]]
+      }
+      if (s.startsWith('SELECT COUNT(*) AS total FROM users u')) {
+        return [[{ total: 6 }]]
+      }
+      if (s.includes('FROM users u LEFT JOIN user_subscriptions s')) {
+        return [[
+          {
+            user_public_id: 'u-1',
+            full_name: 'Owner',
+            display_name: 'System Owner',
+            email: 'owner@example.com',
+            avatar_url: null,
+            role: 'owner',
+            is_verified_badge: 1,
+            plan_tier: 'pro',
+            sub_public_id: null,
+          },
+        ]]
+      }
+      if (s.includes('FROM subscription_transactions t')) {
+        return [[
+          {
+            public_id: 'tx-1',
+            user_public_id: 'u-1',
+            user_name: 'System Owner',
+            user_email: 'owner@example.com',
+            user_avatar_url: 'https://cdn.example.com/owner.png',
+            plan_tier: 'pro',
+            billing_cycle: 'monthly',
+            amount: 99000,
+            original_amount: 99000,
+            discount_amount: 0,
+            proration_credit: 0,
+            currency: 'VND',
+            provider: 'sandbox',
+            status: 'succeeded',
+            created_at: '2026-12-25T10:00:00.000Z',
+          },
+        ]]
+      }
+      if (s.includes('FROM subscription_promotions')) {
+        return [[]]
+      }
+      if (s.includes('FROM subscription_coupons')) {
+        return [[]]
+      }
+      throw new Error(`Unexpected mock SQL: ${s}`)
+    },
+  }
+
+  const overview = await getAdminSubscriptionsOverview({
+    pool: fakePool,
+    skipReadiness: true,
+    page: 1,
+    limit: 20,
+  })
+  assert.equal(overview.pagination.total, 6)
+  assert.equal(overview.pagination.totalPages, 1)
+  assert.equal(overview.stats.counts.free + overview.stats.counts.plus + overview.stats.counts.pro, 6)
+  assert.equal(overview.recentTransactions[0].userAvatarUrl, 'https://cdn.example.com/owner.png')
 })

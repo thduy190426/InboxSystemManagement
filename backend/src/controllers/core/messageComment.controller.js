@@ -93,7 +93,7 @@ async function assertReadableMessageContext(
   const { requireWritable = false } = options
   const participant = await findActiveParticipant(connection, conversationId, currentUserId)
   if (!participant) {
-    return { ok: false, status: 404, code: 'CONVERSATION_NOT_FOUND', message: 'Không tìm thấy hội thoại!' }
+    return { ok: false, status: 404, code: 'CONVERSATION_NOT_FOUND', message: 'Không tìm thấy hội thoại' }
   }
 
   const [rows] = await connection.execute(
@@ -125,34 +125,34 @@ async function assertReadableMessageContext(
   )
   const message = rows[0]
   if (!message || message.hidden_entry_id) {
-    return { ok: false, status: 404, code: 'MESSAGE_NOT_FOUND', message: 'Không tìm thấy tin nhắn!' }
+    return { ok: false, status: 404, code: 'MESSAGE_NOT_FOUND', message: 'Không tìm thấy tin nhắn' }
   }
   if (message.cleared_at && new Date(message.created_at).getTime() <= new Date(message.cleared_at).getTime()) {
-    return { ok: false, status: 404, code: 'MESSAGE_NOT_FOUND', message: 'Không tìm thấy tin nhắn!' }
+    return { ok: false, status: 404, code: 'MESSAGE_NOT_FOUND', message: 'Không tìm thấy tin nhắn' }
   }
   if (message.type === 'system') {
-    return { ok: false, status: 422, code: 'SYSTEM_MESSAGE_UNSUPPORTED', message: 'Không thể bình luận tin nhắn hệ thống!' }
+    return { ok: false, status: 422, code: 'SYSTEM_MESSAGE_UNSUPPORTED', message: 'Không thể bình luận tin nhắn hệ thống' }
   }
   if (message.recalled_at) {
-    return { ok: false, status: 409, code: 'MESSAGE_RECALLED', message: 'Tin nhắn đã được thu hồi!' }
+    return { ok: false, status: 409, code: 'MESSAGE_RECALLED', message: 'Tin nhắn đã được thu hồi' }
   }
   if (Boolean(message.is_e2ee) || message.conversation_type === 'secret') {
-    return { ok: false, status: 422, code: 'E2EE_COMMENTS_UNSUPPORTED', message: 'Không hỗ trợ bình luận cho tin nhắn mã hóa đầu cuối!' }
+    return { ok: false, status: 422, code: 'E2EE_COMMENTS_UNSUPPORTED', message: 'Không hỗ trợ bình luận cho tin nhắn mã hóa đầu cuối' }
   }
 
   if (requireWritable) {
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
-      return { ok: false, status: 403, code: 'CONVERSATION_BLOCKED', message: 'Hội thoại đã bị chặn!' }
+      return { ok: false, status: 403, code: 'CONVERSATION_BLOCKED', message: 'Hội thoại đã bị chặn' }
     }
     if (await hasUnavailableDirectPeer(connection, conversationId, currentUserId)) {
-      return { ok: false, status: 403, code: 'PEER_UNAVAILABLE', message: 'Người dùng hiện không khả dụng!' }
+      return { ok: false, status: 403, code: 'PEER_UNAVAILABLE', message: 'Người dùng hiện không khả dụng' }
     }
     if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
       return {
         ok: false,
         status: 403,
         code: 'ONLY_ADMINS_CAN_SEND',
-        message: 'Chỉ quản trị viên nhóm mới có thể gửi hoặc chỉnh sửa bình luận lúc này!',
+        message: 'Chỉ quản trị viên nhóm mới có thể gửi hoặc chỉnh sửa bình luận lúc này',
       }
     }
   }
@@ -276,13 +276,13 @@ async function listMessageComments(request, response, next) {
     const conversationId = parsePositiveInt(request.params.conversationId)
     const messageId = parsePositiveInt(request.params.messageId)
     if (!conversationId || !messageId) {
-      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn tin nhắn không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn tin nhắn không hợp lệ' })
     }
 
     const parentIdRaw = typeof request.query.parentId === 'string' ? request.query.parentId.trim() : ''
     const isRepliesQuery = parentIdRaw.length > 0
     if (isRepliesQuery && !isValidCommentId(parentIdRaw)) {
-      return response.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ' })
     }
 
     const limit = parsePageLimit(
@@ -299,7 +299,7 @@ async function listMessageComments(request, response, next) {
             : ''
 
     if (cursorRaw && !isValidCommentId(cursorRaw)) {
-      return response.status(400).json({ code: 'INVALID_CURSOR', message: 'Con trỏ phân trang không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_CURSOR', message: 'Con trỏ phân trang không hợp lệ' })
     }
 
     const access = await assertReadableMessageContext(connection, conversationId, messageId, currentUserId)
@@ -323,10 +323,10 @@ async function listMessageComments(request, response, next) {
       )
       const parent = parentRows[0]
       if (!parent || parent.deleted_at) {
-        return response.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha!' })
+        return response.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha' })
       }
       if (Number(parent.message_id) !== messageId || Number(parent.conversation_id) !== conversationId) {
-        return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận cha không thuộc tin nhắn này!' })
+        return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận cha không thuộc tin nhắn này' })
       }
       queryParams.push(parentIdRaw)
     }
@@ -428,24 +428,24 @@ async function createMessageComment(request, response, next) {
     const conversationId = parsePositiveInt(request.params.conversationId)
     const messageId = parsePositiveInt(request.params.messageId)
     if (!conversationId || !messageId) {
-      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn tin nhắn không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn tin nhắn không hợp lệ' })
     }
 
     const rawContent = typeof request.body?.content === 'string' ? request.body.content.trim() : ''
     if (!rawContent) {
-      return response.status(422).json({ code: 'EMPTY_COMMENT', message: 'Nội dung bình luận không được để trống!' })
+      return response.status(422).json({ code: 'EMPTY_COMMENT', message: 'Nội dung bình luận không được để trống' })
     }
     if (rawContent.length > MAX_COMMENT_LENGTH) {
       return response.status(422).json({
         code: 'COMMENT_TOO_LONG',
-        message: `Bình luận không được vượt quá ${MAX_COMMENT_LENGTH} ký tự!`,
+        message: `Bình luận không được vượt quá ${MAX_COMMENT_LENGTH} ký tự`,
       })
     }
 
     const parentRaw =
       typeof request.body?.parentCommentId === 'string' ? request.body.parentCommentId.trim() : ''
     if (parentRaw && !isValidCommentId(parentRaw)) {
-      return response.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ' })
     }
 
     await connection.beginTransaction()
@@ -469,7 +469,7 @@ async function createMessageComment(request, response, next) {
       parentComment = parentRows[0] || null
       if (!parentComment || parentComment.deleted_at) {
         await connection.rollback()
-        return response.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha!' })
+        return response.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha' })
       }
       if (
         Number(parentComment.message_id) !== messageId ||
@@ -478,7 +478,7 @@ async function createMessageComment(request, response, next) {
         await connection.rollback()
         return response.status(422).json({
           code: 'PARENT_MESSAGE_MISMATCH',
-          message: 'Bình luận cha không thuộc tin nhắn này!',
+          message: 'Bình luận cha không thuộc tin nhắn này',
         })
       }
     }
@@ -580,7 +580,7 @@ async function toggleMessageCommentLike(request, response, next) {
     const commentId = typeof request.params.commentId === 'string' ? request.params.commentId.trim() : ''
 
     if (!conversationId || !messageId || !isValidCommentId(commentId)) {
-      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn bình luận không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn bình luận không hợp lệ' })
     }
 
     await connection.beginTransaction()
@@ -602,11 +602,11 @@ async function toggleMessageCommentLike(request, response, next) {
     const comment = commentRows[0]
     if (!comment || comment.deleted_at) {
       await connection.rollback()
-      return response.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Không tìm thấy bình luận!' })
+      return response.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Không tìm thấy bình luận' })
     }
     if (Number(comment.message_id) !== messageId || Number(comment.conversation_id) !== conversationId) {
       await connection.rollback()
-      return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận không thuộc tin nhắn này!' })
+      return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận không thuộc tin nhắn này' })
     }
 
     const [existingRows] = await connection.execute(
@@ -681,7 +681,7 @@ async function deleteMessageComment(request, response, next) {
     const commentId = typeof request.params.commentId === 'string' ? request.params.commentId.trim() : ''
 
     if (!conversationId || !messageId || !isValidCommentId(commentId)) {
-      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn bình luận không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn bình luận không hợp lệ' })
     }
 
     await connection.beginTransaction()
@@ -703,18 +703,18 @@ async function deleteMessageComment(request, response, next) {
     const comment = commentRows[0]
     if (!comment || comment.deleted_at) {
       await connection.rollback()
-      return response.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Không tìm thấy bình luận!' })
+      return response.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Không tìm thấy bình luận' })
     }
     if (Number(comment.message_id) !== messageId || Number(comment.conversation_id) !== conversationId) {
       await connection.rollback()
-      return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận không thuộc tin nhắn này!' })
+      return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận không thuộc tin nhắn này' })
     }
 
     const canModerateConversation =
       canManageGroup(access.participant.role) || isAdminRole(request.user.role)
     if (Number(comment.user_id) !== currentUserId && !canModerateConversation) {
       await connection.rollback()
-      return response.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền xóa bình luận này!' })
+      return response.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền xóa bình luận này' })
     }
 
     // Collect the comment and its non-deleted descendants so counts stay consistent.
@@ -807,15 +807,15 @@ async function updateMessageComment(request, response, next) {
     const rawContent = typeof request.body?.content === 'string' ? request.body.content.trim() : ''
 
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId) || !isValidCommentId(commentId)) {
-      return response.status(400).json({ code: 'INVALID_PARAMS', message: 'Tham số bình luận không hợp lệ!' })
+      return response.status(400).json({ code: 'INVALID_PARAMS', message: 'Tham số bình luận không hợp lệ' })
     }
     if (!rawContent) {
-      return response.status(422).json({ code: 'CONTENT_REQUIRED', message: 'Nội dung bình luận là bắt buộc!' })
+      return response.status(422).json({ code: 'CONTENT_REQUIRED', message: 'Nội dung bình luận là bắt buộc' })
     }
     if (rawContent.length > MAX_COMMENT_LENGTH) {
       return response.status(422).json({
         code: 'COMMENT_TOO_LONG',
-        message: `Bình luận tối đa ${MAX_COMMENT_LENGTH} ký tự!`,
+        message: `Bình luận tối đa ${MAX_COMMENT_LENGTH} ký tự`,
       })
     }
 
@@ -838,15 +838,15 @@ async function updateMessageComment(request, response, next) {
     const comment = commentRows[0]
     if (!comment || comment.deleted_at) {
       await connection.rollback()
-      return response.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Không tìm thấy bình luận!' })
+      return response.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Không tìm thấy bình luận' })
     }
     if (Number(comment.message_id) !== messageId || Number(comment.conversation_id) !== conversationId) {
       await connection.rollback()
-      return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận không thuộc tin nhắn này!' })
+      return response.status(422).json({ code: 'PARENT_MESSAGE_MISMATCH', message: 'Bình luận không thuộc tin nhắn này' })
     }
     if (Number(comment.user_id) !== currentUserId) {
       await connection.rollback()
-      return response.status(403).json({ code: 'FORBIDDEN', message: 'Bạn chỉ có thể chỉnh sửa bình luận của chính mình!' })
+      return response.status(403).json({ code: 'FORBIDDEN', message: 'Bạn chỉ có thể chỉnh sửa bình luận của chính mình' })
     }
 
     const moderation = await applyTextModeration(rawContent, { isE2ee: false })

@@ -186,13 +186,13 @@ exports.listPostComments = async (req, res, next) => {
     const userId = Number(req.user.id)
     const postId = String(req.params.postId || '').trim()
     if (!postId) {
-      return res.status(400).json({ code: 'INVALID_POST_ID', message: 'Mã bài viết không hợp lệ!' })
+      return res.status(400).json({ code: 'INVALID_POST_ID', message: 'Mã bài viết không hợp lệ' })
     }
 
     const parentIdRaw = typeof req.query.parentId === 'string' ? req.query.parentId.trim() : ''
     const isRepliesQuery = parentIdRaw.length > 0
     if (isRepliesQuery && !isValidCommentId(parentIdRaw)) {
-      return res.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ!' })
+      return res.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ' })
     }
 
     const limit = parsePageLimit(
@@ -209,7 +209,7 @@ exports.listPostComments = async (req, res, next) => {
             : ''
 
     if (cursorRaw && !isValidCommentId(cursorRaw)) {
-      return res.status(400).json({ code: 'INVALID_CURSOR', message: 'Con trỏ phân trang không hợp lệ!' })
+      return res.status(400).json({ code: 'INVALID_CURSOR', message: 'Con trỏ phân trang không hợp lệ' })
     }
 
     const [postRows] = await pool.query(
@@ -218,10 +218,10 @@ exports.listPostComments = async (req, res, next) => {
     )
     const post = postRows[0]
     if (!post) {
-      return res.status(404).json({ code: 'POST_NOT_FOUND', message: 'Không tìm thấy bài viết!' })
+      return res.status(404).json({ code: 'POST_NOT_FOUND', message: 'Không tìm thấy bài viết' })
     }
     if (!(await canViewPost(userId, post))) {
-      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền xem bình luận của bài viết này!' })
+      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền xem bình luận của bài viết này' })
     }
 
     const queryParams = [postId]
@@ -232,12 +232,12 @@ exports.listPostComments = async (req, res, next) => {
       )
       const parent = parentRows[0]
       if (!parent || parent.deleted_at) {
-        return res.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha!' })
+        return res.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha' })
       }
       if (String(parent.post_id) !== postId) {
         return res.status(422).json({
           code: 'PARENT_POST_MISMATCH',
-          message: 'Bình luận cha không thuộc bài viết này!',
+          message: 'Bình luận cha không thuộc bài viết này',
         })
       }
       queryParams.push(parentIdRaw)
@@ -335,16 +335,16 @@ exports.addPostComment = async (req, res, next) => {
     const parentRaw = typeof req.body?.parentCommentId === 'string' ? req.body.parentCommentId.trim() : ''
 
     if (!rawContent) {
-      return res.status(422).json({ code: 'EMPTY_COMMENT', message: 'Nội dung bình luận không được để trống!' })
+      return res.status(422).json({ code: 'EMPTY_COMMENT', message: 'Nội dung bình luận không được để trống' })
     }
     if (rawContent.length > MAX_COMMENT_LENGTH) {
       return res.status(422).json({
         code: 'COMMENT_TOO_LONG',
-        message: `Bình luận không được vượt quá ${MAX_COMMENT_LENGTH} ký tự!`,
+        message: `Bình luận không được vượt quá ${MAX_COMMENT_LENGTH} ký tự`,
       })
     }
     if (parentRaw && !isValidCommentId(parentRaw)) {
-      return res.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ!' })
+      return res.status(400).json({ code: 'INVALID_PARENT_ID', message: 'Mã bình luận cha không hợp lệ' })
     }
 
     const [rows] = await pool.query(
@@ -353,10 +353,10 @@ exports.addPostComment = async (req, res, next) => {
     )
     const post = rows[0]
     if (!post) {
-      return res.status(404).json({ code: 'POST_NOT_FOUND', message: 'Không tìm thấy bài viết!' })
+      return res.status(404).json({ code: 'POST_NOT_FOUND', message: 'Không tìm thấy bài viết' })
     }
     if (!(await canViewPost(userId, post))) {
-      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không thể bình luận bài viết này!' })
+      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không thể bình luận bài viết này' })
     }
 
     let parentComment = null
@@ -370,12 +370,12 @@ exports.addPostComment = async (req, res, next) => {
       )
       parentComment = parentRows[0] || null
       if (!parentComment || parentComment.deleted_at) {
-        return res.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha!' })
+        return res.status(404).json({ code: 'PARENT_NOT_FOUND', message: 'Không tìm thấy bình luận cha' })
       }
       if (String(parentComment.post_id) !== postId) {
         return res.status(422).json({
           code: 'PARENT_POST_MISMATCH',
-          message: 'Bình luận cha không thuộc bài viết này!',
+          message: 'Bình luận cha không thuộc bài viết này',
         })
       }
     }
@@ -427,7 +427,7 @@ exports.addPostComment = async (req, res, next) => {
           const isReplyTarget = replyToUserId && targetId === replyToUserId && targetId !== postAuthorId
           const notifTitle = isReplyTarget
             ? `${actorName} đã phản hồi bình luận của bạn!`.slice(0, 160)
-            : `${actorName} đã bình luận bài viết của bạn!`.slice(0, 160)
+            : `${actorName} đã bình luận bài viết của bạn`.slice(0, 160)
           return { targetId, isReplyTarget, notifTitle }
         })
 
@@ -500,7 +500,7 @@ exports.togglePostCommentLike = async (req, res, next) => {
     const postId = String(req.params.postId || '').trim()
     const commentId = String(req.params.commentId || '').trim()
     if (!postId || !isValidCommentId(commentId)) {
-      return res.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn bình luận không hợp lệ!' })
+      return res.status(400).json({ code: 'INVALID_PATH', message: 'Đường dẫn bình luận không hợp lệ' })
     }
 
     const [postRows] = await pool.query(
@@ -509,10 +509,10 @@ exports.togglePostCommentLike = async (req, res, next) => {
     )
     const post = postRows[0]
     if (!post) {
-      return res.status(404).json({ code: 'POST_NOT_FOUND', message: 'Không tìm thấy bài viết!' })
+      return res.status(404).json({ code: 'POST_NOT_FOUND', message: 'Không tìm thấy bài viết' })
     }
     if (!(await canViewPost(userId, post))) {
-      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền tương tác bình luận này!' })
+      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền tương tác bình luận này' })
     }
 
     const [commentRows] = await pool.query(
@@ -521,12 +521,12 @@ exports.togglePostCommentLike = async (req, res, next) => {
     )
     const comment = commentRows[0]
     if (!comment || comment.deleted_at) {
-      return res.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Bình luận không tồn tại!' })
+      return res.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Bình luận không tồn tại' })
     }
     if (String(comment.post_id) !== postId) {
       return res.status(422).json({
         code: 'PARENT_POST_MISMATCH',
-        message: 'Bình luận không thuộc bài viết này!',
+        message: 'Bình luận không thuộc bài viết này',
       })
     }
 
@@ -572,7 +572,7 @@ exports.updatePostComment = async (req, res, next) => {
     const rawContent = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
 
     if (!rawContent || rawContent.length > MAX_COMMENT_LENGTH) {
-      return res.status(422).json({ message: `Nội dung bình luận phải từ 1 đến ${MAX_COMMENT_LENGTH} ký tự!` })
+      return res.status(422).json({ message: `Nội dung bình luận phải từ 1 đến ${MAX_COMMENT_LENGTH} ký tự` })
     }
 
     const [rows] = await pool.query(
@@ -583,7 +583,7 @@ exports.updatePostComment = async (req, res, next) => {
       [commentId, postId],
     )
     if (!rows[0] || Number(rows[0].user_id) !== userId) {
-      return res.status(403).json({ message: 'Bạn không có quyền sửa bình luận này!' })
+      return res.status(403).json({ message: 'Bạn không có quyền sửa bình luận này' })
     }
 
     const mod = await applyTextModeration(rawContent)
@@ -638,7 +638,7 @@ exports.deletePostComment = async (req, res, next) => {
     const comment = rows[0]
     if (!comment) {
       await connection.rollback()
-      return res.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Bình luận không tồn tại!' })
+      return res.status(404).json({ code: 'COMMENT_NOT_FOUND', message: 'Bình luận không tồn tại' })
     }
     const isAdmin = isAdminRole(req.user.role)
     if (
@@ -647,7 +647,7 @@ exports.deletePostComment = async (req, res, next) => {
       !isAdmin
     ) {
       await connection.rollback()
-      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền xóa bình luận này!' })
+      return res.status(403).json({ code: 'FORBIDDEN', message: 'Bạn không có quyền xóa bình luận này' })
     }
 
     // Collect comment + all non-deleted descendants so counts stay consistent.

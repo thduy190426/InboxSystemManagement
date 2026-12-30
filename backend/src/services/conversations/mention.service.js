@@ -147,7 +147,7 @@ async function syncMentionNotifications(
       actorUserId,
       conversationId,
       messageId,
-      `${actorName} đã nhắc đến bạn!`,
+      `${actorName} đã nhắc đến bạn`,
       text.slice(0, 500),
     ])
     await connection.execute(
@@ -174,7 +174,7 @@ async function syncMentionNotifications(
       actorUserId: String(actorUserId),
     })
     pushWebNotificationToUsers(newMentionUserIds, {
-      title: `${actorName} đã nhắc đến bạn!`,
+      title: `${actorName} đã nhắc đến bạn`,
       body: text.slice(0, 500),
       tag: `mention:${messageId}`,
       url: `/chat/${conversationId}`,

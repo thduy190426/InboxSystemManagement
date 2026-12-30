@@ -226,7 +226,7 @@ async function getAdminAuditLogs(request, response, next) {
     await ensureAdminAuditLogsTable()
 
     const page = toPositiveInteger(request.query?.page, 1)
-    const limit = Math.min(toPositiveInteger(request.query?.limit, 25), MAX_PAGE_SIZE)
+    const limit = Math.min(toPositiveInteger(request.query?.limit, 20), MAX_PAGE_SIZE)
     const offset = (page - 1) * limit
     const action = typeof request.query?.action === 'string' ? request.query.action.trim().slice(0, 64) : ''
     const search = normalizeSearchQuery(request.query?.search, 100)
@@ -301,23 +301,54 @@ async function getAdminAuditLogs(request, response, next) {
 async function sendAdminAnnouncement(request, response, next) {
   try {
     await ensureAdminAuditLogsTable()
+    const {
+      ALLOWED_CONTENT_FORMATS,
+      RICH_CONTENT_LIMITS,
+      buildNotificationPlainExcerpt,
+      sanitizeRichHtmlContent,
+    } = require('../../utils/richNotificationContent')
+
     const title = String(request.body?.title || '').trim()
-    const body = String(request.body?.body || '').trim()
+    const rawBody = String(request.body?.body || '').trim()
+    const format = String(request.body?.format || 'plain').trim().toLowerCase()
     const audience = String(request.body?.audience || 'all').trim().toLowerCase()
 
     if (title.length < 3 || title.length > 140) {
       return response.status(422).json({
-        message: 'Tiêu đề thông báo cần có từ 3 đến 140 ký tự!',
+        message: 'Tiêu đề thông báo cần có từ 3 đến 140 ký tự',
       })
     }
-    if (body.length < 10 || body.length > 1500) {
+    if (!ALLOWED_CONTENT_FORMATS.has(format)) {
       return response.status(422).json({
-        message: 'Nội dung thông báo cần có từ 10 đến 1500 ký tự!',
+        message: 'Định dạng thông báo không hợp lệ',
+      })
+    }
+    const maxLength = RICH_CONTENT_LIMITS[format] || RICH_CONTENT_LIMITS.plain
+    if (rawBody.length < 10 || rawBody.length > maxLength) {
+      return response.status(422).json({
+        message: `Nội dung thông báo cần có từ 10 đến ${maxLength} ký tự`,
       })
     }
     if (!['all', 'online'].includes(audience)) {
       return response.status(422).json({
-        message: 'Đối tượng nhận thông báo không hợp lệ!',
+        message: 'Đối tượng nhận thông báo không hợp lệ',
+      })
+    }
+
+    const storedRichBody =
+      format === 'html'
+        ? sanitizeRichHtmlContent(rawBody)
+        : format === 'markdown'
+          ? rawBody
+          : null
+    const excerptBody = buildNotificationPlainExcerpt(
+      format === 'html' ? storedRichBody : rawBody,
+      format,
+      480,
+    )
+    if (format === 'html' && (!storedRichBody || excerptBody.length === 0)) {
+      return response.status(422).json({
+        message: 'Nội dung HTML không hợp lệ hoặc không có nội dung hiển thị sau khi lọc an toàn',
       })
     }
 
@@ -341,10 +372,10 @@ async function sendAdminAnnouncement(request, response, next) {
 
       for (let i = 0; i < batchIds.length; i += INSERT_BATCH_SIZE) {
         const chunk = batchIds.slice(i, i + INSERT_BATCH_SIZE)
-        const placeholders = chunk.map(() => "(?, 'system', ?, ?)").join(', ')
-        const params = chunk.flatMap((userId) => [userId, title, body])
+        const placeholders = chunk.map(() => "(?, 'system', ?, ?, ?, ?)").join(', ')
+        const params = chunk.flatMap((userId) => [userId, title, excerptBody, format, storedRichBody])
         await pool.execute(
-          `INSERT INTO notifications (user_id, type, title, body) VALUES ${placeholders}`,
+          `INSERT INTO notifications (user_id, type, title, body, content_format, rich_body) VALUES ${placeholders}`,
           params,
         )
       }
@@ -366,6 +397,7 @@ async function sendAdminAnnouncement(request, response, next) {
       'broadcast',
       {
         scope: audience,
+        format,
         recipientCount,
       },
     ).catch((err) => {
@@ -373,7 +405,7 @@ async function sendAdminAnnouncement(request, response, next) {
     })
 
     return response.status(201).json({
-      message: `Đã gửi thông báo tới ${recipientCount} người dùng!`,
+      message: `Đã gửi thông báo tới ${recipientCount} người dùng`,
       recipientCount,
     })
   } catch (error) {

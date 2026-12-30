@@ -107,10 +107,10 @@ async function submitContentReport({
   response,
 }) {
   if (!reason || reason.length < 2) {
-    return response.status(422).json({ message: 'Vui lòng nhập lý do báo cáo!' })
+    return response.status(422).json({ message: 'Vui lòng nhập lý do báo cáo' })
   }
   if (Number(reportedUserId) === Number(reporterId)) {
-    return response.status(400).json({ message: 'Bạn không thể tự báo cáo nội dung của chính mình!' })
+    return response.status(400).json({ message: 'Bạn không thể tự báo cáo nội dung của chính mình' })
   }
 
   const publicId = crypto.randomUUID()
@@ -122,7 +122,7 @@ async function submitContentReport({
     )
   } catch (err) {
     if (err && err.code === 'ER_DUP_ENTRY') {
-      return response.status(409).json({ message: 'Bạn đã báo cáo nội dung này trước đó!' })
+      return response.status(409).json({ message: 'Bạn đã báo cáo nội dung này trước đó' })
     }
     throw err
   }
@@ -131,7 +131,7 @@ async function submitContentReport({
   emitToAdmins?.('admin:alerts-changed', { source: 'content_report', targetType })
 
   return response.status(201).json({
-    message: 'Đã gửi báo cáo thành công!',
+    message: 'Đã gửi báo cáo thành công',
     reportId: publicId,
     targetType,
     targetId: String(targetId),
@@ -143,7 +143,7 @@ async function reportPost(request, response, next) {
     const postId = String(request.params.postId || '').trim()
     const reason = normalizeReason(request.body)
     if (!postId) {
-      return response.status(400).json({ message: 'Mã bài viết không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã bài viết không hợp lệ' })
     }
 
     const [rows] = await pool.execute(
@@ -152,7 +152,7 @@ async function reportPost(request, response, next) {
     )
     const post = rows[0]
     if (!post) {
-      return response.status(404).json({ message: 'Không tìm thấy bài viết!' })
+      return response.status(404).json({ message: 'Không tìm thấy bài viết' })
     }
 
     return await submitContentReport({
@@ -174,7 +174,7 @@ async function reportPostComment(request, response, next) {
     const commentId = String(request.params.commentId || '').trim()
     const reason = normalizeReason(request.body)
     if (!postId || !commentId) {
-      return response.status(400).json({ message: 'Mã bình luận không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã bình luận không hợp lệ' })
     }
 
     const [rows] = await pool.execute(
@@ -185,7 +185,7 @@ async function reportPostComment(request, response, next) {
     )
     const comment = rows[0]
     if (!comment) {
-      return response.status(404).json({ message: 'Không tìm thấy bình luận!' })
+      return response.status(404).json({ message: 'Không tìm thấy bình luận' })
     }
 
     return await submitContentReport({
@@ -206,7 +206,7 @@ async function reportStory(request, response, next) {
     const storyId = String(request.params.id || '').trim()
     const reason = normalizeReason(request.body)
     if (!storyId) {
-      return response.status(400).json({ message: 'Mã tin không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã tin không hợp lệ' })
     }
 
     const [rows] = await pool.execute(
@@ -215,7 +215,7 @@ async function reportStory(request, response, next) {
     )
     const story = rows[0]
     if (!story) {
-      return response.status(404).json({ message: 'Không tìm thấy tin!' })
+      return response.status(404).json({ message: 'Không tìm thấy tin' })
     }
 
     return await submitContentReport({
@@ -330,6 +330,7 @@ function toContentReportDto(row, previews) {
       id: row.reported_public_id,
       name: row.reported_name,
       email: row.reported_email,
+      avatarUrl: row.reported_avatar_url || null,
       isActive: row.reported_is_active === undefined ? true : Boolean(row.reported_is_active),
     },
     reviewedBy: row.reviewer_public_id
@@ -410,6 +411,7 @@ async function getContentReports(request, response, next) {
           reported_users.public_id AS reported_public_id,
           reported_users.full_name AS reported_name,
           reported_users.email AS reported_email,
+          reported_users.avatar_url AS reported_avatar_url,
           reported_users.is_active AS reported_is_active,
           reviewers.public_id AS reviewer_public_id,
           reviewers.full_name AS reviewer_name
@@ -457,10 +459,10 @@ async function updateContentReport(request, response, next) {
     const durationHours = request.body?.durationHours
 
     if (!ALLOWED_CONTENT_STATUSES.has(status) || status === 'pending') {
-      return response.status(422).json({ message: 'Trạng thái báo cáo không hợp lệ!' })
+      return response.status(422).json({ message: 'Trạng thái báo cáo không hợp lệ' })
     }
     if (!ALLOWED_CONTENT_ACTIONS.has(requestedAction)) {
-      return response.status(422).json({ message: 'Hành động xử lý không hợp lệ!' })
+      return response.status(422).json({ message: 'Hành động xử lý không hợp lệ' })
     }
 
     const actionTaken = status === 'dismissed' || requestedAction === 'none' ? null : requestedAction
@@ -479,7 +481,7 @@ async function updateContentReport(request, response, next) {
     const reportRow = existingRows[0]
     if (!reportRow) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy báo cáo!' })
+      return response.status(404).json({ message: 'Không tìm thấy báo cáo' })
     }
 
     let disconnectUserId = null
@@ -494,7 +496,7 @@ async function updateContentReport(request, response, next) {
       const targetUser = targetRows[0]
       if (!targetUser) {
         await connection.rollback()
-        return response.status(404).json({ message: 'Không tìm thấy tài khoản vi phạm!' })
+        return response.status(404).json({ message: 'Không tìm thấy tài khoản vi phạm' })
       }
       if (
         Number(targetUser.id) === Number(request.user.id) ||
@@ -502,7 +504,7 @@ async function updateContentReport(request, response, next) {
       ) {
         await connection.rollback()
         return response.status(403).json({
-          message: 'Bạn không có quyền áp dụng chế tài với tài khoản ngang hàng hoặc cao hơn!',
+          message: 'Bạn không có quyền áp dụng chế tài với tài khoản ngang hàng hoặc cao hơn',
         })
       }
 
@@ -642,7 +644,7 @@ async function updateContentReport(request, response, next) {
         cr.public_id, cr.target_type, cr.target_id, cr.reason, cr.status,
         cr.action_taken, cr.admin_note, cr.resolved_at, cr.created_at, cr.updated_at,
         reporters.public_id AS reporter_public_id, reporters.full_name AS reporter_name, reporters.email AS reporter_email,
-        reported_users.public_id AS reported_public_id, reported_users.full_name AS reported_name, reported_users.email AS reported_email, reported_users.is_active AS reported_is_active,
+        reported_users.public_id AS reported_public_id, reported_users.full_name AS reported_name, reported_users.email AS reported_email, reported_users.avatar_url AS reported_avatar_url, reported_users.is_active AS reported_is_active,
         reviewers.public_id AS reviewer_public_id, reviewers.full_name AS reviewer_name
       FROM content_reports AS cr
       INNER JOIN users AS reporters ON reporters.id = cr.reporter_id
@@ -654,7 +656,7 @@ async function updateContentReport(request, response, next) {
     )
     const previews = await loadTargetPreviews(updatedRows || [])
     response.json({
-      message: 'Đã cập nhật báo cáo nội dung!',
+      message: 'Đã cập nhật báo cáo nội dung',
       report: toContentReportDto(updatedRows[0], previews),
     })
   } catch (error) {

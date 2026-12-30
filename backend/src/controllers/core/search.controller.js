@@ -704,7 +704,7 @@ async function searchResults(request, response, next) {
     const tab = parseSearchTab(request.query.tab)
     if (!tab) {
       return response.status(400).json({
-        message: 'Tab tìm kiếm không hợp lệ!',
+        message: 'Tab tìm kiếm không hợp lệ',
         code: 'INVALID_SEARCH_TAB',
       })
     }
@@ -762,7 +762,7 @@ async function searchResults(request, response, next) {
         people.hasMore = peopleSettled.value.hasMore
         people.nextOffset = peopleSettled.value.hasMore ? peopleSettled.value.items.length : null
       } else {
-        errors.people = 'Không thể tải danh sách mọi người!'
+        errors.people = 'Không thể tải danh sách mọi người'
       }
 
       if (postsSettled.status === 'fulfilled') {
@@ -770,12 +770,12 @@ async function searchResults(request, response, next) {
         posts.hasMore = postsSettled.value.hasMore
         posts.nextOffset = postsSettled.value.hasMore ? postsSettled.value.items.length : null
       } else {
-        errors.posts = 'Không thể tải danh sách bài viết!'
+        errors.posts = 'Không thể tải danh sách bài viết'
       }
 
       if (errors.people && errors.posts) {
         return response.status(500).json({
-          message: 'Không thể thực hiện tìm kiếm lúc này. Vui lòng thử lại!',
+          message: 'Không thể thực hiện tìm kiếm lúc này. Vui lòng thử lại.',
           code: 'SEARCH_FAILED',
           errors,
         })

@@ -49,36 +49,36 @@ function getPasswordErrors(password, fullName, email) {
   const errors = []
 
   if (password.length < 8) {
-    errors.push('ít nhất 8 ký tự!')
+    errors.push('ít nhất 8 ký tự')
   }
 
   if (password.length > 72) {
-    errors.push('không vượt quá 72 ký tự!')
+    errors.push('không vượt quá 72 ký tự')
   }
 
   if (whitespacePattern.test(password)) {
-    errors.push('không chứa khoảng trắng!')
+    errors.push('không chứa khoảng trắng')
   }
 
   if (!lowerCasePattern.test(password)) {
-    errors.push('có chữ thường!')
+    errors.push('có chữ thường')
   }
 
   if (!upperCasePattern.test(password)) {
-    errors.push('có chữ hoa!')
+    errors.push('có chữ hoa')
   }
 
   if (!numberPattern.test(password)) {
-    errors.push('có chữ số!')
+    errors.push('có chữ số')
   }
 
   if (!specialCharacterPattern.test(password)) {
-    errors.push('có ký tự đặc biệt!')
+    errors.push('có ký tự đặc biệt')
   }
 
   const normalizedEmailLocal = normalizeEmail(email).split('@')[0] || ''
   if (normalizedEmailLocal.length >= 4 && password.toLowerCase().includes(normalizedEmailLocal)) {
-    errors.push('không chứa tên tài khoản Email!')
+    errors.push('không chứa tên tài khoản Email')
   }
 
   return errors
@@ -97,53 +97,53 @@ function validateRegisterPayload(payload) {
   const errors = {}
 
   if (!gender) {
-    errors.gender = 'Giới tính là bắt buộc!'
+    errors.gender = 'Giới tính là bắt buộc'
   } else if (!['male', 'female', 'other'].includes(gender)) {
-    errors.gender = 'Giới tính không hợp lệ!'
+    errors.gender = 'Giới tính không hợp lệ'
   }
 
   if (!fullName) {
-    errors.fullName = 'Họ và tên là bắt buộc!'
+    errors.fullName = 'Họ và tên là bắt buộc'
   } else if (fullName.length < 2) {
-    errors.fullName = 'Họ và tên phải có ít nhất 2 ký tự!'
+    errors.fullName = 'Họ và tên phải có ít nhất 2 ký tự'
   } else if (fullName.length > 120) {
-    errors.fullName = 'Họ và tên không được vượt quá 120 ký tự!'
+    errors.fullName = 'Họ và tên không được vượt quá 120 ký tự'
   } else if (!fullNamePattern.test(fullName)) {
-    errors.fullName = 'Họ và tên chỉ được chứa chữ cái, khoảng trắng, dấu gạch nối hoặc dấu nháy!'
+    errors.fullName = 'Họ và tên chỉ được chứa chữ cái, khoảng trắng, dấu gạch nối hoặc dấu nháy'
   }
 
   if (!email) {
-    errors.email = 'Email là bắt buộc!'
+    errors.email = 'Email là bắt buộc'
   } else if (email.length > 190) {
-    errors.email = 'Email không được vượt quá 190 ký tự!'
+    errors.email = 'Email không được vượt quá 190 ký tự'
   } else if (!emailPattern.test(email)) {
-    errors.email = 'Email không hợp lệ!'
+    errors.email = 'Email không hợp lệ'
   } else {
     const [localPart, domainPart] = email.split('@')
 
     if (!localPart || localPart.length > 64 || !domainPart || domainPart.length > 253) {
-      errors.email = 'Email không hợp lệ!'
+      errors.email = 'Email không hợp lệ'
     }
   }
 
   if (phone && !phonePattern.test(phone)) {
-    errors.phone = 'Số điện thoại phải có 9-15 chữ số và có thể bắt đầu bằng dấu +!'
+    errors.phone = 'Số điện thoại phải có 9-15 chữ số và có thể bắt đầu bằng dấu +'
   }
 
   if (!password) {
-    errors.password = 'Mật khẩu là bắt buộc!'
+    errors.password = 'Mật khẩu là bắt buộc'
   } else {
     const passwordErrors = getPasswordErrors(password, fullName, email)
 
     if (passwordErrors.length) {
-      errors.password = `Mật khẩu phải ${passwordErrors.join(', ')}!`
+      errors.password = `Mật khẩu phải ${passwordErrors.join(', ')}`
     }
   }
 
   if (!confirmPassword) {
-    errors.confirmPassword = 'Xác nhận mật khẩu là bắt buộc!'
+    errors.confirmPassword = 'Xác nhận mật khẩu là bắt buộc'
   } else if (password && confirmPassword !== password) {
-    errors.confirmPassword = 'Mật khẩu xác nhận không khớp!'
+    errors.confirmPassword = 'Mật khẩu xác nhận không khớp'
   }
 
   return {
@@ -177,11 +177,11 @@ function validateLoginPayload(payload) {
   let type = 'email'
 
   if (!trimmedIdentifier) {
-    errors.email = 'Email hoặc số điện thoại là bắt buộc!'
+    errors.email = 'Email hoặc số điện thoại là bắt buộc'
   } else if (trimmedIdentifier.includes('@')) {
     const candidateEmail = normalizeEmail(trimmedIdentifier)
     if (!emailPattern.test(candidateEmail)) {
-      errors.email = 'Email không hợp lệ!'
+      errors.email = 'Email không hợp lệ'
     } else {
       email = candidateEmail
       type = 'email'
@@ -189,7 +189,7 @@ function validateLoginPayload(payload) {
   } else {
     const candidatePhone = normalizePhone(trimmedIdentifier)
     if (!candidatePhone || !phonePattern.test(candidatePhone)) {
-      errors.email = 'Email hoặc số điện thoại không hợp lệ!'
+      errors.email = 'Email hoặc số điện thoại không hợp lệ'
     } else {
       phone = candidatePhone
       type = 'phone'
@@ -197,7 +197,7 @@ function validateLoginPayload(payload) {
   }
 
   if (!password) {
-    errors.password = 'Mật khẩu là bắt buộc!'
+    errors.password = 'Mật khẩu là bắt buộc'
   }
 
   return {
@@ -219,9 +219,9 @@ function validateForgotPasswordPayload(payload) {
   const errors = {}
 
   if (!email) {
-    errors.email = 'Email là bắt buộc!'
+    errors.email = 'Email là bắt buộc'
   } else if (!emailPattern.test(email)) {
-    errors.email = 'Email không hợp lệ!'
+    errors.email = 'Email không hợp lệ'
   }
 
   return {
@@ -243,19 +243,19 @@ function validateResetPasswordPayload(payload, user = {}) {
   const errors = {}
 
   if (!email) {
-    errors.email = 'Email là bắt buộc!'
+    errors.email = 'Email là bắt buộc'
   } else if (!emailPattern.test(email)) {
-    errors.email = 'Email không hợp lệ!'
+    errors.email = 'Email không hợp lệ'
   }
 
   if (!token) {
-    errors.token = 'Mã đặt lại mật khẩu là bắt buộc!'
+    errors.token = 'Mã đặt lại mật khẩu là bắt buộc'
   } else if (!/^[0-9]{6}$/.test(token)) {
-    errors.token = 'Mã đặt lại mật khẩu phải gồm 6 chữ số!'
+    errors.token = 'Mã đặt lại mật khẩu phải gồm 6 chữ số'
   }
 
   if (!password) {
-    errors.password = 'Mật khẩu mới là bắt buộc!'
+    errors.password = 'Mật khẩu mới là bắt buộc'
   } else {
     const passwordErrors = getPasswordErrors(
       password,
@@ -264,14 +264,14 @@ function validateResetPasswordPayload(payload, user = {}) {
     )
 
     if (passwordErrors.length) {
-      errors.password = `Mật khẩu mới phải ${passwordErrors.join(', ')}!`
+      errors.password = `Mật khẩu mới phải ${passwordErrors.join(', ')}`
     }
   }
 
   if (!confirmPassword) {
-    errors.confirmPassword = 'Xác nhận mật khẩu mới là bắt buộc!'
+    errors.confirmPassword = 'Xác nhận mật khẩu mới là bắt buộc'
   } else if (password && confirmPassword !== password) {
-    errors.confirmPassword = 'Mật khẩu mới xác nhận không khớp!'
+    errors.confirmPassword = 'Mật khẩu mới xác nhận không khớp'
   }
 
   return {
@@ -295,19 +295,19 @@ function validateVerificationPayload(payload) {
   const errors = {}
 
   if (requestedChannel && requestedChannel !== 'email') {
-    errors.channel = 'Kênh xác thực không hợp lệ!'
+    errors.channel = 'Kênh xác thực không hợp lệ'
   }
 
   if (!email) {
-    errors.email = 'Email là bắt buộc!'
+    errors.email = 'Email là bắt buộc'
   } else if (!emailPattern.test(email)) {
-    errors.email = 'Email không hợp lệ!'
+    errors.email = 'Email không hợp lệ'
   }
 
   if (!code) {
-    errors.code = 'Mã xác thực là bắt buộc!'
+    errors.code = 'Mã xác thực là bắt buộc'
   } else if (!/^[0-9]{6}$/.test(code)) {
-    errors.code = 'Mã xác thực phải gồm 6 chữ số!'
+    errors.code = 'Mã xác thực phải gồm 6 chữ số'
   }
 
   return {
@@ -329,13 +329,13 @@ function validateResendVerificationPayload(payload) {
   const errors = {}
 
   if (requestedChannel && requestedChannel !== 'email') {
-    errors.channel = 'Kênh xác thực không hợp lệ!'
+    errors.channel = 'Kênh xác thực không hợp lệ'
   }
 
   if (!email) {
-    errors.email = 'Email là bắt buộc!'
+    errors.email = 'Email là bắt buộc'
   } else if (!emailPattern.test(email)) {
-    errors.email = 'Email không hợp lệ!'
+    errors.email = 'Email không hợp lệ'
   }
 
   return {
@@ -359,11 +359,11 @@ function validateChangePasswordPayload(payload, user = {}, options = {}) {
   const errors = {}
 
   if (requireCurrentPassword && !currentPassword) {
-    errors.currentPassword = 'Mật khẩu hiện tại là bắt buộc!'
+    errors.currentPassword = 'Mật khẩu hiện tại là bắt buộc'
   }
 
   if (!newPassword) {
-    errors.newPassword = 'Mật khẩu mới là bắt buộc!'
+    errors.newPassword = 'Mật khẩu mới là bắt buộc'
   } else {
     const passwordErrors = getPasswordErrors(
       newPassword,
@@ -372,16 +372,16 @@ function validateChangePasswordPayload(payload, user = {}, options = {}) {
     )
 
     if (passwordErrors.length) {
-      errors.newPassword = `Mật khẩu mới phải ${passwordErrors.join(', ')}!`
+      errors.newPassword = `Mật khẩu mới phải ${passwordErrors.join(', ')}`
     } else if (currentPassword && currentPassword === newPassword) {
-      errors.newPassword = 'Mật khẩu mới phải khác mật khẩu hiện tại!'
+      errors.newPassword = 'Mật khẩu mới phải khác mật khẩu hiện tại'
     }
   }
 
   if (!confirmNewPassword) {
-    errors.confirmNewPassword = 'Xác nhận mật khẩu mới là bắt buộc!'
+    errors.confirmNewPassword = 'Xác nhận mật khẩu mới là bắt buộc'
   } else if (newPassword && confirmNewPassword !== newPassword) {
-    errors.confirmNewPassword = 'Mật khẩu mới xác nhận không khớp!'
+    errors.confirmNewPassword = 'Mật khẩu mới xác nhận không khớp'
   }
 
   return {

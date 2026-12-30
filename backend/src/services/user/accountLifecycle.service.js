@@ -86,7 +86,7 @@ async function issueAccountRecoveryChallenge(user, mode, response, deps = {}) {
 
 async function guardAccountLifecycleOnLogin(user, response, deps = {}) {
   if (!user) {
-    return response.status(401).json({ message: 'Không tìm thấy tài khoản!' })
+    return response.status(401).json({ message: 'Không tìm thấy tài khoản' })
   }
 
   if (!user.is_active) {
@@ -317,10 +317,10 @@ async function recoverAccountWithToken(recoveryToken, request, response, deps = 
     }
 
     const loginMessage = hadPendingDeletion
-      ? 'Đã hủy yêu cầu xóa và khôi phục tài khoản thành công!'
+      ? 'Đã hủy yêu cầu xóa và khôi phục tài khoản thành công'
       : wasDeactivated
-        ? 'Tài khoản của bạn đã được kích hoạt lại thành công!'
-        : 'Đăng nhập thành công!'
+        ? 'Tài khoản của bạn đã được kích hoạt lại thành công'
+        : 'Đăng nhập thành công'
 
     return completeLogin(restoredUser, request, response, {
       loginMessage,

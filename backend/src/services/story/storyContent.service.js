@@ -65,7 +65,7 @@ async function sanitizeAndModerateStoryContent(
     return {
       blocked: true,
       statusCode: 422,
-      errorMessage: 'Dữ liệu chỉnh sửa Story vượt quá kích thước cho phép!',
+      errorMessage: 'Dữ liệu chỉnh sửa Story vượt quá kích thước cho phép',
     };
   }
 

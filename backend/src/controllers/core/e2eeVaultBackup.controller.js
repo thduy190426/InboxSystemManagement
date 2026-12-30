@@ -30,49 +30,49 @@ function isAllowedAccountId(accountId, user) {
 
 function validateVaultBackupPayload(body, user) {
   if (!body || typeof body !== 'object') {
-    return { error: 'Gói sao lưu kho mã hóa không hợp lệ!' }
+    return { error: 'Gói sao lưu kho mã hóa không hợp lệ' }
   }
   if (body.version !== VAULT_VERSION) {
-    return { error: 'Phiên bản sao lưu kho mã hóa không được hỗ trợ!' }
+    return { error: 'Phiên bản sao lưu kho mã hóa không được hỗ trợ' }
   }
 
   const header = body.header
   if (!header || typeof header !== 'object') {
-    return { error: 'Thiếu header của kho mã hóa!' }
+    return { error: 'Thiếu header của kho mã hóa' }
   }
   if (!isAllowedAccountId(header.accountId, user)) {
-    return { error: 'Header kho mã hóa không khớp tài khoản hiện tại!' }
+    return { error: 'Header kho mã hóa không khớp tài khoản hiện tại' }
   }
   if (header.version !== VAULT_VERSION || header.kdf !== 'PBKDF2-SHA256') {
-    return { error: 'Cấu hình KDF kho mã hóa không hợp lệ!' }
+    return { error: 'Cấu hình KDF kho mã hóa không hợp lệ' }
   }
   if (
     !Number.isSafeInteger(header.iterations) ||
     header.iterations < MIN_KDF_ITERATIONS ||
     header.iterations > MAX_KDF_ITERATIONS
   ) {
-    return { error: 'Số vòng lặp PBKDF2 không hợp lệ!' }
+    return { error: 'Số vòng lặp PBKDF2 không hợp lệ' }
   }
   if (
     !isBase64WithLength(header.salt, { exact: 16 }) ||
     !isBase64WithLength(header.iv, { exact: 12 }) ||
     !isBase64WithLength(header.wrappedKey, { exact: 48 })
   ) {
-    return { error: 'Dữ liệu khóa bọc của kho mã hóa không hợp lệ!' }
+    return { error: 'Dữ liệu khóa bọc của kho mã hóa không hợp lệ' }
   }
 
   if (!Array.isArray(body.records)) {
-    return { error: 'Danh sách bản ghi kho mã hóa phải là mảng!' }
+    return { error: 'Danh sách bản ghi kho mã hóa phải là mảng' }
   }
   if (body.records.length > MAX_BACKUP_RECORDS) {
-    return { error: `Số lượng bản ghi vượt quá giới hạn (${MAX_BACKUP_RECORDS})!` }
+    return { error: `Số lượng bản ghi vượt quá giới hạn (${MAX_BACKUP_RECORDS})` }
   }
 
   const sanitizedRecords = []
   for (let i = 0; i < body.records.length; i += 1) {
     const rec = body.records[i]
     if (!rec || typeof rec !== 'object') {
-      return { error: 'Có bản ghi kho mã hóa không hợp lệ!' }
+      return { error: 'Có bản ghi kho mã hóa không hợp lệ' }
     }
     if (
       typeof rec.type !== 'string' ||
@@ -80,19 +80,19 @@ function validateVaultBackupPayload(body, user) {
       rec.type.length > 200 ||
       rec.type.startsWith('__vault')
     ) {
-      return { error: 'Loại bản ghi kho mã hóa không hợp lệ!' }
+      return { error: 'Loại bản ghi kho mã hóa không hợp lệ' }
     }
     if (typeof rec.key !== 'string' || !rec.key || rec.key.length > 4096) {
-      return { error: 'Khóa bản ghi kho mã hóa không hợp lệ!' }
+      return { error: 'Khóa bản ghi kho mã hóa không hợp lệ' }
     }
     if (rec.version !== VAULT_VERSION) {
-      return { error: 'Phiên bản bản ghi kho mã hóa không hợp lệ!' }
+      return { error: 'Phiên bản bản ghi kho mã hóa không hợp lệ' }
     }
     if (
       !isBase64WithLength(rec.iv, { exact: 12 }) ||
       !isBase64WithLength(rec.ciphertext, { min: 16, max: 2 * 1024 * 1024 })
     ) {
-      return { error: 'Nội dung mã hóa của bản ghi không hợp lệ!' }
+      return { error: 'Nội dung mã hóa của bản ghi không hợp lệ' }
     }
     sanitizedRecords.push({
       type: rec.type,

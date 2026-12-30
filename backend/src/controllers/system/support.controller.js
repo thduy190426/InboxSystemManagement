@@ -64,25 +64,25 @@ async function createSupportTicket(request, response, next) {
 
     if (name.length < 2 || name.length > 120) {
       return response.status(400).json({
-        message: 'Vui lòng nhập họ tên hợp lệ (2 - 120 ký tự)!',
+        message: 'Vui lòng nhập họ tên hợp lệ (2 - 120 ký tự)',
       })
     }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 190) {
       return response.status(400).json({
-        message: 'Vui lòng nhập địa chỉ email hợp lệ!',
+        message: 'Vui lòng nhập địa chỉ email hợp lệ',
       })
     }
 
     if (subject.length < 4 || subject.length > 180) {
       return response.status(400).json({
-        message: 'Tiêu đề cần có từ 4 đến 180 ký tự!',
+        message: 'Tiêu đề cần có từ 4 đến 180 ký tự',
       })
     }
 
     if (message.length < 10 || message.length > 4000) {
       return response.status(400).json({
-        message: 'Nội dung chi tiết cần có từ 10 đến 4000 ký tự!',
+        message: 'Nội dung chi tiết cần có từ 10 đến 4000 ký tự',
       })
     }
 
@@ -129,7 +129,7 @@ async function createSupportTicket(request, response, next) {
     return response.status(201).json({
       ticketCode,
       priority,
-      message: 'Đã tiếp nhận yêu cầu hỗ trợ của bạn!',
+      message: 'Đã tiếp nhận yêu cầu hỗ trợ của bạn',
     })
   } catch (error) {
     next(error)
@@ -145,13 +145,13 @@ async function lookupSupportTicket(request, response, next) {
 
     if (!/^SUP-[A-Z0-9]{4,12}$/.test(code)) {
       return response.status(400).json({
-        message: 'Mã phiếu hỗ trợ không hợp lệ! (VD: SUP-A1B2C3)',
+        message: 'Mã phiếu hỗ trợ không hợp lệ (VD: SUP-A1B2C3)',
       })
     }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 190) {
       return response.status(400).json({
-        message: 'Vui lòng nhập email đã dùng khi gửi phiếu hỗ trợ!',
+        message: 'Vui lòng nhập email đã dùng khi gửi phiếu hỗ trợ',
       })
     }
 
@@ -165,7 +165,7 @@ async function lookupSupportTicket(request, response, next) {
     const row = rows[0]
     if (!row) {
       return response.status(404).json({
-        message: 'Không tìm thấy phiếu hỗ trợ khớp với mã và email đã nhập!',
+        message: 'Không tìm thấy phiếu hỗ trợ khớp với mã và email đã nhập',
       })
     }
 
@@ -251,10 +251,10 @@ async function replyToMySupportTicket(request, response, next) {
     const body = String(request.body?.body ?? request.body?.message ?? '').trim()
 
     if (!ticketCode) {
-      return response.status(400).json({ message: 'Mã phiếu hỗ trợ không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã phiếu hỗ trợ không hợp lệ' })
     }
     if (body.length < 2 || body.length > 2000) {
-      return response.status(422).json({ message: 'Nội dung phản hồi cần từ 2 đến 2000 ký tự!' })
+      return response.status(422).json({ message: 'Nội dung phản hồi cần từ 2 đến 2000 ký tự' })
     }
 
     const [rows] = await pool.execute(
@@ -266,12 +266,12 @@ async function replyToMySupportTicket(request, response, next) {
     )
     const ticket = rows[0]
     if (!ticket) {
-      return response.status(404).json({ message: 'Không tìm thấy phiếu hỗ trợ!' })
+      return response.status(404).json({ message: 'Không tìm thấy phiếu hỗ trợ' })
     }
     if (ticket.status === 'closed') {
       return response.status(409).json({
         code: 'TICKET_CLOSED',
-        message: 'Phiếu hỗ trợ này đã đóng, không thể gửi thêm phản hồi!',
+        message: 'Phiếu hỗ trợ này đã đóng, không thể gửi thêm phản hồi',
       })
     }
 
@@ -292,7 +292,7 @@ async function replyToMySupportTicket(request, response, next) {
     emitToAdmins?.('admin:alerts-changed', { source: 'support_ticket_reply', ticketCode })
 
     return response.status(201).json({
-      message: 'Đã gửi phản hồi!',
+      message: 'Đã gửi phản hồi',
       reply: {
         id: Number(msgRes?.insertId || 0),
         senderRole: 'user',
@@ -317,7 +317,7 @@ async function closeMySupportTicket(request, response, next) {
     )
     const ticket = rows[0]
     if (!ticket) {
-      return response.status(404).json({ message: 'Không tìm thấy phiếu hỗ trợ!' })
+      return response.status(404).json({ message: 'Không tìm thấy phiếu hỗ trợ' })
     }
     if (ticket.status === 'closed') {
       return response.json({ message: 'Phiếu hỗ trợ đã đóng.', status: 'closed' })
@@ -328,7 +328,7 @@ async function closeMySupportTicket(request, response, next) {
     )
     invalidateAdminStatsCache?.()
     emitToAdmins?.('admin:alerts-changed', { source: 'support_ticket_closed', ticketCode })
-    return response.json({ message: 'Đã đóng phiếu hỗ trợ!', status: 'closed' })
+    return response.json({ message: 'Đã đóng phiếu hỗ trợ', status: 'closed' })
   } catch (error) {
     next(error)
   }

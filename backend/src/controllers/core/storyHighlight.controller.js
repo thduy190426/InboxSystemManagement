@@ -62,14 +62,14 @@ exports.getHighlights = async (req, res, next) => {
     const targetUserId = rawTargetUserId !== undefined ? String(rawTargetUserId).trim() : String(currentUserId);
 
     if (!targetUserId) {
-      return res.status(400).json({ success: false, message: 'userId không hợp lệ!' });
+      return res.status(400).json({ success: false, message: 'userId không hợp lệ' });
     }
 
     const isOwner = String(targetUserId) === String(currentUserId);
     if (!isOwner) {
       const [targetRows] = await pool.execute('SELECT id, role FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL AND deactivated_at IS NULL AND deletion_scheduled_at IS NULL LIMIT 1', [targetUserId]);
       if (!targetRows[0]) {
-        return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng!' });
+        return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng' });
       }
       const access = await assertTargetUserAccess(pool, req.user, targetRows[0]);
       if (!access.allowed) {
@@ -160,7 +160,7 @@ exports.createHighlight = async (req, res, next) => {
           requiredTier: 'plus',
           currentTier,
           limit: 0,
-          message: 'Tính năng Tin nổi bật (Highlights) yêu cầu nâng cấp lên gói Plus hoặc Pro!',
+          message: 'Tính năng Tin nổi bật (Highlights) yêu cầu nâng cấp lên gói Plus hoặc Pro',
         }),
       );
     }
@@ -168,10 +168,10 @@ exports.createHighlight = async (req, res, next) => {
 
     const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 100) : '';
     if (!cleanTitle) {
-      return res.status(400).json({ success: false, message: 'Tiêu đề không được để trống!' });
+      return res.status(400).json({ success: false, message: 'Tiêu đề không được để trống' });
     }
     if (!Array.isArray(storyIds) || storyIds.length === 0) {
-      return res.status(400).json({ success: false, message: 'Vui lòng chọn ít nhất 1 story!' });
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn ít nhất 1 story' });
     }
 
     const uniqueStoryIds = [...new Set(storyIds.map(String))];
@@ -183,7 +183,7 @@ exports.createHighlight = async (req, res, next) => {
     if (ownedStories.length !== uniqueStoryIds.length) {
       return res.status(403).json({
         success: false,
-        message: 'Bạn chỉ có thể thêm các story thuộc sở hữu của mình vào tin nổi bật!',
+        message: 'Bạn chỉ có thể thêm các story thuộc sở hữu của mình vào tin nổi bật',
       });
     }
 
@@ -214,7 +214,7 @@ exports.createHighlight = async (req, res, next) => {
               requiredTier,
               currentTier,
               limit: maxHighlights,
-              message: `Gói hiện tại cho phép tối đa ${maxHighlights} bộ Tin nổi bật. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tạo thêm!`,
+              message: `Gói hiện tại cho phép tối đa ${maxHighlights} bộ Tin nổi bật. Nâng cấp lên gói ${requiredTier === 'pro' ? 'Pro' : 'Plus'} để tạo thêm.`,
             }),
           );
         }
@@ -272,7 +272,7 @@ exports.updateHighlight = async (req, res, next) => {
       [highlightId, userId],
     );
     if (existingRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Tin nổi bật không tồn tại hoặc không có quyền chỉnh sửa!' });
+      return res.status(404).json({ success: false, message: 'Tin nổi bật không tồn tại hoặc không có quyền chỉnh sửa' });
     }
 
     const current = existingRows[0];
@@ -288,7 +288,7 @@ exports.updateHighlight = async (req, res, next) => {
     let updatedCount = null;
     if (Array.isArray(storyIds)) {
       if (storyIds.length === 0) {
-        return res.status(400).json({ success: false, message: 'Tin nổi bật cần có ít nhất 1 story!' });
+        return res.status(400).json({ success: false, message: 'Tin nổi bật cần có ít nhất 1 story' });
       }
       const uniqueStoryIds = [...new Set(storyIds.map(String))];
       const storyPlaceholders = uniqueStoryIds.map(() => '?').join(', ');
@@ -299,7 +299,7 @@ exports.updateHighlight = async (req, res, next) => {
       if (ownedStories.length !== uniqueStoryIds.length) {
         return res.status(403).json({
           success: false,
-          message: 'Bạn chỉ có thể thêm các story thuộc sở hữu của mình!',
+          message: 'Bạn chỉ có thể thêm các story thuộc sở hữu của mình',
         });
       }
 
@@ -355,7 +355,7 @@ exports.addStoryToHighlight = async (req, res, next) => {
     const storyId = typeof req.body?.storyId === 'string' ? req.body.storyId.trim() : '';
 
     if (!storyId) {
-      return res.status(400).json({ success: false, message: 'Thiếu storyId!' });
+      return res.status(400).json({ success: false, message: 'Thiếu storyId' });
     }
 
     const [hlRows] = await pool.query(
@@ -363,7 +363,7 @@ exports.addStoryToHighlight = async (req, res, next) => {
       [highlightId, userId],
     );
     if (hlRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy tin nổi bật!' });
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tin nổi bật' });
     }
 
     const [storyRows] = await pool.query(
@@ -371,7 +371,7 @@ exports.addStoryToHighlight = async (req, res, next) => {
       [storyId, userId],
     );
     if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy story thuộc sở hữu của bạn!' });
+      return res.status(404).json({ success: false, message: 'Không tìm thấy story thuộc sở hữu của bạn' });
     }
 
     const [[maxRow]] = await pool.query(
@@ -423,7 +423,7 @@ exports.getHighlightById = async (req, res, next) => {
     );
 
     if (hlRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy tin nổi bật!' });
+      return res.status(404).json({ success: false, message: 'Không tìm thấy tin nổi bật' });
     }
     const hl = hlRows[0];
 
@@ -433,7 +433,7 @@ exports.getHighlightById = async (req, res, next) => {
         return res.status(access.statusCode).json({ success: false, message: access.message });
       }
       if (await isBlockedBetween(currentUserId, hl.user_id)) {
-        return res.status(403).json({ success: false, message: 'Không có quyền xem tin nổi bật này!' });
+        return res.status(403).json({ success: false, message: 'Không có quyền xem tin nổi bật này' });
       }
     }
 
@@ -462,7 +462,7 @@ exports.getHighlightById = async (req, res, next) => {
     );
 
     if (String(hl.user_id) !== String(currentUserId) && items.length === 0) {
-      return res.status(403).json({ success: false, message: 'Tin nổi bật này không có nội dung khả dụng!' });
+      return res.status(403).json({ success: false, message: 'Tin nổi bật này không có nội dung khả dụng' });
     }
 
     // A saved cover URL is not proof that its source is still visible or in this highlight.
@@ -509,7 +509,7 @@ exports.deleteHighlight = async (req, res, next) => {
       [highlightId, userId],
     );
     if (existing.length === 0) {
-      return res.status(404).json({ success: false, message: 'Tin nổi bật không tồn tại hoặc không có quyền xóa!' });
+      return res.status(404).json({ success: false, message: 'Tin nổi bật không tồn tại hoặc không có quyền xóa' });
     }
 
     await pool.query('DELETE FROM story_highlights WHERE id = ?', [highlightId]);

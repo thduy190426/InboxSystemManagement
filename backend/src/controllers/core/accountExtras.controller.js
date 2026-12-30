@@ -35,25 +35,25 @@ async function requestContactChange(request, response, next, channel) {
 
     if (channel === 'email') {
       if (!EMAIL_RE.test(normalized) || normalized.length > 190) {
-        return response.status(422).json({ message: 'Địa chỉ email mới không hợp lệ!' })
+        return response.status(422).json({ message: 'Địa chỉ email mới không hợp lệ' })
       }
       const [dupRows] = await pool.execute(
         `SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
         [normalized, userId],
       )
       if (dupRows[0]) {
-        return response.status(409).json({ message: 'Email này đã được sử dụng bởi tài khoản khác!' })
+        return response.status(409).json({ message: 'Email này đã được sử dụng bởi tài khoản khác' })
       }
     } else {
       if (!PHONE_RE.test(normalized)) {
-        return response.status(422).json({ message: 'Số điện thoại mới không hợp lệ!' })
+        return response.status(422).json({ message: 'Số điện thoại mới không hợp lệ' })
       }
       const [dupRows] = await pool.execute(
         `SELECT id FROM users WHERE phone = ? AND id <> ? AND deleted_at IS NULL LIMIT 1`,
         [normalized, userId],
       )
       if (dupRows[0]) {
-        return response.status(409).json({ message: 'Số điện thoại này đã được sử dụng bởi tài khoản khác!' })
+        return response.status(409).json({ message: 'Số điện thoại này đã được sử dụng bởi tài khoản khác' })
       }
     }
 
@@ -89,8 +89,8 @@ async function requestContactChange(request, response, next, channel) {
     return response.json({
       message:
         channel === 'email'
-          ? 'Đã gửi mã xác minh 6 chữ số tới địa chỉ email mới!'
-          : 'Đã tạo mã xác minh số điện thoại mới!',
+          ? 'Đã gửi mã xác minh 6 chữ số tới địa chỉ email mới'
+          : 'Đã tạo mã xác minh số điện thoại mới',
       channel,
       expiresAt: expiresAt.toISOString(),
     })
@@ -106,7 +106,7 @@ async function confirmContactChange(request, response, next, channel) {
     const code = String(request.body?.code || '').trim()
 
     if (!/^\d{6}$/.test(code)) {
-      return response.status(422).json({ message: 'Mã xác minh phải gồm đúng 6 chữ số!' })
+      return response.status(422).json({ message: 'Mã xác minh phải gồm đúng 6 chữ số' })
     }
 
     await connection.beginTransaction()
@@ -122,7 +122,7 @@ async function confirmContactChange(request, response, next, channel) {
     const reqRow = rows[0]
     if (!reqRow) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy yêu cầu xác minh đang chờ!' })
+      return response.status(404).json({ message: 'Không tìm thấy yêu cầu xác minh đang chờ' })
     }
     if (new Date(reqRow.expires_at).getTime() <= Date.now()) {
       await connection.execute(
@@ -130,7 +130,7 @@ async function confirmContactChange(request, response, next, channel) {
         [reqRow.id],
       )
       await connection.commit()
-      return response.status(410).json({ message: 'Mã xác minh đã hết hạn. Vui lòng gửi lại!' })
+      return response.status(410).json({ message: 'Mã xác minh đã hết hạn. Vui lòng gửi lại.' })
     }
     if (Number(reqRow.attempts) >= MAX_OTP_ATTEMPTS) {
       await connection.execute(
@@ -138,7 +138,7 @@ async function confirmContactChange(request, response, next, channel) {
         [reqRow.id],
       )
       await connection.commit()
-      return response.status(429).json({ message: 'Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã mới!' })
+      return response.status(429).json({ message: 'Bạn đã nhập sai quá số lần cho phép. Vui lòng yêu cầu mã mới.' })
     }
 
     const expectedHash = reqRow.otp_hash
@@ -150,7 +150,7 @@ async function confirmContactChange(request, response, next, channel) {
       await connection.commit()
       return response.status(422).json({
         code: 'INVALID_OTP',
-        message: 'Mã xác minh không chính xác!',
+        message: 'Mã xác minh không chính xác',
       })
     }
 
@@ -161,7 +161,7 @@ async function confirmContactChange(request, response, next, channel) {
       )
       if (dupRows[0]) {
         await connection.rollback()
-        return response.status(409).json({ message: 'Email này đã được sử dụng!' })
+        return response.status(409).json({ message: 'Email này đã được sử dụng' })
       }
       await connection.execute(
         `UPDATE users SET email = ?, is_email_verified = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
@@ -174,7 +174,7 @@ async function confirmContactChange(request, response, next, channel) {
       )
       if (dupRows[0]) {
         await connection.rollback()
-        return response.status(409).json({ message: 'Số điện thoại này đã được sử dụng!' })
+        return response.status(409).json({ message: 'Số điện thoại này đã được sử dụng' })
       }
       await connection.execute(
         `UPDATE users SET phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
@@ -190,7 +190,7 @@ async function confirmContactChange(request, response, next, channel) {
     invalidateUserSessionCache(userId)
 
     return response.json({
-      message: channel === 'email' ? 'Đã cập nhật và xác minh email mới!' : 'Đã cập nhật số điện thoại mới!',
+      message: channel === 'email' ? 'Đã cập nhật và xác minh email mới' : 'Đã cập nhật số điện thoại mới',
       channel,
       value: reqRow.new_value,
     })
@@ -226,7 +226,9 @@ async function exportMyData(request, response, next) {
       pool.execute(
         `SELECT public_id, full_name, display_name, handle, email, phone, bio, gender,
                 role, plan_tier, is_email_verified, two_factor_enabled,
-                show_bio, show_phone, show_email, created_at, updated_at
+                show_activity_status, show_bio, show_phone, show_address,
+                show_gender, show_birth_date, show_status_message,
+                show_typing_indicator, show_read_receipts, created_at, updated_at
          FROM users
          WHERE id = ? AND deleted_at IS NULL
          LIMIT 1`,
@@ -317,7 +319,7 @@ async function unlinkMyOauthAccount(request, response, next) {
     const userId = Number(request.user.id)
     const provider = String(request.params.provider || '').trim().toLowerCase()
     if (!ALLOWED_OAUTH_PROVIDERS.has(provider)) {
-      return response.status(400).json({ message: 'Nhà cung cấp OAuth không hợp lệ!' })
+      return response.status(400).json({ message: 'Nhà cung cấp OAuth không hợp lệ' })
     }
 
     await connection.beginTransaction()
@@ -334,7 +336,7 @@ async function unlinkMyOauthAccount(request, response, next) {
     const target = (oauthRows || []).find((r) => r.provider === provider)
     if (!target) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Tài khoản chưa liên kết nhà cung cấp này!' })
+      return response.status(404).json({ message: 'Tài khoản chưa liên kết nhà cung cấp này' })
     }
 
     const hasPassword = Boolean(userRows[0]?.has_password)
@@ -342,7 +344,7 @@ async function unlinkMyOauthAccount(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'LAST_AUTH_METHOD',
-        message: 'Bạn cần đặt mật khẩu trước khi hủy liên kết phương thức đăng nhập cuối cùng!',
+        message: 'Bạn cần đặt mật khẩu trước khi hủy liên kết phương thức đăng nhập cuối cùng',
       })
     }
 
@@ -351,7 +353,7 @@ async function unlinkMyOauthAccount(request, response, next) {
       [target.id, userId],
     )
     await connection.commit()
-    return response.json({ message: `Đã hủy liên kết ${provider}!`, provider })
+    return response.json({ message: `Đã hủy liên kết ${provider}`, provider })
   } catch (error) {
     await connection.rollback().catch(() => undefined)
     next(error)

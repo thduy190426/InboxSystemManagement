@@ -106,6 +106,7 @@ describe('admin.sendAdminAnnouncement', () => {
         if (name === '../../utils/logger') return { warn() {} }
         if (name === '../../realtime/socket') return { emitBroadcast: (...a) => broadcasts.push(a) }
         if (name === '../../utils/searchNormalization') return require('../src/utils/searchNormalization')
+        if (name === '../../utils/richNotificationContent') return require('../src/utils/richNotificationContent')
         if (name === '../../services/admin/adminFormatters.service') {
           return { MAX_PAGE_SIZE: 100, escapeLike: (s) => s, fillDays: () => [], toPositiveInteger: (v, d) => Number(v) || d }
         }
@@ -136,6 +137,6 @@ describe('admin.sendAdminAnnouncement', () => {
     assert.equal(broadcasts.length, 1)
     assert.equal(audits.length, 1)
     assert.equal(audits[0][2], 'send_announcement')
-    assert.deepEqual(JSON.parse(JSON.stringify(audits[0][5])), { scope: 'all', recipientCount: 3 })
+    assert.deepEqual(JSON.parse(JSON.stringify(audits[0][5])), { scope: 'all', format: 'plain', recipientCount: 3 })
   })
 })

@@ -176,7 +176,7 @@ describe('Production logger & observability middleware', () => {
 
         assert.equal(status, 500)
         assert.deepEqual(jsonBody, {
-          message: 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau!',
+          message: 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.',
           requestId: 'req-prod-500',
         })
         assert.equal(captured.length, 1)

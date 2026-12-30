@@ -206,6 +206,7 @@ async function getMessageReports(request, response, next) {
           reported_users.public_id AS reported_public_id,
           reported_users.full_name AS reported_name,
           reported_users.email AS reported_email,
+          reported_users.avatar_url AS reported_avatar_url,
           reported_users.is_active AS reported_is_active,
           reviewers.public_id AS reviewer_public_id,
           reviewers.full_name AS reviewer_name
@@ -258,7 +259,7 @@ async function applyUserModerationAction(connection, {
   )
   const targetUser = targetUserRows[0]
   if (!targetUser) {
-    return { errorStatus: 404, errorMessage: 'Không tìm thấy tài khoản vi phạm!' }
+    return { errorStatus: 404, errorMessage: 'Không tìm thấy tài khoản vi phạm' }
   }
   if (
     Number(targetUser.id) === Number(adminUser.id) ||
@@ -266,7 +267,7 @@ async function applyUserModerationAction(connection, {
   ) {
     return {
       errorStatus: 403,
-      errorMessage: 'Bạn không có quyền áp dụng chế tài với tài khoản có vai trò ngang hàng hoặc cao hơn!',
+      errorMessage: 'Bạn không có quyền áp dụng chế tài với tài khoản có vai trò ngang hàng hoặc cao hơn',
     }
   }
 
@@ -340,11 +341,11 @@ async function updateMessageReport(request, response, next) {
     const durationHours = request.body?.durationHours
 
     if (!ALLOWED_REPORT_STATUSES.has(status) || status === 'pending') {
-      return response.status(422).json({ message: 'Trạng thái báo cáo không hợp lệ!' })
+      return response.status(422).json({ message: 'Trạng thái báo cáo không hợp lệ' })
     }
 
     if (!ALLOWED_MESSAGE_REPORT_ACTIONS.has(requestedAction)) {
-      return response.status(422).json({ message: 'Hành động xử lý không hợp lệ!' })
+      return response.status(422).json({ message: 'Hành động xử lý không hợp lệ' })
     }
 
     const actionTaken = status === 'reviewed' && requestedAction !== 'none' ? requestedAction : null
@@ -362,7 +363,7 @@ async function updateMessageReport(request, response, next) {
     const reportRow = existingRows[0]
     if (!reportRow) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy báo cáo!' })
+      return response.status(404).json({ message: 'Không tìm thấy báo cáo' })
     }
 
     let lockedInternalUserId = null
@@ -487,6 +488,7 @@ async function updateMessageReport(request, response, next) {
         reported_users.public_id AS reported_public_id,
         reported_users.full_name AS reported_name,
         reported_users.email AS reported_email,
+        reported_users.avatar_url AS reported_avatar_url,
         reported_users.is_active AS reported_is_active,
         reviewers.public_id AS reviewer_public_id,
         reviewers.full_name AS reviewer_name
@@ -503,7 +505,7 @@ async function updateMessageReport(request, response, next) {
 
     const { attachmentsByMsg, contextByMsg } = await loadMessageReportExtras(rows || [])
     response.json({
-      message: 'Đã cập nhật báo cáo!',
+      message: 'Đã cập nhật báo cáo',
       report: toMessageReport(rows[0], {
         attachments: attachmentsByMsg.get(String(rows[0].message_id)) || [],
         contextMessages: contextByMsg.get(String(rows[0].message_id)) || [],
@@ -548,6 +550,7 @@ async function getUserReports(request, response, next) {
           reported_users.public_id AS reported_public_id,
           reported_users.full_name AS reported_name,
           reported_users.email AS reported_email,
+          reported_users.avatar_url AS reported_avatar_url,
           reported_users.is_active AS reported_is_active,
           reviewers.public_id AS reviewer_public_id,
           reviewers.full_name AS reviewer_name
@@ -594,15 +597,15 @@ async function updateUserReport(request, response, next) {
     const durationHours = request.body?.durationHours
 
     if (!reportId) {
-      return response.status(400).json({ message: 'Mã báo cáo không hợp lệ!' })
+      return response.status(400).json({ message: 'Mã báo cáo không hợp lệ' })
     }
 
     if (!ALLOWED_REPORT_STATUSES.has(status) || status === 'pending') {
-      return response.status(422).json({ message: 'Trạng thái báo cáo không hợp lệ!' })
+      return response.status(422).json({ message: 'Trạng thái báo cáo không hợp lệ' })
     }
 
     if (!ALLOWED_USER_REPORT_ACTIONS.has(requestedAction)) {
-      return response.status(422).json({ message: 'Hành động xử lý không hợp lệ!' })
+      return response.status(422).json({ message: 'Hành động xử lý không hợp lệ' })
     }
 
     const actionTaken = status === 'reviewed' && requestedAction !== 'none' ? requestedAction : null
@@ -616,7 +619,7 @@ async function updateUserReport(request, response, next) {
     const reportRow = existingRows[0]
     if (!reportRow) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy báo cáo người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy báo cáo người dùng' })
     }
 
     let lockedInternalUserId = null
@@ -711,6 +714,7 @@ async function updateUserReport(request, response, next) {
         reported_users.public_id AS reported_public_id,
         reported_users.full_name AS reported_name,
         reported_users.email AS reported_email,
+        reported_users.avatar_url AS reported_avatar_url,
         reported_users.is_active AS reported_is_active,
         reviewers.public_id AS reviewer_public_id,
         reviewers.full_name AS reviewer_name
@@ -724,7 +728,7 @@ async function updateUserReport(request, response, next) {
     )
 
     response.json({
-      message: 'Đã cập nhật báo cáo người dùng!',
+      message: 'Đã cập nhật báo cáo người dùng',
       report: toUserReport(rows[0]),
     })
   } catch (error) {

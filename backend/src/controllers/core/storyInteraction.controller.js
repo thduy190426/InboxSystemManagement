@@ -112,7 +112,7 @@ exports.reactToStory = async (req, res, next) => {
     const rawReaction = typeof req.body?.reaction === 'string' ? req.body.reaction.trim() : '';
 
     if (!rawReaction || rawReaction.length > ALLOWED_REACTION_MAX_LEN) {
-      return res.status(400).json({ success: false, message: 'Biểu tượng cảm xúc không hợp lệ!' });
+      return res.status(400).json({ success: false, message: 'Biểu tượng cảm xúc không hợp lệ' });
     }
     const reaction = rawReaction;
 
@@ -246,7 +246,7 @@ exports.replyToStory = async (req, res, next) => {
     const reaction = typeof req.body?.reaction === 'string' ? req.body.reaction.trim().slice(0, ALLOWED_REACTION_MAX_LEN) : null;
 
     if (!message && !reaction) {
-      return res.status(400).json({ success: false, message: 'Vui lòng nhập nội dung trả lời hoặc cảm xúc!' });
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập nội dung trả lời hoặc cảm xúc' });
     }
 
     const [storyRows] = await pool.query(
@@ -266,7 +266,7 @@ exports.replyToStory = async (req, res, next) => {
 
     const authorId = story.user_id;
     if (String(viewerId) === String(authorId)) {
-      return res.status(400).json({ success: false, message: 'Không thể tự trả lời story của chính mình!' });
+      return res.status(400).json({ success: false, message: 'Không thể tự trả lời story của chính mình' });
     }
 
     const replyMod = message ? await applyTextModeration(message) : { text: '', blocked: false };
@@ -429,11 +429,11 @@ exports.getStoryViewers = async (req, res, next) => {
       [storyId],
     );
     if (storyRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Story không tồn tại hoặc đã bị xóa!' });
+      return res.status(404).json({ success: false, message: 'Story không tồn tại hoặc đã bị xóa' });
     }
 
     if (String(storyRows[0].user_id) !== String(userId)) {
-      return res.status(403).json({ success: false, message: 'Chỉ chủ sở hữu mới có thể xem danh sách người xem!' });
+      return res.status(403).json({ success: false, message: 'Chỉ chủ sở hữu mới có thể xem danh sách người xem' });
     }
 
     const [viewers] = await pool.query(
@@ -496,7 +496,7 @@ exports.toggleCloseFriend = async (req, res, next) => {
     const friendId = Number(req.body?.friend_id);
 
     if (!Number.isInteger(friendId) || friendId <= 0 || friendId === Number(userId)) {
-      return res.status(400).json({ success: false, message: 'friend_id không hợp lệ!' });
+      return res.status(400).json({ success: false, message: 'friend_id không hợp lệ' });
     }
 
     const [targetUsers] = await pool.query(
@@ -504,11 +504,11 @@ exports.toggleCloseFriend = async (req, res, next) => {
       [friendId],
     );
     if (targetUsers.length === 0) {
-      return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng!' });
+      return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng' });
     }
 
     if (await isBlockedBetween(userId, friendId)) {
-      return res.status(403).json({ success: false, message: 'Không thể thêm người dùng đã bị chặn vào Bạn thân!' });
+      return res.status(403).json({ success: false, message: 'Không thể thêm người dùng đã bị chặn vào Bạn thân' });
     }
 
     const [existing] = await pool.query(

@@ -142,7 +142,7 @@ async function checkout(request, response, next) {
     if (result.pending) {
       const summary = await getMySubscriptionSummary(request.user.id)
       return response.status(202).json({
-        message: 'Đã khởi tạo phiên thanh toán. Vui lòng hoàn tất trên cổng thanh toán!',
+        message: 'Đã khởi tạo phiên thanh toán. Vui lòng hoàn tất trên cổng thanh toán.',
         pending: true,
         replayed: Boolean(result.idempotentReplay),
         checkoutUrl: result.checkoutUrl,
@@ -186,8 +186,8 @@ async function checkout(request, response, next) {
 
     response.status(result.idempotentReplay ? 200 : 201).json({
       message: result.idempotentReplay
-        ? 'Giao dịch này đã được xử lý trước đó!'
-        : `Đã kích hoạt gói ${result.planTier.toUpperCase()} thành công!`,
+        ? 'Giao dịch này đã được xử lý trước đó'
+        : `Đã kích hoạt gói ${result.planTier.toUpperCase()} thành công`,
       pending: false,
       replayed: Boolean(result.idempotentReplay),
       subscription: summary,
@@ -235,13 +235,13 @@ async function handlePaymentWebhook(request, response, next) {
     } else if (provider === 'stripe') {
       verification = verifyStripeWebhook(request.body, request.get('stripe-signature'))
     } else {
-      return response.status(400).json({ message: 'Cổng thanh toán không được hỗ trợ!' })
+      return response.status(400).json({ message: 'Cổng thanh toán không được hỗ trợ' })
     }
 
     if (!verification.valid) {
       logger.warn('[PAYMENT_WEBHOOK][REJECTED]', { provider, reason: verification.reason })
       return response.status(verification.reason === 'GATEWAY_NOT_CONFIGURED' ? 503 : 400).json({
-        message: 'Chữ ký webhook không hợp lệ!',
+        message: 'Chữ ký webhook không hợp lệ',
         code: verification.reason,
       })
     }
@@ -319,7 +319,7 @@ async function refundAdminTransaction(request, response, next) {
     })
 
     response.json({
-      message: 'Đã hoàn tiền giao dịch thành công!',
+      message: 'Đã hoàn tiền giao dịch thành công',
       transaction: result.transaction,
       nextPlanTier: result.nextPlanTier,
     })
@@ -344,7 +344,7 @@ async function createAdminCoupon(request, response, next) {
       code: result.coupon?.code,
     }).catch(() => undefined)
     response.status(201).json({
-      message: `Đã tạo mã giảm giá "${result.coupon?.code}"!`,
+      message: `Đã tạo mã giảm giá "${result.coupon?.code}"`,
       coupon: result.coupon,
       coupons: result.coupons,
     })
@@ -361,7 +361,7 @@ async function updateAdminCoupon(request, response, next) {
       code: result.coupon?.code,
     }).catch(() => undefined)
     response.json({
-      message: `Đã cập nhật mã giảm giá "${result.coupon?.code}"!`,
+      message: `Đã cập nhật mã giảm giá "${result.coupon?.code}"`,
       coupon: result.coupon,
       coupons: result.coupons,
     })
@@ -381,8 +381,8 @@ async function toggleAdminCoupon(request, response, next) {
     }).catch(() => undefined)
     response.json({
       message: result.coupon?.isActive
-        ? `Đã bật mã giảm giá "${result.coupon?.code}"!`
-        : `Đã tạm tắt mã giảm giá "${result.coupon?.code}"!`,
+        ? `Đã bật mã giảm giá "${result.coupon?.code}"`
+        : `Đã tạm tắt mã giảm giá "${result.coupon?.code}"`,
       coupon: result.coupon,
       coupons: result.coupons,
     })
@@ -399,7 +399,7 @@ async function deleteAdminCoupon(request, response, next) {
       code: result.deleted?.code,
     }).catch(() => undefined)
     response.json({
-      message: `Đã xóa mã giảm giá "${result.deleted?.code}"!`,
+      message: `Đã xóa mã giảm giá "${result.deleted?.code}"`,
       coupons: result.coupons,
     })
   } catch (error) {
@@ -425,7 +425,7 @@ async function cancelSubscription(request, response, next) {
     })
     const summary = await getMySubscriptionSummary(request.user.id)
     response.json({
-      message: 'Đã hủy gia hạn tự động. Quyền lợi hiện tại vẫn giữ đến hết chu kỳ!',
+      message: 'Đã hủy gia hạn tự động. Quyền lợi hiện tại vẫn giữ đến hết chu kỳ.',
       subscription: summary,
       activeRecord: subscription,
     })
@@ -475,7 +475,7 @@ async function resumeSubscription(request, response, next) {
         })
     }
     response.json({
-      message: 'Đã khôi phục gia hạn tự động cho gói hiện tại!',
+      message: 'Đã khôi phục gia hạn tự động cho gói hiện tại',
       subscription: summary,
       activeRecord: subscription,
     })
@@ -510,7 +510,7 @@ async function updateAdminUserSubscription(request, response, next) {
     )
     const targetUser = targetRows[0]
     if (!targetUser) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     const isSelf = Number(targetUser.id) === Number(request.user?.id)
@@ -518,7 +518,7 @@ async function updateAdminUserSubscription(request, response, next) {
     const targetRank = ROLE_RANK[targetUser.role] || 0
     if (!isSelf && targetRank >= actorRank) {
       return response.status(403).json({
-        message: 'Bạn không có quyền thay đổi gói của tài khoản ngang hàng hoặc cao hơn!',
+        message: 'Bạn không có quyền thay đổi gói của tài khoản ngang hàng hoặc cao hơn',
       })
     }
 
@@ -557,7 +557,7 @@ async function updateAdminUserSubscription(request, response, next) {
 
     const summary = await getMySubscriptionSummary(targetUser.id)
     response.json({
-      message: `Đã cập nhật gói thành ${result.planTier.toUpperCase()} thành công!`,
+      message: `Đã cập nhật gói thành ${result.planTier.toUpperCase()} thành công`,
       subscription: summary,
       activeRecord: result.subscription,
       previousTier: result.previousTier,
@@ -600,7 +600,7 @@ async function updateAdminSubscriptionPlan(request, response, next) {
     })
 
     response.json({
-      message: `Đã cập nhật cấu hình gói ${tier.toUpperCase()} thành công!`,
+      message: `Đã cập nhật cấu hình gói ${tier.toUpperCase()} thành công`,
       plan: result.plan,
       plans: result.plans,
     })
@@ -632,7 +632,7 @@ async function resetAdminSubscriptionPlan(request, response, next) {
     })
 
     response.json({
-      message: `Đã khôi phục gói ${tier.toUpperCase()} về mặc định!`,
+      message: `Đã khôi phục gói ${tier.toUpperCase()} về mặc định`,
       plan: result.plan,
       plans: result.plans,
     })
@@ -680,7 +680,7 @@ async function createAdminPromotion(request, response, next) {
     })
 
     response.status(201).json({
-      message: `Đã tạo chương trình khuyến mãi "${result.promotion?.nameVi || ''}" thành công!`,
+      message: `Đã tạo chương trình khuyến mãi "${result.promotion?.nameVi || ''}" thành công`,
       promotion: result.promotion,
       promotions: result.promotions,
       plans: result.plans,
@@ -722,7 +722,7 @@ async function updateAdminPromotion(request, response, next) {
     })
 
     response.json({
-      message: `Đã cập nhật khuyến mãi "${result.promotion?.nameVi || ''}" thành công!`,
+      message: `Đã cập nhật khuyến mãi "${result.promotion?.nameVi || ''}" thành công`,
       promotion: result.promotion,
       promotions: result.promotions,
       plans: result.plans,
@@ -764,8 +764,8 @@ async function toggleAdminPromotion(request, response, next) {
 
     response.json({
       message: result.promotion?.isActive
-        ? `Đã bật khuyến mãi "${result.promotion?.nameVi || ''}"!`
-        : `Đã tạm tắt khuyến mãi "${result.promotion?.nameVi || ''}"!`,
+        ? `Đã bật khuyến mãi "${result.promotion?.nameVi || ''}"`
+        : `Đã tạm tắt khuyến mãi "${result.promotion?.nameVi || ''}"`,
       promotion: result.promotion,
       promotions: result.promotions,
       plans: result.plans,
@@ -799,7 +799,7 @@ async function deleteAdminPromotion(request, response, next) {
     })
 
     response.json({
-      message: `Đã xóa khuyến mãi "${result.deleted?.nameVi || ''}"!`,
+      message: `Đã xóa khuyến mãi "${result.deleted?.nameVi || ''}"`,
       promotions: result.promotions,
       plans: result.plans,
     })

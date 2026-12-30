@@ -188,14 +188,14 @@ async function authenticate(request, response, next) {
 
     if (scheme !== 'Bearer' || !token) {
       return response.status(401).json({
-        message: 'Bạn cần đăng nhập để tiếp tục!',
+        message: 'Bạn cần đăng nhập để tiếp tục',
       })
     }
 
     const user = await resolveAuthenticatedUserFromToken(token)
     if (!user) {
       return response.status(401).json({
-        message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!',
+        message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn',
       })
     }
 
@@ -207,7 +207,7 @@ async function authenticate(request, response, next) {
     if (sysSettings.maintenanceMode && !canBypassMaintenance) {
       return response.status(503).json({
         code: 'MAINTENANCE_MODE',
-        message: sysSettings.maintenanceMessage || 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+        message: sysSettings.maintenanceMessage || 'Hệ thống đang bảo trì. Vui lòng quay lại sau.',
       })
     }
 
@@ -238,13 +238,13 @@ async function optionalAuthenticate(request, _response, next) {
 function requireAdmin(request, response, next) {
   if (!request.user) {
     return response.status(401).json({
-      message: 'Bạn cần đăng nhập để tiếp tục!',
+      message: 'Bạn cần đăng nhập để tiếp tục',
     })
   }
 
   if (request.user.role !== 'admin' && request.user.role !== 'owner') {
     return response.status(403).json({
-      message: 'Bạn không có quyền truy cập khu vực quản trị!',
+      message: 'Bạn không có quyền truy cập khu vực quản trị',
     })
   }
 
@@ -259,13 +259,13 @@ function requireAdmin(request, response, next) {
 function requireOwner(request, response, next) {
   if (!request.user) {
     return response.status(401).json({
-      message: 'Bạn cần đăng nhập để tiếp tục!',
+      message: 'Bạn cần đăng nhập để tiếp tục',
     })
   }
 
   if (request.user.role !== 'owner') {
     return response.status(403).json({
-      message: 'Chỉ chủ sở hữu hệ thống (owner) mới có quyền thực hiện thao tác này!',
+      message: 'Chỉ chủ sở hữu hệ thống (owner) mới có quyền thực hiện thao tác này',
     })
   }
 

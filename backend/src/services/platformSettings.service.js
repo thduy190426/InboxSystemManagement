@@ -280,7 +280,7 @@ async function applyTextModeration(text, options = {}) {
       text: rawText,
       blocked: true,
       wasModified: false,
-      errorMessage: 'Nội dung chứa từ khóa bị cấm theo quy định của hệ thống!',
+      errorMessage: 'Nội dung chứa từ khóa bị cấm theo quy định của hệ thống',
     }
   }
 
@@ -316,7 +316,7 @@ async function validateUploadFileAgainstModeration(file, options = {}) {
     return {
       allowed: false,
       statusCode: 422,
-      message: `Tệp vượt quá giới hạn dung lượng tối đa (${maxMB} MB)!`,
+      message: `Tệp vượt quá giới hạn dung lượng tối đa (${maxMB} MB)`,
     }
   }
 
@@ -332,7 +332,7 @@ async function validateUploadFileAgainstModeration(file, options = {}) {
       return {
         allowed: false,
         statusCode: 422,
-        message: `Định dạng tệp (.${ext}) đã bị Quản trị viên chặn tải lên!`,
+        message: `Định dạng tệp (.${ext}) đã bị Quản trị viên chặn tải lên`,
       }
     }
   }

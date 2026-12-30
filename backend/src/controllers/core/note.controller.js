@@ -235,14 +235,14 @@ exports.upsertNote = async (req, res, next) => {
     if (rawContent.length > NOTE_MAX_LENGTH) {
       return res.status(422).json({
         success: false,
-        message: `Ghi chú tối đa ${NOTE_MAX_LENGTH} ký tự!`,
+        message: `Ghi chú tối đa ${NOTE_MAX_LENGTH} ký tự`,
       });
     }
 
     if (!rawContent && !cleanMusic && !rawEmoji) {
       return res.status(422).json({
         success: false,
-        message: 'Vui lòng nhập suy nghĩ hoặc chọn nhạc/biểu tượng cảm xúc!',
+        message: 'Vui lòng nhập suy nghĩ hoặc chọn nhạc/biểu tượng cảm xúc',
       });
     }
 
@@ -252,7 +252,7 @@ exports.upsertNote = async (req, res, next) => {
       if (mod.blocked) {
         return res.status(422).json({
           success: false,
-          message: mod.reason || 'Nội dung ghi chú không phù hợp với chính sách cộng đồng!',
+          message: mod.reason || 'Nội dung ghi chú không phù hợp với chính sách cộng đồng',
         });
       }
       moderatedContent = mod.text;
@@ -355,7 +355,7 @@ exports.replyToNote = async (req, res, next) => {
     const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
 
     if (!rawMessage) {
-      return res.status(400).json({ success: false, message: 'Vui lòng nhập nội dung phản hồi!' });
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập nội dung phản hồi' });
     }
 
     const [rows] = await pool.query(
@@ -369,22 +369,22 @@ exports.replyToNote = async (req, res, next) => {
     );
     const note = rows[0];
     if (!note) {
-      return res.status(404).json({ success: false, message: 'Ghi chú không tồn tại hoặc đã hết hạn!' });
+      return res.status(404).json({ success: false, message: 'Ghi chú không tồn tại hoặc đã hết hạn' });
     }
 
     if (String(note.user_id) === String(senderId)) {
-      return res.status(400).json({ success: false, message: 'Không thể tự trả lời ghi chú của chính mình!' });
+      return res.status(400).json({ success: false, message: 'Không thể tự trả lời ghi chú của chính mình' });
     }
 
     if (Number(note.can_access) !== 1) {
-      return res.status(403).json({ success: false, message: 'Bạn không có quyền phản hồi ghi chú này!' });
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền phản hồi ghi chú này' });
     }
 
     const mod = await applyTextModeration(rawMessage);
     if (mod.blocked) {
       return res.status(422).json({
         success: false,
-        message: mod.reason || 'Nội dung phản hồi không phù hợp!',
+        message: mod.reason || 'Nội dung phản hồi không phù hợp',
       });
     }
 

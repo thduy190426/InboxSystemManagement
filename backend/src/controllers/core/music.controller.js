@@ -14,7 +14,7 @@ exports.searchMusic = async (req, res, next) => {
       return res.status(422).json({
         success: false,
         code: 'MUSIC_QUERY_TOO_LONG',
-        message: `Từ khóa tìm kiếm tối đa ${MAX_QUERY_LENGTH} ký tự!`,
+        message: `Từ khóa tìm kiếm tối đa ${MAX_QUERY_LENGTH} ký tự`,
       });
     }
 
@@ -23,7 +23,7 @@ exports.searchMusic = async (req, res, next) => {
       return res.status(422).json({
         success: false,
         code: 'INVALID_MUSIC_CATEGORY',
-        message: 'Danh mục âm nhạc không hợp lệ!',
+        message: 'Danh mục âm nhạc không hợp lệ',
       });
     }
 
@@ -47,7 +47,7 @@ exports.searchMusic = async (req, res, next) => {
       return res.status(502).json({
         success: false,
         code: 'MUSIC_UPSTREAM_UNAVAILABLE',
-        message: 'Không thể kết nối kho nhạc trực tuyến lúc này. Vui lòng thử lại hoặc tải nhạc từ thiết bị!',
+        message: 'Không thể kết nối kho nhạc trực tuyến lúc này. Vui lòng thử lại hoặc tải nhạc từ thiết bị.',
       });
     }
     logger.debug('[music.controller] Error in searchMusic:', error);

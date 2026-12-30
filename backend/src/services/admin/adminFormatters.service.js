@@ -132,6 +132,7 @@ function toMessageReport(row, extras = {}) {
       id: row.reported_public_id,
       name: row.reported_name,
       email: row.reported_email,
+      avatarUrl: row.reported_avatar_url || null,
       isActive: row.reported_is_active === undefined ? true : Boolean(row.reported_is_active),
     },
     reviewedBy: row.reviewer_public_id
@@ -163,6 +164,7 @@ function toUserReport(row) {
       id: row.reported_public_id,
       name: row.reported_name,
       email: row.reported_email,
+      avatarUrl: row.reported_avatar_url || null,
       isActive: row.reported_is_active === undefined ? true : Boolean(row.reported_is_active),
     },
     reviewedBy: row.reviewer_public_id

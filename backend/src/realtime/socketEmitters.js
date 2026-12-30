@@ -153,7 +153,7 @@ function joinUsersToConversation(conversationId, userIds = []) {
 
 function getIO() {
   if (!io) {
-    throw new Error('Socket.io is not initialized!')
+    throw new Error('Socket.io is not initialized')
   }
   return io
 }

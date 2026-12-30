@@ -106,7 +106,7 @@ function normalizeOptionalText(value, maxLength, label) {
   const trimmed = String(value).trim()
   if (!trimmed) return null
   if (trimmed.length > maxLength) {
-    throw new Error(`${label} không được vượt quá ${maxLength} ký tự!`)
+    throw new Error(`${label} không được vượt quá ${maxLength} ký tự`)
   }
   return trimmed
 }
@@ -114,10 +114,10 @@ function normalizeOptionalText(value, maxLength, label) {
 function validatePromotionInput(payload = {}) {
   const nameVi = String(payload.nameVi ?? payload.name_vi ?? '').trim()
   if (!nameVi) {
-    throw new Error('Vui lòng nhập tên chương trình khuyến mãi (Tiếng Việt)!')
+    throw new Error('Vui lòng nhập tên chương trình khuyến mãi (Tiếng Việt)')
   }
   if (nameVi.length > 120) {
-    throw new Error('Tên chương trình khuyến mãi (Tiếng Việt) không được vượt quá 120 ký tự!')
+    throw new Error('Tên chương trình khuyến mãi (Tiếng Việt) không được vượt quá 120 ký tự')
   }
   const nameEn = normalizeOptionalText(
     payload.nameEn ?? payload.name_en,
@@ -130,37 +130,37 @@ function validatePromotionInput(payload = {}) {
     .trim()
     .toLowerCase()
   if (!DISCOUNT_TYPE_SET.has(discountType)) {
-    throw new Error('Loại giảm giá phải là phần trăm (percent) hoặc số tiền cố định (fixed)!')
+    throw new Error('Loại giảm giá phải là phần trăm (percent) hoặc số tiền cố định (fixed)')
   }
 
   const rawDiscountValue = Number(payload.discountValue ?? payload.discount_value)
   if (!Number.isInteger(rawDiscountValue)) {
-    throw new Error('Giá trị giảm giá phải là số nguyên!')
+    throw new Error('Giá trị giảm giá phải là số nguyên')
   }
   if (discountType === 'percent' && (rawDiscountValue < 1 || rawDiscountValue > 90)) {
-    throw new Error('Phần trăm giảm giá phải từ 1% đến 90%!')
+    throw new Error('Phần trăm giảm giá phải từ 1% đến 90%')
   }
   if (discountType === 'fixed' && (rawDiscountValue < 1000 || rawDiscountValue > 100000000)) {
-    throw new Error('Mức giảm cố định phải từ 1.000₫ đến 100.000.000₫!')
+    throw new Error('Mức giảm cố định phải từ 1.000₫ đến 100.000.000₫')
   }
 
   const targetPlans = parseJsonArray(payload.targetPlans ?? payload.target_plans, TARGET_PLAN_SET)
   if (targetPlans.length === 0) {
-    throw new Error('Vui lòng chọn ít nhất 1 gói áp dụng (Plus hoặc Pro)!')
+    throw new Error('Vui lòng chọn ít nhất 1 gói áp dụng (Plus hoặc Pro)')
   }
 
   const targetCycles = parseJsonArray(payload.targetCycles ?? payload.target_cycles, TARGET_CYCLE_SET)
   if (targetCycles.length === 0) {
-    throw new Error('Vui lòng chọn ít nhất 1 chu kỳ áp dụng (Hàng tháng hoặc Hàng năm)!')
+    throw new Error('Vui lòng chọn ít nhất 1 chu kỳ áp dụng (Hàng tháng hoặc Hàng năm)')
   }
 
   const startsAt = toValidDate(payload.startsAt ?? payload.starts_at)
   const endsAt = toValidDate(payload.endsAt ?? payload.ends_at)
   if (!startsAt || !endsAt) {
-    throw new Error('Vui lòng chọn thời gian bắt đầu và kết thúc hợp lệ!')
+    throw new Error('Vui lòng chọn thời gian bắt đầu và kết thúc hợp lệ')
   }
   if (endsAt.getTime() <= startsAt.getTime()) {
-    throw new Error('Thời gian kết thúc phải sau thời gian bắt đầu!')
+    throw new Error('Thời gian kết thúc phải sau thời gian bắt đầu')
   }
 
   const isActive =

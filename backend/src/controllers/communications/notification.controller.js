@@ -28,6 +28,8 @@ function mapNotification(row) {
     eventDate: row.milestone_event_date || null,
     title: row.title,
     body: row.body || '',
+    contentFormat: row.content_format || 'plain',
+    richBody: row.rich_body || null,
     readAt: row.read_at || null,
     createdAt: row.created_at,
     time: formatRelativeTime(row.created_at),
@@ -72,6 +74,8 @@ async function listNotifications(request, response, next) {
         DATE_FORMAT(notifications.milestone_event_date, '%Y-%m-%d') AS milestone_event_date,
         notifications.title,
         notifications.body,
+        notifications.content_format,
+        notifications.rich_body,
         notifications.read_at,
         notifications.created_at,
         notifications.conversation_id,
@@ -160,7 +164,7 @@ async function markNotificationRead(request, response, next) {
 
     if (!Number.isSafeInteger(notificationId) || notificationId <= 0) {
       return response.status(400).json({
-        message: 'Thông báo không hợp lệ!',
+        message: 'Thông báo không hợp lệ',
       })
     }
 
@@ -190,7 +194,7 @@ async function markConversationNotificationsRead(request, response, next) {
 
     if (!Number.isSafeInteger(conversationId) || conversationId <= 0) {
       return response.status(400).json({
-        message: 'Hội thoại không hợp lệ!',
+        message: 'Hội thoại không hợp lệ',
       })
     }
 
@@ -243,7 +247,7 @@ async function deleteNotification(request, response, next) {
 
     if (!Number.isSafeInteger(notificationId) || notificationId <= 0) {
       return response.status(400).json({
-        message: 'Thông báo không hợp lệ!',
+        message: 'Thông báo không hợp lệ',
       })
     }
 

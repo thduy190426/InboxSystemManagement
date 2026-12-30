@@ -64,14 +64,14 @@ async function uploadKeys(req, res, next) {
       !isValidBase64Bytes(signedPreKey.signature, [64])
     ) {
       return res.status(400).json({
-        message: 'Dữ liệu khóa E2EE không hợp lệ!',
+        message: 'Dữ liệu khóa E2EE không hợp lệ',
         error: 'Invalid E2EE key bundle payload',
       })
     }
 
     if (Array.isArray(oneTimePreKeys) && oneTimePreKeys.length > 200) {
       return res.status(400).json({
-        message: 'Số lượng prekey vượt quá giới hạn tối đa (200)!',
+        message: 'Số lượng prekey vượt quá giới hạn tối đa (200)',
         error: 'Too many one-time prekeys (max 200)',
       })
     }
@@ -82,7 +82,7 @@ async function uploadKeys(req, res, next) {
         const keyId = Number(preKey?.keyId)
         if (!isPositiveInt(keyId) || !isValidBase64Bytes(preKey?.publicKey, [32, 33])) {
           return res.status(400).json({
-            message: 'Một hoặc nhiều one-time prekey không hợp lệ!',
+            message: 'Một hoặc nhiều one-time prekey không hợp lệ',
             error: 'Invalid preKey entry',
           })
         }
@@ -163,7 +163,7 @@ async function getPreKeyCount(req, res, next) {
   try {
     const deviceId = Number(req.query.deviceId || 1)
     if (!Number.isInteger(deviceId) || deviceId < 1 || deviceId > 1000) {
-      return res.status(400).json({ message: 'Device ID không hợp lệ!' })
+      return res.status(400).json({ message: 'Device ID không hợp lệ' })
     }
     const [rows] = await pool.execute(
       `SELECT COUNT(*) AS count
@@ -192,7 +192,7 @@ async function uploadOneTimePreKeys(req, res, next) {
       oneTimePreKeys.length === 0 ||
       oneTimePreKeys.length > 200
     ) {
-      return res.status(400).json({ message: 'Danh sách prekey không hợp lệ!' })
+      return res.status(400).json({ message: 'Danh sách prekey không hợp lệ' })
     }
 
     const values = []
@@ -200,7 +200,7 @@ async function uploadOneTimePreKeys(req, res, next) {
     for (const preKey of oneTimePreKeys) {
       const keyId = Number(preKey?.keyId)
       if (!isPositiveInt(keyId) || !isValidBase64Bytes(preKey?.publicKey, [32, 33])) {
-        return res.status(400).json({ message: 'Prekey không đúng định dạng!' })
+        return res.status(400).json({ message: 'Prekey không đúng định dạng' })
       }
       placeholders.push('(?, ?, ?, ?)')
       values.push(req.user.id, deviceId, keyId, preKey.publicKey)
@@ -236,7 +236,7 @@ async function fetchKeys(req, res, next) {
     const targetUserId = targetUsers[0]?.id
     if (!targetUserId) {
       return res.status(404).json({
-        message: 'Không tìm thấy người dùng nhận khóa E2EE!',
+        message: 'Không tìm thấy người dùng nhận khóa E2EE',
         error: 'Target user not found',
       })
     }
@@ -250,7 +250,7 @@ async function fetchKeys(req, res, next) {
     )
     if (blockRows[0]) {
       return res.status(403).json({
-        message: 'Không thể lấy khóa của người dùng đã chặn!',
+        message: 'Không thể lấy khóa của người dùng đã chặn',
         error: 'Cannot fetch keys for blocked user',
       })
     }
@@ -281,7 +281,7 @@ async function fetchKeys(req, res, next) {
         )
         if (!sharedConvRows[0]) {
           return res.status(403).json({
-            message: 'Bạn cần kết bạn hoặc có hội thoại chung để lấy khóa E2EE của người dùng này!',
+            message: 'Bạn cần kết bạn hoặc có hội thoại chung để lấy khóa E2EE của người dùng này',
             error: 'No authorized relationship for E2EE key bundle',
           })
         }
@@ -289,7 +289,7 @@ async function fetchKeys(req, res, next) {
 
       if (!allowPairPrekeyFetch(req.user.id, targetUserId)) {
         return res.status(429).json({
-          message: 'Bạn yêu cầu khóa E2EE của người dùng này quá thường xuyên. Vui lòng thử lại sau!',
+          message: 'Bạn yêu cầu khóa E2EE của người dùng này quá thường xuyên. Vui lòng thử lại sau.',
           error: 'Per-pair E2EE key fetch limit exceeded',
         })
       }
@@ -308,7 +308,7 @@ async function fetchKeys(req, res, next) {
     if (devices.length === 0) {
       await connection.rollback()
       return res.status(404).json({
-        message: 'Người nhận chưa khởi tạo khóa mã hóa đầu cuối trên thiết bị nào!',
+        message: 'Người nhận chưa khởi tạo khóa mã hóa đầu cuối trên thiết bị nào',
         error: 'Target user has no registered E2EE devices',
       })
     }
@@ -331,7 +331,7 @@ async function fetchKeys(req, res, next) {
     if (identityKeys.length === 0 || signedPreKeys.length === 0) {
       await connection.rollback()
       return res.status(404).json({
-        message: 'Bộ khóa mã hóa của người nhận chưa hoàn chỉnh!',
+        message: 'Bộ khóa mã hóa của người nhận chưa hoàn chỉnh',
         error: 'Incomplete key bundle for target user',
       })
     }

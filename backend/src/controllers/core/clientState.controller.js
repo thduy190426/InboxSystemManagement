@@ -94,7 +94,7 @@ async function patchClientState(req, res, next) {
       typeof body.clientUpdateId === 'string' ? body.clientUpdateId.slice(0, 64) : null
 
     if (!hasRecent && !hasChatHeads) {
-      return res.status(400).json({ message: 'Không có dữ liệu trạng thái cần đồng bộ!' })
+      return res.status(400).json({ message: 'Không có dữ liệu trạng thái cần đồng bộ' })
     }
 
     const [existingRows] = await pool.execute(

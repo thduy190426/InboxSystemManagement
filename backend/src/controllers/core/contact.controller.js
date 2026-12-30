@@ -344,7 +344,7 @@ async function listMutualFriends(request, response, next) {
       [isNumeric ? Number(targetIdParam) : targetIdParam],
     )
     if (!uRows[0]) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
     const targetUserId = uRows[0].id
     const access = await assertTargetUserAccess(pool, request.user, uRows[0])

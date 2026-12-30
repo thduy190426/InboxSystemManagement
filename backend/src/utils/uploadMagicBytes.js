@@ -151,7 +151,7 @@ function magicBytesImageMiddleware(request, response, next) {
   }
   if (!validateMediaMagicBytes(request.file.buffer, request.file.mimetype)) {
     return response.status(422).json({
-      message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng!',
+      message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng',
     })
   }
   next()
@@ -167,7 +167,7 @@ function magicBytesMessageMiddleware(request, response, next) {
   const buffer = request.file.buffer
   if (hasDangerousHeaderBytes(buffer)) {
     return response.status(422).json({
-      message: 'Tệp bị từ chối do phát hiện nội dung thực thi hoặc mã độc tiềm ẩn!',
+      message: 'Tệp bị từ chối do phát hiện nội dung thực thi hoặc mã độc tiềm ẩn',
     })
   }
   if (
@@ -181,7 +181,7 @@ function magicBytesMessageMiddleware(request, response, next) {
     const sampleBuf = Buffer.isBuffer(buffer) ? buffer.subarray(0, Math.min(8192, buffer.length)) : Buffer.alloc(0)
     if (sampleBuf.includes(0x00) || ACTIVE_TEXT_PAYLOAD_RE.test(sampleBuf.toString('utf8'))) {
       return response.status(422).json({
-        message: 'Tệp văn bản chứa nội dung không an toàn hoặc mã thực thi!',
+        message: 'Tệp văn bản chứa nội dung không an toàn hoặc mã thực thi',
       })
     }
     next()
@@ -190,7 +190,7 @@ function magicBytesMessageMiddleware(request, response, next) {
   if (mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/')) {
     if (!validateMediaMagicBytes(buffer, mime)) {
       return response.status(422).json({
-        message: 'Nội dung tệp media không hợp lệ hoặc không khớp định dạng!',
+        message: 'Nội dung tệp media không hợp lệ hoặc không khớp định dạng',
       })
     }
     next()
@@ -200,7 +200,7 @@ function magicBytesMessageMiddleware(request, response, next) {
     const isPdf = Buffer.isBuffer(buffer) && buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-'
     if (!isPdf) {
       return response.status(422).json({
-        message: 'Nội dung tệp PDF không hợp lệ!',
+        message: 'Nội dung tệp PDF không hợp lệ',
       })
     }
     next()
@@ -223,12 +223,12 @@ function magicBytesMessageMiddleware(request, response, next) {
       (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08)
     if (!isZip) {
       return response.status(422).json({
-        message: 'Nội dung tệp nén hoặc tài liệu Office không hợp lệ!',
+        message: 'Nội dung tệp nén hoặc tài liệu Office không hợp lệ',
       })
     }
     if ((mime === 'application/zip' || mime === 'application/x-zip-compressed') && hasDangerousZipEntries(buffer)) {
       return response.status(422).json({
-        message: 'Tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm bị chặn!',
+        message: 'Tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm bị chặn',
       })
     }
     next()
@@ -246,7 +246,7 @@ function magicBytesMessageMiddleware(request, response, next) {
       buffer[5] === 0x07
     if (!isRar) {
       return response.status(422).json({
-        message: 'Nội dung tệp RAR không hợp lệ!',
+        message: 'Nội dung tệp RAR không hợp lệ',
       })
     }
     next()
@@ -264,7 +264,7 @@ function magicBytesMessageMiddleware(request, response, next) {
       buffer[5] === 0x1c
     if (!is7z) {
       return response.status(422).json({
-        message: 'Nội dung tệp 7z không hợp lệ!',
+        message: 'Nội dung tệp 7z không hợp lệ',
       })
     }
     next()
@@ -289,7 +289,7 @@ function magicBytesMessageMiddleware(request, response, next) {
       buffer[7] === 0xe1
     if (!isOle2) {
       return response.status(422).json({
-        message: 'Nội dung tài liệu Office cũ (OLE2) không hợp lệ!',
+        message: 'Nội dung tài liệu Office cũ (OLE2) không hợp lệ',
       })
     }
   }

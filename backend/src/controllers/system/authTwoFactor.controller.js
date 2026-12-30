@@ -52,7 +52,7 @@ async function verifySetup2FA(req, res, next) {
   try {
     const { token } = req.body || {}
     if (typeof token !== 'string' || !token.trim()) {
-      return res.status(400).json({ success: false, message: 'Mã xác thực không hợp lệ!' })
+      return res.status(400).json({ success: false, message: 'Mã xác thực không hợp lệ' })
     }
 
     await ensureTwoFactorChallengesTable()
@@ -77,7 +77,7 @@ async function verifySetup2FA(req, res, next) {
       transactionOpen = false
       return res.status(400).json({
         success: false,
-        message: 'Phiên thiết lập 2FA đã hết hạn. Vui lòng tạo lại mã QR!',
+        message: 'Phiên thiết lập 2FA đã hết hạn. Vui lòng tạo lại mã QR.',
       })
     }
 
@@ -88,7 +88,7 @@ async function verifySetup2FA(req, res, next) {
       return res.status(429).json({
         success: false,
         code: 'OTP_ATTEMPTS_EXHAUSTED',
-        message: 'Bạn đã nhập sai mã 2FA quá nhiều lần. Vui lòng tạo lại mã QR!',
+        message: 'Bạn đã nhập sai mã 2FA quá nhiều lần. Vui lòng tạo lại mã QR.',
       })
     }
 
@@ -102,7 +102,7 @@ async function verifySetup2FA(req, res, next) {
         return res.status(429).json({
           success: false,
           code: 'OTP_ATTEMPTS_EXHAUSTED',
-          message: 'Bạn đã nhập sai mã 2FA quá 5 lần. Vui lòng tạo lại mã QR!',
+          message: 'Bạn đã nhập sai mã 2FA quá 5 lần. Vui lòng tạo lại mã QR.',
         })
       }
       await connection.execute('UPDATE two_factor_challenges SET attempts = ? WHERE challenge_key = ?', [
@@ -111,7 +111,7 @@ async function verifySetup2FA(req, res, next) {
       ])
       await connection.commit()
       transactionOpen = false
-      return res.status(400).json({ success: false, message: 'Mã xác thực không đúng!' })
+      return res.status(400).json({ success: false, message: 'Mã xác thực không đúng' })
     }
 
     await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [challengeKey])
@@ -138,7 +138,7 @@ async function verifySetup2FA(req, res, next) {
     }
     res.json({
       success: true,
-      message: 'Đã bật 2FA thành công!',
+      message: 'Đã bật 2FA thành công',
       backupCodes: plainCodes,
       backupCodesRemaining: plainCodes.length,
     })
@@ -161,7 +161,7 @@ async function regenerateBackupCodes(req, res, next) {
   try {
     const { token, password } = req.body || {}
     if (typeof token !== 'string' || !token.trim()) {
-      return res.status(400).json({ success: false, message: 'Vui lòng nhập mã xác thực 6 số!' })
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập mã xác thực 6 số' })
     }
 
     await ensureUserProfileColumns()
@@ -171,21 +171,21 @@ async function regenerateBackupCodes(req, res, next) {
     )
     const user = rows[0]
     if (!user || !user.two_factor_enabled || !user.two_factor_secret) {
-      return res.status(400).json({ success: false, message: 'Tài khoản chưa kích hoạt xác thực 2 bước!' })
+      return res.status(400).json({ success: false, message: 'Tài khoản chưa kích hoạt xác thực 2 bước' })
     }
 
     if (user.password_hash) {
       if (typeof password !== 'string' || !password) {
-        return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại!' })
+        return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' })
       }
       const isPasswordValid = await bcrypt.compare(password, user.password_hash)
       if (!isPasswordValid) {
-        return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng!' })
+        return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng' })
       }
     }
 
     if (!authenticator.verify({ token: token.trim(), secret: user.two_factor_secret })) {
-      return res.status(400).json({ success: false, message: 'Mã xác thực 6 số không đúng!' })
+      return res.status(400).json({ success: false, message: 'Mã xác thực 6 số không đúng' })
     }
 
     const { plainCodes, hashedCodes } = generateBackupCodePairs()
@@ -196,7 +196,7 @@ async function regenerateBackupCodes(req, res, next) {
     invalidateUserSessionCache(user.id)
     res.json({
       success: true,
-      message: 'Đã tạo lại bộ mã dự phòng mới!',
+      message: 'Đã tạo lại bộ mã dự phòng mới',
       backupCodes: plainCodes,
       backupCodesRemaining: plainCodes.length,
     })
@@ -214,19 +214,19 @@ async function disable2FA(req, res, next) {
       [req.user.id],
     )
     const user = rows[0]
-    if (!user) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản!' })
+    if (!user) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' })
 
     if (user.password_hash) {
       if (typeof password !== 'string' || !password) {
-        return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại!' })
+        return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' })
       }
       const isPasswordValid = await bcrypt.compare(password, user.password_hash)
-      if (!isPasswordValid) return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng!' })
+      if (!isPasswordValid) return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng' })
     }
 
     const trimmedToken = typeof token === 'string' ? token.trim() : ''
     if (!trimmedToken) {
-      return res.status(400).json({ success: false, message: 'Vui lòng nhập mã xác thực 2FA hoặc mã dự phòng!' })
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập mã xác thực 2FA hoặc mã dự phòng' })
     }
 
     const secret = user.two_factor_secret
@@ -240,7 +240,7 @@ async function disable2FA(req, res, next) {
     }
 
     if (!verified) {
-      return res.status(400).json({ success: false, message: 'Mã xác thực không đúng!' })
+      return res.status(400).json({ success: false, message: 'Mã xác thực không đúng' })
     }
 
     await pool.execute(
@@ -257,7 +257,7 @@ async function disable2FA(req, res, next) {
         description: 'Tính năng xác thực 2 bước (2FA) trên tài khoản Inbox System của bạn vừa bị tắt.',
       }).catch(() => undefined)
     }
-    res.json({ success: true, message: 'Đã tắt 2FA thành công!' })
+    res.json({ success: true, message: 'Đã tắt 2FA thành công' })
   } catch (e) {
     next(e)
   }
@@ -270,7 +270,7 @@ async function login2FA(req, res, next) {
   try {
     const { tempToken, token } = req.body || {}
     if (typeof tempToken !== 'string' || typeof token !== 'string' || !tempToken.trim() || !token.trim()) {
-      return res.status(400).json({ message: 'Mã xác thực không hợp lệ!' })
+      return res.status(400).json({ message: 'Mã xác thực không hợp lệ' })
     }
     const trimmedTempToken = tempToken.trim()
     const trimmedToken = token.trim()
@@ -294,7 +294,7 @@ async function login2FA(req, res, next) {
       await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
       await connection.commit()
       transactionOpen = false
-      return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn!' })
+      return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn' })
     }
     if (Number(cached.attempts || 0) >= MAX_TWO_FACTOR_ATTEMPTS) {
       await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
@@ -302,7 +302,7 @@ async function login2FA(req, res, next) {
       transactionOpen = false
       return res.status(429).json({
         code: 'OTP_ATTEMPTS_EXHAUSTED',
-        message: 'Nhập sai mã 2FA quá nhiều lần. Vui lòng đăng nhập lại!',
+        message: 'Nhập sai mã 2FA quá nhiều lần. Vui lòng đăng nhập lại.',
       })
     }
 
@@ -316,7 +316,7 @@ async function login2FA(req, res, next) {
       await connection.execute('DELETE FROM two_factor_challenges WHERE challenge_key = ?', [trimmedTempToken])
       await connection.commit()
       transactionOpen = false
-      return res.status(400).json({ message: 'Lỗi xác thực!' })
+      return res.status(400).json({ message: 'Lỗi xác thực' })
     }
 
     const twoFaSysSettings = await getSystemSettings()
@@ -326,7 +326,7 @@ async function login2FA(req, res, next) {
       transactionOpen = false
       return res.status(503).json({
         code: 'MAINTENANCE_MODE',
-        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau!',
+        message: 'Hệ thống đang bảo trì. Vui lòng quay lại sau.',
       })
     }
 
@@ -361,7 +361,7 @@ async function login2FA(req, res, next) {
         return res.status(429).json({
           code: 'OTP_ATTEMPTS_EXHAUSTED',
           remainingAttempts: 0,
-          message: 'Bạn đã nhập sai mã 2FA quá 5 lần. Vui lòng đăng nhập lại!',
+          message: 'Bạn đã nhập sai mã 2FA quá 5 lần. Vui lòng đăng nhập lại.',
         })
       }
       await connection.execute('UPDATE two_factor_challenges SET attempts = ? WHERE challenge_key = ?', [
@@ -373,7 +373,7 @@ async function login2FA(req, res, next) {
       const remainingAttempts = MAX_TWO_FACTOR_ATTEMPTS - nextAttempts
       return res.status(400).json({
         remainingAttempts,
-        message: `Mã xác thực không đúng! Bạn còn ${remainingAttempts} lần thử.`,
+        message: `Mã xác thực không đúng. Bạn còn ${remainingAttempts} lần thử.`,
       })
     }
 
@@ -388,7 +388,7 @@ async function login2FA(req, res, next) {
       return lifecycleResponse
     }
 
-    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công!', authMethod: '2fa' })
+    return completeAuthenticatedLogin(user, req, res, { loginMessage: 'Đăng nhập thành công', authMethod: '2fa' })
   } catch (e) {
     if (connection && transactionOpen) {
       try {

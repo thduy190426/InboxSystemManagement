@@ -59,7 +59,7 @@ async function revokeSession(request, response, next) {
 
     if (!Number.isSafeInteger(sessionId) || sessionId <= 0) {
       return response.status(400).json({
-        message: 'Phiên đăng nhập không hợp lệ!',
+        message: 'Phiên đăng nhập không hợp lệ',
       })
     }
 
@@ -75,7 +75,7 @@ async function revokeSession(request, response, next) {
 
     if (!session) {
       return response.status(404).json({
-        message: 'Không tìm thấy phiên đăng nhập!',
+        message: 'Không tìm thấy phiên đăng nhập',
       })
     }
 
@@ -99,7 +99,7 @@ async function revokeSession(request, response, next) {
     }
 
     response.json({
-      message: 'Đã thu hồi phiên đăng nhập!',
+      message: 'Đã thu hồi phiên đăng nhập',
       revokedSessionId: String(session.id),
       revokedCurrentSession: currentSessionId !== null
         ? Number(session.id) === currentSessionId
@@ -116,7 +116,7 @@ async function revokeOtherSessions(request, response, next) {
 
     if (!currentSessionId) {
       return response.status(401).json({
-        message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn!',
+        message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn',
       })
     }
 
@@ -139,7 +139,7 @@ async function revokeOtherSessions(request, response, next) {
     await updateUserPresenceFromSessions(request.user.id, { mode: 'offline-only' })
 
     response.json({
-      message: 'Đã đăng xuất khỏi các thiết bị khác!',
+      message: 'Đã đăng xuất khỏi các thiết bị khác',
       revokedCount: result.affectedRows || 0,
     })
   } catch (error) {

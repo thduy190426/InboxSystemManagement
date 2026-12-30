@@ -225,7 +225,7 @@ function normalizeOptionalString(value, maxLength) {
   const trimmed = String(value).trim()
   if (!trimmed) return null
   if (trimmed.length > maxLength) {
-    throw new Error(`Giá trị văn bản không được vượt quá ${maxLength} ký tự!`)
+    throw new Error(`Giá trị văn bản không được vượt quá ${maxLength} ký tự`)
   }
   return trimmed
 }
@@ -236,7 +236,7 @@ function assertBoundedInt(value, { label, min, max, allowNull = false }) {
   }
   const num = Number(value)
   if (!Number.isInteger(num) || num < min || num > max) {
-    throw new Error(`${label} phải là số nguyên từ ${min} đến ${max}!`)
+    throw new Error(`${label} phải là số nguyên từ ${min} đến ${max}`)
   }
   return num
 }
@@ -244,7 +244,7 @@ function assertBoundedInt(value, { label, min, max, allowNull = false }) {
 function validatePlanConfigUpdate(planTier, payload = {}) {
   const tier = String(planTier || '').trim().toLowerCase()
   if (!ALLOWED_PLAN_TIERS.has(tier)) {
-    throw new Error('Hạng gói đăng ký không hợp lệ!')
+    throw new Error('Hạng gói đăng ký không hợp lệ')
   }
   const basePlan = getPlanDefinition(tier)
   const namesInput = payload.names && typeof payload.names === 'object' ? payload.names : {}
@@ -479,7 +479,7 @@ function buildUpgradeRequiredPayload({
     limit,
     message:
       message ||
-      `Tính năng này yêu cầu nâng cấp lên gói ${tierLabel} để tiếp tục sử dụng!`,
+      `Tính năng này yêu cầu nâng cấp lên gói ${tierLabel} để tiếp tục sử dụng`,
   }
 }
 

@@ -21,7 +21,7 @@ async function sendFriendRequest(request, response, next) {
     const targetPublicId = typeof request.body.userId === 'string' ? request.body.userId.trim() : ''
 
     if (!targetPublicId) {
-      return response.status(400).json({ message: 'Thiếu mã người dùng!' })
+      return response.status(400).json({ message: 'Thiếu mã người dùng' })
     }
 
     const [targetRows] = await pool.execute(
@@ -34,13 +34,13 @@ async function sendFriendRequest(request, response, next) {
 
     if (!targetUser || targetUser.id === currentUserId) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng phù hợp!',
+        message: 'Không tìm thấy người dùng phù hợp',
       })
     }
 
     if (isPrivilegedAccountRole(targetUser.role) && !isPrivilegedAccountRole(request.user.role)) {
       return response.status(403).json({
-        message: 'Bạn không có quyền gửi lời mời kết bạn tới tài khoản quản trị viên!',
+        message: 'Bạn không có quyền gửi lời mời kết bạn tới tài khoản quản trị viên',
       })
     }
 
@@ -53,7 +53,7 @@ async function sendFriendRequest(request, response, next) {
     )
     if (blockRows[0]) {
       return response.status(403).json({
-        message: 'Không thể gửi lời mời kết bạn cho người dùng này!',
+        message: 'Không thể gửi lời mời kết bạn cho người dùng này',
       })
     }
 
@@ -82,19 +82,19 @@ async function sendFriendRequest(request, response, next) {
         await connection.rollback()
         if (existingRows.some((r) => r.status === 'blocked')) {
           return response.status(403).json({
-            message: 'Không thể gửi lời mời kết bạn cho người dùng này!',
+            message: 'Không thể gửi lời mời kết bạn cho người dùng này',
           })
         }
         if (existingRows.some((r) => r.status === 'accepted')) {
-          return response.status(409).json({ message: 'Hai người đã là bạn bè!' })
+          return response.status(409).json({ message: 'Hai người đã là bạn bè' })
         }
         const incoming = existingRows.find((r) => Number(r.requested_by) === Number(targetUser.id))
         if (incoming) {
           return response.status(409).json({
-            message: 'Người này đã gửi lời mời kết bạn cho bạn. Hãy kiểm tra mục Lời mời kết bạn!',
+            message: 'Người này đã gửi lời mời kết bạn cho bạn. Hãy kiểm tra mục Lời mời kết bạn.',
           })
         }
-        return response.status(409).json({ message: 'Lời mời kết bạn đã tồn tại!' })
+        return response.status(409).json({ message: 'Lời mời kết bạn đã tồn tại' })
       }
 
       const pairRows =
@@ -132,8 +132,8 @@ async function sendFriendRequest(request, response, next) {
         [
           targetUser.id,
           currentUserId,
-          `${senderName} đã gửi lời mời kết bạn!`,
-          'Muốn kết bạn với bạn!',
+          `${senderName} đã gửi lời mời kết bạn`,
+          'Muốn kết bạn với bạn',
         ],
       )
 
@@ -147,21 +147,21 @@ async function sendFriendRequest(request, response, next) {
         actorUserId: String(currentUserId),
       })
       pushWebNotificationToUsers([targetUser.id], {
-        title: `${senderName} đã gửi lời mời kết bạn!`,
-        body: 'Muốn kết bạn với bạn!',
+        title: `${senderName} đã gửi lời mời kết bạn`,
+        body: 'Muốn kết bạn với bạn',
         tag: `contact-request:${currentUserId}`,
         url: '/notifications',
       })
 
       response.status(201).json({
-        message: 'Đã gửi lời mời kết bạn!',
+        message: 'Đã gửi lời mời kết bạn',
       })
     } catch (error) {
       await connection.rollback()
 
       if (error.code === 'ER_DUP_ENTRY') {
         return response.status(409).json({
-          message: 'Lời mời kết bạn đã tồn tại!',
+          message: 'Lời mời kết bạn đã tồn tại',
         })
       }
 
@@ -179,7 +179,7 @@ async function acceptFriendRequest(request, response, next) {
     const currentUserId = request.user.id
     const contactId = parsePositiveId(request.params.contactId)
     if (!contactId) {
-      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ' })
     }
 
     await ensureMessageRequestStatusColumn()
@@ -206,14 +206,14 @@ async function acceptFriendRequest(request, response, next) {
       if (!friendRequest) {
         await connection.rollback()
         return response.status(404).json({
-          message: 'Không tìm thấy lời mời kết bạn!',
+          message: 'Không tìm thấy lời mời kết bạn',
         })
       }
 
       if (isPrivilegedAccountRole(friendRequest.requester_role) && !isPrivilegedAccountRole(request.user.role)) {
         await connection.rollback()
         return response.status(403).json({
-          message: 'Bạn không có quyền kết bạn với tài khoản quản trị viên này!',
+          message: 'Bạn không có quyền kết bạn với tài khoản quản trị viên này',
         })
       }
 
@@ -229,7 +229,7 @@ async function acceptFriendRequest(request, response, next) {
       if (blockRows[0]) {
         await connection.rollback()
         return response.status(403).json({
-          message: 'Không thể chấp nhận lời mời kết bạn khi đang có trạng thái chặn!',
+          message: 'Không thể chấp nhận lời mời kết bạn khi đang có trạng thái chặn',
         })
       }
 
@@ -245,7 +245,7 @@ async function acceptFriendRequest(request, response, next) {
       if (!updateResult.affectedRows) {
         await connection.rollback()
         return response.status(409).json({
-          message: 'Lời mời kết bạn không còn hiệu lực!',
+          message: 'Lời mời kết bạn không còn hiệu lực',
         })
       }
 
@@ -275,7 +275,7 @@ async function acceptFriendRequest(request, response, next) {
           requesterId,
           currentUserId,
           conversationId,
-          `${accepterName} đã chấp nhận lời mời kết bạn!`,
+          `${accepterName} đã chấp nhận lời mời kết bạn`,
           'Hai bạn đã trở thành bạn bè.',
         ],
       )
@@ -298,14 +298,14 @@ async function acceptFriendRequest(request, response, next) {
         actorUserId: String(currentUserId),
       })
       pushWebNotificationToUsers([requesterId], {
-        title: `${accepterName} đã chấp nhận lời mời kết bạn!`,
+        title: `${accepterName} đã chấp nhận lời mời kết bạn`,
         body: 'Hai bạn đã trở thành bạn bè.',
         tag: `contact-accepted:${currentUserId}`,
         url: '/contacts',
       })
 
       response.json({
-        message: 'Đã chấp nhận lời mời kết bạn!',
+        message: 'Đã chấp nhận lời mời kết bạn',
         conversationId: String(conversationId),
       })
     } catch (error) {
@@ -324,7 +324,7 @@ async function cancelFriendRequest(request, response, next) {
     const currentUserId = request.user.id
     const contactId = parsePositiveId(request.params.contactId)
     if (!contactId) {
-      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ' })
     }
 
     const [requestRows] = await pool.execute(
@@ -341,7 +341,7 @@ async function cancelFriendRequest(request, response, next) {
 
     if (!friendRequest) {
       return response.status(404).json({
-        message: 'Không tìm thấy lời mời kết bạn phù hợp để hủy!',
+        message: 'Không tìm thấy lời mời kết bạn phù hợp để hủy',
       })
     }
 
@@ -373,7 +373,7 @@ async function cancelFriendRequest(request, response, next) {
     })
 
     response.json({
-      message: 'Đã hủy lời mời kết bạn!',
+      message: 'Đã hủy lời mời kết bạn',
     })
   } catch (error) {
     next(error)
@@ -385,7 +385,7 @@ async function declineFriendRequest(request, response, next) {
     const currentUserId = request.user.id
     const contactId = parsePositiveId(request.params.contactId)
     if (!contactId) {
-      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ' })
     }
 
     const [requestRows] = await pool.execute(
@@ -402,7 +402,7 @@ async function declineFriendRequest(request, response, next) {
 
     if (!friendRequest) {
       return response.status(404).json({
-        message: 'Không tìm thấy lời mời kết bạn phù hợp để từ chối!',
+        message: 'Không tìm thấy lời mời kết bạn phù hợp để từ chối',
       })
     }
 
@@ -434,7 +434,7 @@ async function declineFriendRequest(request, response, next) {
     })
 
     response.json({
-      message: 'Đã từ chối lời mời kết bạn!',
+      message: 'Đã từ chối lời mời kết bạn',
     })
   } catch (error) {
     next(error)
@@ -446,7 +446,7 @@ async function blockContact(request, response, next) {
     const currentUserId = request.user.id
     const contactId = parsePositiveId(request.params.contactId)
     if (!contactId) {
-      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ' })
     }
 
     const [contactRows] = await pool.execute(
@@ -462,7 +462,7 @@ async function blockContact(request, response, next) {
 
     if (!contact) {
       return response.status(404).json({
-        message: 'Không tìm thấy liên hệ phù hợp để chặn!',
+        message: 'Không tìm thấy liên hệ phù hợp để chặn',
       })
     }
 
@@ -504,7 +504,7 @@ async function blockContact(request, response, next) {
     })
 
     response.json({
-      message: 'Đã chặn người dùng!',
+      message: 'Đã chặn người dùng',
       contactId: String(contactId),
       friendshipStatus: 'blocked',
     })
@@ -518,7 +518,7 @@ async function unblockContact(request, response, next) {
     const currentUserId = request.user.id
     const contactId = parsePositiveId(request.params.contactId)
     if (!contactId) {
-      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ' })
     }
 
     const connection = await pool.getConnection()
@@ -544,7 +544,7 @@ async function unblockContact(request, response, next) {
       if (!contact) {
         await connection.rollback()
         return response.status(404).json({
-          message: 'Không tìm thấy liên hệ phù hợp để bỏ chặn!',
+          message: 'Không tìm thấy liên hệ phù hợp để bỏ chặn',
         })
       }
 
@@ -603,7 +603,7 @@ async function unblockContact(request, response, next) {
     })
 
     response.json({
-      message: 'Đã bỏ chặn người dùng!',
+      message: 'Đã bỏ chặn người dùng',
       contactId: String(contactId),
       friendshipStatus: nextStatus,
     })
@@ -620,13 +620,13 @@ async function updateContactNickname(request, response, next) {
 
     if (!contactId) {
       return response.status(400).json({
-        message: 'Liên hệ không hợp lệ!',
+        message: 'Liên hệ không hợp lệ',
       })
     }
 
     if (nickname === false) {
       return response.status(400).json({
-        message: 'Biệt danh không được vượt quá 80 ký tự!',
+        message: 'Biệt danh không được vượt quá 80 ký tự',
       })
     }
 
@@ -643,7 +643,7 @@ async function updateContactNickname(request, response, next) {
 
     if (!contact) {
       return response.status(404).json({
-        message: 'Không tìm thấy liên hệ phù hợp!',
+        message: 'Không tìm thấy liên hệ phù hợp',
       })
     }
 
@@ -663,7 +663,7 @@ async function updateContactNickname(request, response, next) {
     })
 
     response.json({
-      message: nickname ? 'Đã cập nhật biệt danh!' : 'Đã xóa biệt danh!',
+      message: nickname ? 'Đã cập nhật biệt danh' : 'Đã xóa biệt danh',
       contactId: String(contactId),
       nickname,
     })
@@ -677,7 +677,7 @@ async function unfriend(request, response, next) {
     const currentUserId = request.user.id
     const contactId = parsePositiveId(request.params.contactId)
     if (!contactId) {
-      return response.status(400).json({ message: 'Liên hệ không hợp lệ!' })
+      return response.status(400).json({ message: 'Liên hệ không hợp lệ' })
     }
 
     const [contactRows] = await pool.execute(
@@ -693,7 +693,7 @@ async function unfriend(request, response, next) {
 
     if (!contact) {
       return response.status(404).json({
-        message: 'Không tìm thấy bạn bè phù hợp để hủy kết bạn!',
+        message: 'Không tìm thấy bạn bè phù hợp để hủy kết bạn',
       })
     }
 
@@ -710,7 +710,7 @@ async function unfriend(request, response, next) {
     })
 
     response.json({
-      message: 'Đã hủy kết bạn!',
+      message: 'Đã hủy kết bạn',
     })
   } catch (error) {
     next(error)

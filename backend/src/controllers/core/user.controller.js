@@ -110,7 +110,7 @@ async function getProfile(request, response, next) {
   try {
     const user = await getCurrentUser(request.user.id)
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
 
     response.json({
@@ -127,7 +127,7 @@ async function getPublicProfile(request, response, next) {
     const viewerId = Number(request.user.id)
     const rawTarget = String(request.params.userId || '').trim()
     if (!rawTarget) {
-      return response.status(400).json({ message: 'Thiếu mã người dùng!' })
+      return response.status(400).json({ message: 'Thiếu mã người dùng' })
     }
 
     const isNumeric = /^\d+$/.test(rawTarget)
@@ -164,7 +164,7 @@ async function getPublicProfile(request, response, next) {
     )
     const target = rows[0]
     if (!target) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
 
     const targetId = Number(target.id)
@@ -186,7 +186,7 @@ async function getPublicProfile(request, response, next) {
       const incoming = relRows.find((r) => Number(r.owner_user_id) === targetId)
 
       if (incoming?.status === 'blocked') {
-        return response.status(403).json({ message: 'Bạn không thể xem trang cá nhân này!' })
+        return response.status(403).json({ message: 'Bạn không thể xem trang cá nhân này' })
       }
       if (outgoing?.status === 'blocked') {
         friendshipStatus = 'blocked'
@@ -212,7 +212,7 @@ async function getPublicProfile(request, response, next) {
       !isFriend
     ) {
       return response.status(403).json({
-        message: 'Bạn không có quyền truy cập vào tài khoản quản trị viên này!',
+        message: 'Bạn không có quyền truy cập vào tài khoản quản trị viên này',
       })
     }
 
@@ -329,7 +329,7 @@ async function updateProfile(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu hồ sơ không hợp lệ!',
+        message: 'Dữ liệu hồ sơ không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -406,16 +406,16 @@ async function updateProfile(request, response, next) {
         const isHandleDuplicate = String(error.message || '').includes('uq_users_handle')
         if (isHandleDuplicate) {
           return response.status(409).json({
-            message: 'Tên định danh đã được sử dụng!',
+            message: 'Tên định danh đã được sử dụng',
             errors: {
-              handle: 'Tên định danh đã được sử dụng!',
+              handle: 'Tên định danh đã được sử dụng',
             },
           })
         }
         return response.status(409).json({
-          message: 'Số điện thoại đã được sử dụng!',
+          message: 'Số điện thoại đã được sử dụng',
           errors: {
-            phone: 'Số điện thoại đã được sử dụng!',
+            phone: 'Số điện thoại đã được sử dụng',
           },
         })
       }
@@ -425,13 +425,13 @@ async function updateProfile(request, response, next) {
 
     const user = await getCurrentUser(request.user.id)
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
     const publicUser = toPublicUser(user)
     void notifyFriendsProfileUpdated(request.user.id, publicUser)
 
     response.json({
-      message: 'Cập nhật hồ sơ thành công!',
+      message: 'Cập nhật hồ sơ thành công',
       user: publicUser,
     })
   } catch (error) {
@@ -443,14 +443,14 @@ async function updateAvatar(request, response, next) {
   try {
     if (!request.file) {
       return response.status(422).json({
-        message: 'Vui lòng chọn ảnh đại diện!',
+        message: 'Vui lòng chọn ảnh đại diện',
       })
     }
 
     const avatarUrl = request.file.cloudinary?.secureUrl || request.file.cloudinary?.url
     const avatarPublicId = request.file.cloudinary?.publicId || null
     if (!avatarUrl) {
-      return response.status(500).json({ message: 'Không thể lưu ảnh đại diện!' })
+      return response.status(500).json({ message: 'Không thể lưu ảnh đại diện' })
     }
 
     await ensureUserProfileColumns()
@@ -469,13 +469,13 @@ async function updateAvatar(request, response, next) {
 
     const user = await getCurrentUser(request.user.id)
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
     const publicUser = toPublicUser(user)
     void notifyFriendsProfileUpdated(request.user.id, publicUser)
 
     response.json({
-      message: 'Cập nhật ảnh đại diện thành công!',
+      message: 'Cập nhật ảnh đại diện thành công',
       user: publicUser,
     })
   } catch (error) {
@@ -487,14 +487,14 @@ async function updateCover(request, response, next) {
   try {
     if (!request.file) {
       return response.status(422).json({
-        message: 'Vui lòng chọn ảnh bìa!',
+        message: 'Vui lòng chọn ảnh bìa',
       })
     }
 
     const coverUrl = request.file.cloudinary?.secureUrl || request.file.cloudinary?.url
     const coverPublicId = request.file.cloudinary?.publicId || null
     if (!coverUrl) {
-      return response.status(500).json({ message: 'Không thể lưu ảnh bìa!' })
+      return response.status(500).json({ message: 'Không thể lưu ảnh bìa' })
     }
 
     await ensureUserProfileColumns()
@@ -513,13 +513,13 @@ async function updateCover(request, response, next) {
 
     const user = await getCurrentUser(request.user.id)
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
     const publicUser = toPublicUser(user)
     void notifyFriendsProfileUpdated(request.user.id, publicUser)
 
     response.json({
-      message: 'Cập nhật ảnh bìa thành công!',
+      message: 'Cập nhật ảnh bìa thành công',
       coverUrl,
       user: publicUser,
     })
@@ -534,7 +534,7 @@ async function updatePrivacy(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Thiết lập quyền riêng tư không hợp lệ!',
+        message: 'Thiết lập quyền riêng tư không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -573,7 +573,7 @@ async function updatePrivacy(request, response, next) {
     invalidateUserSessionCache(request.user.id)
     const user = await getCurrentUser(request.user.id)
     if (!user) {
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
 
     if (validation.data.showActivityStatus !== undefined) {
@@ -597,7 +597,7 @@ async function updatePrivacy(request, response, next) {
     }
 
     response.json({
-      message: 'Đã cập nhật thiết lập quyền riêng tư!',
+      message: 'Đã cập nhật thiết lập quyền riêng tư',
       user: toPublicUser(user),
     })
   } catch (error) {
@@ -611,7 +611,7 @@ async function changePassword(request, response, next) {
 
     if (!user) {
       return response.status(404).json({
-        message: 'Không tìm thấy tài khoản!',
+        message: 'Không tìm thấy tài khoản',
       })
     }
 
@@ -627,7 +627,7 @@ async function changePassword(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu đổi mật khẩu không hợp lệ!',
+        message: 'Dữ liệu đổi mật khẩu không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -639,9 +639,9 @@ async function changePassword(request, response, next) {
       if (!isCurrentPasswordValid) {
         return response.status(422).json({
           code: 'INVALID_CURRENT_PASSWORD',
-          message: 'Mật khẩu hiện tại không đúng!',
+          message: 'Mật khẩu hiện tại không đúng',
           errors: {
-            currentPassword: 'Mật khẩu hiện tại không đúng!',
+            currentPassword: 'Mật khẩu hiện tại không đúng',
           },
         })
       }
@@ -691,7 +691,7 @@ async function changePassword(request, response, next) {
     }).catch(() => undefined)
 
     response.json({
-      message: hasExistingPassword ? 'Đổi mật khẩu thành công!' : 'Đã thiết lập mật khẩu đăng nhập thành công!',
+      message: hasExistingPassword ? 'Đổi mật khẩu thành công' : 'Đã thiết lập mật khẩu đăng nhập thành công',
       user: updatedUser ? toPublicUser(updatedUser) : undefined,
     })
   } catch (error) {

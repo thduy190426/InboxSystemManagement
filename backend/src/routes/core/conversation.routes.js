@@ -101,11 +101,11 @@ async function requireConversationParticipantBeforeUpload(request, response, nex
   try {
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId) || conversationId <= 0) {
-      return response.status(400).json({ message: 'Hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Hội thoại không hợp lệ' })
     }
     const participant = await findActiveParticipant(pool, conversationId, request.user.id)
     if (!participant) {
-      return response.status(403).json({ message: 'Bạn không thuộc hội thoại này!' })
+      return response.status(403).json({ message: 'Bạn không thuộc hội thoại này' })
     }
     return next()
   } catch (error) {
@@ -117,15 +117,15 @@ async function requireGroupManagerBeforeUpload(request, response, next) {
   try {
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId) || conversationId <= 0) {
-      return response.status(400).json({ message: 'Hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Hội thoại không hợp lệ' })
     }
     const participant = await findActiveParticipant(pool, conversationId, request.user.id)
     if (!participant) {
-      return response.status(403).json({ message: 'Bạn không thuộc nhóm này!' })
+      return response.status(403).json({ message: 'Bạn không thuộc nhóm này' })
     }
     const role = String(participant.role || 'member').toLowerCase()
     if (!['owner', 'admin', 'moderator'].includes(role)) {
-      return response.status(403).json({ message: 'Chỉ Quản trị viên nhóm mới có quyền thay đổi ảnh nhóm!' })
+      return response.status(403).json({ message: 'Chỉ Quản trị viên nhóm mới có quyền thay đổi ảnh nhóm' })
     }
     return next()
   } catch (error) {
@@ -137,6 +137,15 @@ const router = express.Router()
 
 router.get('/', listConversations)
 router.get('/calls/ice-servers', getCallIceServers)
+router.param('conversationId', (_request, response, next, value) => {
+  const raw = String(value || '').trim()
+  const parsed = Number(raw)
+  if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+    return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
+  }
+  return next()
+})
+
 router.get('/calls/history', searchRateLimit, listAllUserCalls)
 router.delete('/calls/history', contactMutationRateLimit, clearAllCallHistory)
 router.delete('/calls/history/:callId', contactMutationRateLimit, deleteCallHistoryEntry)

@@ -15,7 +15,7 @@ const activeCallTimers = new Map()
 const CALL_ANSWER_TIMEOUT_MS = 60_000
 
 function formatDateTime(value) {
-  return formatCallDateTime(value, 'Chưa có!')
+  return formatCallDateTime(value, 'Chưa có')
 }
 
 async function ensureCallLogsSchemaOnce() {
@@ -176,9 +176,9 @@ async function createCallDetailMessage(connection, call, endedAt, durationSecond
     call.status === 'missed'
       ? `${mediaLabel}: Không bắt máy.`
       : call.status === 'cancelled'
-        ? `${mediaLabel}: Đã hủy!`
+        ? `${mediaLabel}: Đã hủy`
         : call.status === 'declined'
-          ? `${mediaLabel}: Đã từ chối!`
+          ? `${mediaLabel}: Đã từ chối`
           : call.status === 'completed'
             ? `${mediaLabel}: Kết thúc, Thời lượng: ${durationLabel}`
             : call.status === 'ongoing'

@@ -78,7 +78,10 @@ const {
   buildPasswordResetEmailHtml,
   buildSecurityAlertEmailHtml,
   buildSubscriptionInvoiceEmailHtml,
+  buildSubscriptionRenewalFailedEmailHtml,
   buildSubscriptionRenewalReminderEmailHtml,
+  buildSubscriptionRenewalSuccessEmailHtml,
+  resolveRenewalFailureMeta,
 } = require('./mailTemplates');
 const { generateSubscriptionInvoicePdf } = require('./subscriptions/invoicePdf.service');
 
@@ -118,7 +121,7 @@ async function sendMailWrapper(mailOptions, devMeta = null) {
   if (!initMailClient()) {
     if (process.env.NODE_ENV === 'production') {
       logger.warn('[MAIL_SERVICE] Hủy gửi email do không có dịch vụ nào được cấu hình.');
-      const error = new Error('Dịch vụ gửi Email chưa được cấu hình!');
+      const error = new Error('Dịch vụ gửi Email chưa được cấu hình');
       error.statusCode = 503;
       throw error;
     }
@@ -525,6 +528,195 @@ async function sendSubscriptionRenewalReminderEmail({
   );
 }
 
+async function sendSubscriptionRenewalSuccessEmail({
+  email,
+  fullName,
+  renewalMode = 'auto',
+  planTier,
+  billingCycle,
+  invoiceId,
+  periodStart,
+  periodEnd,
+  nextBillingAt,
+  paymentMethodLabel,
+  amount,
+  originalAmount,
+  discountAmount = 0,
+  promotionName,
+  currency = 'VND',
+  provider = 'sandbox',
+  billingUrl,
+  invoiceAttachment,
+}) {
+  if (!email) {
+    return { skipped: true };
+  }
+
+  const isAuto = String(renewalMode || 'auto').toLowerCase() === 'auto';
+  const normalizedTier = String(planTier || '').toLowerCase();
+  const planName = normalizedTier === 'pro' ? 'Pro' : normalizedTier === 'plus' ? 'Plus' : normalizedTier.toUpperCase();
+  const cycleLabelMap = {
+    monthly: 'Hàng tháng',
+    yearly: 'Hàng năm',
+  };
+  const billingCycleLabel = cycleLabelMap[billingCycle] || billingCycle;
+  const periodStartStr = formatInvoiceDate(periodStart);
+  const periodEndStr = formatInvoiceDate(periodEnd);
+  const nextBillingDate = nextBillingAt ? formatInvoiceDate(nextBillingAt) : '';
+  const totalAmountFormatted = formatInvoiceCurrency(amount, currency);
+  const discountNum = Number(discountAmount || 0);
+  const originalAmountFormatted =
+    discountNum > 0 && Number.isFinite(Number(originalAmount))
+      ? formatInvoiceCurrency(originalAmount, currency)
+      : '';
+  const discountAmountFormatted = discountNum > 0 ? formatInvoiceCurrency(discountNum, currency) : '';
+  const isSandbox = String(provider || 'sandbox').toLowerCase() === 'sandbox';
+  const emailSubject = isAuto
+    ? `[TDuyyMessage] Tự động gia hạn gói ${planName} thành công`
+    : `[TDuyyMessage] Gia hạn gói ${planName} thành công`;
+
+  const textLines = [
+    emailSubject,
+    '',
+    `Xin chào ${fullName || 'bạn'},`,
+    isAuto
+      ? `Hệ thống đã tự động gia hạn thành công gói ${planName} (${billingCycleLabel}).`
+      : `Cảm ơn bạn đã gia hạn thành công gói ${planName} (${billingCycleLabel}).`,
+    ...(invoiceId ? [`- Mã giao dịch: ${invoiceId}`] : []),
+    `- Gói đăng ký: ${planName}`,
+    `- Chu kỳ: ${billingCycleLabel}`,
+    `- Hình thức: ${isAuto ? 'Tự động gia hạn' : 'Gia hạn thủ công'}`,
+    ...(paymentMethodLabel ? [`- Phương thức thanh toán: ${paymentMethodLabel}`] : []),
+    ...(periodEndStr ? [`- Hiệu lực mới: ${periodStartStr ? `${periodStartStr} – ` : ''}${periodEndStr}`] : []),
+    ...(isAuto && nextBillingDate ? [`- Kỳ gia hạn tiếp theo: ${nextBillingDate}`] : []),
+    ...(discountAmountFormatted ? [`- Giảm giá: -${discountAmountFormatted}`] : []),
+    `- Tổng thanh toán: ${totalAmountFormatted}`,
+    ...(billingUrl ? ['', `Xem hóa đơn & quản lý gói: ${billingUrl}`] : []),
+  ];
+
+  const attachments = invoiceAttachment && invoiceAttachment.content ? [invoiceAttachment] : undefined;
+
+  return await sendMailWrapper(
+    {
+      from: getSender(),
+      to: email,
+      subject: emailSubject,
+      text: textLines.join('\n'),
+      html: buildSubscriptionRenewalSuccessEmailHtml({
+        fullName,
+        email,
+        renewalMode,
+        planName,
+        billingCycleLabel,
+        invoiceId,
+        periodStart: periodStartStr,
+        periodEnd: periodEndStr,
+        nextBillingDate,
+        paymentMethodLabel,
+        originalAmountFormatted,
+        discountAmountFormatted,
+        promotionName,
+        totalAmountFormatted,
+        isSandbox,
+        invoiceFilename: invoiceAttachment?.filename || '',
+        billingUrl,
+      }),
+      ...(attachments ? { attachments } : {}),
+    },
+    { kind: isAuto ? `Tự động gia hạn gói ${planName} thành công` : `Gia hạn gói ${planName} thành công` },
+  );
+}
+
+async function sendSubscriptionRenewalFailedEmail({
+  email,
+  fullName,
+  renewalMode = 'auto',
+  planTier,
+  billingCycle,
+  referenceId,
+  amount,
+  currency = 'VND',
+  paymentMethodLabel,
+  reasonCode = 'unknown',
+  failureDetail,
+  attemptNumber,
+  maxAttempts,
+  nextRetryAt,
+  gracePeriodEndAt,
+  provider = 'sandbox',
+  updatePaymentUrl,
+  billingUrl,
+}) {
+  if (!email) {
+    return { skipped: true };
+  }
+
+  const isAuto = String(renewalMode || 'auto').toLowerCase() === 'auto';
+  const normalizedTier = String(planTier || '').toLowerCase();
+  const planName = normalizedTier === 'pro' ? 'Pro' : normalizedTier === 'plus' ? 'Plus' : normalizedTier.toUpperCase();
+  const cycleLabelMap = {
+    monthly: 'Hàng tháng',
+    yearly: 'Hàng năm',
+  };
+  const billingCycleLabel = cycleLabelMap[billingCycle] || billingCycle;
+  const amountFormatted = formatInvoiceCurrency(amount, currency);
+  const gracePeriodEndDate = gracePeriodEndAt ? formatInvoiceDate(gracePeriodEndAt) : '';
+  const nextRetryDate = nextRetryAt ? formatInvoiceDate(nextRetryAt) : '';
+  const isSandbox = String(provider || 'sandbox').toLowerCase() === 'sandbox';
+  const reason = resolveRenewalFailureMeta(reasonCode, failureDetail);
+  const emailSubject = isAuto
+    ? `[TDuyyMessage] Tự động gia hạn gói ${planName} thất bại (${reason.badgeLabel})`
+    : `[TDuyyMessage] Gia hạn gói ${planName} thất bại (${reason.badgeLabel})`;
+
+  const textLines = [
+    emailSubject,
+    '',
+    `Xin chào ${fullName || 'bạn'},`,
+    `${isAuto ? 'Lượt tự động gia hạn' : 'Giao dịch gia hạn'} gói ${planName} (${billingCycleLabel}) chưa thể hoàn tất.`,
+    `- Nguyên nhân: ${reason.title}`,
+    `  ${reason.description}`,
+    ...(reason.detail ? [`  Chi tiết: ${reason.detail}`] : []),
+    ...(referenceId ? [`- Mã tham chiếu: ${referenceId}`] : []),
+    `- Số tiền cần thanh toán: ${amountFormatted}`,
+    ...(paymentMethodLabel ? [`- Phương thức: ${paymentMethodLabel}`] : []),
+    ...(gracePeriodEndDate ? [`- Giữ quyền lợi tạm thời đến hết: ${gracePeriodEndDate}`] : []),
+    ...(isAuto && nextRetryDate ? [`- Lần thử lại tự động: ${nextRetryDate}`] : []),
+    '',
+    'Cách khắc phục:',
+    ...reason.steps.map((step, i) => `${i + 1}. ${step}`),
+    ...(updatePaymentUrl || billingUrl ? ['', `${reason.ctaLabel}: ${updatePaymentUrl || billingUrl}`] : []),
+  ];
+
+  return await sendMailWrapper(
+    {
+      from: getSender(),
+      to: email,
+      subject: emailSubject,
+      text: textLines.join('\n'),
+      html: buildSubscriptionRenewalFailedEmailHtml({
+        fullName,
+        email,
+        renewalMode,
+        planName,
+        billingCycleLabel,
+        referenceId,
+        amountFormatted,
+        paymentMethodLabel,
+        reasonCode,
+        failureDetail,
+        attemptNumber,
+        maxAttempts,
+        nextRetryAt: nextRetryDate,
+        gracePeriodEndDate,
+        isSandbox,
+        updatePaymentUrl,
+        billingUrl,
+      }),
+    },
+    { kind: isAuto ? `Tự động gia hạn gói ${planName} thất bại` : `Gia hạn gói ${planName} thất bại` },
+  );
+}
+
 module.exports = {
   resetMailClientForTest,
   sendEmailVerificationCode,
@@ -532,5 +724,7 @@ module.exports = {
   sendSecurityAlertEmail,
   sendSupportTicketStatusEmail,
   sendSubscriptionInvoiceEmail,
+  sendSubscriptionRenewalFailedEmail,
   sendSubscriptionRenewalReminderEmail,
+  sendSubscriptionRenewalSuccessEmail,
 };

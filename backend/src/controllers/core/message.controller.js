@@ -44,11 +44,17 @@ async function getMessages(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
 
+    if (!Number.isSafeInteger(conversationId) || conversationId <= 0) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ',
+      })
+    }
+
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -78,7 +84,7 @@ async function searchConversationMessages(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -86,7 +92,7 @@ async function searchConversationMessages(request, response, next) {
 
     if (!participant) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -300,6 +306,13 @@ async function createMessage(request, response, next) {
   try {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
+
+    if (!Number.isSafeInteger(conversationId) || conversationId <= 0) {
+      return response.status(400).json({
+        message: 'Đường dẫn hội thoại không hợp lệ',
+      })
+    }
+
     const rawText = typeof request.body.text === 'string' ? request.body.text : ''
     const parentMessageId =
       request.body.parentMessageId === null || request.body.parentMessageId === undefined
@@ -332,19 +345,19 @@ async function createMessage(request, response, next) {
     const participantRow = participantRows[0]
     if (!participantRow) {
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     const isSecretConversation = participantRow.conversation_type === 'secret'
     if (isSecretConversation && !isE2ee) {
       return response.status(422).json({
-        message: 'Hội thoại bí mật chỉ chấp nhận tin nhắn được mã hóa đầu cuối (E2EE)!',
+        message: 'Hội thoại bí mật chỉ chấp nhận tin nhắn được mã hóa đầu cuối (E2EE)',
       })
     }
     if (!isSecretConversation && isE2ee) {
       return response.status(422).json({
-        message: 'Chỉ có thể gửi tin nhắn E2EE trong hội thoại bí mật!',
+        message: 'Chỉ có thể gửi tin nhắn E2EE trong hội thoại bí mật',
       })
     }
 
@@ -354,12 +367,12 @@ async function createMessage(request, response, next) {
     if (isE2ee) {
       if (e2eeType !== 1 && e2eeType !== 3) {
         return response.status(422).json({
-          message: 'Loại gói mã hóa E2EE không hợp lệ!',
+          message: 'Loại gói mã hóa E2EE không hợp lệ',
         })
       }
       if (!rawText || !/^[A-Za-z0-9+/=]{8,}$/.test(rawText)) {
         return response.status(422).json({
-          message: 'Dữ liệu mã hóa E2EE phải là chuỗi Base64 hợp lệ!',
+          message: 'Dữ liệu mã hóa E2EE phải là chuỗi Base64 hợp lệ',
         })
       }
       finalBody = rawText
@@ -368,13 +381,13 @@ async function createMessage(request, response, next) {
       const trimmed = rawText.trim()
       if (!trimmed) {
         return response.status(422).json({
-          message: 'Nội dung tin nhắn là bắt buộc!',
+          message: 'Nội dung tin nhắn là bắt buộc',
         })
       }
       if (trimmed.length > 4000) {
         return response.status(422).json({
           code: 'MESSAGE_TOO_LONG',
-          message: 'Tin nhắn vượt quá giới hạn tối đa 4000 ký tự!',
+          message: 'Tin nhắn vượt quá giới hạn tối đa 4000 ký tự',
         })
       }
       const moderationResult = await applyTextModeration(trimmed, { isE2ee: false })
@@ -400,7 +413,7 @@ async function createMessage(request, response, next) {
       if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
         await connection.rollback()
         return response.status(403).json({
-          message: 'Hội thoại đã bị chặn!',
+          message: 'Hội thoại đã bị chặn',
         })
       }
 
@@ -415,7 +428,7 @@ async function createMessage(request, response, next) {
       if (await isGroupSendRestricted(connection, conversationId, participantRow.role)) {
         await connection.rollback()
         return response.status(403).json({
-          message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+          message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn',
         })
       }
 
@@ -579,7 +592,7 @@ async function createMessage(request, response, next) {
       await emitConversationChanged(connection, conversationId, currentUserId, 'message:created')
       const senderLabel = request.user.display_name || request.user.full_name
       const safePushBody = isE2ee
-        ? 'Đã gửi một tin nhắn được mã hóa đầu cuối!'
+        ? 'Đã gửi một tin nhắn được mã hóa đầu cuối'
         : (moderatedText || '').slice(0, 300) || 'Đã gửi một tin nhắn mới!'
       pushWebNotificationToUsers(pushRecipientIds, {
         type: 'message',
@@ -606,7 +619,7 @@ async function createMessage(request, response, next) {
           mentionedUserIds,
           {
             type: 'mention',
-            title: `${senderLabel} đã nhắc đến bạn!`,
+            title: `${senderLabel} đã nhắc đến bạn`,
             body: isE2ee ? 'Tin nhắn được mã hóa đầu cuối' : moderatedText.slice(0, 300),
             tag: `mention:${result.insertId}`,
             renotify: true,
@@ -640,13 +653,13 @@ async function createAttachmentMessage(request, response, next) {
 
     if (!request.file) {
       return response.status(422).json({
-        message: 'Vui lòng chọn file cần gửi!',
+        message: 'Vui lòng chọn file cần gửi',
       })
     }
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -658,14 +671,14 @@ async function createAttachmentMessage(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -684,14 +697,14 @@ async function createAttachmentMessage(request, response, next) {
     if (convTypeRows[0]?.type === 'secret') {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối',
       })
     }
 
     if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn',
       })
     }
 
@@ -827,12 +840,12 @@ async function createAttachmentMessage(request, response, next) {
       title: request.user.display_name || request.user.full_name,
       body:
         messageType === 'image'
-          ? 'Đã gửi một ảnh!'
+          ? 'Đã gửi một ảnh'
           : messageType === 'video'
-            ? 'Đã gửi một video!'
+            ? 'Đã gửi một video'
             : messageType === 'audio'
-              ? 'Đã gửi một tin nhắn thoại!'
-              : 'Đã gửi một tệp!',
+              ? 'Đã gửi một tin nhắn thoại'
+              : 'Đã gửi một tệp',
       tag: `conversation:${conversationId}`,
       renotify: true,
       conversationId: String(conversationId),
@@ -868,13 +881,13 @@ async function createGifMessage(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
     if (!isAllowedGifOrStickerUrl(gifUrl)) {
       return response.status(422).json({
-        message: 'Đường dẫn GIF hoặc Sticker không được hỗ trợ!',
+        message: 'Đường dẫn GIF hoặc Sticker không được hỗ trợ',
       })
     }
 
@@ -886,14 +899,14 @@ async function createGifMessage(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
     if (await hasBlockedDirectContact(connection, conversationId, currentUserId)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Hội thoại đã bị chặn!',
+        message: 'Hội thoại đã bị chặn',
       })
     }
 
@@ -912,14 +925,14 @@ async function createGifMessage(request, response, next) {
     if (convTypeRows[0]?.type === 'secret') {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối!',
+        message: 'Hội thoại bí mật E2EE hiện chỉ hỗ trợ tin nhắn văn bản mã hóa đầu cuối',
       })
     }
 
     if (await isGroupSendRestricted(connection, conversationId, participant.role)) {
       await connection.rollback()
       return response.status(403).json({
-        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn!',
+        message: 'Nhóm này chỉ cho phép Quản trị viên gửi tin nhắn',
       })
     }
 
@@ -995,7 +1008,7 @@ async function createGifMessage(request, response, next) {
     pushWebNotificationToUsers(pushRecipientIds, {
       type: 'message',
       title: request.user.display_name || request.user.full_name,
-      body: 'Đã gửi một GIF!',
+      body: 'Đã gửi một GIF',
       tag: `conversation:${conversationId}`,
       renotify: true,
       conversationId: String(conversationId),
@@ -1023,7 +1036,7 @@ async function markConversationRead(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1034,7 +1047,7 @@ async function markConversationRead(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1152,7 +1165,7 @@ async function markConversationDelivered(request, response, next) {
 
     if (!Number.isInteger(conversationId)) {
       return response.status(400).json({
-        message: 'Đường dẫn hội thoại không hợp lệ!',
+        message: 'Đường dẫn hội thoại không hợp lệ',
       })
     }
 
@@ -1163,7 +1176,7 @@ async function markConversationDelivered(request, response, next) {
     if (!participant) {
       await connection.rollback()
       return response.status(404).json({
-        message: 'Không tìm thấy hội thoại!',
+        message: 'Không tìm thấy hội thoại',
       })
     }
 
@@ -1195,13 +1208,13 @@ async function markAttachmentViewedOnce(request, response, next) {
     const conversationId = Number(request.params.conversationId)
     const messageId = Number(request.params.messageId)
     if (!Number.isInteger(conversationId) || !Number.isInteger(messageId)) {
-      return response.status(400).json({ message: 'Yêu cầu xem ảnh một lần không hợp lệ!' })
+      return response.status(400).json({ message: 'Yêu cầu xem ảnh một lần không hợp lệ' })
     }
     await connection.beginTransaction()
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     const [attRows] = await connection.execute(
       `SELECT ma.id, ma.storage_url, ma.mime_type, ma.view_once, ma.viewed_at,
@@ -1219,7 +1232,7 @@ async function markAttachmentViewedOnce(request, response, next) {
     const attachment = attRows[0]
     if (!attachment || !attachment.view_once) {
       await connection.rollback()
-      return response.status(404).json({ message: 'Không tìm thấy nội dung xem một lần!' })
+      return response.status(404).json({ message: 'Không tìm thấy nội dung xem một lần' })
     }
     const isGroupChat = attachment.conversation_type === 'group'
     const isSender = Number(attachment.sender_id) === currentUserId
@@ -1232,11 +1245,11 @@ async function markAttachmentViewedOnce(request, response, next) {
       )
       if (seenRows[0]) {
         await connection.rollback()
-        return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng!' })
+        return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng' })
       }
     } else if (!isGroupChat && attachment.viewed_at) {
       await connection.rollback()
-      return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng!' })
+      return response.status(410).json({ message: 'Nội dung này đã được mở và không còn khả dụng' })
     }
 
     const revealUrl = attachment.storage_url
@@ -1313,11 +1326,11 @@ async function listConversationMedia(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
 
     const rawType = String(request.query?.type || 'all').trim().toLowerCase()
@@ -1491,11 +1504,11 @@ async function listConversationLinks(request, response, next) {
     const currentUserId = request.user.id
     const conversationId = Number(request.params.conversationId)
     if (!Number.isInteger(conversationId)) {
-      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ!' })
+      return response.status(400).json({ message: 'Đường dẫn hội thoại không hợp lệ' })
     }
     const participant = await findActiveParticipant(connection, conversationId, currentUserId)
     if (!participant) {
-      return response.status(404).json({ message: 'Không tìm thấy hội thoại!' })
+      return response.status(404).json({ message: 'Không tìm thấy hội thoại' })
     }
     const [rows] = await connection.execute(
       `SELECT
@@ -1577,11 +1590,11 @@ async function streamConversationAttachmentMedia(request, response, next) {
     const conversationId = Number(request.params.conversationId)
     const attachmentId = Number(request.params.attachmentId)
     if (!Number.isInteger(conversationId) || !Number.isInteger(attachmentId)) {
-      return response.status(400).json({ message: 'Tham số tệp đính kèm không hợp lệ!' })
+      return response.status(400).json({ message: 'Tham số tệp đính kèm không hợp lệ' })
     }
     const participant = await findActiveParticipant(pool, conversationId, currentUserId)
     if (!participant) {
-      return response.status(403).json({ message: 'Bạn không có quyền truy cập tệp đính kèm này!' })
+      return response.status(403).json({ message: 'Bạn không có quyền truy cập tệp đính kèm này' })
     }
     const [rows] = await pool.execute(
       `SELECT ma.id, ma.storage_url, ma.mime_type, ma.original_name, ma.view_once, ma.viewed_at, m.sender_id
@@ -1596,22 +1609,22 @@ async function streamConversationAttachmentMedia(request, response, next) {
     )
     const att = rows[0]
     if (!att) {
-      return response.status(404).json({ message: 'Không tìm thấy tệp đính kèm!' })
+      return response.status(404).json({ message: 'Không tìm thấy tệp đính kèm' })
     }
     if (att.view_once && att.viewed_at && Number(att.sender_id) !== currentUserId) {
-      return response.status(410).json({ message: 'Nội dung xem một lần đã hết hạn!' })
+      return response.status(410).json({ message: 'Nội dung xem một lần đã hết hạn' })
     }
     const storageUrl = String(att.storage_url || '')
     if (/^https?:\/\//i.test(storageUrl)) {
       return response.redirect(302, storageUrl)
     }
     if (!storageUrl.startsWith('/uploads/')) {
-      return response.status(404).json({ message: 'Không tìm thấy tệp đính kèm!' })
+      return response.status(404).json({ message: 'Không tìm thấy tệp đính kèm' })
     }
     const uploadsRoot = path.resolve(__dirname, '../../../uploads')
     const resolvedFile = path.resolve(uploadsRoot, storageUrl.replace(/^\/uploads\//, ''))
     if (!resolvedFile.startsWith(uploadsRoot + path.sep)) {
-      return response.status(403).json({ message: 'Đường dẫn tệp không hợp lệ!' })
+      return response.status(403).json({ message: 'Đường dẫn tệp không hợp lệ' })
     }
     response.setHeader('Cache-Control', 'private, max-age=300')
     response.setHeader('X-Content-Type-Options', 'nosniff')
@@ -1620,7 +1633,7 @@ async function streamConversationAttachmentMedia(request, response, next) {
     }
     return response.sendFile(resolvedFile, (err) => {
       if (err && !response.headersSent) {
-        response.status(err.statusCode || 404).json({ message: 'Không tìm thấy tệp đính kèm!' })
+        response.status(err.statusCode || 404).json({ message: 'Không tìm thấy tệp đính kèm' })
       }
     })
   } catch (error) {

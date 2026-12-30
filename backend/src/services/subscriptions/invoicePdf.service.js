@@ -62,7 +62,7 @@ function buildInvoicePdfFilename(invoiceId, createdAt) {
 function truncateText(text, maxChars) {
   const clean = String(text || '').trim()
   if (clean.length <= maxChars) return clean
-  return `${clean.slice(0, Math.max(1, maxChars - 1))}…`
+  return `${clean.slice(0, Math.max(1, maxChars - 1))}`
 }
 
 function resolveStatusPalette(status) {

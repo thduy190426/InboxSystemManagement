@@ -77,7 +77,7 @@ function buildVnpayCheckoutUrl({ intent, returnUrl, ipAddress = '127.0.0.1', env
   const hashSecret = String(env.VNPAY_HASH_SECRET || '').trim()
   const baseUrl = String(env.VNPAY_URL || '').trim()
   if (!tmnCode || !hashSecret || !baseUrl) {
-    const err = new Error('Cổng thanh toán VNPay chưa được cấu hình!')
+    const err = new Error('Cổng thanh toán VNPay chưa được cấu hình')
     err.statusCode = 503
     err.code = 'GATEWAY_NOT_CONFIGURED'
     throw err
@@ -139,7 +139,7 @@ async function createMomoCheckoutSession({ intent, returnUrl, ipnUrl, env = proc
   const secretKey = String(env.MOMO_SECRET_KEY || '').trim()
   const endpoint = String(env.MOMO_ENDPOINT || '').trim()
   if (!partnerCode || !accessKey || !secretKey || !endpoint) {
-    const err = new Error('Cổng thanh toán MoMo chưa được cấu hình!')
+    const err = new Error('Cổng thanh toán MoMo chưa được cấu hình')
     err.statusCode = 503
     err.code = 'GATEWAY_NOT_CONFIGURED'
     throw err
@@ -180,7 +180,7 @@ async function createMomoCheckoutSession({ intent, returnUrl, ipnUrl, env = proc
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data.payUrl) {
-      const err = new Error(data.message || 'Không thể khởi tạo phiên thanh toán MoMo!')
+      const err = new Error(data.message || 'Không thể khởi tạo phiên thanh toán MoMo')
       err.statusCode = 502
       err.code = 'GATEWAY_ERROR'
       throw err
@@ -225,7 +225,7 @@ function verifyMomoWebhook(body = {}, env = process.env) {
 async function createStripeCheckoutSession({ intent, returnUrl, cancelUrl, customerEmail, env = process.env, fetchImpl = fetch }) {
   const secretKey = String(env.STRIPE_SECRET_KEY || '').trim()
   if (!secretKey) {
-    const err = new Error('Cổng thanh toán Stripe chưa được cấu hình!')
+    const err = new Error('Cổng thanh toán Stripe chưa được cấu hình')
     err.statusCode = 503
     err.code = 'GATEWAY_NOT_CONFIGURED'
     throw err
@@ -256,7 +256,7 @@ async function createStripeCheckoutSession({ intent, returnUrl, cancelUrl, custo
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data.url) {
-      const err = new Error(data?.error?.message || 'Không thể khởi tạo phiên thanh toán Stripe!')
+      const err = new Error(data?.error?.message || 'Không thể khởi tạo phiên thanh toán Stripe')
       err.statusCode = 502
       err.code = 'GATEWAY_ERROR'
       throw err

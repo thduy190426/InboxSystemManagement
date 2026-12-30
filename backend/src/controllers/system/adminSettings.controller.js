@@ -78,7 +78,7 @@ async function updateModerationSettings(request, response, next) {
       autoModeration: systemSettings.autoModeration,
     }
     emitBroadcast('moderation:settings-updated', { settings: payloadSettings })
-    response.json({ message: 'Đã lưu cấu hình kiểm duyệt!', settings: payloadSettings })
+    response.json({ message: 'Đã lưu cấu hình kiểm duyệt', settings: payloadSettings })
   } catch (error) {
     next(error)
   }
@@ -105,7 +105,7 @@ async function updateAdminSystemSettings(request, response, next) {
         autoModeration: nextSettings.autoModeration,
       },
     })
-    response.json({ message: 'Đã lưu cấu hình hệ thống!', settings: nextSettings })
+    response.json({ message: 'Đã lưu cấu hình hệ thống', settings: nextSettings })
   } catch (error) {
     next(error)
   }

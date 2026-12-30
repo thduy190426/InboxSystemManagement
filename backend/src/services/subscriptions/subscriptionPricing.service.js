@@ -124,25 +124,25 @@ function toCouponDto(row, now = new Date()) {
 function validateCouponInput(payload = {}) {
   const code = normalizeCouponCode(payload.code)
   if (!COUPON_CODE_RE.test(code)) {
-    return { error: 'Mã giảm giá phải gồm 3-32 ký tự chữ in hoa, số, dấu gạch ngang hoặc gạch dưới!' }
+    return { error: 'Mã giảm giá phải gồm 3-32 ký tự chữ in hoa, số, dấu gạch ngang hoặc gạch dưới' }
   }
   const discountType = String(payload.discountType || 'percent').trim().toLowerCase()
   if (discountType !== 'percent' && discountType !== 'fixed') {
-    return { error: 'Loại giảm giá phải là percent hoặc fixed!' }
+    return { error: 'Loại giảm giá phải là percent hoặc fixed' }
   }
   const discountValue = Math.round(Number(payload.discountValue))
   if (!Number.isFinite(discountValue) || discountValue <= 0) {
-    return { error: 'Giá trị giảm giá phải lớn hơn 0!' }
+    return { error: 'Giá trị giảm giá phải lớn hơn 0' }
   }
   if (discountType === 'percent' && discountValue > 100) {
-    return { error: 'Giảm giá phần trăm không được vượt quá 100%!' }
+    return { error: 'Giảm giá phần trăm không được vượt quá 100%' }
   }
   const maxDiscountAmount =
     payload.maxDiscountAmount === null || payload.maxDiscountAmount === undefined || payload.maxDiscountAmount === ''
       ? null
       : Math.round(Number(payload.maxDiscountAmount))
   if (maxDiscountAmount !== null && (!Number.isFinite(maxDiscountAmount) || maxDiscountAmount <= 0)) {
-    return { error: 'Mức giảm tối đa phải lớn hơn 0!' }
+    return { error: 'Mức giảm tối đa phải lớn hơn 0' }
   }
   const minOrderAmount = Math.max(0, Math.round(Number(payload.minOrderAmount || 0)))
   const targetPlans = parseJsonStringArray(payload.targetPlans, ['plus', 'pro']).filter(
@@ -152,29 +152,29 @@ function validateCouponInput(payload = {}) {
     (c) => c === 'monthly' || c === 'yearly',
   )
   if (targetPlans.length === 0) {
-    return { error: 'Vui lòng chọn ít nhất 1 gói áp dụng (Plus hoặc Pro)!' }
+    return { error: 'Vui lòng chọn ít nhất 1 gói áp dụng (Plus hoặc Pro)' }
   }
   if (targetCycles.length === 0) {
-    return { error: 'Vui lòng chọn ít nhất 1 chu kỳ áp dụng (Tháng hoặc Năm)!' }
+    return { error: 'Vui lòng chọn ít nhất 1 chu kỳ áp dụng (Tháng hoặc Năm)' }
   }
   const maxUses =
     payload.maxUses === null || payload.maxUses === undefined || payload.maxUses === ''
       ? null
       : Math.round(Number(payload.maxUses))
   if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
-    return { error: 'Tổng lượt sử dụng tối đa phải là số nguyên >= 1!' }
+    return { error: 'Tổng lượt sử dụng tối đa phải là số nguyên >= 1' }
   }
   const perUserLimit = Math.max(1, Math.min(100, Math.round(Number(payload.perUserLimit || 1))))
   const startsAt = payload.startsAt ? new Date(payload.startsAt) : null
   const endsAt = payload.endsAt ? new Date(payload.endsAt) : null
   if (startsAt && Number.isNaN(startsAt.getTime())) {
-    return { error: 'Thời gian bắt đầu không hợp lệ!' }
+    return { error: 'Thời gian bắt đầu không hợp lệ' }
   }
   if (endsAt && Number.isNaN(endsAt.getTime())) {
-    return { error: 'Thời gian kết thúc không hợp lệ!' }
+    return { error: 'Thời gian kết thúc không hợp lệ' }
   }
   if (startsAt && endsAt && endsAt.getTime() <= startsAt.getTime()) {
-    return { error: 'Thời gian kết thúc phải sau thời gian bắt đầu!' }
+    return { error: 'Thời gian kết thúc phải sau thời gian bắt đầu' }
   }
 
   return {
@@ -208,32 +208,32 @@ function evaluateCoupon({
   now = new Date(),
 }) {
   if (!coupon) {
-    return { valid: false, code: 'COUPON_NOT_FOUND', message: 'Mã giảm giá không tồn tại!' }
+    return { valid: false, code: 'COUPON_NOT_FOUND', message: 'Mã giảm giá không tồn tại' }
   }
   const nowMs = (now instanceof Date ? now : new Date(now)).getTime()
   if (!coupon.is_active) {
-    return { valid: false, code: 'COUPON_DISABLED', message: 'Mã giảm giá hiện đã bị tạm ngưng!' }
+    return { valid: false, code: 'COUPON_DISABLED', message: 'Mã giảm giá hiện đã bị tạm ngưng' }
   }
   if (coupon.starts_at && nowMs < new Date(coupon.starts_at).getTime()) {
-    return { valid: false, code: 'COUPON_NOT_STARTED', message: 'Mã giảm giá chưa đến thời gian áp dụng!' }
+    return { valid: false, code: 'COUPON_NOT_STARTED', message: 'Mã giảm giá chưa đến thời gian áp dụng' }
   }
   if (coupon.ends_at && nowMs > new Date(coupon.ends_at).getTime()) {
-    return { valid: false, code: 'COUPON_EXPIRED', message: 'Mã giảm giá đã hết hạn!' }
+    return { valid: false, code: 'COUPON_EXPIRED', message: 'Mã giảm giá đã hết hạn' }
   }
   if (coupon.max_uses !== null && coupon.max_uses !== undefined && Number(coupon.uses_count || 0) >= Number(coupon.max_uses)) {
-    return { valid: false, code: 'COUPON_EXHAUSTED', message: 'Mã giảm giá đã hết lượt sử dụng!' }
+    return { valid: false, code: 'COUPON_EXHAUSTED', message: 'Mã giảm giá đã hết lượt sử dụng' }
   }
   const perUserLimit = Math.max(1, Number(coupon.per_user_limit || 1))
   if (Number(userUsageCount || 0) >= perUserLimit) {
-    return { valid: false, code: 'COUPON_USER_LIMIT_REACHED', message: 'Bạn đã dùng hết số lượt cho phép của mã giảm giá này!' }
+    return { valid: false, code: 'COUPON_USER_LIMIT_REACHED', message: 'Bạn đã dùng hết số lượt cho phép của mã giảm giá này' }
   }
   const targetPlans = parseJsonStringArray(coupon.target_plans_json, ['plus', 'pro'])
   if (!targetPlans.includes(String(planTier || '').toLowerCase())) {
-    return { valid: false, code: 'COUPON_PLAN_MISMATCH', message: 'Mã giảm giá không áp dụng cho gói đăng ký này!' }
+    return { valid: false, code: 'COUPON_PLAN_MISMATCH', message: 'Mã giảm giá không áp dụng cho gói đăng ký này' }
   }
   const targetCycles = parseJsonStringArray(coupon.target_cycles_json, ['monthly', 'yearly'])
   if (!targetCycles.includes(String(billingCycle || '').toLowerCase())) {
-    return { valid: false, code: 'COUPON_CYCLE_MISMATCH', message: 'Mã giảm giá không áp dụng cho chu kỳ thanh toán này!' }
+    return { valid: false, code: 'COUPON_CYCLE_MISMATCH', message: 'Mã giảm giá không áp dụng cho chu kỳ thanh toán này' }
   }
   const minOrderAmount = Math.max(0, Math.round(Number(coupon.min_order_amount || 0)))
   const baseCheckAmount = Math.max(0, Math.round(Number(amountBeforeCoupon || 0)))
@@ -241,14 +241,14 @@ function evaluateCoupon({
     return {
       valid: false,
       code: 'COUPON_MIN_ORDER_NOT_MET',
-      message: `Đơn hàng tối thiểu ${minOrderAmount.toLocaleString('vi-VN')}₫ để áp dụng mã này!`,
+      message: `Đơn hàng tối thiểu ${minOrderAmount.toLocaleString('vi-VN')}₫ để áp dụng mã này`,
     }
   }
   if (hasAutoPromotion && !coupon.stackable) {
     return {
       valid: false,
       code: 'COUPON_NOT_STACKABLE',
-      message: 'Mã này không được cộng dồn với chương trình khuyến mãi tự động hiện tại!',
+      message: 'Mã này không được cộng dồn với chương trình khuyến mãi tự động hiện tại',
     }
   }
 

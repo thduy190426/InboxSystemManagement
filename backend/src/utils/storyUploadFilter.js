@@ -78,7 +78,7 @@ function storyFileFilter(_req, file, cb) {
   const ext = path.extname(name)
 
   if (BLOCKED_EXECUTABLE_EXT_PATTERN.test(name)) {
-    const err = new Error('Định dạng tệp không được phép tải lên vì lý do bảo mật!')
+    const err = new Error('Định dạng tệp không được phép tải lên vì lý do bảo mật')
     err.statusCode = 422
     return cb(err)
   }
@@ -92,7 +92,7 @@ function storyFileFilter(_req, file, cb) {
     )
     const hasAllowedExt = !ext || ALLOWED_STORY_AUDIO_EXT_PATTERN.test(name)
     if (!ALLOWED_STORY_AUDIO_MIMES.has(normalizedAudioMime) || !hasAllowedExt) {
-      const err = new Error('Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)!')
+      const err = new Error('Chỉ hỗ trợ tải lên tệp âm thanh hợp lệ (MP3, M4A, OGG, WAV, WEBM)')
       err.statusCode = 422
       return cb(err)
     }
@@ -108,7 +108,7 @@ function storyFileFilter(_req, file, cb) {
   )
   const hasAllowedExt = !ext || ALLOWED_STORY_MEDIA_EXT_PATTERN.test(name)
   if (!ALLOWED_STORY_MEDIA_MIMES.has(normalizedMediaMime) || !hasAllowedExt) {
-    const err = new Error('Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story!')
+    const err = new Error('Chỉ hỗ trợ tải lên ảnh hoặc video hợp lệ cho Story')
     err.statusCode = 422
     return cb(err)
   }

@@ -1,5 +1,5 @@
 const { randomUUID } = require('crypto')
-const { emitToUsers } = require('../../realtime/socket')
+const { emitToUsers } = require('../../realtime/socketEmitters')
 const { sendWebPushToUsers } = require('../push.service')
 const { canManageGroup } = require('../../utils/groupRoles')
 const logger = require('../../utils/logger')
@@ -286,7 +286,7 @@ async function ensureDirectConversationForMessageRequest(
   const contactStatus = await getDirectContactStatus(connection, senderId, recipientId)
 
   if (contactStatus === 'blocked') {
-    const error = new Error('Không thể nhắn tin vì một trong hai bên đã chặn liên hệ này!')
+    const error = new Error('Không thể nhắn tin vì một trong hai bên đã chặn liên hệ này')
     error.statusCode = 403
     throw error
   }

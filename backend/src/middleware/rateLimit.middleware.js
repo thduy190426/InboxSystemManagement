@@ -112,7 +112,7 @@ function createRateLimiter({
   limit,
   windowMs,
   keyPrefix,
-  message = 'Bạn thao tác quá nhanh. Vui lòng thử lại sau!',
+  message = 'Bạn thao tác quá nhanh. Vui lòng thử lại sau.',
   keyGenerator,
   skip,
 }) {
@@ -170,7 +170,7 @@ const loginRateLimit = createRateLimiter({
   keyGenerator: authRateLimitKey,
   limit: 8,
   windowMs: 15 * 60 * 1000,
-  message: 'Đăng nhập quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Đăng nhập quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const registerRateLimit = createRateLimiter({
@@ -178,7 +178,7 @@ const registerRateLimit = createRateLimiter({
   keyGenerator: authRateLimitKey,
   limit: 5,
   windowMs: 60 * 60 * 1000,
-  message: 'Đăng ký quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Đăng ký quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const oauthRateLimit = createRateLimiter({
@@ -186,7 +186,7 @@ const oauthRateLimit = createRateLimiter({
   keyGenerator: authRateLimitKey,
   limit: 15,
   windowMs: 15 * 60 * 1000,
-  message: 'Đăng nhập mạng xã hội quá nhanh. Vui lòng thử lại sau!',
+  message: 'Đăng nhập mạng xã hội quá nhanh. Vui lòng thử lại sau.',
 })
 
 const forgotPasswordRateLimit = createRateLimiter({
@@ -194,7 +194,7 @@ const forgotPasswordRateLimit = createRateLimiter({
   keyGenerator: authEmailRateLimitKey,
   limit: 6,
   windowMs: 60 * 60 * 1000,
-  message: 'Yêu cầu đặt lại mật khẩu quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Yêu cầu đặt lại mật khẩu quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const resetPasswordRateLimit = createRateLimiter({
@@ -202,7 +202,7 @@ const resetPasswordRateLimit = createRateLimiter({
   keyGenerator: authEmailRateLimitKey,
   limit: 12,
   windowMs: 60 * 60 * 1000,
-  message: 'Thử đặt lại mật khẩu quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Thử đặt lại mật khẩu quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const verificationRateLimit = createRateLimiter({
@@ -210,7 +210,7 @@ const verificationRateLimit = createRateLimiter({
   keyGenerator: authEmailRateLimitKey,
   limit: 12,
   windowMs: 60 * 60 * 1000,
-  message: 'Thử xác thực quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Thử xác thực quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const resendVerificationRateLimit = createRateLimiter({
@@ -218,7 +218,7 @@ const resendVerificationRateLimit = createRateLimiter({
   keyGenerator: authEmailRateLimitKey,
   limit: 6,
   windowMs: 60 * 60 * 1000,
-  message: 'Yêu cầu gửi lại mã quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Yêu cầu gửi lại mã quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const login2FARateLimit = createRateLimiter({
@@ -226,7 +226,7 @@ const login2FARateLimit = createRateLimiter({
   keyGenerator: authRateLimitKey,
   limit: 10,
   windowMs: 15 * 60 * 1000,
-  message: 'Thử mã xác thực 2 bước quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Thử mã xác thực 2 bước quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const verify2FASetupRateLimit = createRateLimiter({
@@ -234,7 +234,7 @@ const verify2FASetupRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 10,
   windowMs: 15 * 60 * 1000,
-  message: 'Thử mã xác thực 2FA quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Thử mã xác thực 2FA quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const presenceRateLimit = createRateLimiter({
@@ -242,7 +242,7 @@ const presenceRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 60,
   windowMs: 60 * 1000,
-  message: 'Cập nhật trạng thái trực tuyến quá thường xuyên!',
+  message: 'Cập nhật trạng thái trực tuyến quá thường xuyên',
 })
 
 const createStoryRateLimit = createRateLimiter({
@@ -250,7 +250,7 @@ const createStoryRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 5,
   windowMs: 10 * 60 * 1000,
-  message: 'Bạn đăng story quá nhanh. Vui lòng chờ vài phút rồi thử lại!',
+  message: 'Bạn đăng story quá nhanh. Vui lòng chờ vài phút rồi thử lại.',
 })
 
 const sendMessageRateLimit = createRateLimiter({
@@ -258,7 +258,7 @@ const sendMessageRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 20,
   windowMs: 60 * 1000,
-  message: 'Gửi tin nhắn quá nhanh. Vui lòng thử lại sau!',
+  message: 'Gửi tin nhắn quá nhanh. Vui lòng thử lại sau.',
 })
 
 const attachmentUploadRateLimit = createRateLimiter({
@@ -266,7 +266,7 @@ const attachmentUploadRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 10,
   windowMs: 60 * 1000,
-  message: 'Bạn tải tệp lên quá nhanh. Vui lòng chờ trong giây lát!',
+  message: 'Bạn tải tệp lên quá nhanh. Vui lòng chờ trong giây lát.',
 })
 
 const createConversationRateLimit = createRateLimiter({
@@ -274,7 +274,7 @@ const createConversationRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 15,
   windowMs: 60 * 1000,
-  message: 'Tạo cuộc trò chuyện quá nhanh. Vui lòng thử lại sau!',
+  message: 'Tạo cuộc trò chuyện quá nhanh. Vui lòng thử lại sau.',
 })
 
 const createGroupRateLimit = createRateLimiter({
@@ -282,7 +282,7 @@ const createGroupRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 5,
   windowMs: 10 * 60 * 1000,
-  message: 'Bạn tạo nhóm quá nhiều lần. Vui lòng thử lại sau vài phút!',
+  message: 'Bạn tạo nhóm quá nhiều lần. Vui lòng thử lại sau vài phút.',
 })
 
 const typingRateLimit = createRateLimiter({
@@ -290,7 +290,7 @@ const typingRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 30,
   windowMs: 60 * 1000,
-  message: 'Thao tác gõ phím quá nhanh!',
+  message: 'Thao tác gõ phím quá nhanh',
 })
 
 const reactionRateLimit = createRateLimiter({
@@ -298,7 +298,7 @@ const reactionRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 60,
   windowMs: 60 * 1000,
-  message: 'Thả cảm xúc quá nhanh. Vui lòng chậm lại một chút!',
+  message: 'Thả cảm xúc quá nhanh. Vui lòng chậm lại một chút.',
 })
 
 const commentRateLimit = createRateLimiter({
@@ -306,7 +306,7 @@ const commentRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 30,
   windowMs: 60 * 1000,
-  message: 'Bạn bình luận quá nhanh. Vui lòng chậm lại một chút!',
+  message: 'Bạn bình luận quá nhanh. Vui lòng chậm lại một chút.',
 })
 
 const reportMessageRateLimit = createRateLimiter({
@@ -314,7 +314,7 @@ const reportMessageRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 5,
   windowMs: 10 * 60 * 1000,
-  message: 'Bạn gửi báo cáo quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Bạn gửi báo cáo quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const supportTicketRateLimit = createRateLimiter({
@@ -322,7 +322,7 @@ const supportTicketRateLimit = createRateLimiter({
   keyGenerator: authRateLimitKey,
   limit: 5,
   windowMs: 60 * 60 * 1000,
-  message: 'Bạn đã gửi quá nhiều yêu cầu hỗ trợ. Vui lòng thử lại sau!',
+  message: 'Bạn đã gửi quá nhiều yêu cầu hỗ trợ. Vui lòng thử lại sau.',
 })
 
 const groupInviteRateLimit = createRateLimiter({
@@ -330,7 +330,7 @@ const groupInviteRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 10,
   windowMs: 5 * 60 * 1000,
-  message: 'Thao tác mời hoặc tham gia nhóm quá nhanh. Vui lòng thử lại sau!',
+  message: 'Thao tác mời hoặc tham gia nhóm quá nhanh. Vui lòng thử lại sau.',
 })
 
 const friendRequestRateLimit = createRateLimiter({
@@ -338,7 +338,7 @@ const friendRequestRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 10,
   windowMs: 60 * 1000,
-  message: 'Bạn gửi lời mời kết bạn quá nhanh. Vui lòng đợi một lát!',
+  message: 'Bạn gửi lời mời kết bạn quá nhanh. Vui lòng đợi một lát.',
 })
 
 const contactMutationRateLimit = createRateLimiter({
@@ -346,7 +346,7 @@ const contactMutationRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 30,
   windowMs: 60 * 1000,
-  message: 'Bạn thao tác danh bạ quá nhanh. Vui lòng đợi một lát!',
+  message: 'Bạn thao tác danh bạ quá nhanh. Vui lòng đợi một lát.',
 })
 
 const searchRateLimit = createRateLimiter({
@@ -354,7 +354,7 @@ const searchRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 30,
   windowMs: 60 * 1000,
-  message: 'Tìm kiếm quá nhiều lần. Vui lòng chậm lại một chút!',
+  message: 'Tìm kiếm quá nhiều lần. Vui lòng chậm lại một chút.',
 })
 
 const pushSubscriptionRateLimit = createRateLimiter({
@@ -362,7 +362,7 @@ const pushSubscriptionRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 20,
   windowMs: 15 * 60 * 1000,
-  message: 'Bạn thay đổi đăng ký thông báo đẩy quá nhanh. Vui lòng thử lại sau!',
+  message: 'Bạn thay đổi đăng ký thông báo đẩy quá nhanh. Vui lòng thử lại sau.',
 })
 
 const changePasswordRateLimit = createRateLimiter({
@@ -370,7 +370,7 @@ const changePasswordRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 5,
   windowMs: 15 * 60 * 1000,
-  message: 'Đổi mật khẩu quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Đổi mật khẩu quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const uploadAvatarRateLimit = createRateLimiter({
@@ -378,7 +378,7 @@ const uploadAvatarRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 3,
   windowMs: 60 * 1000,
-  message: 'Bạn thay đổi ảnh đại diện quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Bạn thay đổi ảnh đại diện quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const updateProfileRateLimit = createRateLimiter({
@@ -386,7 +386,7 @@ const updateProfileRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 20,
   windowMs: 60 * 1000,
-  message: 'Cập nhật hồ sơ quá nhiều lần. Vui lòng chậm lại!',
+  message: 'Cập nhật hồ sơ quá nhiều lần. Vui lòng chậm lại.',
 })
 
 const linkPreviewRateLimit = createRateLimiter({
@@ -394,7 +394,7 @@ const linkPreviewRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 30,
   windowMs: 60 * 1000,
-  message: 'Tải trước liên kết quá nhanh. Vui lòng thử lại sau!',
+  message: 'Tải trước liên kết quá nhanh. Vui lòng thử lại sau.',
 })
 
 const musicSearchRateLimit = createRateLimiter({
@@ -402,7 +402,7 @@ const musicSearchRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 45,
   windowMs: 60 * 1000,
-  message: 'Tìm kiếm nhạc quá nhanh. Vui lòng thử lại sau!',
+  message: 'Tìm kiếm nhạc quá nhanh. Vui lòng thử lại sau.',
 })
 
 const e2eeUploadKeysRateLimit = createRateLimiter({
@@ -410,7 +410,7 @@ const e2eeUploadKeysRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 30,
   windowMs: 15 * 60 * 1000,
-  message: 'Bạn cập nhật khóa E2EE quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Bạn cập nhật khóa E2EE quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const e2eeFetchKeysRateLimit = createRateLimiter({
@@ -418,7 +418,7 @@ const e2eeFetchKeysRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 120,
   windowMs: 15 * 60 * 1000,
-  message: 'Yêu cầu lấy khóa E2EE quá nhanh. Vui lòng chậm lại!',
+  message: 'Yêu cầu lấy khóa E2EE quá nhanh. Vui lòng chậm lại.',
 })
 
 const targetEmailRateLimitKey = (request) => {
@@ -431,7 +431,7 @@ const forgotPasswordTargetEmailRateLimit = createRateLimiter({
   keyGenerator: targetEmailRateLimitKey,
   limit: 10,
   windowMs: 60 * 60 * 1000,
-  message: 'Email này đã nhận quá nhiều yêu cầu đặt lại mật khẩu. Vui lòng thử lại sau!',
+  message: 'Email này đã nhận quá nhiều yêu cầu đặt lại mật khẩu. Vui lòng thử lại sau.',
 })
 
 const resendVerificationTargetEmailRateLimit = createRateLimiter({
@@ -439,7 +439,7 @@ const resendVerificationTargetEmailRateLimit = createRateLimiter({
   keyGenerator: targetEmailRateLimitKey,
   limit: 10,
   windowMs: 60 * 60 * 1000,
-  message: 'Email này đã nhận quá nhiều yêu cầu gửi lại mã xác thực. Vui lòng thử lại sau!',
+  message: 'Email này đã nhận quá nhiều yêu cầu gửi lại mã xác thực. Vui lòng thử lại sau.',
 })
 
 const noteWriteRateLimit = createRateLimiter({
@@ -447,7 +447,7 @@ const noteWriteRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 10,
   windowMs: 10 * 60 * 1000,
-  message: 'Bạn cập nhật ghi chú quá nhanh. Vui lòng thử lại sau!',
+  message: 'Bạn cập nhật ghi chú quá nhanh. Vui lòng thử lại sau.',
 })
 
 const storyViewRateLimit = createRateLimiter({
@@ -455,7 +455,7 @@ const storyViewRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 120,
   windowMs: 60 * 1000,
-  message: 'Yêu cầu xem story quá nhanh. Vui lòng chậm lại!',
+  message: 'Yêu cầu xem story quá nhanh. Vui lòng chậm lại.',
 })
 
 const billingMutationRateLimit = createRateLimiter({
@@ -463,7 +463,7 @@ const billingMutationRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 10,
   windowMs: 15 * 60 * 1000,
-  message: 'Thao tác gói đăng ký quá nhiều lần. Vui lòng thử lại sau!',
+  message: 'Thao tác gói đăng ký quá nhiều lần. Vui lòng thử lại sau.',
 })
 
 const adminMutationRateLimit = createRateLimiter({
@@ -471,7 +471,7 @@ const adminMutationRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 60,
   windowMs: 60 * 1000,
-  message: 'Thao tác quản trị quá nhanh. Vui lòng thử lại sau!',
+  message: 'Thao tác quản trị quá nhanh. Vui lòng thử lại sau.',
 })
 
 const adminBroadcastRateLimit = createRateLimiter({
@@ -479,7 +479,7 @@ const adminBroadcastRateLimit = createRateLimiter({
   keyGenerator: userRateLimitKey,
   limit: 5,
   windowMs: 10 * 60 * 1000,
-  message: 'Bạn gửi thông báo toàn hệ thống quá thường xuyên. Vui lòng chờ vài phút!',
+  message: 'Bạn gửi thông báo toàn hệ thống quá thường xuyên. Vui lòng chờ vài phút.',
 })
 
 const globalRateLimit = createRateLimiter({
@@ -491,7 +491,7 @@ const globalRateLimit = createRateLimiter({
     isLoopbackIp(getClientIp(request)),
   limit: Number(process.env.GLOBAL_RATE_LIMIT || 3000),
   windowMs: 15 * 60 * 1000,
-  message: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau!',
+  message: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.',
 })
 
 module.exports = {

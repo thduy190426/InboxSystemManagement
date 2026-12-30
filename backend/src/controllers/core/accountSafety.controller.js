@@ -36,7 +36,7 @@ async function deleteAccount(request, response, next) {
   try {
     if (request.user?.role === 'admin' || request.user?.role === 'owner') {
       return response.status(403).json({
-        message: 'Tài khoản Quản trị viên không thể tự xóa!',
+        message: 'Tài khoản Quản trị viên không thể tự xóa',
       })
     }
 
@@ -45,7 +45,7 @@ async function deleteAccount(request, response, next) {
 
     if (!user) {
       return response.status(404).json({
-        message: 'Không tìm thấy tài khoản!',
+        message: 'Không tìm thấy tài khoản',
       })
     }
 
@@ -56,7 +56,7 @@ async function deleteAccount(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu xác nhận xoá tài khoản không hợp lệ!',
+        message: 'Dữ liệu xác nhận xoá tài khoản không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -67,9 +67,9 @@ async function deleteAccount(request, response, next) {
       if (!isPasswordValid) {
         return response.status(422).json({
           code: 'INVALID_CURRENT_PASSWORD',
-          message: 'Mật khẩu hiện tại không đúng!',
+          message: 'Mật khẩu hiện tại không đúng',
           errors: {
-            password: 'Mật khẩu hiện tại không đúng!',
+            password: 'Mật khẩu hiện tại không đúng',
           },
         })
       }
@@ -90,7 +90,7 @@ async function deleteAccount(request, response, next) {
     if (!lockedUser) {
       await connection.rollback()
       inTransaction = false
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
 
     const alreadyScheduled = Boolean(lockedUser.deletion_scheduled_at)
@@ -185,7 +185,7 @@ async function deactivateAccount(request, response, next) {
   try {
     if (request.user?.role === 'admin' || request.user?.role === 'owner') {
       return response.status(403).json({
-        message: 'Tài khoản Quản trị viên không thể tự vô hiệu hóa!',
+        message: 'Tài khoản Quản trị viên không thể tự vô hiệu hóa',
       })
     }
 
@@ -194,7 +194,7 @@ async function deactivateAccount(request, response, next) {
 
     if (!user) {
       return response.status(404).json({
-        message: 'Không tìm thấy tài khoản!',
+        message: 'Không tìm thấy tài khoản',
       })
     }
 
@@ -205,7 +205,7 @@ async function deactivateAccount(request, response, next) {
 
     if (!validation.isValid) {
       return response.status(422).json({
-        message: 'Dữ liệu xác nhận vô hiệu hoá tài khoản không hợp lệ!',
+        message: 'Dữ liệu xác nhận vô hiệu hoá tài khoản không hợp lệ',
         errors: validation.errors,
       })
     }
@@ -216,9 +216,9 @@ async function deactivateAccount(request, response, next) {
       if (!isPasswordValid) {
         return response.status(422).json({
           code: 'INVALID_CURRENT_PASSWORD',
-          message: 'Mật khẩu hiện tại không đúng!',
+          message: 'Mật khẩu hiện tại không đúng',
           errors: {
-            password: 'Mật khẩu hiện tại không đúng!',
+            password: 'Mật khẩu hiện tại không đúng',
           },
         })
       }
@@ -239,7 +239,7 @@ async function deactivateAccount(request, response, next) {
     if (!lockedUser) {
       await connection.rollback()
       inTransaction = false
-      return response.status(404).json({ message: 'Không tìm thấy tài khoản!' })
+      return response.status(404).json({ message: 'Không tìm thấy tài khoản' })
     }
     if (lockedUser.deletion_scheduled_at) {
       await connection.rollback()
@@ -288,7 +288,7 @@ async function deactivateAccount(request, response, next) {
     }
 
     response.json({
-      message: 'Tài khoản của bạn đã được vô hiệu hoá tạm thời!',
+      message: 'Tài khoản của bạn đã được vô hiệu hoá tạm thời',
     })
   } catch (error) {
     if (inTransaction && !committed) {
@@ -311,7 +311,7 @@ async function blockUser(request, response, next) {
     )
     const target = targetRows[0]
     if (!target || Number(target.id) === currentUserId) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng hợp lệ để chặn!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng hợp lệ để chặn' })
     }
     const access = await assertTargetUserAccess(pool, request.user, target)
     if (!access.allowed) {
@@ -364,7 +364,7 @@ async function blockUser(request, response, next) {
       actorUserId: String(currentUserId),
     })
 
-    response.json({ message: 'Đã chặn người dùng!', friendshipStatus: 'blocked' })
+    response.json({ message: 'Đã chặn người dùng', friendshipStatus: 'blocked' })
   } catch (error) {
     next(error)
   }
@@ -381,7 +381,7 @@ async function unblockUser(request, response, next) {
     )
     const target = targetRows[0]
     if (!target) {
-      return response.status(404).json({ message: 'Không tìm thấy người dùng!' })
+      return response.status(404).json({ message: 'Không tìm thấy người dùng' })
     }
     const targetId = Number(target.id)
     const connection = await pool.getConnection()
@@ -450,7 +450,7 @@ async function unblockUser(request, response, next) {
       actorUserId: String(currentUserId),
     })
 
-    response.json({ message: 'Đã bỏ chặn người dùng!', friendshipStatus: nextStatus })
+    response.json({ message: 'Đã bỏ chặn người dùng', friendshipStatus: nextStatus })
   } catch (error) {
     next(error)
   }
@@ -465,22 +465,22 @@ async function reportUser(request, response, next) {
 
     if (!rawTarget || rawReason.length < 2) {
       return response.status(422).json({
-        message: 'Vui lòng cung cấp lý do báo cáo người dùng!',
+        message: 'Vui lòng cung cấp lý do báo cáo người dùng',
       })
     }
     if (rawReason.length > 120) {
       return response.status(422).json({
-        message: 'Lý do báo cáo không được vượt quá 120 ký tự!',
+        message: 'Lý do báo cáo không được vượt quá 120 ký tự',
       })
     }
     if (rawReason === 'other' && rawNotes.length < 10) {
       return response.status(422).json({
-        message: 'Vui lòng mô tả chi tiết ít nhất 10 ký tự khi chọn lý do khác!',
+        message: 'Vui lòng mô tả chi tiết ít nhất 10 ký tự khi chọn lý do khác',
       })
     }
     if (rawNotes.length > 500) {
       return response.status(422).json({
-        message: 'Ghi chú báo cáo không được vượt quá 500 ký tự!',
+        message: 'Ghi chú báo cáo không được vượt quá 500 ký tự',
       })
     }
 
@@ -497,12 +497,12 @@ async function reportUser(request, response, next) {
     const target = targetRows[0]
     if (!target || Number(target.id) === Number(request.user.id)) {
       return response.status(404).json({
-        message: 'Không tìm thấy người dùng hợp lệ để báo cáo!',
+        message: 'Không tìm thấy người dùng hợp lệ để báo cáo',
       })
     }
     if (isPrivilegedAccountRole(target.role)) {
       return response.status(403).json({
-        message: 'Không thể báo cáo tài khoản quản trị viên cao nhất của hệ thống!',
+        message: 'Không thể báo cáo tài khoản quản trị viên cao nhất của hệ thống',
       })
     }
     const access = await assertTargetUserAccess(pool, request.user, target)
@@ -518,7 +518,7 @@ async function reportUser(request, response, next) {
     )
     if (existingPending.length > 0) {
       return response.status(409).json({
-        message: 'Bạn đã gửi báo cáo cho người dùng này và đang chờ quản trị viên xử lý!',
+        message: 'Bạn đã gửi báo cáo cho người dùng này và đang chờ quản trị viên xử lý',
       })
     }
 

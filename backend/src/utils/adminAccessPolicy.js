@@ -1,6 +1,6 @@
 const PRIVILEGED_ACCOUNT_ROLES = new Set(['admin', 'owner'])
 const PRIVILEGED_ACCOUNT_ROLES_SQL = "'admin', 'owner'"
-const ADMIN_ACCESS_DENIED_MESSAGE = 'Bạn không có quyền truy cập vào tài khoản quản trị viên này!'
+const ADMIN_ACCESS_DENIED_MESSAGE = 'Bạn không có quyền truy cập vào tài khoản quản trị viên này'
 
 function isPrivilegedAccountRole(role) {
   return PRIVILEGED_ACCOUNT_ROLES.has(String(role || '').toLowerCase())
