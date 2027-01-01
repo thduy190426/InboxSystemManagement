@@ -49,6 +49,9 @@ const logger = require('./utils/logger')
 
 const port = Number(process.env.PORT || 4000)
 const server = http.createServer(app)
+// Keep Node HTTP keep-alive higher than reverse proxy (Nginx 60s) to avoid premature ECONNRESET/502.
+server.keepAliveTimeout = 65_000
+server.headersTimeout = 66_000
 let isShuttingDown = false
 
 async function gracefulShutdown(signal) {

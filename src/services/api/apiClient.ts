@@ -8,7 +8,7 @@ import {
   storeAuthSession,
 } from '../storage/authStorage'
 import type { AuthResponse } from './authApi'
-import { disconnectRealtimeSocket } from '../realtime/realtime'
+import { invokeRealtimeDisconnect } from '../realtime/realtimeDisconnect'
 import i18n from '../../i18n'
 import { captureAuthSnapshot, assertAuthSnapshot, invalidateVaultSessionBoundary } from '../../lib/e2ee/vaultSession'
 import { localizeFieldErrors, localizeServerMessage } from '../../utils/localizeServerMessage'
@@ -135,7 +135,7 @@ export function expireSession() {
   lastExpireTimestamp = now
 
   clearStoredAuthSession()
-  disconnectRealtimeSocket()
+  invokeRealtimeDisconnect()
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
 }
 
@@ -180,14 +180,14 @@ export async function refreshAccessToken(force = false): Promise<string | null> 
 
   inFlightRefreshPromise = (async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'X-Auth-Refresh': '1',
         },
-      })
+      }, REFRESH_TIMEOUT_MS)
       if (!response.ok) {
         if (getAuthTokenGeneration() !== generation) {
           return null
@@ -223,6 +223,35 @@ export async function refreshAccessToken(force = false): Promise<string | null> 
   return inFlightRefreshPromise
 }
 
+const DEFAULT_API_TIMEOUT_MS = 30_000
+const REFRESH_TIMEOUT_MS = 15_000
+
+function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = DEFAULT_API_TIMEOUT_MS): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, init)
+  }
+  const controller = new AbortController()
+  const upstreamSignal = init.signal
+  const onUpstreamAbort = () => controller.abort(upstreamSignal?.reason)
+  if (upstreamSignal) {
+    if (upstreamSignal.aborted) {
+      controller.abort(upstreamSignal.reason)
+    } else {
+      upstreamSignal.addEventListener('abort', onUpstreamAbort, { once: true })
+    }
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('Request timeout', 'TimeoutError'))
+  }, timeoutMs)
+
+  return fetch(url, { ...init, signal: controller.signal }).finally(() => {
+    clearTimeout(timer)
+    if (upstreamSignal) {
+      upstreamSignal.removeEventListener('abort', onUpstreamAbort)
+    }
+  })
+}
+
 export async function ensureAccessToken(): Promise<string | null> {
   const existing = getAccessToken()
   if (existing && !isAccessTokenExpiringSoon()) {
@@ -242,7 +271,7 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
   }
 
   if (session) assertAuthSnapshot(session)
-  let response = await fetch(`${API_BASE_URL}${path}`, {
+  let response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
     credentials: 'include',
     ...requestOptions,
     headers: {
@@ -257,7 +286,7 @@ export async function apiFetch(path: string, options: ApiFetchOptions = {}) {
     if (refreshedToken) {
       token = refreshedToken
       if (session) assertAuthSnapshot(session)
-      response = await fetch(`${API_BASE_URL}${path}`, {
+      response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
         credentials: 'include',
         ...requestOptions,
         headers: {

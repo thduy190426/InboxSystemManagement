@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs')
+const { verifyPassword } = require('../../utils/passwordHash')
 const { pool } = require('../../config/db')
 const {
   disconnectUserSockets,
@@ -62,7 +62,7 @@ async function deleteAccount(request, response, next) {
     }
 
     if (hasExistingPassword) {
-      const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
+      const isPasswordValid = await verifyPassword(validation.data.password, user.password_hash)
 
       if (!isPasswordValid) {
         return response.status(422).json({
@@ -211,7 +211,7 @@ async function deactivateAccount(request, response, next) {
     }
 
     if (hasPassword) {
-      const isPasswordValid = await bcrypt.compare(validation.data.password, user.password_hash)
+      const isPasswordValid = await verifyPassword(validation.data.password, user.password_hash)
 
       if (!isPasswordValid) {
         return response.status(422).json({

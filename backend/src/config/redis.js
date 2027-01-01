@@ -14,14 +14,17 @@ function isRedisConfigured(env = process.env) {
   return Boolean(String(env?.REDIS_URL || '').trim())
 }
 
-function buildRedisOptions() {
+function buildRedisOptions({ allowOfflineQueue = false } = {}) {
   return {
     maxRetriesPerRequest: 2,
     enableReadyCheck: true,
+    enableOfflineQueue: allowOfflineQueue,
     lazyConnect: true,
     retryStrategy(times) {
-      if (times > 5) return null
-      return Math.min(times * 250, 2000)
+      // Capped exponential backoff with jitter so transient Redis restarts recover automatically.
+      const base = Math.min(200 * 2 ** Math.min(Math.max(times - 1, 0), 6), 10_000)
+      const jitter = Math.floor(Math.random() * 250)
+      return base + jitter
     },
   }
 }
@@ -36,11 +39,12 @@ async function initRedisInfrastructure(env = process.env) {
   }
 
   try {
-    const opts = buildRedisOptions()
-    primaryClient = new Redis(redisUrl, opts)
-    pubClient = new Redis(redisUrl, opts)
-    subClient = new Redis(redisUrl, opts)
-    eventSubClient = new Redis(redisUrl, opts)
+    const commandOpts = buildRedisOptions({ allowOfflineQueue: false })
+    const subOpts = buildRedisOptions({ allowOfflineQueue: true })
+    primaryClient = new Redis(redisUrl, commandOpts)
+    pubClient = new Redis(redisUrl, commandOpts)
+    subClient = new Redis(redisUrl, subOpts)
+    eventSubClient = new Redis(redisUrl, subOpts)
 
     for (const [name, client] of [
       ['primary', primaryClient],
@@ -151,6 +155,23 @@ async function subscribeSessionInvalidation(onMessage) {
   }
 }
 
+async function recordPresenceHeartbeatRedis(userIds = [], ttlSeconds = 120) {
+  if (!primaryClient || primaryClient.status !== 'ready') return false
+  if (!Array.isArray(userIds) || userIds.length === 0) return true
+  try {
+    const nowSec = String(Math.floor(Date.now() / 1000))
+    const ttl = Math.max(30, Math.floor(Number(ttlSeconds) || 120))
+    const pipeline = primaryClient.pipeline()
+    for (const userId of userIds) {
+      pipeline.set(`ism:presence:online:${userId}`, nowSec, 'EX', ttl)
+    }
+    await pipeline.exec()
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function getRedisHealth() {
   if (!isRedisConfigured()) {
     return { configured: false, status: 'disabled' }
@@ -189,11 +210,13 @@ async function closeRedis() {
 module.exports = {
   SESSION_REVOCATION_CHANNEL,
   attachSocketRedisAdapter,
+  buildRedisOptions,
   closeRedis,
   createRedisRateLimitStore,
   getRedisHealth,
   initRedisInfrastructure,
   isRedisConfigured,
   publishSessionInvalidation,
+  recordPresenceHeartbeatRedis,
   subscribeSessionInvalidation,
 }

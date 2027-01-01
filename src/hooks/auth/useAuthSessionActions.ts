@@ -54,7 +54,7 @@ import {
   writePendingVerifyEmail,
 } from '../../utils/otpUtils'
 import { vault } from '../../lib/e2ee/vault'
-import { disconnectRealtimeSocket } from '../../services/realtime/realtime'
+import { invokeRealtimeDisconnect } from '../../services/realtime/realtimeDisconnect'
 import {
   bindVaultSession,
   invalidateVaultSessionBoundary,
@@ -69,7 +69,7 @@ export function resetClientSessionResources(clearedUserId?: string, invalidateSh
   else vault.setAccount(null)
   queryClient.clear()
   vault.notifySessionReset()
-  disconnectRealtimeSocket()
+  invokeRealtimeDisconnect()
 }
 
 type UseAuthSessionActionsParams = {

@@ -11,12 +11,15 @@ const {
   getUserRoom,
 } = require('./socketEmitters')
 const {
+  cacheCallSignalMembership,
   clearCallTimer,
   createCallDetailMessage,
   createMissedCallNotifications,
   emitCallChanged,
   ensureCallLogsSchemaOnce,
   findConversationParticipant,
+  getCachedCallSignalMembership,
+  invalidateCallSignalMembership,
   loadActiveCallParticipants,
   loadCall,
   loadConversationCallPayload,
@@ -253,6 +256,11 @@ function registerCallSignalingHandlers(io, socket) {
         const eligiblePushUserIds = eligiblePushRows.map((row) => Number(row.user_id))
 
         socket.data.activeCallIds.add(callId)
+        cacheCallSignalMembership(callId, {
+          conversationId,
+          participantIds: conversationPayload.participants.map((p) => p.userId),
+          conversationMemberIds: conversationPayload.participants.map((p) => p.userId),
+        })
         socket.emit('call:ringing', callPayload)
         socket.to(getConversationRoom(conversationId)).except(getUserRoom(socket.user.id)).emit('call:incoming', callPayload)
         if (eligiblePushUserIds.length > 0) {
@@ -344,6 +352,13 @@ function registerCallSignalingHandlers(io, socket) {
 
         await connection.commit()
         socket.data.activeCallIds.add(callId)
+        cacheCallSignalMembership(callId, {
+          conversationId: call.conversation_id,
+          participantIds: [socket.user.id, ...activeParticipants.map((p) => p.userId)],
+          conversationMemberIds: conversationPayload
+            ? conversationPayload.participants.map((p) => p.userId)
+            : [socket.user.id],
+        })
         clearCallTimer(callId)
         await emitCallChanged(connection, updatedCall, 'call:accepted', {
           acceptedSocketId: socket.id,
@@ -461,6 +476,7 @@ function registerCallSignalingHandlers(io, socket) {
 
             await connection.commit()
             socket.data?.activeCallIds?.delete(callId)
+            invalidateCallSignalMembership(callId, socket.user.id)
             await emitCallChanged(connection, updatedCall, status === 'declined' ? 'call:declined' : 'call:left', {
               leftBy: {
                 id: String(socket.user.public_id),
@@ -522,6 +538,7 @@ function registerCallSignalingHandlers(io, socket) {
 
         await connection.commit()
         socket.data?.activeCallIds?.delete(callId)
+        invalidateCallSignalMembership(callId)
         clearCallTimer(callId)
         await emitCallChanged(
           connection,
@@ -657,29 +674,11 @@ function registerCallSignalingHandlers(io, socket) {
     socket.on('call:signal', async (payload = {}) => {
       const callId = String(payload.callId || '')
       const conversationId = String(payload.conversationId || '')
+      const convIdNum = Number(conversationId)
 
-      if (!callId || !conversationId) return
+      if (!callId || !conversationId || !Number.isInteger(convIdNum) || convIdNum <= 0) return
 
       if (!socket.rooms.has(getConversationRoom(conversationId))) {
-        return
-      }
-
-      try {
-        const [activeCallRows] = await pool.execute(
-          `SELECT cl.id
-           FROM call_logs cl
-           INNER JOIN call_participants cp
-             ON cp.call_log_id = cl.id AND cp.user_id = ?
-           WHERE cl.public_id = ?
-             AND cl.conversation_id = ?
-             AND cl.status IN ('ringing', 'ongoing')
-           LIMIT 1`,
-          [socket.user.id, callId, Number(conversationId)],
-        )
-        if (!activeCallRows[0]) {
-          return
-        }
-      } catch {
         return
       }
 
@@ -700,20 +699,62 @@ function registerCallSignalingHandlers(io, socket) {
         }
       }
 
+      const senderUserId = Number(socket.user.id)
       const targetUserId = Number(payload.toUserId) || undefined
-      if (targetUserId) {
+      let cached = getCachedCallSignalMembership(callId)
+      const senderCached = Boolean(
+        cached && cached.conversationId === convIdNum && cached.participantIds.has(senderUserId),
+      )
+
+      if (!senderCached) {
         try {
-          const [memberRows] = await pool.execute(
-            `SELECT 1 FROM conversation_participants
-             WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+          const [activeCallRows] = await pool.execute(
+            `SELECT cl.id
+             FROM call_logs cl
+             INNER JOIN call_participants cp
+               ON cp.call_log_id = cl.id AND cp.user_id = ?
+             WHERE cl.public_id = ?
+               AND cl.conversation_id = ?
+               AND cl.status IN ('ringing', 'ongoing')
              LIMIT 1`,
-            [Number(conversationId), targetUserId],
+            [senderUserId, callId, convIdNum],
           )
-          if (!memberRows[0]) {
+          if (!activeCallRows[0]) {
             return
           }
+          cacheCallSignalMembership(callId, {
+            conversationId: convIdNum,
+            participantIds: [senderUserId],
+            conversationMemberIds: [senderUserId],
+          })
+          cached = getCachedCallSignalMembership(callId)
         } catch {
           return
+        }
+      }
+
+      if (targetUserId) {
+        const targetCached = Boolean(
+          cached && cached.conversationId === convIdNum && cached.conversationMemberIds.has(targetUserId),
+        )
+        if (!targetCached) {
+          try {
+            const [memberRows] = await pool.execute(
+              `SELECT 1 FROM conversation_participants
+               WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+               LIMIT 1`,
+              [convIdNum, targetUserId],
+            )
+            if (!memberRows[0]) {
+              return
+            }
+            cacheCallSignalMembership(callId, {
+              conversationId: convIdNum,
+              conversationMemberIds: [targetUserId],
+            })
+          } catch {
+            return
+          }
         }
       }
 

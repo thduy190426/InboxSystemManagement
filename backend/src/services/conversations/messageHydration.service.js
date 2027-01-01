@@ -126,6 +126,7 @@ async function loadConversationMessages(
         ? olderAroundLimit
         : limit + 1
 
+  // Paginate clean message rows without 1:N joins (receipts/pins) to avoid Cartesian blowup and TEXT GROUP BY temp tables.
   const baseSelectSql = `SELECT
       messages.id,
       messages.parent_message_id,
@@ -140,8 +141,6 @@ async function loadConversationMessages(
       messages.recalled_at,
       messages.created_at,
       messages.updated_at,
-      MIN(message_pins.created_at) AS pinned_at,
-      MAX(COALESCE(NULLIF(pin_users.display_name, ''), pin_users.full_name)) AS pinned_by_name,
       users.full_name AS sender_name,
       users.avatar_url AS sender_avatar_url,
       users.role AS sender_role,
@@ -152,14 +151,7 @@ async function loadConversationMessages(
       parent_messages.is_e2ee AS parent_is_e2ee,
       parent_messages.deleted_at AS parent_deleted_at,
       parent_messages.recalled_at AS parent_recalled_at,
-      parent_users.full_name AS parent_sender_name,
-      MAX(message_receipts.delivered_at) AS latest_delivered_at,
-      MAX(
-        CASE
-          WHEN COALESCE(receipt_users.show_read_receipts, 1) = 1 THEN message_receipts.read_at
-          ELSE NULL
-        END
-      ) AS latest_read_at
+      parent_users.full_name AS parent_sender_name
     FROM messages
     INNER JOIN users ON users.id = messages.sender_id
     LEFT JOIN conversation_participants AS viewer_participant
@@ -169,43 +161,9 @@ async function loadConversationMessages(
       ON parent_messages.id = messages.parent_message_id
       AND parent_messages.conversation_id = messages.conversation_id
     LEFT JOIN users AS parent_users ON parent_users.id = parent_messages.sender_id
-    LEFT JOIN message_receipts
-      ON message_receipts.message_id = messages.id
-      AND message_receipts.user_id <> messages.sender_id
-    LEFT JOIN users AS receipt_users ON receipt_users.id = message_receipts.user_id
-    LEFT JOIN message_pins
-      ON message_pins.message_id = messages.id
-      AND (message_pins.conversation_id = messages.conversation_id OR message_pins.conversation_id IS NULL)
-    LEFT JOIN users AS pin_users ON pin_users.id = message_pins.user_id
     LEFT JOIN message_hidden_entries
       ON message_hidden_entries.message_id = messages.id
       AND message_hidden_entries.user_id = ?`
-
-  const baseGroupBySql = `GROUP BY
-      messages.id,
-      messages.parent_message_id,
-      messages.sender_id,
-      messages.type,
-      messages.body,
-      messages.metadata,
-      messages.is_e2ee,
-      messages.e2ee_type,
-      messages.status,
-      messages.edited_at,
-      messages.recalled_at,
-      messages.created_at,
-      messages.updated_at,
-      users.full_name,
-      users.avatar_url,
-      users.role,
-      users.is_verified_badge,
-      parent_messages.sender_id,
-      parent_messages.type,
-      parent_messages.body,
-      parent_messages.is_e2ee,
-      parent_messages.deleted_at,
-      parent_messages.recalled_at,
-      parent_users.full_name`
 
   const [messageRows] = await connection.execute(
     `${baseSelectSql}
@@ -214,7 +172,6 @@ async function loadConversationMessages(
       AND message_hidden_entries.id IS NULL
       AND (viewer_participant.cleared_at IS NULL OR messages.created_at > viewer_participant.cleared_at)
       ${messageFilterClause}
-    ${baseGroupBySql}
     ORDER BY messages.created_at DESC, messages.id DESC
     LIMIT ${queryLimit}`,
     messageQueryParams,
@@ -237,7 +194,6 @@ async function loadConversationMessages(
           messages.created_at > ?
           OR (messages.created_at = ? AND messages.id > ?)
         )
-      ${baseGroupBySql}
       ORDER BY messages.created_at ASC, messages.id ASC
       LIMIT ${halfAroundLimit}`,
       [currentUserId, currentUserId, conversationId, aroundCreatedAt, aroundCreatedAt, aroundMessageId],
@@ -247,6 +203,54 @@ async function loadConversationMessages(
     hasMore = !hasTargetMessageId && !hasTargetMessageIds && messageRows.length > limit
     visibleMessageRows = hasMore ? messageRows.slice(0, limit) : messageRows
     visibleMessageRows.reverse()
+  }
+
+  const allVisibleMessageIds = visibleMessageRows.map((row) => row.id)
+  if (allVisibleMessageIds.length > 0) {
+    const allPlaceholders = allVisibleMessageIds.map(() => '?').join(',')
+    const [[receiptSummaryRows], [pinSummaryRows]] = await Promise.all([
+      connection.execute(
+        `SELECT
+          mr.message_id,
+          MAX(mr.delivered_at) AS latest_delivered_at,
+          MAX(
+            CASE
+              WHEN COALESCE(ru.show_read_receipts, 1) = 1 THEN mr.read_at
+              ELSE NULL
+            END
+          ) AS latest_read_at
+        FROM message_receipts mr
+        INNER JOIN messages m ON m.id = mr.message_id
+        LEFT JOIN users ru ON ru.id = mr.user_id
+        WHERE mr.message_id IN (${allPlaceholders})
+          AND mr.user_id <> m.sender_id
+        GROUP BY mr.message_id`,
+        allVisibleMessageIds,
+      ),
+      connection.execute(
+        `SELECT
+          mp.message_id,
+          MIN(mp.created_at) AS pinned_at,
+          MAX(COALESCE(NULLIF(pu.display_name, ''), pu.full_name)) AS pinned_by_name
+        FROM message_pins mp
+        LEFT JOIN users pu ON pu.id = mp.user_id
+        WHERE mp.message_id IN (${allPlaceholders})
+          AND (mp.conversation_id = ? OR mp.conversation_id IS NULL)
+        GROUP BY mp.message_id`,
+        [...allVisibleMessageIds, conversationId],
+      ),
+    ])
+
+    const receiptByMessageId = new Map(receiptSummaryRows.map((r) => [Number(r.message_id), r]))
+    const pinByMessageId = new Map(pinSummaryRows.map((r) => [Number(r.message_id), r]))
+    for (const row of visibleMessageRows) {
+      const receipt = receiptByMessageId.get(Number(row.id))
+      const pin = pinByMessageId.get(Number(row.id))
+      row.latest_delivered_at = receipt?.latest_delivered_at ?? null
+      row.latest_read_at = receipt?.latest_read_at ?? null
+      row.pinned_at = pin?.pinned_at ?? null
+      row.pinned_by_name = pin?.pinned_by_name ?? null
+    }
   }
 
   const messageIds = visibleMessageRows

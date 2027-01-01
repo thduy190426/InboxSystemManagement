@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs')
+const { hashPassword, verifyPassword } = require('../../utils/passwordHash')
 const { pool } = require('../../config/db')
 const { deleteStoredMedia } = require('../../config/upload')
 const {
@@ -648,7 +648,7 @@ async function changePassword(request, response, next) {
 
     const { currentPassword, newPassword } = validation.data
     if (hasExistingPassword) {
-      const isCurrentPasswordValid = await bcrypt.compare(currentPassword, user.password_hash)
+      const isCurrentPasswordValid = await verifyPassword(currentPassword, user.password_hash)
 
       if (!isCurrentPasswordValid) {
         return response.status(422).json({
@@ -661,8 +661,7 @@ async function changePassword(request, response, next) {
       }
     }
 
-    const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10)
-    const passwordHash = await bcrypt.hash(newPassword, saltRounds)
+    const passwordHash = await hashPassword(newPassword)
     const currentSessionId = Number(request.user?.session_id)
     const hasCurrentSessionId = Number.isSafeInteger(currentSessionId) && currentSessionId > 0
 

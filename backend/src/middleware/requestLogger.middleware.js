@@ -4,6 +4,7 @@ const MAX_LOG_STRING_LENGTH = 1200
 const MAX_LOG_ARRAY_LENGTH = 20
 
 const LOGGED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE'])
+const SLOW_REQUEST_MS = Math.max(100, Number(process.env.SLOW_REQUEST_MS || 500))
 
 function isSensitiveKey(key) {
   if (!key || typeof key !== 'string') return false
@@ -72,8 +73,9 @@ function logRequest(request, _response, next) {
     const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000
     const statusCode = _response.statusCode
     const isError = statusCode >= 400
-    const level = statusCode >= 500 ? 'error' : statusCode >= 400 ? 'warn' : 'info'
-    const label = isError ? 'ERROR' : 'SUCCESS'
+    const isSlow = durationMs >= SLOW_REQUEST_MS
+    const level = statusCode >= 500 ? 'error' : statusCode >= 400 || isSlow ? 'warn' : 'info'
+    const label = isError ? 'ERROR' : isSlow ? 'SLOW' : 'SUCCESS'
 
     const routeTemplate = request.route?.path
       ? `${request.baseUrl || ''}${request.route.path}`
@@ -84,6 +86,7 @@ function logRequest(request, _response, next) {
       ...(routeTemplate ? { route: routeTemplate } : {}),
       statusCode,
       durationMs: Number(durationMs.toFixed(2)),
+      ...(isSlow ? { slow: true, thresholdMs: SLOW_REQUEST_MS } : {}),
     }
 
     logger[level](`[BE][REQUEST][${label}]`, logData)
@@ -99,4 +102,5 @@ function logRequest(request, _response, next) {
 module.exports = {
   logRequest,
   sanitizeValue,
+  SLOW_REQUEST_MS,
 }

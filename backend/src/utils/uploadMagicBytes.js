@@ -1,3 +1,5 @@
+const fs = require('node:fs')
+
 const DANGEROUS_ZIP_EXT_SET = new Set([
   'exe', 'dll', 'com', 'bat', 'cmd', 'msi', 'msp', 'mst', 'scr', 'pif',
   'sh', 'bash', 'zsh', 'csh', 'ksh', 'ps1', 'psm1', 'psd1', 'vbs', 'vbe',
@@ -79,6 +81,48 @@ function hasDangerousZipEntries(buffer) {
   return false
 }
 
+function hasDangerousZipCentralDirectoryEntries(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 46) return false
+  let offset = 0
+  let scanned = 0
+  const maxEntries = 500
+  while (offset + 46 <= buffer.length && scanned < maxEntries) {
+    const idx = buffer.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), offset)
+    if (idx === -1 || idx + 46 > buffer.length) break
+    const nameLen = buffer.readUInt16LE(idx + 28)
+    const extraLen = buffer.readUInt16LE(idx + 30)
+    const commentLen = buffer.readUInt16LE(idx + 32)
+    if (idx + 46 + nameLen > buffer.length) break
+    const name = buffer.subarray(idx + 46, idx + 46 + nameLen).toString('utf8')
+    if (hasDangerousZipEntryName(name)) return true
+    offset = idx + 46 + nameLen + extraLen + commentLen
+    scanned += 1
+  }
+  return false
+}
+
+async function readFileSlice(filePath, offset, length) {
+  let handle = null
+  try {
+    handle = await fs.promises.open(filePath, 'r')
+    const stat = await handle.stat()
+    const start = Math.max(0, Math.min(offset, stat.size))
+    const toRead = Math.max(0, Math.min(length, stat.size - start))
+    if (toRead === 0) return { buffer: Buffer.alloc(0), fileSize: stat.size }
+    const buf = Buffer.alloc(toRead)
+    const { bytesRead } = await handle.read(buf, 0, toRead, start)
+    return { buffer: buf.subarray(0, bytesRead), fileSize: stat.size }
+  } finally {
+    if (handle) await handle.close().catch(() => undefined)
+  }
+}
+
+async function unlinkTempUploadQuietly(file) {
+  if (file && typeof file.path === 'string' && file.path) {
+    await fs.promises.unlink(file.path).catch(() => undefined)
+  }
+}
+
 function normalizeMimeType(mimetype) {
   const base = String(mimetype || '').split(';')[0].trim().toLowerCase()
   if (base === 'video/x-matroska') return 'video/webm'
@@ -149,26 +193,40 @@ function magicBytesImageMiddleware(request, response, next) {
     next()
     return
   }
-  if (!validateMediaMagicBytes(request.file.buffer, request.file.mimetype)) {
-    return response.status(422).json({
-      message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng',
-    })
-  }
-  next()
-}
-
-function magicBytesMessageMiddleware(request, response, next) {
-  if (!request.file) {
+  if (Buffer.isBuffer(request.file.buffer)) {
+    if (!validateMediaMagicBytes(request.file.buffer, request.file.mimetype)) {
+      return response.status(422).json({
+        message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng',
+      })
+    }
     next()
     return
   }
-  const mime = normalizeMimeType(request.file.mimetype)
-  request.file.mimetype = mime
-  const buffer = request.file.buffer
+  if (request.file.path) {
+    readFileSlice(request.file.path, 0, 64)
+      .then(async ({ buffer }) => {
+        if (!validateMediaMagicBytes(buffer, request.file.mimetype)) {
+          await unlinkTempUploadQuietly(request.file)
+          return response.status(422).json({
+            message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng',
+          })
+        }
+        next()
+      })
+      .catch(async (error) => {
+        await unlinkTempUploadQuietly(request.file)
+        next(error)
+      })
+    return
+  }
+  return response.status(422).json({
+    message: 'Nội dung tệp ảnh không hợp lệ hoặc không khớp định dạng',
+  })
+}
+
+function inspectMessageMagicBytesBuffer(buffer, mime, tailBuffer = null) {
   if (hasDangerousHeaderBytes(buffer)) {
-    return response.status(422).json({
-      message: 'Tệp bị từ chối do phát hiện nội dung thực thi hoặc mã độc tiềm ẩn',
-    })
+    return 'Tệp bị từ chối do phát hiện nội dung thực thi hoặc mã độc tiềm ẩn'
   }
   if (
     mime === 'text/plain' ||
@@ -180,31 +238,22 @@ function magicBytesMessageMiddleware(request, response, next) {
   ) {
     const sampleBuf = Buffer.isBuffer(buffer) ? buffer.subarray(0, Math.min(8192, buffer.length)) : Buffer.alloc(0)
     if (sampleBuf.includes(0x00) || ACTIVE_TEXT_PAYLOAD_RE.test(sampleBuf.toString('utf8'))) {
-      return response.status(422).json({
-        message: 'Tệp văn bản chứa nội dung không an toàn hoặc mã thực thi',
-      })
+      return 'Tệp văn bản chứa nội dung không an toàn hoặc mã thực thi'
     }
-    next()
-    return
+    return null
   }
   if (mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/')) {
     if (!validateMediaMagicBytes(buffer, mime)) {
-      return response.status(422).json({
-        message: 'Nội dung tệp media không hợp lệ hoặc không khớp định dạng',
-      })
+      return 'Nội dung tệp media không hợp lệ hoặc không khớp định dạng'
     }
-    next()
-    return
+    return null
   }
   if (mime === 'application/pdf') {
     const isPdf = Buffer.isBuffer(buffer) && buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-'
     if (!isPdf) {
-      return response.status(422).json({
-        message: 'Nội dung tệp PDF không hợp lệ',
-      })
+      return 'Nội dung tệp PDF không hợp lệ'
     }
-    next()
-    return
+    return null
   }
   const ZIP_BASED_MIMES = new Set([
     'application/zip',
@@ -222,17 +271,15 @@ function magicBytesMessageMiddleware(request, response, next) {
       (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07) &&
       (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08)
     if (!isZip) {
-      return response.status(422).json({
-        message: 'Nội dung tệp nén hoặc tài liệu Office không hợp lệ',
-      })
+      return 'Nội dung tệp nén hoặc tài liệu Office không hợp lệ'
     }
-    if ((mime === 'application/zip' || mime === 'application/x-zip-compressed') && hasDangerousZipEntries(buffer)) {
-      return response.status(422).json({
-        message: 'Tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm bị chặn',
-      })
+    if (
+      (mime === 'application/zip' || mime === 'application/x-zip-compressed') &&
+      (hasDangerousZipEntries(buffer) || (tailBuffer && hasDangerousZipCentralDirectoryEntries(tailBuffer)))
+    ) {
+      return 'Tệp nén ZIP chứa tệp thực thi hoặc định dạng nguy hiểm bị chặn'
     }
-    next()
-    return
+    return null
   }
   if (mime === 'application/x-rar-compressed' || mime === 'application/vnd.rar') {
     const isRar =
@@ -245,12 +292,9 @@ function magicBytesMessageMiddleware(request, response, next) {
       buffer[4] === 0x1a &&
       buffer[5] === 0x07
     if (!isRar) {
-      return response.status(422).json({
-        message: 'Nội dung tệp RAR không hợp lệ',
-      })
+      return 'Nội dung tệp RAR không hợp lệ'
     }
-    next()
-    return
+    return null
   }
   if (mime === 'application/x-7z-compressed') {
     const is7z =
@@ -263,12 +307,9 @@ function magicBytesMessageMiddleware(request, response, next) {
       buffer[4] === 0x27 &&
       buffer[5] === 0x1c
     if (!is7z) {
-      return response.status(422).json({
-        message: 'Nội dung tệp 7z không hợp lệ',
-      })
+      return 'Nội dung tệp 7z không hợp lệ'
     }
-    next()
-    return
+    return null
   }
   const OLE2_OFFICE_MIMES = new Set([
     'application/msword',
@@ -288,12 +329,61 @@ function magicBytesMessageMiddleware(request, response, next) {
       buffer[6] === 0x1a &&
       buffer[7] === 0xe1
     if (!isOle2) {
-      return response.status(422).json({
-        message: 'Nội dung tài liệu Office cũ (OLE2) không hợp lệ',
-      })
+      return 'Nội dung tài liệu Office cũ (OLE2) không hợp lệ'
     }
   }
-  next()
+  return null
+}
+
+function magicBytesMessageMiddleware(request, response, next) {
+  if (!request.file) {
+    next()
+    return
+  }
+  const mime = normalizeMimeType(request.file.mimetype)
+  request.file.mimetype = mime
+
+  if (Buffer.isBuffer(request.file.buffer)) {
+    const errorMessage = inspectMessageMagicBytesBuffer(request.file.buffer, mime)
+    if (errorMessage) {
+      return response.status(422).json({ message: errorMessage })
+    }
+    next()
+    return
+  }
+
+  if (!request.file.path) {
+    return response.status(422).json({ message: 'Nội dung tệp tải lên không hợp lệ' })
+  }
+
+  const isZipArchive = mime === 'application/zip' || mime === 'application/x-zip-compressed'
+  const isTextLike =
+    mime === 'text/plain' ||
+    mime === 'text/csv' ||
+    mime === 'text/markdown' ||
+    mime === 'text/x-markdown' ||
+    mime === 'application/json' ||
+    mime === 'text/json'
+  const headBytes = isZipArchive ? 262144 : isTextLike ? 8192 : 256
+
+  ;(async () => {
+    const { buffer, fileSize } = await readFileSlice(request.file.path, 0, headBytes)
+    let tailBuffer = null
+    if (isZipArchive && fileSize > headBytes) {
+      const tailLen = Math.min(131072, fileSize)
+      const tail = await readFileSlice(request.file.path, fileSize - tailLen, tailLen)
+      tailBuffer = tail.buffer
+    }
+    const errorMessage = inspectMessageMagicBytesBuffer(buffer, mime, tailBuffer)
+    if (errorMessage) {
+      await unlinkTempUploadQuietly(request.file)
+      return response.status(422).json({ message: errorMessage })
+    }
+    next()
+  })().catch(async (error) => {
+    await unlinkTempUploadQuietly(request.file)
+    next(error)
+  })
 }
 
 module.exports = {

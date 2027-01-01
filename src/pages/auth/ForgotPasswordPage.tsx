@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -16,16 +16,17 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
-import ReCAPTCHA from 'react-google-recaptcha'
 import { toast } from 'sonner'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
 import { useTranslation } from 'react-i18next'
 import loginBg from '../../bg-images/LoginBG.jpg'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { AuthRecaptchaField } from '../../components/auth/AuthRecaptchaField'
 import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
 import { OtpCodeInput } from '../../components/auth/OtpCodeInput'
 import { useTheme } from '../../components/providers/ThemeProvider'
-import { forgotPassword, resetPassword } from '../../services/api/authApi'
+import { forgotPassword, resetPassword, type AuthConfig } from '../../services/api/authApi'
+import { resolveRecaptchaState } from '../../utils/recaptchaConfig'
 import {
   DEFAULT_OTP_EXPIRES_SECONDS,
   DEFAULT_OTP_RESEND_COOLDOWN_SECONDS,
@@ -39,6 +40,7 @@ import {
 export interface ForgotPasswordPageProps {
   initialEmail?: string
   initialStep?: 1 | 2
+  authConfig?: AuthConfig
   recaptchaEnabled?: boolean
   onBackToLogin: (email?: string) => void
 }
@@ -64,6 +66,7 @@ function getNewPasswordErrors(password: string, t: (key: string) => string) {
 export function ForgotPasswordPage({
   initialEmail = '',
   initialStep = 1,
+  authConfig,
   recaptchaEnabled = true,
   onBackToLogin,
 }: ForgotPasswordPageProps) {
@@ -113,10 +116,21 @@ export function ForgotPasswordPage({
   })
   const [otpExpiresIn, setOtpExpiresIn] = useState(0)
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
-  const recaptchaRef = useRef<ReCAPTCHA>(null)
+  const [recaptchaResetSignal, setRecaptchaResetSignal] = useState(0)
   const copyTimerRef = useRef<number | null>(null)
-  const recaptchaSiteKey = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? '').trim()
-  const isRecaptchaEnabled = import.meta.env.VITE_RECAPTCHA_ENABLED === 'true' && recaptchaEnabled && Boolean(recaptchaSiteKey)
+  const effectiveAuthConfig = authConfig ?? { recaptchaEnabled }
+  const recaptchaState = resolveRecaptchaState({
+    authConfig: effectiveAuthConfig,
+    viteEnabled: import.meta.env.VITE_RECAPTCHA_ENABLED,
+    siteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,
+  })
+  const isRecaptchaBlocked =
+    recaptchaState.status === 'misconfigured' ||
+    (recaptchaState.status === 'enabled' && !recaptchaToken)
+
+  const handleRecaptchaChange = useCallback((token: string | null) => {
+    setRecaptchaToken(token)
+  }, [])
 
   const normalizedEmail = email.trim().toLowerCase()
   const isEmailValid = EMAIL_PATTERN.test(normalizedEmail)
@@ -184,7 +198,27 @@ export function ForgotPasswordPage({
       toast.error(msg)
       return
     }
-    if (isRecaptchaEnabled && !recaptchaToken) {
+    if (recaptchaState.status === 'misconfigured') {
+      const msg =
+        recaptchaState.reason === 'missing_site_key'
+          ? t('recaptcha.missingSiteKey', {
+              defaultValue:
+                'Máy chủ yêu cầu reCAPTCHA nhưng thiếu VITE_RECAPTCHA_SITE_KEY ở frontend. Vui lòng kiểm tra cấu hình.',
+            })
+          : t('recaptcha.missingSecret', {
+              defaultValue:
+                'reCAPTCHA đang bật nhưng máy chủ thiếu RECAPTCHA_SECRET_KEY. Vui lòng thử lại sau.',
+            })
+      setFormError(msg)
+      toast.error(msg)
+      return
+    }
+    if (recaptchaState.status === 'enabled' && !recaptchaToken) {
+      const msg = t('recaptcha.required', {
+        defaultValue: 'Vui lòng hoàn tất xác minh reCAPTCHA trước khi tiếp tục.',
+      })
+      setFormError(msg)
+      toast.error(msg)
       return
     }
     setFormError('')
@@ -199,10 +233,6 @@ export function ForgotPasswordPage({
         ...(recaptchaToken ? { recaptchaToken } : {}),
       })
       toast.success(localizeServerMessage(res.message))
-      if (recaptchaRef.current) {
-        recaptchaRef.current.reset()
-      }
-      setRecaptchaToken(null)
       if (res.resetCode) {
         setDevResetCode(res.resetCode)
         setResetCode(res.resetCode.replace(/\D/g, '').slice(0, 6))
@@ -221,10 +251,6 @@ export function ForgotPasswordPage({
       const msg = err.message || t('forgotPassword.errorGeneric')
       setFormError(msg)
       toast.error(msg)
-      if (recaptchaRef.current) {
-        recaptchaRef.current.reset()
-        setRecaptchaToken(null)
-      }
       if (err.status === 429) {
         const waitSeconds = err.retryAfterSeconds || DEFAULT_OTP_RESEND_COOLDOWN_SECONDS
         setCooldownEmail(normalizedEmail)
@@ -232,6 +258,8 @@ export function ForgotPasswordPage({
         writeCooldownSecondsToStorage(FORGOT_COOLDOWN_STORAGE_KEY, normalizedEmail, waitSeconds)
       }
     } finally {
+      setRecaptchaResetSignal((prev) => prev + 1)
+      setRecaptchaToken(null)
       setIsSubmitting(false)
       setIsResending(false)
     }
@@ -388,18 +416,13 @@ export function ForgotPasswordPage({
                       </div>
                     </label>
 
-                    {isRecaptchaEnabled ? (
-                      <div className="auth-recaptcha-wrap">
-                        <ReCAPTCHA
-                          key={theme}
-                          ref={recaptchaRef}
-                          sitekey={recaptchaSiteKey}
-                          onChange={(token) => setRecaptchaToken(token)}
-                          theme={theme}
-                          hl={i18n.language}
-                        />
-                      </div>
-                    ) : null}
+                    <AuthRecaptchaField
+                      state={recaptchaState}
+                      theme={theme}
+                      language={i18n.language}
+                      resetSignal={recaptchaResetSignal}
+                      onTokenChange={handleRecaptchaChange}
+                    />
                   </>
                 ) : (
                   <>
@@ -495,17 +518,17 @@ export function ForgotPasswordPage({
                       </span>
                     </div>
 
-                    {isRecaptchaEnabled ? (
-                      <div className="auth-recaptcha-wrap">
-                        <ReCAPTCHA
-                          key={`${theme}-step2`}
-                          ref={recaptchaRef}
-                          sitekey={recaptchaSiteKey}
-                          onChange={(token) => setRecaptchaToken(token)}
-                          theme={theme}
-                          hl={i18n.language}
-                        />
-                      </div>
+                    {activeCooldown <= 0 ? (
+                      <AuthRecaptchaField
+                        state={recaptchaState}
+                        theme={theme}
+                        language={i18n.language}
+                        resetSignal={recaptchaResetSignal}
+                        hintText={t('recaptcha.resendHint', {
+                          defaultValue: 'Chỉ cần xác minh reCAPTCHA khi gửi lại mã OTP mới.',
+                        })}
+                        onTokenChange={handleRecaptchaChange}
+                      />
                     ) : null}
 
                     <div className="auth-otp-resend-bar">
@@ -532,7 +555,7 @@ export function ForgotPasswordPage({
                           isSubmitting ||
                           isResending ||
                           activeCooldown > 0 ||
-                          (isRecaptchaEnabled && !recaptchaToken)
+                          isRecaptchaBlocked
                         }
                         onClick={() => void requestResetOtp(true)}
                       >
@@ -642,7 +665,7 @@ export function ForgotPasswordPage({
                   <>
                     <button
                       className="auth-primary"
-                      disabled={isSubmitting || !isEmailValid || activeCooldown > 0 || (isRecaptchaEnabled && !recaptchaToken)}
+                      disabled={isSubmitting || !isEmailValid || activeCooldown > 0 || isRecaptchaBlocked}
                       type="submit"
                     >
                       <span>
@@ -660,6 +683,7 @@ export function ForgotPasswordPage({
                       disabled={isSubmitting || !isEmailValid}
                       onClick={() => {
                         setFormError('')
+                        setRecaptchaToken(null)
                         const persistedExpiry = readCooldownSecondsFromStorage(FORGOT_EXPIRES_STORAGE_KEY, normalizedEmail)
                         if (persistedExpiry > 0) setOtpExpiresIn(persistedExpiry)
                         setStep(2)

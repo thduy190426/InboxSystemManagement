@@ -345,6 +345,7 @@ function loadControllersHarness(options = {}) {
 
   const sharedMocks = {
     bcryptjs: { compare: async () => true, hash: async (v) => `hashed:${v}` },
+    '../../utils/passwordHash': { verifyPassword: async () => true, hashPassword: async (v) => `hashed:${v}`, needsPasswordRehash: () => false },
     crypto,
     '../../config/db': { pool },
     '../../utils/validation': validation,

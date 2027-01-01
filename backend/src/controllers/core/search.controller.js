@@ -71,7 +71,9 @@ async function globalSearch(request, response, next) {
 
     const escaped = escapeLikePattern(keyword)
     const likeKeyword = `%${escaped}%`
-    const fullTextKeyword = buildFullTextKeyword(keyword)
+    const foldedKeyword = foldVietnamese(keyword)
+    const escapedFolded = `%${escapeLikePattern(foldedKeyword)}%`
+    const ngramQuery = buildNgramBooleanQuery(foldedKeyword)
 
     const visibleLastMsgCondition = `
       last_messages.id IS NOT NULL
@@ -170,7 +172,7 @@ async function globalSearch(request, response, next) {
       ],
     )
 
-    const messagePromise = fullTextKeyword
+    const messagePromise = ngramQuery
       ? pool.execute(
           `SELECT
             messages.id,
@@ -183,7 +185,7 @@ async function globalSearch(request, response, next) {
             conversations.title AS conversation_title,
             COALESCE(other_users.display_name, other_users.full_name) AS direct_name,
             direct_contacts.nickname AS direct_nickname,
-            MATCH(messages.body) AGAINST (? IN BOOLEAN MODE) AS score
+            MATCH(messages.body_folded) AGAINST (? IN BOOLEAN MODE) AS score
           FROM messages
           INNER JOIN conversation_participants AS participant
             ON participant.conversation_id = messages.conversation_id
@@ -219,11 +221,12 @@ async function globalSearch(request, response, next) {
                   OR (blk.owner_user_id = other_users.id AND blk.contact_user_id = ?))
                 AND blk.status = 'blocked'
             )
-            AND MATCH(messages.body) AGAINST (? IN BOOLEAN MODE)
+            AND MATCH(messages.body_folded) AGAINST (? IN BOOLEAN MODE)
+            AND messages.body_folded LIKE ? ESCAPE '\\\\'
           ORDER BY score DESC, messages.created_at DESC
           LIMIT 12`,
           [
-            fullTextKeyword,
+            ngramQuery,
             currentUserId,
             currentUserId,
             currentUserId,
@@ -231,7 +234,8 @@ async function globalSearch(request, response, next) {
             currentUserId,
             currentUserId,
             currentUserId,
-            fullTextKeyword,
+            ngramQuery,
+            escapedFolded,
           ],
         )
       : pool.execute(
@@ -295,6 +299,19 @@ async function globalSearch(request, response, next) {
           ],
         )
 
+    const userSearchClause = ngramQuery
+      ? `(
+          (MATCH(users.search_folded) AGAINST (? IN BOOLEAN MODE) AND users.search_folded LIKE ? ESCAPE '\\\\')
+          OR (contacts.status = 'accepted' AND COALESCE(users.show_phone, 0) = 1 AND users.phone LIKE ? ESCAPE '\\\\')
+        )`
+      : `(
+          users.search_folded LIKE ? ESCAPE '\\\\'
+          OR (contacts.status = 'accepted' AND COALESCE(users.show_phone, 0) = 1 AND users.phone LIKE ? ESCAPE '\\\\')
+        )`
+    const userSearchParams = ngramQuery
+      ? [ngramQuery, escapedFolded, likeKeyword]
+      : [escapedFolded, likeKeyword]
+
     const userPromise = pool.execute(
       `SELECT
         users.public_id,
@@ -329,12 +346,7 @@ async function globalSearch(request, response, next) {
               OR (blk.owner_user_id = users.id AND blk.contact_user_id = ?))
             AND blk.status = 'blocked'
         )
-        AND (
-          users.full_name LIKE ? ESCAPE '\\\\'
-          OR users.display_name LIKE ? ESCAPE '\\\\'
-          OR users.handle LIKE ? ESCAPE '\\\\'
-          OR (contacts.status = 'accepted' AND COALESCE(users.show_phone, 0) = 1 AND users.phone LIKE ? ESCAPE '\\\\')
-        )
+        AND ${userSearchClause}
       ORDER BY
         CASE WHEN contacts.status = 'accepted' THEN 0 ELSE 1 END,
         users.full_name ASC
@@ -345,10 +357,7 @@ async function globalSearch(request, response, next) {
         currentUserId,
         currentUserId,
         currentUserId,
-        likeKeyword,
-        likeKeyword,
-        likeKeyword,
-        likeKeyword,
+        ...userSearchParams,
       ],
     )
 
@@ -593,7 +602,11 @@ async function queryVisiblePosts({
 
   const viewerIsPrivileged = isPrivilegedAccountRole(viewerRole) ? 1 : 0
   const containsPattern = `%${escapeLikePattern(foldedKeyword)}%`
-  const contentExpr = buildFastSqlFoldedExpr('p.content', foldedKeyword)
+  const ngramQuery = buildNgramBooleanQuery(foldedKeyword)
+  const contentFilterSql = ngramQuery
+    ? `AND MATCH(p.content_folded) AGAINST (? IN BOOLEAN MODE) AND p.content_folded LIKE ? ESCAPE '\\\\'`
+    : `AND ${buildFastSqlFoldedExpr('p.content', foldedKeyword)} LIKE ? ESCAPE '\\\\'`
+  const contentFilterParams = ngramQuery ? [ngramQuery, containsPattern] : [containsPattern]
 
   const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || DEFAULT_PAGE_SIZE)))
   const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))
@@ -617,7 +630,7 @@ async function queryVisiblePosts({
       AND u.deactivated_at IS NULL
       AND u.deletion_scheduled_at IS NULL
       AND p.content IS NOT NULL
-      AND ${contentExpr} LIKE ? ESCAPE '\\\\'
+      ${contentFilterSql}
       AND (
         p.user_id = ?
         OR (
@@ -654,7 +667,7 @@ async function queryVisiblePosts({
     ORDER BY p.created_at DESC, p.id DESC
     LIMIT ${fetchCount} OFFSET ${safeOffset}`,
     [
-      containsPattern,
+      ...contentFilterParams,
       viewerId,
       viewerId,
       viewerId,

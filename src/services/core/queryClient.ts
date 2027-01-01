@@ -11,7 +11,7 @@ import {
 
 export const QUERY_CACHE_KEY = 'INBOX_QUERY_OFFLINE_CACHE'
 
-const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 403, 404, 422, 429])
+const NON_RETRYABLE_HTTP_STATUSES = new Set([400, 401, 403, 404, 422, 429, 503])
 
 export const queryClient = new QueryClient({
   defaultOptions: {

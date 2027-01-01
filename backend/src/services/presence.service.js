@@ -1,6 +1,23 @@
 const { pool } = require('../config/db')
+const { recordPresenceHeartbeatRedis } = require('../config/redis')
 const { emitToUsers } = require('../realtime/socket')
 const logger = require('../utils/logger')
+
+const MYSQL_HEARTBEAT_FLUSH_INTERVAL_MS = 5 * 60 * 1000
+const MAX_TRACKED_PRESENCE_FLUSH_USERS = 20_000
+const lastDbPresenceFlushAt = new Map()
+
+function markDbPresenceFlushed(userIds, now = Date.now()) {
+  for (const id of userIds) {
+    lastDbPresenceFlushAt.delete(id)
+    lastDbPresenceFlushAt.set(id, now)
+  }
+  while (lastDbPresenceFlushAt.size > MAX_TRACKED_PRESENCE_FLUSH_USERS) {
+    const oldest = lastDbPresenceFlushAt.keys().next().value
+    if (oldest === undefined) break
+    lastDbPresenceFlushAt.delete(oldest)
+  }
+}
 
 async function listPresencePeerUserIds(userId) {
   const [rows] = await pool.execute(
@@ -76,6 +93,8 @@ async function markUserOnlineFromSocket(userId, options = {}) {
       WHERE id = ?`,
       [userId],
     )
+    markDbPresenceFlushed([Number(userId)])
+    void recordPresenceHeartbeatRedis([Number(userId)])
     if (options.emit !== false) {
       await emitPresenceChanged(userId, 'online')
     }
@@ -87,6 +106,7 @@ async function markUserOnlineFromSocket(userId, options = {}) {
 async function markUserOfflineFromSocket(userId) {
   if (!userId) return
   try {
+    lastDbPresenceFlushAt.delete(Number(userId))
     await pool.execute(
       `UPDATE users
       SET presence = 'offline',
@@ -106,14 +126,22 @@ async function touchOnlineUsersLastSeen(userIds = []) {
   const uniqueIds = [...new Set(userIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
   if (uniqueIds.length === 0) return
   try {
-    const placeholders = uniqueIds.map(() => '?').join(', ')
+    const now = Date.now()
+    const recordedInRedis = await recordPresenceHeartbeatRedis(uniqueIds)
+    // When Redis holds live presence TTLs, flush MySQL last_seen_at every 5 min per user instead of every 45s.
+    const idsForMysql = recordedInRedis
+      ? uniqueIds.filter((id) => now - (lastDbPresenceFlushAt.get(id) || 0) >= MYSQL_HEARTBEAT_FLUSH_INTERVAL_MS)
+      : uniqueIds
+    if (idsForMysql.length === 0) return
+    const placeholders = idsForMysql.map(() => '?').join(', ')
     await pool.execute(
       `UPDATE users
       SET last_seen_at = CURRENT_TIMESTAMP
       WHERE id IN (${placeholders})
         AND presence = 'online'`,
-      uniqueIds,
+      idsForMysql,
     )
+    markDbPresenceFlushed(idsForMysql, now)
   } catch (error) {
     logger.debug('touchOnlineUsersLastSeen note:', error?.message || error)
   }

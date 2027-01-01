@@ -2,6 +2,7 @@ import { io, type Socket } from 'socket.io-client'
 import { getAccessToken } from '../storage/authStorage'
 import { refreshAccessToken } from '../api/apiClient'
 import { captureAuthSnapshot, assertAuthSnapshot } from '../../lib/e2ee/vaultSession'
+import { registerRealtimeDisconnect } from './realtimeDisconnect'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ?? '/api'
@@ -22,6 +23,10 @@ export function subscribeRealtimeSocketChange(listener: () => void) {
   return () => {
     socketChangeListeners.delete(listener)
   }
+}
+
+export function isRealtimeSocketConnected() {
+  return Boolean(socket?.connected)
 }
 
 export function getRealtimeSocket() {
@@ -59,7 +64,7 @@ export function getRealtimeSocket() {
     reconnection: true,
     reconnectionDelay: 1000, 
     reconnectionDelayMax: 8000, 
-    randomizationFactor: 0.1, 
+    randomizationFactor: 0.5, 
     reconnectionAttempts: Infinity,
   })
 
@@ -88,6 +93,8 @@ export function disconnectRealtimeSocket() {
     notifySocketChanged()
   }
 }
+
+registerRealtimeDisconnect(disconnectRealtimeSocket)
 
 export function emitTypingStart(conversationId: string) {
   const currentSocket = getRealtimeSocket()

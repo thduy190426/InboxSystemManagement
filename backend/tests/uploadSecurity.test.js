@@ -1,8 +1,12 @@
 const { describe, it } = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
 const {
   hasDangerousHeaderBytes,
   hasDangerousZipEntries,
+  magicBytesImageMiddleware,
   magicBytesMessageMiddleware,
 } = require('../src/utils/uploadMagicBytes')
 
@@ -77,5 +81,45 @@ describe('Upload security magic-byte and archive checks', () => {
     assert.equal(nextCalled, true)
     assert.equal(res.statusCode, 200)
     assert.equal(req.file.mimetype, 'video/webm')
+  })
+
+  it('validates disk-stored uploads via file.path and unlinks rejected temp files', async () => {
+    const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'upload-magic-test-'))
+    const validPngPath = path.join(tmpDir, 'valid.png')
+    const spoofedPdfPath = path.join(tmpDir, 'spoofed.pdf')
+    await fs.promises.writeFile(validPngPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    await fs.promises.writeFile(spoofedPdfPath, Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00]))
+
+    try {
+      const okRes = makeRes()
+      await new Promise((resolve, reject) => {
+        magicBytesImageMiddleware(
+          { file: { mimetype: 'image/png', path: validPngPath } },
+          okRes,
+          (err) => (err ? reject(err) : resolve()),
+        )
+      })
+      assert.equal(okRes.statusCode, 200)
+      assert.equal(fs.existsSync(validPngPath), true)
+
+      const badRes = makeRes()
+      const origJson = badRes.json.bind(badRes)
+      await new Promise((resolve) => {
+        badRes.json = (payload) => {
+          origJson(payload)
+          resolve()
+          return badRes
+        }
+        magicBytesMessageMiddleware(
+          { file: { mimetype: 'application/pdf', path: spoofedPdfPath } },
+          badRes,
+          () => resolve(),
+        )
+      })
+      assert.equal(badRes.statusCode, 422)
+      assert.equal(fs.existsSync(spoofedPdfPath), false)
+    } finally {
+      await fs.promises.rm(tmpDir, { recursive: true, force: true })
+    }
   })
 })

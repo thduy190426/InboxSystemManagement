@@ -201,8 +201,28 @@ app.use(express.json({ limit: '256kb' }))
 
 app.get('/api/system/status', async (_request, response, next) => {
   try {
-    const settings = await getSystemSettings()
+    const [settings, dbOk, redis] = await Promise.all([
+      getSystemSettings(),
+      pool.query('SELECT 1').then(() => true).catch(() => false),
+      getRedisHealth().catch(() => ({ configured: false, status: 'disabled' })),
+    ])
+    const overallStatus = settings.maintenanceMode
+      ? 'maintenance'
+      : !dbOk || (redis.configured && redis.status !== 'up')
+        ? 'degraded'
+        : 'operational'
+
     response.json({
+      status: overallStatus,
+      uptimeSeconds: Math.floor(process.uptime()),
+      checkedAt: new Date().toISOString(),
+      components: {
+        api: 'operational',
+        database: dbOk ? 'operational' : 'outage',
+        redis: !redis.configured ? 'disabled' : redis.status === 'up' ? 'operational' : 'degraded',
+        realtime: dbOk ? 'operational' : 'degraded',
+        media: 'operational',
+      },
       settings: {
         maintenanceMode: settings.maintenanceMode,
         maintenanceMessage: settings.maintenanceMessage || '',

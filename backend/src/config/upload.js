@@ -1,5 +1,6 @@
 const crypto = require('crypto')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const multer = require('multer')
 const { v2: cloudinary } = require('cloudinary')
@@ -10,8 +11,21 @@ const { createTimelineMediaDelivery } = require('../services/timelineMediaDelive
 const { magicBytesImageMiddleware, magicBytesMessageMiddleware, validateMediaMagicBytes } = require('../utils/uploadMagicBytes')
 
 const LOCAL_UPLOADS_DIR = path.resolve(__dirname, '..', '..', 'uploads')
-const avatarStorage = multer.memoryStorage()
-const messageStorage = multer.memoryStorage()
+const TEMP_UPLOAD_DIR = path.join(os.tmpdir(), 'inbox-system-uploads')
+
+function createTempDiskStorage() {
+  return multer.diskStorage({
+    destination(_req, _file, cb) {
+      fs.mkdir(TEMP_UPLOAD_DIR, { recursive: true }, (err) => cb(err, TEMP_UPLOAD_DIR))
+    },
+    filename(_req, _file, cb) {
+      cb(null, `${Date.now()}-${crypto.randomUUID()}.upload`)
+    },
+  })
+}
+
+const avatarStorage = createTempDiskStorage()
+const messageStorage = createTempDiskStorage()
 const AVATAR_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024
 const MESSAGE_UPLOAD_CEILING_BYTES = 50 * 1024 * 1024
 
@@ -360,6 +374,18 @@ function uploadBufferToCloudinary(file, options = {}) {
   })
 }
 
+function attachTempUploadCleanupMiddleware(request, response, next) {
+  const file = request.file
+  if (file?.path && response && typeof response.once === 'function') {
+    const cleanup = () => {
+      void cleanupTempUploadFiles(file)
+    }
+    response.once('finish', cleanup)
+    response.once('close', cleanup)
+  }
+  next()
+}
+
 function cloudinaryUploadMiddleware(options) {
   return async (request, _response, next) => {
     if (!request.file) {
@@ -384,6 +410,8 @@ function cloudinaryUploadMiddleware(options) {
       next()
     } catch (error) {
       next(error)
+    } finally {
+      await cleanupTempUploadFiles(request.file)
     }
   }
 }
@@ -424,12 +452,14 @@ function moderationUploadMiddleware(options = {}) {
       if (options.applyTierLimit && request.user) {
         const fileSizeBytes = Number(request.file.size || 0)
         if (fileSizeBytes > 50 * 1024 * 1024) {
+          await cleanupTempUploadFiles(request.file)
           return response.status(422).json({
             message: 'Tệp vượt quá giới hạn dung lượng tối đa (50 MB)',
           })
         }
         const tierLimitMB = getEntitlements(request.user.plan_tier, request.user.role).maxAttachmentSizeMB
         if (fileSizeBytes > tierLimitMB * 1024 * 1024 && tierLimitMB < 50) {
+          await cleanupTempUploadFiles(request.file)
           const plusLimitMB = getPlanDefinition('plus').entitlements.maxAttachmentSizeMB
           const requiredTier = fileSizeBytes > plusLimitMB * 1024 * 1024 ? 'pro' : 'plus'
           return response.status(403).json(
@@ -447,12 +477,14 @@ function moderationUploadMiddleware(options = {}) {
 
       const check = await validateUploadFileAgainstModeration(request.file, effectiveOptions)
       if (!check.allowed) {
+        await cleanupTempUploadFiles(request.file)
         return response.status(check.statusCode || 422).json({
           message: check.message,
         })
       }
       next()
     } catch (error) {
+      await cleanupTempUploadFiles(request.file)
       next(error)
     }
   }
@@ -464,6 +496,7 @@ const avatarUpload = {
   single(fieldName) {
     return [
       avatarMulter.single(fieldName),
+      attachTempUploadCleanupMiddleware,
       magicBytesImageMiddleware,
       moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
       cloudinaryUploadMiddleware({
@@ -478,6 +511,7 @@ const coverUpload = {
   single(fieldName) {
     return [
       avatarMulter.single(fieldName),
+      attachTempUploadCleanupMiddleware,
       magicBytesImageMiddleware,
       moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
       cloudinaryUploadMiddleware({
@@ -492,6 +526,7 @@ const messageUpload = {
   single(fieldName) {
     return [
       messageMulter.single(fieldName),
+      attachTempUploadCleanupMiddleware,
       magicBytesMessageMiddleware,
       moderationUploadMiddleware({ enforceSizeLimit: true, applyTierLimit: true }),
       cloudinaryUploadMiddleware({
@@ -506,6 +541,7 @@ const backgroundUpload = {
   single(fieldName) {
     return [
       avatarMulter.single(fieldName),
+      attachTempUploadCleanupMiddleware,
       magicBytesImageMiddleware,
       moderationUploadMiddleware({ maxSizeMBOverride: 10 }),
       cloudinaryUploadMiddleware({

@@ -1,5 +1,5 @@
 const crypto = require('node:crypto')
-const bcrypt = require('bcryptjs')
+const { verifyPassword } = require('../../utils/passwordHash')
 const { authenticator } = require('otplib')
 const { pool } = require('../../config/db')
 const logger = require('../../utils/logger')
@@ -71,7 +71,7 @@ async function requestContactChange(request, response, next, channel) {
       }
       if (actor.password_hash) {
         const currentPassword = typeof request.body?.currentPassword === 'string' ? request.body.currentPassword : ''
-        if (!currentPassword || !(await bcrypt.compare(currentPassword, actor.password_hash))) {
+        if (!currentPassword || !(await verifyPassword(currentPassword, actor.password_hash))) {
           return response.status(422).json({
             code: 'STEP_UP_PASSWORD_REQUIRED',
             message: 'Vui lòng xác nhận mật khẩu hiện tại trước khi đổi email',

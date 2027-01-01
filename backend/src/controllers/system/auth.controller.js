@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs')
+const { hashPassword, verifyPassword, needsPasswordRehash } = require('../../utils/passwordHash')
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const {
@@ -65,15 +65,24 @@ const {
   rotateRefreshSession,
 } = require('../../services/auth/authSession.service')
 
+const MAX_FORGOT_COOLDOWN_ENTRIES = 5_000
 const forgotPasswordCooldownUntil = new Map()
+
+function pruneForgotCooldownMap(now = Date.now()) {
+  if (forgotPasswordCooldownUntil.size < MAX_FORGOT_COOLDOWN_ENTRIES) return
+  for (const [key, until] of forgotPasswordCooldownUntil.entries()) {
+    if (until <= now) forgotPasswordCooldownUntil.delete(key)
+  }
+  while (forgotPasswordCooldownUntil.size >= MAX_FORGOT_COOLDOWN_ENTRIES) {
+    const oldestKey = forgotPasswordCooldownUntil.keys().next().value
+    if (oldestKey === undefined) break
+    forgotPasswordCooldownUntil.delete(oldestKey)
+  }
+}
 
 function getTrackedForgotCooldownSeconds(email) {
   const now = Date.now()
-  if (forgotPasswordCooldownUntil.size > 5000) {
-    for (const [key, until] of forgotPasswordCooldownUntil.entries()) {
-      if (until <= now) forgotPasswordCooldownUntil.delete(key)
-    }
-  }
+  pruneForgotCooldownMap(now)
   const until = forgotPasswordCooldownUntil.get(email) || 0
   if (until <= now) {
     forgotPasswordCooldownUntil.delete(email)
@@ -83,35 +92,133 @@ function getTrackedForgotCooldownSeconds(email) {
 }
 
 function recordForgotCooldown(email) {
-  forgotPasswordCooldownUntil.set(email, Date.now() + OTP_RESEND_COOLDOWN_SECONDS * 1000)
+  const now = Date.now()
+  pruneForgotCooldownMap(now)
+  forgotPasswordCooldownUntil.delete(email)
+  forgotPasswordCooldownUntil.set(email, now + OTP_RESEND_COOLDOWN_SECONDS * 1000)
 }
 
 function isDevMailFallbackExposed(mailResult) {
   return Boolean(mailResult?.skipped && process.env.NODE_ENV !== 'production')
 }
 
-async function verifyRecaptchaToken(recaptchaToken, remoteIp) {
-  // Tạm thời vô hiệu hóa reCAPTCHA mặc định; bật lại bằng RECAPTCHA_ENABLED=true + RECAPTCHA_SECRET_KEY
-  if (process.env.RECAPTCHA_ENABLED !== 'true') return true
-  const secret = process.env.RECAPTCHA_SECRET_KEY
-  if (!secret) return true
-  if (!recaptchaToken || typeof recaptchaToken !== 'string') return false
+function isRecaptchaEnabled(env = process.env) {
+  return String(env.RECAPTCHA_ENABLED || '').trim().toLowerCase() === 'true'
+}
+
+function getRecaptchaSecret(env = process.env) {
+  return String(env.RECAPTCHA_SECRET_KEY || '').trim()
+}
+
+function getRecaptchaAllowedHostnames(env = process.env) {
+  return String(env.RECAPTCHA_ALLOWED_HOSTNAMES || '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean)
+}
+
+async function verifyRecaptchaToken(recaptchaToken, remoteIp, options = {}) {
+  const env = options.env || process.env
+  if (!isRecaptchaEnabled(env)) {
+    return { ok: true, skipped: true }
+  }
+
+  const secret = getRecaptchaSecret(env)
+  if (!secret) {
+    logger.error('reCAPTCHA misconfigured: RECAPTCHA_ENABLED=true but RECAPTCHA_SECRET_KEY is missing')
+    return {
+      ok: false,
+      statusCode: 503,
+      code: 'RECAPTCHA_MISCONFIGURED',
+      message: 'Hệ thống xác minh reCAPTCHA chưa được cấu hình đầy đủ. Vui lòng thử lại sau.',
+    }
+  }
+
+  const normalizedToken = typeof recaptchaToken === 'string' ? recaptchaToken.trim() : ''
+  if (!normalizedToken) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'RECAPTCHA_REQUIRED',
+      message: 'Vui lòng hoàn tất xác minh reCAPTCHA trước khi tiếp tục.',
+    }
+  }
+
+  const fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch : null)
+  if (!fetchImpl) {
+    logger.error('reCAPTCHA unavailable: global fetch is not available in this runtime')
+    return {
+      ok: false,
+      statusCode: 503,
+      code: 'RECAPTCHA_UNAVAILABLE',
+      message: 'Không thể kết nối dịch vụ xác minh reCAPTCHA. Vui lòng thử lại sau.',
+    }
+  }
 
   try {
-    const body = new URLSearchParams({ secret, response: recaptchaToken })
+    const body = new URLSearchParams({ secret, response: normalizedToken })
     if (remoteIp) body.set('remoteip', remoteIp)
-    const response = await fetch('https://www.google.com/recaptcha/api/siteverify', {
+    const response = await fetchImpl('https://www.google.com/recaptcha/api/siteverify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
       signal: AbortSignal.timeout(8000),
     })
+
+    if (!response.ok) {
+      logger.warn('reCAPTCHA siteverify returned non-OK status:', response.status)
+      return {
+        ok: false,
+        statusCode: 503,
+        code: 'RECAPTCHA_UNAVAILABLE',
+        message: 'Không thể kết nối dịch vụ xác minh reCAPTCHA. Vui lòng thử lại sau.',
+      }
+    }
+
     const result = await response.json()
-    return Boolean(result?.success)
+    if (!result?.success) {
+      const errorCodes = Array.isArray(result?.['error-codes']) ? result['error-codes'] : []
+      logger.warn('reCAPTCHA verification rejected:', errorCodes)
+      return {
+        ok: false,
+        statusCode: 400,
+        code: 'RECAPTCHA_INVALID',
+        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
+        errorCodes,
+      }
+    }
+
+    const allowedHostnames = getRecaptchaAllowedHostnames(env)
+    if (allowedHostnames.length > 0) {
+      const verifiedHostname = String(result?.hostname || '').trim().toLowerCase()
+      if (!verifiedHostname || !allowedHostnames.includes(verifiedHostname)) {
+        logger.warn('reCAPTCHA hostname mismatch:', verifiedHostname)
+        return {
+          ok: false,
+          statusCode: 400,
+          code: 'RECAPTCHA_INVALID',
+          message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
+        }
+      }
+    }
+
+    return { ok: true, hostname: result?.hostname || null }
   } catch (error) {
     logger.warn('reCAPTCHA verification failed:', error?.message || error)
-    return false
+    return {
+      ok: false,
+      statusCode: 503,
+      code: 'RECAPTCHA_UNAVAILABLE',
+      message: 'Không thể kết nối dịch vụ xác minh reCAPTCHA. Vui lòng thử lại sau.',
+    }
   }
+}
+
+function sendRecaptchaFailure(response, result) {
+  return response.status(result.statusCode || 400).json({
+    code: result.code || 'RECAPTCHA_INVALID',
+    message: result.message || 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
+  })
 }
 
 async function register(request, response, next) {
@@ -126,13 +233,6 @@ async function register(request, response, next) {
       })
     }
 
-    const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
-    if (!recaptchaOk) {
-      return response.status(400).json({
-        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
-      })
-    }
-
     const validation = validateRegisterPayload(request.body)
 
     if (!validation.isValid) {
@@ -140,6 +240,11 @@ async function register(request, response, next) {
         message: 'Dữ liệu đăng ký không hợp lệ',
         errors: validation.errors,
       })
+    }
+
+    const recaptchaResult = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
+    if (!recaptchaResult.ok) {
+      return sendRecaptchaFailure(response, recaptchaResult)
     }
 
     const { fullName, email, phone, gender, password } = validation.data
@@ -162,8 +267,7 @@ async function register(request, response, next) {
       })
     }
 
-    const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10)
-    const passwordHash = await bcrypt.hash(password, saltRounds)
+    const passwordHash = await hashPassword(password)
     const publicId = randomUUID()
     const verificationCode = createVerificationCode()
 
@@ -250,11 +354,9 @@ async function login(request, response, next) {
       })
     }
 
-    const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
-    if (!recaptchaOk) {
-      return response.status(400).json({
-        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
-      })
+    const recaptchaResult = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
+    if (!recaptchaResult.ok) {
+      return sendRecaptchaFailure(response, recaptchaResult)
     }
 
     const { email, phone, type, password } = validation.data
@@ -270,8 +372,17 @@ async function login(request, response, next) {
     }
 
     const isPasswordValid = user.password_hash
-      ? await bcrypt.compare(password, user.password_hash)
+      ? await verifyPassword(password, user.password_hash)
       : false
+
+    if (isPasswordValid && needsPasswordRehash(user.password_hash)) {
+      // Transparently upgrade legacy bcrypt hashes to non-blocking scrypt after successful password verification.
+      hashPassword(password)
+        .then((upgradedHash) =>
+          pool.execute('UPDATE users SET password_hash = ? WHERE id = ?', [upgradedHash, user.id]),
+        )
+        .catch(() => undefined)
+    }
 
     if (!isPasswordValid) {
       recordLoginAttemptSafely({
@@ -550,13 +661,6 @@ async function forgotPassword(request, response, next) {
   let transactionOpen = false
 
   try {
-    const recaptchaOk = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
-    if (!recaptchaOk) {
-      return response.status(400).json({
-        message: 'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.',
-      })
-    }
-
     const validation = validateForgotPasswordPayload(request.body)
 
     if (!validation.isValid) {
@@ -566,12 +670,26 @@ async function forgotPassword(request, response, next) {
       })
     }
 
-    await ensureOtpAttemptColumnsOnce()
     const { email } = validation.data
+    const trackedCooldown = getTrackedForgotCooldownSeconds(email)
+    if (trackedCooldown > 0) {
+      response.setHeader('Retry-After', String(trackedCooldown))
+      return response.status(429).json({
+        code: 'OTP_RESEND_COOLDOWN',
+        retryAfterSeconds: trackedCooldown,
+        message: `Vui lòng đợi ${trackedCooldown} giây trước khi yêu cầu mã mới`,
+      })
+    }
+
+    const recaptchaResult = await verifyRecaptchaToken(request.body?.recaptchaToken, request.ip)
+    if (!recaptchaResult.ok) {
+      return sendRecaptchaFailure(response, recaptchaResult)
+    }
+
+    await ensureOtpAttemptColumnsOnce()
     const user = await getUserByEmail(email)
     const dbCooldown = user && user.is_active ? await getPasswordResetCooldownSeconds(user.id) : 0
-    const trackedCooldown = getTrackedForgotCooldownSeconds(email)
-    const cooldownSeconds = Math.max(dbCooldown, trackedCooldown)
+    const cooldownSeconds = dbCooldown
     if (cooldownSeconds > 0) {
       response.setHeader('Retry-After', String(cooldownSeconds))
       return response.status(429).json({
@@ -755,8 +873,7 @@ async function resetPassword(request, response, next) {
       })
     }
 
-    const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10)
-    const passwordHash = await bcrypt.hash(validation.data.password, saltRounds)
+    const passwordHash = await hashPassword(validation.data.password)
 
     await connection.execute(
       `UPDATE users
@@ -925,10 +1042,13 @@ async function touchPresence(request, response, next) {
 }
 
 function getAuthConfig(_request, response) {
+  const enabled = isRecaptchaEnabled()
+  const hasSecret = Boolean(getRecaptchaSecret())
   response.json({
     googleEnabled: Boolean(process.env.GOOGLE_CLIENT_ID),
     facebookEnabled: Boolean(process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET),
-    recaptchaEnabled: process.env.RECAPTCHA_ENABLED === 'true' && Boolean(process.env.RECAPTCHA_SECRET_KEY),
+    recaptchaEnabled: enabled && hasSecret,
+    recaptchaMisconfigured: enabled && !hasSecret,
   })
 }
 
@@ -966,4 +1086,6 @@ module.exports = {
   resetPassword,
   touchPresence,
   verifyAccount,
+  isRecaptchaEnabled,
+  verifyRecaptchaToken,
 }

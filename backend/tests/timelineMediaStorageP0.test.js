@@ -18,12 +18,16 @@ function uploadFixture(configured = true) {
   }
   const multer = () => ({ single() {} })
   multer.memoryStorage = () => ({})
+  multer.diskStorage = () => ({})
   const modules = {
-    crypto: require('crypto'), path,
-    fs: { promises: {
-      mkdir: async () => {}, writeFile: async (file, buffer) => { state.writes.push({ file, buffer }) },
-      unlink: async (file) => { state.unlinks.push(file) },
-    } },
+    crypto: require('crypto'), os: require('os'), path,
+    fs: {
+      mkdir: (_dir, _opts, cb) => cb?.(null),
+      promises: {
+        mkdir: async () => {}, writeFile: async (file, buffer) => { state.writes.push({ file, buffer }) },
+        unlink: async (file) => { state.unlinks.push(file) },
+      },
+    },
     multer, cloudinary: { v2: cloudinary },
     '../utils/logger': { info() {}, warn() {} },
     '../services/platformSettings.service': { validateUploadFileAgainstModeration: async () => ({ allowed: true }) },

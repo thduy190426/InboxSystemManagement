@@ -216,6 +216,9 @@ test('H-5: accountExtras enforces production SMS gate and email change password 
       if (name === 'bcryptjs') {
         return { compare: async () => false }
       }
+      if (name === '../../utils/passwordHash') {
+        return { verifyPassword: async () => false, hashPassword: async () => 'synthetic', needsPasswordRehash: () => false }
+      }
       if (name.startsWith('../../')) return new Proxy({}, { get: () => async () => {} })
       return require(name)
     },

@@ -327,26 +327,41 @@ async function sendWebPushToUsers(userIds, payload, options = {}) {
   const BATCH_SIZE = 20
   for (let i = 0; i < subscriptions.length; i += BATCH_SIZE) {
     const batch = subscriptions.slice(i, i + BATCH_SIZE)
-    await Promise.allSettled(
-      batch.map(async (subscription) => {
-        if (!isSafePushEndpoint(subscription.endpoint)) {
-          await removeFailedSubscription(subscription.endpoint_hash)
-          return
-        }
+    const safeBatch = []
+    for (const subscription of batch) {
+      if (!isSafePushEndpoint(subscription.endpoint)) {
+        await removeFailedSubscription(subscription.endpoint_hash)
+      } else {
+        safeBatch.push(subscription)
+      }
+    }
+    if (!safeBatch.length) continue
 
+    // Recheck the entire batch in one query: a cached authenticated user is not authority to push.
+    const batchHashes = [...new Set(safeBatch.map((s) => s.endpoint_hash))]
+    const hashPlaceholders = batchHashes.map(() => '?').join(', ')
+    const [activeRows] = await pool.execute(
+      `SELECT p.endpoint_hash, p.user_id, p.session_id, p.notification_preferences
+       FROM push_subscriptions p
+       INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
+       INNER JOIN users u ON u.id = p.user_id
+       WHERE p.endpoint_hash IN (${hashPlaceholders})
+         AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP
+         AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
+      batchHashes,
+    )
+    const activeByKey = new Map()
+    for (const row of activeRows || []) {
+      activeByKey.set(`${row.endpoint_hash}:${row.user_id}:${row.session_id}`, row)
+    }
+
+    const succeededHashes = []
+    await Promise.allSettled(
+      safeBatch.map(async (subscription) => {
         try {
-          // Recheck after selection/batching: a cached authenticated user is not authority to push.
-          const [active] = await pool.execute(
-            `SELECT p.notification_preferences FROM push_subscriptions p
-             INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
-             INNER JOIN users u ON u.id = p.user_id
-             WHERE p.endpoint_hash = ? AND p.user_id = ? AND p.session_id = ?
-               AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP
-               AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
-            [subscription.endpoint_hash, subscription.user_id, subscription.session_id],
-          )
-          if (!active.length) return
-          const prefs = normalizePushPreferences(active[0].notification_preferences)
+          const activeRow = activeByKey.get(`${subscription.endpoint_hash}:${subscription.user_id}:${subscription.session_id}`)
+          if (!activeRow) return
+          const prefs = normalizePushPreferences(activeRow.notification_preferences)
           const isDismiss = payload?.type === 'dismiss'
           if (!isDismiss && (!prefs.webPushEnabled || prefs.doNotDisturb)) return
           const hidePreview = prefs.hidePreviewOnLockScreen || secretOrUnknownConversation
@@ -371,14 +386,7 @@ async function sendWebPushToUsers(userIds, payload, options = {}) {
             serializedPayload,
             pushOptions,
           )
-          pool
-            .execute(
-              `UPDATE push_subscriptions
-               SET last_used_at = CURRENT_TIMESTAMP, failure_count = 0
-               WHERE endpoint_hash = ?`,
-              [subscription.endpoint_hash],
-            )
-            .catch(() => undefined)
+          succeededHashes.push(subscription.endpoint_hash)
         } catch (error) {
           if (error.statusCode === 404 || error.statusCode === 410) {
             await removeFailedSubscription(subscription.endpoint_hash)
@@ -392,6 +400,19 @@ async function sendWebPushToUsers(userIds, payload, options = {}) {
         }
       }),
     )
+
+    if (succeededHashes.length > 0) {
+      const uniqueSucceeded = [...new Set(succeededHashes)]
+      const updatePlaceholders = uniqueSucceeded.map(() => '?').join(', ')
+      pool
+        .execute(
+          `UPDATE push_subscriptions
+           SET last_used_at = CURRENT_TIMESTAMP, failure_count = 0
+           WHERE endpoint_hash IN (${updatePlaceholders})`,
+          uniqueSucceeded,
+        )
+        .catch(() => undefined)
+    }
   }
 }
 
@@ -430,72 +451,99 @@ async function sendWebPushToSessions(userId, sessionIds, payload, options = {}) 
   let sentCount = 0
   let failedCount = 0
   let suppressedCount = 0
-  await Promise.allSettled(
-    subscriptions.map(async (subscription) => {
+  const BATCH_SIZE = 20
+  for (let i = 0; i < subscriptions.length; i += BATCH_SIZE) {
+    const batch = subscriptions.slice(i, i + BATCH_SIZE)
+    const safeBatch = []
+    for (const subscription of batch) {
       if (!isSafePushEndpoint(subscription.endpoint)) {
         await removeFailedSubscription(subscription.endpoint_hash)
         failedCount += 1
-        return
+      } else {
+        safeBatch.push(subscription)
       }
-      try {
-        const [active] = await pool.execute(
-          `SELECT p.notification_preferences FROM push_subscriptions p
-           INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
-           INNER JOIN users u ON u.id = p.user_id
-           WHERE p.endpoint_hash = ? AND p.user_id = ? AND p.session_id = ?
-             AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP
-             AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
-          [subscription.endpoint_hash, subscription.user_id, subscription.session_id],
-        )
-        if (!active.length) {
-          suppressedCount += 1
-          return
-        }
-        const prefs = normalizePushPreferences(active[0].notification_preferences)
-        if (!prefs.webPushEnabled || prefs.doNotDisturb) {
-          suppressedCount += 1
-          return
-        }
-        const devicePayload = prefs.hidePreviewOnLockScreen
-          ? { title: 'Inbox', body: 'Cảnh báo bảo mật tài khoản', url: '/settings?section=login-activity', tag: payload?.tag || 'security-login-alert', previewHidden: true }
-          : payload
-        const serializedPayload = buildCappedPushPayload({
-          ...devicePayload,
-          silent: !prefs.soundEnabled || Boolean(payload?.silent),
-        })
-        await webPush.sendNotification(
-          {
-            endpoint: subscription.endpoint,
-            keys: {
-              p256dh: subscription.p256dh_key,
-              auth: subscription.auth_key,
-            },
-          },
-          serializedPayload,
-          pushOptions,
-        )
-        sentCount += 1
-        pool
-          .execute(
-            `UPDATE push_subscriptions SET last_used_at = CURRENT_TIMESTAMP, failure_count = 0 WHERE endpoint_hash = ?`,
-            [subscription.endpoint_hash],
-          )
-          .catch(() => undefined)
-      } catch (error) {
-        if (error.statusCode === 404 || error.statusCode === 410) {
-          await removeFailedSubscription(subscription.endpoint_hash)
-          suppressedCount += 1
-        } else {
-          failedCount += 1
-          await recordSubscriptionFailure(subscription.endpoint_hash).catch(() => undefined)
-          logger.warn('[WEB_PUSH] Gửi cảnh báo bảo mật thất bại:', {
-            statusCode: error?.statusCode,
-            message: error?.message,
+    }
+    if (!safeBatch.length) continue
+
+    const batchHashes = [...new Set(safeBatch.map((s) => s.endpoint_hash))]
+    const hashPlaceholders = batchHashes.map(() => '?').join(', ')
+    const [activeRows] = await pool.execute(
+      `SELECT p.endpoint_hash, p.user_id, p.session_id, p.notification_preferences
+       FROM push_subscriptions p
+       INNER JOIN user_sessions s ON s.id = p.session_id AND s.user_id = p.user_id
+       INNER JOIN users u ON u.id = p.user_id
+       WHERE p.endpoint_hash IN (${hashPlaceholders})
+         AND p.user_id = ?
+         AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP
+         AND u.is_active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`,
+      [...batchHashes, userId],
+    )
+    const activeByKey = new Map()
+    for (const row of activeRows || []) {
+      activeByKey.set(`${row.endpoint_hash}:${row.user_id}:${row.session_id}`, row)
+    }
+
+    const succeededHashes = []
+    await Promise.allSettled(
+      safeBatch.map(async (subscription) => {
+        try {
+          const activeRow = activeByKey.get(`${subscription.endpoint_hash}:${subscription.user_id}:${subscription.session_id}`)
+          if (!activeRow) {
+            suppressedCount += 1
+            return
+          }
+          const prefs = normalizePushPreferences(activeRow.notification_preferences)
+          if (!prefs.webPushEnabled || prefs.doNotDisturb) {
+            suppressedCount += 1
+            return
+          }
+          const devicePayload = prefs.hidePreviewOnLockScreen
+            ? { title: 'Inbox', body: 'Cảnh báo bảo mật tài khoản', url: '/settings?section=login-activity', tag: payload?.tag || 'security-login-alert', previewHidden: true }
+            : payload
+          const serializedPayload = buildCappedPushPayload({
+            ...devicePayload,
+            silent: !prefs.soundEnabled || Boolean(payload?.silent),
           })
+          await webPush.sendNotification(
+            {
+              endpoint: subscription.endpoint,
+              keys: {
+                p256dh: subscription.p256dh_key,
+                auth: subscription.auth_key,
+              },
+            },
+            serializedPayload,
+            pushOptions,
+          )
+          sentCount += 1
+          succeededHashes.push(subscription.endpoint_hash)
+        } catch (error) {
+          if (error.statusCode === 404 || error.statusCode === 410) {
+            await removeFailedSubscription(subscription.endpoint_hash)
+            suppressedCount += 1
+          } else {
+            failedCount += 1
+            await recordSubscriptionFailure(subscription.endpoint_hash).catch(() => undefined)
+            logger.warn('[WEB_PUSH] Gửi cảnh báo bảo mật thất bại:', {
+              statusCode: error?.statusCode,
+              message: error?.message,
+            })
+          }
         }
-      }
-    }),
-  )
+      }),
+    )
+
+    if (succeededHashes.length > 0) {
+      const uniqueSucceeded = [...new Set(succeededHashes)]
+      const updatePlaceholders = uniqueSucceeded.map(() => '?').join(', ')
+      pool
+        .execute(
+          `UPDATE push_subscriptions SET last_used_at = CURRENT_TIMESTAMP, failure_count = 0 WHERE endpoint_hash IN (${updatePlaceholders})`,
+          uniqueSucceeded,
+        )
+        .catch(() => undefined)
+    }
+  }
 
   return { sentCount, failedCount, suppressedCount, skipped: false }
 }

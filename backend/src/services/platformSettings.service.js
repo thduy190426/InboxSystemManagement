@@ -57,10 +57,27 @@ function applySystemRuntimeOverrides(settings) {
   })
 }
 
-const CACHE_TTL_MS = 5000
+const CACHE_TTL_MS = 30_000
 
 let moderationCache = { value: null, expiresAt: 0 }
 let systemCache = { value: null, expiresAt: 0 }
+let compiledBannedWordsCache = { key: '', regex: null }
+
+function getCompiledBannedWordsRegex(words) {
+  const cleanWords = (words || [])
+    .map((word) => String(word || '').trim())
+    .filter(Boolean)
+  if (cleanWords.length === 0) return null
+  const cacheKey = cleanWords.join('\u0000')
+  if (compiledBannedWordsCache.key === cacheKey && compiledBannedWordsCache.regex) {
+    compiledBannedWordsCache.regex.lastIndex = 0
+    return compiledBannedWordsCache.regex
+  }
+  const pattern = cleanWords.map(escapeRegExp).join('|')
+  const regex = new RegExp(`(?<![\\p{L}\\p{N}_])(${pattern})(?![\\p{L}\\p{N}_])`, 'giu')
+  compiledBannedWordsCache = { key: cacheKey, regex }
+  return regex
+}
 
 async function ensurePlatformSettingsTable() {
   await assertSchemaReady()
@@ -259,17 +276,13 @@ async function applyTextModeration(text, options = {}) {
     return { text: rawText, blocked: false, wasModified: false }
   }
 
-  const cleanWords = (moderationSettings.bannedWords || [])
-    .map((word) => String(word || '').trim())
-    .filter(Boolean)
-
-  if (cleanWords.length === 0) {
+  const regex = getCompiledBannedWordsRegex(moderationSettings.bannedWords)
+  if (!regex) {
     return { text: rawText, blocked: false, wasModified: false }
   }
-
-  const pattern = cleanWords.map(escapeRegExp).join('|')
-  const regex = new RegExp(`(?<![\\p{L}\\p{N}_])(${pattern})(?![\\p{L}\\p{N}_])`, 'giu')
+  regex.lastIndex = 0
   const containsBanned = regex.test(rawText)
+  regex.lastIndex = 0
 
   if (!containsBanned) {
     return { text: rawText, blocked: false, wasModified: false }

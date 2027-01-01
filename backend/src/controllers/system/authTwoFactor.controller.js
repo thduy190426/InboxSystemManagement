@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs')
+const { verifyPassword } = require('../../utils/passwordHash')
 const { pool } = require('../../config/db')
 const { ensureUserProfileColumns } = require('../../utils/userProfileColumns')
 const { sendSecurityAlertEmail } = require('../../services/mail.service')
@@ -214,7 +214,7 @@ async function regenerateBackupCodes(req, res, next) {
       if (typeof password !== 'string' || !password) {
         return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' })
       }
-      const isPasswordValid = await bcrypt.compare(password, user.password_hash)
+      const isPasswordValid = await verifyPassword(password, user.password_hash)
       if (!isPasswordValid) {
         return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng' })
       }
@@ -256,7 +256,7 @@ async function disable2FA(req, res, next) {
       if (typeof password !== 'string' || !password) {
         return res.status(400).json({ success: false, message: 'Vui lòng nhập mật khẩu hiện tại' })
       }
-      const isPasswordValid = await bcrypt.compare(password, user.password_hash)
+      const isPasswordValid = await verifyPassword(password, user.password_hash)
       if (!isPasswordValid) return res.status(422).json({ success: false, code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu không đúng' })
     }
 

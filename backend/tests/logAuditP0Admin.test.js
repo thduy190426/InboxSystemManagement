@@ -119,6 +119,7 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
 
   const dependencies = {
     bcryptjs: { hash: async () => 'synthetic-hash' },
+    '../../utils/passwordHash': { hashPassword: async () => 'synthetic-hash', verifyPassword: async () => true, needsPasswordRehash: () => false },
     crypto: { randomUUID: () => 'new-user-3' },
     '../../config/db': { pool },
     '../../utils/validation': { validateRegisterPayload: (data) => ({ errors: {}, data }) },

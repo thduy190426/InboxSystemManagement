@@ -2,21 +2,29 @@ const { pool } = require('../../config/db')
 
 const PAIR_PREKEY_WINDOW_MS = 10 * 60 * 1000
 const PAIR_PREKEY_LIMIT = 5
+const MAX_PAIR_PREKEY_ENTRIES = 10_000
 const pairPrekeyBuckets = new Map()
 
 function allowPairPrekeyFetch(requesterId, targetId) {
   const now = Date.now()
-  if (pairPrekeyBuckets.size > 10000) {
+  if (pairPrekeyBuckets.size >= MAX_PAIR_PREKEY_ENTRIES) {
     for (const [k, hits] of pairPrekeyBuckets.entries()) {
       const fresh = hits.filter((ts) => now - ts < PAIR_PREKEY_WINDOW_MS)
       if (!fresh.length) pairPrekeyBuckets.delete(k)
       else pairPrekeyBuckets.set(k, fresh)
+    }
+    // Enforce hard upper bound even under active flood so RAM cannot grow unbounded.
+    while (pairPrekeyBuckets.size >= MAX_PAIR_PREKEY_ENTRIES) {
+      const oldestKey = pairPrekeyBuckets.keys().next().value
+      if (oldestKey === undefined) break
+      pairPrekeyBuckets.delete(oldestKey)
     }
   }
   const key = `${requesterId}:${targetId}`
   const fresh = (pairPrekeyBuckets.get(key) || []).filter((ts) => now - ts < PAIR_PREKEY_WINDOW_MS)
   if (fresh.length >= PAIR_PREKEY_LIMIT) return false
   fresh.push(now)
+  pairPrekeyBuckets.delete(key)
   pairPrekeyBuckets.set(key, fresh)
   return true
 }

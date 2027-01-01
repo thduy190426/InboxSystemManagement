@@ -32,6 +32,7 @@ function loadApiClientWithFetch(fetchImpl: typeof fetch) {
   const dependencies: Record<string, unknown> = {
     '../storage/authStorage': fakeStorage,
     '../realtime/realtime': { disconnectRealtimeSocket: () => {} },
+    '../realtime/realtimeDisconnect': { invokeRealtimeDisconnect: () => {} },
     '../../i18n': { default: { t: (k: string) => k } },
     '../../lib/e2ee/vaultSession': {
       captureAuthSnapshot: () => ({ accountId: '1', epoch: 1 }),

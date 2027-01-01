@@ -405,6 +405,14 @@ const musicSearchRateLimit = createRateLimiter({
   message: 'Tìm kiếm nhạc quá nhanh. Vui lòng thử lại sau.',
 })
 
+const placesSearchRateLimit = createRateLimiter({
+  keyPrefix: 'places:search',
+  keyGenerator: userRateLimitKey,
+  limit: 20,
+  windowMs: 60 * 1000,
+  message: 'Tìm kiếm địa điểm quá nhanh. Vui lòng thử lại sau.',
+})
+
 const e2eeUploadKeysRateLimit = createRateLimiter({
   keyPrefix: 'e2ee:upload-keys',
   keyGenerator: userRateLimitKey,
@@ -466,6 +474,14 @@ const billingMutationRateLimit = createRateLimiter({
   message: 'Thao tác gói đăng ký quá nhiều lần. Vui lòng thử lại sau.',
 })
 
+const invoicePdfRateLimit = createRateLimiter({
+  keyPrefix: 'billing:invoice-pdf',
+  keyGenerator: userRateLimitKey,
+  limit: 15,
+  windowMs: 60 * 1000,
+  message: 'Tải hóa đơn PDF quá thường xuyên. Vui lòng thử lại sau ít phút.',
+})
+
 const adminMutationRateLimit = createRateLimiter({
   keyPrefix: 'admin:mutation',
   keyGenerator: userRateLimitKey,
@@ -518,6 +534,7 @@ module.exports = {
   storyViewRateLimit,
   noteWriteRateLimit,
   billingMutationRateLimit,
+  invoicePdfRateLimit,
   adminMutationRateLimit,
   adminBroadcastRateLimit,
   sendMessageRateLimit,
@@ -539,6 +556,7 @@ module.exports = {
   updateProfileRateLimit,
   linkPreviewRateLimit,
   musicSearchRateLimit,
+  placesSearchRateLimit,
   e2eeUploadKeysRateLimit,
   e2eeFetchKeysRateLimit,
   globalRateLimit,

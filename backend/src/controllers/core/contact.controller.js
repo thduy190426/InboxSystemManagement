@@ -234,7 +234,7 @@ async function listFriends(request, response, next) {
   try {
     await ensureUserProfileColumns()
     const currentUserId = request.user.id
-    const { limit, offset } = parsePagination(request.query, 200, 500)
+    const { limit, offset } = parsePagination(request.query, 100, 100)
     const [rows] = await pool.execute(
       `SELECT
         contacts.id AS contact_id,

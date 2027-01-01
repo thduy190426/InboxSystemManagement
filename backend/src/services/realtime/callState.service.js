@@ -13,6 +13,63 @@ const { emitToConversation, emitToUsers } = require('../../realtime/socketEmitte
 
 const activeCallTimers = new Map()
 const CALL_ANSWER_TIMEOUT_MS = 60_000
+const activeCallSignalCache = new Map()
+const CALL_SIGNAL_CACHE_TTL_MS = 30_000
+const CALL_SIGNAL_CACHE_MAX_ENTRIES = 2000
+
+function getCachedCallSignalMembership(callId) {
+  const entry = activeCallSignalCache.get(callId)
+  if (!entry) return null
+  if (entry.expiresAt <= Date.now()) {
+    activeCallSignalCache.delete(callId)
+    return null
+  }
+  return entry
+}
+
+function cacheCallSignalMembership(callId, { conversationId, participantIds = [], conversationMemberIds = [] }) {
+  if (!callId || !Number.isInteger(Number(conversationId))) return
+  const convId = Number(conversationId)
+  const existing = getCachedCallSignalMembership(callId)
+  let entry
+  if (existing && existing.conversationId === convId) {
+    entry = existing
+    activeCallSignalCache.delete(callId)
+  } else {
+    entry = {
+      conversationId: convId,
+      participantIds: new Set(),
+      conversationMemberIds: new Set(),
+      expiresAt: 0,
+    }
+  }
+  for (const id of participantIds) {
+    const num = Number(id)
+    if (Number.isInteger(num) && num > 0) entry.participantIds.add(num)
+  }
+  for (const id of conversationMemberIds) {
+    const num = Number(id)
+    if (Number.isInteger(num) && num > 0) entry.conversationMemberIds.add(num)
+  }
+  entry.expiresAt = Date.now() + CALL_SIGNAL_CACHE_TTL_MS
+  if (!activeCallSignalCache.has(callId) && activeCallSignalCache.size >= CALL_SIGNAL_CACHE_MAX_ENTRIES) {
+    const oldestKey = activeCallSignalCache.keys().next().value
+    if (oldestKey !== undefined) activeCallSignalCache.delete(oldestKey)
+  }
+  activeCallSignalCache.set(callId, entry)
+}
+
+function invalidateCallSignalMembership(callId, userId = null) {
+  if (!callId) return
+  if (userId === null || userId === undefined) {
+    activeCallSignalCache.delete(callId)
+    return
+  }
+  const entry = activeCallSignalCache.get(callId)
+  if (entry) {
+    entry.participantIds.delete(Number(userId))
+  }
+}
 
 function formatDateTime(value) {
   return formatCallDateTime(value, 'Chưa có')
@@ -350,6 +407,7 @@ function scheduleMissedCall(callId) {
         const missedNotifiedUserIds = await createMissedCallNotifications(connection, updatedCall, callMessageId)
 
         await connection.commit()
+        invalidateCallSignalMembership(callId)
         await emitCallChanged(connection, updatedCall, 'call:missed')
         if (missedNotifiedUserIds.length > 0) {
           emitToUsers(missedNotifiedUserIds, 'notifications:changed', {
@@ -383,12 +441,15 @@ function scheduleMissedCall(callId) {
 
 module.exports = {
   activeCallTimers,
+  cacheCallSignalMembership,
   clearCallTimer,
   createCallDetailMessage,
   createMissedCallNotifications,
   emitCallChanged,
   ensureCallLogsSchemaOnce,
   findConversationParticipant,
+  getCachedCallSignalMembership,
+  invalidateCallSignalMembership,
   loadActiveCallParticipants,
   loadCall,
   loadConversationCallPayload,

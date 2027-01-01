@@ -1,11 +1,13 @@
+import '../../styles/core/accounts-and-profile.css'
 import type { FormEvent } from 'react'
-import { useState, useRef, useEffect } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CalendarClock,
+  ChevronDown,
   ChevronLeft,
   Eye,
   EyeOff,
@@ -21,7 +23,6 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import ReCAPTCHA from 'react-google-recaptcha'
 import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google'
 import FacebookLoginDefault from '@greatsumini/react-facebook-login'
 const FacebookLogin = (FacebookLoginDefault as any).default || FacebookLoginDefault
@@ -32,8 +33,10 @@ import type { AuthConfig, PendingAccountRecovery } from '../../services/api/auth
 import loginBg from '../../bg-images/LoginBG.jpg'
 import { AuthDevNotice } from '../../components/auth/AuthDevNotice'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import { AuthRecaptchaField } from '../../components/auth/AuthRecaptchaField'
 import { AuthShowcasePanel } from '../../components/auth/AuthShowcasePanel'
 import { useTheme } from '../../components/providers/ThemeProvider'
+import { resolveRecaptchaState } from '../../utils/recaptchaConfig'
 import {
   getSavedAccounts,
   removeSavedAccount,
@@ -60,6 +63,8 @@ type LoginPageProps = AuthPageProps & {
   onSelectSavedAccount?: (account: SavedAccount) => Promise<boolean> | void
 }
 
+const MAX_VISIBLE_SAVED_ACCOUNTS = 3
+
 export function LoginPage({
   allowRegistration = true,
   maintenanceMode = false,
@@ -85,6 +90,15 @@ export function LoginPage({
   onSelectSavedAccount,
 }: LoginPageProps) {
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => getSavedAccounts())
+  const [showAllSavedAccounts, setShowAllSavedAccounts] = useState(false)
+  const [isCollapsingSavedAccounts, setIsCollapsingSavedAccounts] = useState(false)
+  const [savedAccountsSlotHeight, setSavedAccountsSlotHeight] = useState<number | null>(null)
+  const [scrollEdgeHints, setScrollEdgeHints] = useState<{ start: boolean; end: boolean }>({
+    start: false,
+    end: false,
+  })
+  const recentListRef = useRef<HTMLDivElement>(null)
+  const collapseTimerRef = useRef<number | null>(null)
   const [showStandardForm, setShowStandardForm] = useState<boolean>(
     () => Boolean(initialPrefilledEmail) || getSavedAccounts().length === 0,
   )
@@ -95,13 +109,17 @@ export function LoginPage({
   const [rememberLogin, setRememberLogin] = useState(true)
   const [showPassword, setShowPassword] = useState(false)
   const [recaptchaToken, setRecaptchaToken] = useState<string | null>(null)
-  const recaptchaRef = useRef<ReCAPTCHA>(null)
+  const [recaptchaResetSignal, setRecaptchaResetSignal] = useState(0)
+  const wasSubmittingRef = useRef(isSubmitting)
 
-  const recaptchaSiteKey = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? '').trim()
-  const isRecaptchaEnabled =
-    import.meta.env.VITE_RECAPTCHA_ENABLED === 'true' &&
-    (authConfig?.recaptchaEnabled ?? true) &&
-    Boolean(recaptchaSiteKey)
+  const recaptchaState = resolveRecaptchaState({
+    authConfig,
+    viteEnabled: import.meta.env.VITE_RECAPTCHA_ENABLED,
+    siteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,
+  })
+  const isRecaptchaBlocked =
+    recaptchaState.status === 'misconfigured' ||
+    (recaptchaState.status === 'enabled' && !recaptchaToken)
   const googleClientId = String(import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim()
   const facebookAppId = String(import.meta.env.VITE_FACEBOOK_APP_ID ?? '').trim()
   const showGoogleOAuth = Boolean(googleClientId) && (authConfig?.googleEnabled ?? true)
@@ -120,20 +138,46 @@ export function LoginPage({
   }, [initialPrefilledEmail])
 
   useEffect(() => {
-    if (errorMessage && recaptchaRef.current) {
-      recaptchaRef.current.reset()
-      setRecaptchaToken(null)
+    if (wasSubmittingRef.current && !isSubmitting) {
+      setRecaptchaResetSignal((prev) => prev + 1)
+    }
+    wasSubmittingRef.current = isSubmitting
+  }, [isSubmitting])
+
+  useEffect(() => {
+    if (errorMessage) {
+      setRecaptchaResetSignal((prev) => prev + 1)
     }
   }, [errorMessage])
 
-  function handleRecaptchaChange(token: string | null) {
+  const handleRecaptchaChange = useCallback((token: string | null) => {
     setRecaptchaToken(token)
-  }
+  }, [])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (isRecaptchaEnabled && !recaptchaToken) {
+    if (recaptchaState.status === 'misconfigured') {
+      toast.error(
+        recaptchaState.reason === 'missing_site_key'
+          ? t('recaptcha.missingSiteKey', {
+              defaultValue:
+                'Máy chủ yêu cầu reCAPTCHA nhưng thiếu VITE_RECAPTCHA_SITE_KEY ở frontend. Vui lòng kiểm tra cấu hình.',
+            })
+          : t('recaptcha.missingSecret', {
+              defaultValue:
+                'reCAPTCHA đang bật nhưng máy chủ thiếu RECAPTCHA_SECRET_KEY. Vui lòng thử lại sau.',
+            }),
+      )
+      return
+    }
+
+    if (recaptchaState.status === 'enabled' && !recaptchaToken) {
+      toast.error(
+        t('recaptcha.required', {
+          defaultValue: 'Vui lòng hoàn tất xác minh reCAPTCHA trước khi tiếp tục.',
+        }),
+      )
       return
     }
 
@@ -143,7 +187,7 @@ export function LoginPage({
       email: String(formData.get('email') ?? ''),
       password: String(formData.get('password') ?? ''),
       rememberLogin: String(rememberLogin),
-      recaptchaToken: recaptchaToken ?? '',
+      ...(recaptchaToken ? { recaptchaToken } : {}),
     })
   }
 
@@ -182,9 +226,138 @@ export function LoginPage({
       setSelectedAccount(null)
       setPrefilledEmail('')
     }
+    if (remaining.length <= MAX_VISIBLE_SAVED_ACCOUNTS) {
+      setShowAllSavedAccounts(false)
+    }
+    if (remaining.length <= MAX_VISIBLE_SAVED_ACCOUNTS) {
+      if (collapseTimerRef.current !== null) {
+        window.clearTimeout(collapseTimerRef.current)
+        collapseTimerRef.current = null
+      }
+      setShowAllSavedAccounts(false)
+      setIsCollapsingSavedAccounts(false)
+    }
     if (remaining.length === 0) {
       setShowStandardForm(true)
     }
+  }
+
+  const hiddenSavedAccountCount = Math.max(0, savedAccounts.length - MAX_VISIBLE_SAVED_ACCOUNTS)
+  const hasOverflowSavedAccounts = hiddenSavedAccountCount > 0
+  const isScrollableSavedList = hasOverflowSavedAccounts && (showAllSavedAccounts || isCollapsingSavedAccounts)
+
+  const syncScrollEdgeHints = useCallback(() => {
+    const list = recentListRef.current
+    if (!list || !isScrollableSavedList) {
+      setScrollEdgeHints((prev) => (prev.start || prev.end ? { start: false, end: false } : prev))
+      return
+    }
+    const start = list.scrollTop > 2
+    const end = list.scrollTop + list.clientHeight < list.scrollHeight - 2
+    setScrollEdgeHints((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
+  }, [isScrollableSavedList])
+
+  const measureSavedAccountsSlotHeight = useCallback(() => {
+    const list = recentListRef.current
+    if (!list || !hasOverflowSavedAccounts) {
+      setSavedAccountsSlotHeight(null)
+      return
+    }
+    const cards = Array.from(list.children).filter((el): el is HTMLElement =>
+      el.classList.contains('recent-account-card'),
+    )
+    if (cards.length < MAX_VISIBLE_SAVED_ACCOUNTS) return
+    const first = cards[0]
+    const lastVisible = cards[MAX_VISIBLE_SAVED_ACCOUNTS - 1]
+    const measured = Math.ceil(lastVisible.offsetTop + lastVisible.offsetHeight - first.offsetTop + 8)
+    if (measured > 0) {
+      setSavedAccountsSlotHeight((prev) => (prev === measured ? prev : measured))
+    }
+  }, [hasOverflowSavedAccounts])
+
+  useLayoutEffect(() => {
+    measureSavedAccountsSlotHeight()
+    const list = recentListRef.current
+    if (!list || !hasOverflowSavedAccounts || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(() => {
+      measureSavedAccountsSlotHeight()
+      syncScrollEdgeHints()
+    })
+    observer.observe(list)
+    const cards = Array.from(list.children).filter((el): el is HTMLElement =>
+      el.classList.contains('recent-account-card'),
+    )
+    cards.slice(0, MAX_VISIBLE_SAVED_ACCOUNTS).forEach((card) => observer.observe(card))
+    return () => observer.disconnect()
+  }, [hasOverflowSavedAccounts, measureSavedAccountsSlotHeight, syncScrollEdgeHints, savedAccounts, showStandardForm])
+
+  useEffect(() => {
+    return () => {
+      if (collapseTimerRef.current !== null) {
+        window.clearTimeout(collapseTimerRef.current)
+      }
+    }
+  }, [])
+
+  function handleToggleSavedAccounts() {
+    const list = recentListRef.current
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+
+    if (collapseTimerRef.current !== null) {
+      window.clearTimeout(collapseTimerRef.current)
+      collapseTimerRef.current = null
+    }
+
+    if (!showAllSavedAccounts) {
+      setIsCollapsingSavedAccounts(false)
+      setShowAllSavedAccounts(true)
+      window.requestAnimationFrame(() => {
+        const currentList = recentListRef.current
+        if (!currentList) return
+        const cards = Array.from(currentList.children).filter((el): el is HTMLElement =>
+          el.classList.contains('recent-account-card'),
+        )
+        const nextCard = cards[MAX_VISIBLE_SAVED_ACCOUNTS]
+        const firstCard = cards[0]
+        if (nextCard && firstCard) {
+          const targetBottom = nextCard.offsetTop + nextCard.offsetHeight - firstCard.offsetTop + 8
+          const targetTop = Math.max(
+            0,
+            Math.min(
+              currentList.scrollHeight - currentList.clientHeight,
+              targetBottom - currentList.clientHeight,
+            ),
+          )
+          currentList.scrollTo({
+            top: targetTop,
+            behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          })
+        }
+        syncScrollEdgeHints()
+      })
+      return
+    }
+
+    setShowAllSavedAccounts(false)
+    if (!list || prefersReducedMotion || list.scrollTop <= 1) {
+      if (list) list.scrollTop = 0
+      setIsCollapsingSavedAccounts(false)
+      setScrollEdgeHints({ start: false, end: false })
+      return
+    }
+
+    setIsCollapsingSavedAccounts(true)
+    list.scrollTo({ top: 0, behavior: 'smooth' })
+    collapseTimerRef.current = window.setTimeout(() => {
+      if (recentListRef.current) {
+        recentListRef.current.scrollTop = 0
+      }
+      setIsCollapsingSavedAccounts(false)
+      setScrollEdgeHints({ start: false, end: false })
+      collapseTimerRef.current = null
+    }, 340)
   }
 
   const activePaneKey = pendingRecovery
@@ -194,6 +367,14 @@ export function LoginPage({
       : savedAccounts.length > 0 && !showStandardForm
         ? 'recent-accounts'
         : 'standard-login'
+
+  const prevPaneKeyRef = useRef(activePaneKey)
+  useEffect(() => {
+    if (prevPaneKeyRef.current !== activePaneKey) {
+      prevPaneKeyRef.current = activePaneKey
+      setRecaptchaToken(null)
+    }
+  }, [activePaneKey])
 
   const formattedRecoveryDeadline = (() => {
     if (!pendingRecovery?.deletionScheduledAt) return ''
@@ -343,9 +524,27 @@ export function LoginPage({
                 ) : null}
 
                 {errorMessage ? (
-                  <div className="auth-error-notice" role="alert">
-                    <AlertCircle size={16} />
-                    <span>{errorMessage}</span>
+                  <div className="auth-error-notice" role="alert" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <AlertCircle size={16} />
+                      <span>{errorMessage}</span>
+                    </div>
+                    {/khóa|bị tạm khóa|vô hiệu|disabled|suspended|banned|locked/i.test(errorMessage) ? (
+                      <a
+                        href="/appeal"
+                        style={{
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          color: 'inherit',
+                          textDecoration: 'underline',
+                          paddingLeft: 24,
+                        }}
+                      >
+                        {t('common:appealPage.loginAppealCta', {
+                          defaultValue: 'Cho rằng đây là nhầm lẫn? Gửi đơn kháng nghị mở khóa →',
+                        })}
+                      </a>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -396,27 +595,74 @@ export function LoginPage({
                 </div>
 
                 {errorMessage ? (
-                  <div className="auth-error-notice" role="alert">
-                    <AlertCircle size={16} />
-                    <span>{errorMessage}</span>
+                  <div className="auth-error-notice" role="alert" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <AlertCircle size={16} />
+                      <span>{errorMessage}</span>
+                    </div>
+                    {/khóa|bị tạm khóa|vô hiệu|disabled|suspended|banned|locked/i.test(errorMessage) ? (
+                      <a
+                        href="/appeal"
+                        style={{
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          color: 'inherit',
+                          textDecoration: 'underline',
+                          paddingLeft: 24,
+                        }}
+                      >
+                        {t('common:appealPage.loginAppealCta', {
+                          defaultValue: 'Cho rằng đây là nhầm lẫn? Gửi đơn kháng nghị mở khóa →',
+                        })}
+                      </a>
+                    ) : null}
                   </div>
                 ) : null}
 
                 <div className="recent-accounts-container">
-                  {savedAccounts.map((account) => {
+                  <div
+                    className={`recent-accounts-viewport${hasOverflowSavedAccounts ? ' is-capped' : ''}${
+                      isScrollableSavedList ? ' is-scrollable' : ''
+                    }${scrollEdgeHints.start ? ' has-more-start' : ''}${scrollEdgeHints.end ? ' has-more-end' : ''}`}
+                    style={
+                      hasOverflowSavedAccounts && savedAccountsSlotHeight
+                        ? ({ '--recent-accounts-slot-h': `${savedAccountsSlotHeight}px` } as React.CSSProperties)
+                        : undefined
+                    }
+                  >
+                  <div
+                    id="recent-accounts-list"
+                    ref={recentListRef}
+                    className={`recent-accounts-list${hasOverflowSavedAccounts ? ' is-capped' : ''}${
+                      showAllSavedAccounts ? ' is-expanded' : ''
+                    }${isScrollableSavedList ? ' is-scrollable' : ''}`}
+                    onScroll={isScrollableSavedList ? syncScrollEdgeHints : undefined}
+                  >
+                  {savedAccounts.map((account, index) => {
                     const isThisVerifying = isVerifyingAccount === String(account.user.id)
                     const hasActiveSession = isSavedAccountSessionActive(account)
+                    const isExtraAccount = index >= MAX_VISIBLE_SAVED_ACCOUNTS
+                    const isHiddenExtra = isExtraAccount && !showAllSavedAccounts
+                    const staggerIndex = Math.min(Math.max(0, index - MAX_VISIBLE_SAVED_ACCOUNTS), 4)
                     return (
                       <div
                         key={account.user.id}
                         role="button"
-                        tabIndex={isVerifyingAccount ? -1 : 0}
+                        aria-hidden={isHiddenExtra ? true : undefined}
+                        tabIndex={isVerifyingAccount || isHiddenExtra ? -1 : 0}
                         className={`recent-account-card${isVerifyingAccount ? ' is-busy' : ''}${
                           isVerifyingAccount && !isThisVerifying ? ' is-dimmed' : ''
-                        }`}
-                        onClick={() => handleSelectSavedAccount(account)}
+                        }${isExtraAccount ? ' is-extra' : ''}${isHiddenExtra ? ' is-hidden-extra' : ''}`}
+                        style={
+                          isExtraAccount
+                            ? ({ '--ra-stagger': `${staggerIndex * 38}ms` } as React.CSSProperties)
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (!isHiddenExtra) void handleSelectSavedAccount(account)
+                        }}
                         onKeyDown={(e) => {
-                          if ((e.key === 'Enter' || e.key === ' ') && !isVerifyingAccount) {
+                          if ((e.key === 'Enter' || e.key === ' ') && !isVerifyingAccount && !isHiddenExtra) {
                             e.preventDefault()
                             void handleSelectSavedAccount(account)
                           }
@@ -465,13 +711,40 @@ export function LoginPage({
                           aria-label={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                           title={t('accountSwitcher.removeAccount', { defaultValue: 'Xóa tài khoản khỏi thiết bị' })}
                           onClick={(e) => handleRemoveSavedAccount(e, account)}
-                          disabled={Boolean(isVerifyingAccount)}
+                          tabIndex={isVerifyingAccount || isHiddenExtra ? -1 : 0}
+                          disabled={Boolean(isVerifyingAccount) || isHiddenExtra}
                         >
                           <X size={14} />
                         </button>
                       </div>
                     )
                   })}
+                  </div>
+                  </div>
+
+                  {hiddenSavedAccountCount > 0 ? (
+                    <button
+                      type="button"
+                      className={`recent-accounts-toggle-btn${showAllSavedAccounts ? ' is-expanded' : ''}`}
+                      aria-expanded={showAllSavedAccounts}
+                      aria-controls="recent-accounts-list"
+                      disabled={Boolean(isVerifyingAccount)}
+                      onClick={handleToggleSavedAccounts}
+                    >
+                      <ChevronDown size={15} className="recent-accounts-toggle-chevron" aria-hidden="true" />
+                      <span
+                        key={showAllSavedAccounts ? 'less' : 'more'}
+                        className="recent-accounts-toggle-label"
+                      >
+                        {showAllSavedAccounts
+                          ? t('accountSwitcher.showLessAccounts', { defaultValue: 'Thu gọn' })
+                          : t('accountSwitcher.showMoreAccounts', {
+                              count: hiddenSavedAccountCount,
+                              defaultValue: `Xem thêm (${hiddenSavedAccountCount})`,
+                            })}
+                      </span>
+                    </button>
+                  ) : null}
 
                   <button
                     type="button"
@@ -556,9 +829,27 @@ export function LoginPage({
                 ) : null}
 
                 {errorMessage ? (
-                  <div className="auth-error-notice" role="alert">
-                    <AlertCircle size={16} />
-                    <span>{errorMessage}</span>
+                  <div className="auth-error-notice" role="alert" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <AlertCircle size={16} />
+                      <span>{errorMessage}</span>
+                    </div>
+                    {/khóa|bị tạm khóa|vô hiệu|disabled|suspended|banned|locked/i.test(errorMessage) ? (
+                      <a
+                        href="/appeal"
+                        style={{
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          color: 'inherit',
+                          textDecoration: 'underline',
+                          paddingLeft: 24,
+                        }}
+                      >
+                        {t('common:appealPage.loginAppealCta', {
+                          defaultValue: 'Cho rằng đây là nhầm lẫn? Gửi đơn kháng nghị mở khóa →',
+                        })}
+                      </a>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -666,22 +957,17 @@ export function LoginPage({
                       </button>
                     </div>
 
-                    {isRecaptchaEnabled ? (
-                      <div className="auth-recaptcha-wrap">
-                        <ReCAPTCHA
-                          key={theme}
-                          ref={recaptchaRef}
-                          sitekey={recaptchaSiteKey}
-                          onChange={handleRecaptchaChange}
-                          theme={theme}
-                          hl={i18n.language}
-                        />
-                      </div>
-                    ) : null}
+                    <AuthRecaptchaField
+                      state={recaptchaState}
+                      theme={theme}
+                      language={i18n.language}
+                      resetSignal={recaptchaResetSignal}
+                      onTokenChange={handleRecaptchaChange}
+                    />
 
                     <button
                       className="auth-primary"
-                      disabled={isSubmitting || (isRecaptchaEnabled && !recaptchaToken)}
+                      disabled={isSubmitting || isRecaptchaBlocked}
                       type="submit"
                     >
                       <span>{isSubmitting ? t('login.loggingIn') : t('login.loginButton')}</span>

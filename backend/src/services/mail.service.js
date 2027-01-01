@@ -104,7 +104,23 @@ async function sendViaTransport(transport, mailOptions, maskedRecipient) {
     });
     return { skipped: false, transport: 'smtp' };
   }
-  const { data, error } = await resendClient.emails.send(preparedOptions);
+  const RESEND_TIMEOUT_MS = Math.max(3_000, Number(process.env.RESEND_TIMEOUT_MS || 15_000))
+  let timeoutId = null
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      const err = new Error('Resend API request timed out')
+      err.code = 'ETIMEDOUT'
+      reject(err)
+    }, RESEND_TIMEOUT_MS)
+    if (timeoutId.unref) timeoutId.unref()
+  })
+  let result
+  try {
+    result = await Promise.race([resendClient.emails.send(preparedOptions), timeoutPromise])
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId)
+  }
+  const { data, error } = result || {}
   if (error) {
     logger.error('[MAIL_SERVICE] Resend API trả về lỗi', error);
     throw error;

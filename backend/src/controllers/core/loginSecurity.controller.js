@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs')
+const { verifyPassword } = require('../../utils/passwordHash')
 const { authenticator } = require('otplib')
 const { pool: defaultPool } = require('../../config/db')
 const { disconnectUserSessions: defaultDisconnectUserSessions } = require('../../realtime/socket')
@@ -123,7 +123,7 @@ async function verifyStepUpProof(user, verification, dbPool = defaultPool) {
     if (!user.password_hash) {
       return { ok: false, status: 400, code: 'REAUTH_METHOD_UNAVAILABLE', message: 'Tài khoản này chưa thiết lập mật khẩu.' }
     }
-    const valid = await bcrypt.compare(value, user.password_hash)
+    const valid = await verifyPassword(value, user.password_hash)
     if (!valid) {
       return { ok: false, status: 403, code: 'REAUTH_INVALID', message: 'Mật khẩu hiện tại không đúng' }
     }

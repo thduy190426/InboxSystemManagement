@@ -125,15 +125,24 @@ async function searchConversationMessages(request, response, next) {
       if (ngramQuery) {
         filters.push(`(
           (MATCH(messages.body_folded) AGAINST (? IN BOOLEAN MODE) AND messages.body_folded LIKE ? ESCAPE '\\\\')
-          OR (MATCH(message_attachments.original_name_folded) AGAINST (? IN BOOLEAN MODE) AND message_attachments.original_name_folded LIKE ? ESCAPE '\\\\')
+          OR EXISTS (
+            SELECT 1 FROM message_attachments ma
+            WHERE ma.message_id = messages.id
+              AND MATCH(ma.original_name_folded) AGAINST (? IN BOOLEAN MODE)
+              AND ma.original_name_folded LIKE ? ESCAPE '\\\\'
+          )
         )`)
         params.push(ngramQuery, escapedPattern, ngramQuery, escapedPattern)
       } else {
         const bodyExpr = buildFastSqlFoldedExpr('messages.body', foldedQuery)
-        const nameExpr = buildFastSqlFoldedExpr('message_attachments.original_name', foldedQuery)
+        const nameExpr = buildFastSqlFoldedExpr('ma.original_name', foldedQuery)
         filters.push(`(
           ${bodyExpr} LIKE ? ESCAPE '\\\\'
-          OR ${nameExpr} LIKE ? ESCAPE '\\\\'
+          OR EXISTS (
+            SELECT 1 FROM message_attachments ma
+            WHERE ma.message_id = messages.id
+              AND ${nameExpr} LIKE ? ESCAPE '\\\\'
+          )
         )`)
         params.push(escapedPattern, escapedPattern)
       }
@@ -165,12 +174,11 @@ async function searchConversationMessages(request, response, next) {
     }
 
     const [[countRow]] = await connection.execute(
-      `SELECT COUNT(DISTINCT messages.id) AS total
+      `SELECT COUNT(*) AS total
       FROM messages
       LEFT JOIN conversation_participants AS viewer_participant
         ON viewer_participant.conversation_id = messages.conversation_id
         AND viewer_participant.user_id = ?
-      LEFT JOIN message_attachments ON message_attachments.message_id = messages.id
       LEFT JOIN message_hidden_entries
         ON message_hidden_entries.message_id = messages.id
         AND message_hidden_entries.user_id = ?
@@ -194,7 +202,6 @@ async function searchConversationMessages(request, response, next) {
         messages.recalled_at,
         messages.created_at,
         messages.updated_at,
-        MIN(message_pins.created_at) AS pinned_at,
         users.full_name AS sender_name,
         users.avatar_url AS sender_avatar_url,
         parent_messages.sender_id AS parent_sender_id,
@@ -203,9 +210,7 @@ async function searchConversationMessages(request, response, next) {
         parent_messages.is_e2ee AS parent_is_e2ee,
         parent_messages.deleted_at AS parent_deleted_at,
         parent_messages.recalled_at AS parent_recalled_at,
-        parent_users.full_name AS parent_sender_name,
-        MAX(message_receipts.delivered_at) AS latest_delivered_at,
-        MAX(message_receipts.read_at) AS latest_read_at
+        parent_users.full_name AS parent_sender_name
       FROM messages
       INNER JOIN users ON users.id = messages.sender_id
       LEFT JOIN conversation_participants AS viewer_participant
@@ -215,40 +220,10 @@ async function searchConversationMessages(request, response, next) {
         ON parent_messages.id = messages.parent_message_id
         AND parent_messages.conversation_id = messages.conversation_id
       LEFT JOIN users AS parent_users ON parent_users.id = parent_messages.sender_id
-      LEFT JOIN message_attachments ON message_attachments.message_id = messages.id
-      LEFT JOIN message_receipts
-        ON message_receipts.message_id = messages.id
-        AND message_receipts.user_id <> messages.sender_id
-      LEFT JOIN message_pins
-        ON message_pins.message_id = messages.id
-        AND (message_pins.conversation_id = messages.conversation_id OR message_pins.conversation_id IS NULL)
       LEFT JOIN message_hidden_entries
         ON message_hidden_entries.message_id = messages.id
         AND message_hidden_entries.user_id = ?
       WHERE ${filters.join('\n        AND ')}
-      GROUP BY
-        messages.id,
-        messages.parent_message_id,
-        messages.sender_id,
-        messages.type,
-        messages.body,
-        messages.metadata,
-        messages.is_e2ee,
-        messages.e2ee_type,
-        messages.status,
-        messages.edited_at,
-        messages.recalled_at,
-        messages.created_at,
-        messages.updated_at,
-        users.full_name,
-        users.avatar_url,
-        parent_messages.sender_id,
-        parent_messages.type,
-        parent_messages.body,
-        parent_messages.is_e2ee,
-        parent_messages.deleted_at,
-        parent_messages.recalled_at,
-        parent_users.full_name
       ORDER BY messages.created_at DESC, messages.id DESC
       LIMIT ${limit}`,
       params,
@@ -260,25 +235,60 @@ async function searchConversationMessages(request, response, next) {
 
     if (messageIds.length > 0) {
       const placeholders = messageIds.map(() => '?').join(',')
-      ;[attachmentRows] = await connection.execute(
-        `SELECT
-          message_id,
-          original_name,
-          mime_type,
-          file_size_bytes,
-          storage_url
-        FROM message_attachments
-        WHERE message_id IN (${placeholders})
-        ORDER BY created_at ASC`,
-        messageIds,
-      )
-      ;[reportedByMeRows] = await connection.execute(
-        `SELECT message_id
-        FROM message_reports
-        WHERE reporter_id = ?
-          AND message_id IN (${placeholders})`,
-        [currentUserId, ...messageIds],
-      )
+      const [[attRes], [reportRes], [receiptSummaryRows], [pinSummaryRows]] = await Promise.all([
+        pool.execute(
+          `SELECT
+            message_id,
+            original_name,
+            mime_type,
+            file_size_bytes,
+            storage_url
+          FROM message_attachments
+          WHERE message_id IN (${placeholders})
+          ORDER BY created_at ASC`,
+          messageIds,
+        ),
+        pool.execute(
+          `SELECT message_id
+          FROM message_reports
+          WHERE reporter_id = ?
+            AND message_id IN (${placeholders})`,
+          [currentUserId, ...messageIds],
+        ),
+        pool.execute(
+          `SELECT
+            mr.message_id,
+            MAX(mr.delivered_at) AS latest_delivered_at,
+            MAX(mr.read_at) AS latest_read_at
+          FROM message_receipts mr
+          INNER JOIN messages m ON m.id = mr.message_id
+          WHERE mr.message_id IN (${placeholders})
+            AND mr.user_id <> m.sender_id
+          GROUP BY mr.message_id`,
+          messageIds,
+        ),
+        pool.execute(
+          `SELECT
+            message_id,
+            MIN(created_at) AS pinned_at
+          FROM message_pins
+          WHERE message_id IN (${placeholders})
+            AND (conversation_id = ? OR conversation_id IS NULL)
+          GROUP BY message_id`,
+          [...messageIds, conversationId],
+        ),
+      ])
+      attachmentRows = attRes
+      reportedByMeRows = reportRes
+      const receiptByMessageId = new Map(receiptSummaryRows.map((r) => [Number(r.message_id), r]))
+      const pinByMessageId = new Map(pinSummaryRows.map((r) => [Number(r.message_id), r]))
+      for (const row of messageRows) {
+        const receipt = receiptByMessageId.get(Number(row.id))
+        const pin = pinByMessageId.get(Number(row.id))
+        row.latest_delivered_at = receipt?.latest_delivered_at ?? null
+        row.latest_read_at = receipt?.latest_read_at ?? null
+        row.pinned_at = pin?.pinned_at ?? null
+      }
     }
 
     const attachmentsByMessage = attachmentRows.reduce((result, row) => {
@@ -1383,9 +1393,18 @@ async function listConversationMedia(request, response, next) {
       conditions.push("(message_attachments.mime_type NOT LIKE 'image/%' AND message_attachments.mime_type NOT LIKE 'video/%')")
     }
     if (search) {
-      conditions.push('(LOWER(message_attachments.original_name) LIKE ? OR LOWER(users.full_name) LIKE ?)')
-      const likePattern = `%${search}%`
-      params.push(likePattern, likePattern)
+      const foldedSearch = foldVietnamese(search)
+      const likePattern = `%${escapeLikePattern(foldedSearch || search)}%`
+      const ngramQuery = buildNgramBooleanQuery(foldedSearch)
+      if (ngramQuery) {
+        conditions.push(
+          `((MATCH(message_attachments.original_name_folded) AGAINST (? IN BOOLEAN MODE) AND message_attachments.original_name_folded LIKE ? ESCAPE '\\\\') OR (MATCH(users.search_folded) AGAINST (? IN BOOLEAN MODE) AND users.search_folded LIKE ? ESCAPE '\\\\'))`,
+        )
+        params.push(ngramQuery, likePattern, ngramQuery, likePattern)
+      } else {
+        conditions.push(`(message_attachments.original_name_folded LIKE ? ESCAPE '\\\\' OR users.search_folded LIKE ? ESCAPE '\\\\')`)
+        params.push(likePattern, likePattern)
+      }
     }
 
     const whereSql = conditions.join(' AND ')

@@ -105,7 +105,8 @@ describe('Admin operations (Support Tickets, Recovery, RBAC, Report Locks)', () 
         if (sql.includes('FROM support_tickets AS st')) {
           return [[tickets[0]]]
         }
-        if (sql.includes('LOWER(email) IN')) {
+        if (sql.includes('email IN (')) {
+          assert.ok(!sql.includes('LOWER(email)'), 'Expected index-friendly email IN (...) without LOWER(email)')
           return [[
             {
               public_id: 'usr-guest-99',

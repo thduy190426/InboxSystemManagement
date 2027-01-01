@@ -157,6 +157,7 @@ function makeHarness(options = {}) {
   const presenceModule = { exports: {} }
   const presenceDeps = {
     '../config/db': { pool },
+    '../config/redis': { recordPresenceHeartbeatRedis: async () => false },
     '../realtime/socket': { emitToUsers() {} },
     '../utils/logger': { error() {} },
   }
@@ -205,6 +206,7 @@ function makeHarness(options = {}) {
   )
   const mocks = {
     bcryptjs: { async hash(password) { fail('hash'); return `hashed:${password}` } },
+    '../../utils/passwordHash': { async hashPassword(password) { fail('hash'); return `hashed:${password}` }, verifyPassword: async () => true, needsPasswordRehash: () => false },
     crypto: require('node:crypto'),
     '../../config/db': { pool },
     '../../utils/validation': validation,

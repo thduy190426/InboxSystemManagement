@@ -471,6 +471,7 @@ async function listConversations(request, response, next) {
       }
     })
 
+    response.setHeader('Cache-Control', 'private, no-cache')
     response.json({
       conversations,
       hasMore,

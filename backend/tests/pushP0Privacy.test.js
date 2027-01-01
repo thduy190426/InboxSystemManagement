@@ -37,15 +37,17 @@ function harness(devices = [subscription(1)], options = {}) {
     query: async (sql) => { calls.push({ sql }); return [[], []] },
     execute: async (sql, params) => {
       calls.push({ sql, params })
-      if (sql.includes('SELECT p.endpoint')) {
+      if (sql.includes('p.notification_preferences')) {
+        assertActiveQuery(sql)
+        assert.match(sql, /p\.endpoint_hash IN \(/)
+        const matched = options.inactiveAtSend
+          ? []
+          : devices.filter((d) => params.includes(d.endpoint_hash))
+        return [matched, []]
+      }
+      if (sql.includes('SELECT p.endpoint,')) {
         assertActiveQuery(sql)
         return [devices, []]
-      }
-      if (sql.includes('SELECT p.notification_preferences')) {
-        assertActiveQuery(sql)
-        assert.match(sql, /p\.endpoint_hash = \? AND p\.user_id = \? AND p\.session_id = \?/)
-        const device = devices.find((d) => d.endpoint_hash === params[0])
-        return [options.inactiveAtSend ? [] : [device], []]
       }
       if (sql.includes('SELECT type FROM conversations')) return [[{ type: options.secret ? 'secret' : 'direct' }], []]
       return [{ affectedRows: options.insertRejected ? 0 : 1 }, []]
@@ -83,8 +85,8 @@ for (const [name, policy] of [['unknown', null], ['malformed', '{invalid'], ['pa
   })
 }
 
-test('two devices independently apply preview, silent, DND and disabled policy', async () => {
-  const { service, sends } = harness([
+test('two devices independently apply preview, silent, DND and disabled policy in one batched recheck', async () => {
+  const { service, sends, calls } = harness([
     subscription(1, visible), subscription(2, { ...visible, soundEnabled: false }),
     subscription(3, { ...visible, doNotDisturb: true }), subscription(4, { ...visible, webPushEnabled: false }),
   ])
@@ -94,6 +96,10 @@ test('two devices independently apply preview, silent, DND and disabled policy',
   assert.equal(sends[0].payload.silent, false)
   assert.equal(sends[1].payload.body, rawPayload.body)
   assert.equal(sends[1].payload.silent, true)
+  assert.equal(calls.filter((c) => c.sql.includes('p.notification_preferences')).length, 1)
+  const updates = calls.filter((c) => c.sql.includes('UPDATE push_subscriptions'))
+  assert.equal(updates.length, 1)
+  assert.deepEqual(Array.from(updates[0].params), ['hash-1', 'hash-2'])
 })
 
 test('secret conversation stays generic even with explicit visible previews', async () => {
@@ -107,7 +113,7 @@ test('session revoked or expired between selection and send receives nothing', a
   const { service, sends, calls } = harness([subscription(1, visible)], { inactiveAtSend: true })
   await service.sendWebPushToUsers([1], rawPayload)
   assert.equal(sends.length, 0)
-  assert.equal(calls.filter((c) => c.sql.includes('SELECT p.notification_preferences')).length, 1)
+  assert.equal(calls.filter((c) => c.sql.includes('p.notification_preferences')).length, 1)
 })
 
 test('no eligible subscriptions results in no sends', async () => {
@@ -187,7 +193,7 @@ function userControllerHarness(alreadyRevoked = false) {
   } }
   const noop = () => undefined
   const presenceService = loadModule('../src/services/presence.service.js', {
-    '../config/db': { pool }, '../realtime/socket': { emitToUsers: noop }, '../utils/logger': { error: noop },
+    '../config/db': { pool }, '../config/redis': { recordPresenceHeartbeatRedis: async () => false }, '../realtime/socket': { emitToUsers: noop }, '../utils/logger': { error: noop },
   })
   const controller = loadModule('../src/controllers/core/session.controller.js', {
     crypto: require('node:crypto'), '../../config/db': { pool },

@@ -49,6 +49,7 @@ export type AuthConfig = {
   googleEnabled: boolean
   facebookEnabled: boolean
   recaptchaEnabled: boolean
+  recaptchaMisconfigured?: boolean
 }
 
 export type PendingAccountRecovery = {
