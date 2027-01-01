@@ -1,0 +1,76 @@
+{
+  "buttons": {
+    "next": "Next",
+    "prev": "Back",
+    "done": "Done",
+    "close": "Close"
+  },
+  "chat": {
+    "navRailTitle": "Navigation Bar",
+    "navRailDesc": "Quickly switch between Messages, Contacts, Profile, Notifications, and Settings (inside More on mobile).",
+    "searchFilterTitle": "Search & Filters",
+    "searchFilterDesc": "Search conversations and contacts, and filter chats below (Unread, Requests, Group, Secret, Archived).",
+    "conversationListTitle": "Conversations List",
+    "conversationListDesc": "Browse recent conversations, pinned chats, and view your friends' active status.",
+    "headerActionsTitle": "Chat Controls",
+    "headerActionsDesc": "Start voice calls, high-definition video calls, or pin and inspect conversation details.",
+    "messageInputTitle": "Compose & Attach",
+    "messageInputDesc": "Type messages, attach photos/files, pick emojis, and create group polls."
+  },
+  "story": {
+    "feedTitle": "Friends Stories (24h)",
+    "feedDesc": "Explore moments and updates shared by your friends in the past 24 hours.",
+    "createBtnTitle": "Create Story",
+    "createBtnDesc": "Share photos, text stories, and custom backgrounds with your friends."
+  },
+  "contacts": {
+    "qrActionsTitle": "Quick Connect via QR",
+    "qrActionsDesc": "Scan a friend's QR code or open your personal QR code to share and connect instantly.",
+    "tabsTitle": "Contact Categories",
+    "tabsDesc": "Switch between Friends, incoming Friend Requests, Sent Requests, Suggestions, and Blocked users.",
+    "searchToolbarTitle": "Search, Filter & Sort",
+    "searchToolbarDesc": "Search friends or the whole directory, filter by online/recent status, and sort alphabetically.",
+    "listPaneTitle": "Contact Actions",
+    "listPaneDesc": "Send messages, start voice/video calls, launch secret chats, or accept/decline friend requests right from each card."
+  },
+  "profile": {
+    "avatarCoverTitle": "Avatar & Cover",
+    "avatarCoverDesc": "Personalize your profile with an avatar photo, cover image, and view activity stats.",
+    "infoFieldsTitle": "Personal Details",
+    "infoFieldsDesc": "Displays your name, @handle, personal status message, and short biography.",
+    "actionsTitle": "Profile Actions & Sharing",
+    "actionsDesc": "Edit your profile details, share your profile link, or display your personal QR code.",
+    "tabsTitle": "Explore Profile Tabs",
+    "tabsDesc": "Switch across your Timeline posts, About info, Friends list, and Followers."
+  },
+  "notifications": {
+    "pushStatusTitle": "Browser Push Status",
+    "pushStatusDesc": "Enable browser push notifications, resync your subscription, or open the troubleshooting guide.",
+    "tabsTitle": "Notification Filters",
+    "tabsDesc": "Filter notifications by All, Unread, Messages, or Friend Requests.",
+    "toolbarActionsTitle": "Quick Bulk Actions",
+    "toolbarActionsDesc": "Mark all notifications as read or clear your notification list in one click.",
+    "feedTitle": "Interactive Notification Feed",
+    "feedDesc": "Click any notification to jump directly to the conversation or request, or respond to friend requests inline."
+  },
+  "settings": {
+    "navTitle": "Settings Navigation",
+    "navDesc": "Quickly jump between Privacy, Device, App Settings, Notifications, Milestones, Security, Sessions, and Help.",
+    "themeTitle": "Appearance & Language",
+    "themeDesc": "Switch between Light and Dark mode, and choose your preferred app language.",
+    "securityTitle": "Two-Factor Auth (2FA)",
+    "securityDesc": "Enable two-factor authentication and manage backup recovery codes for protection.",
+    "sessionsTitle": "Active Sessions",
+    "sessionsDesc": "Review and manage all devices currently logged into your account.",
+    "replayTitle": "Help & Product Tour",
+    "replayDesc": "Replay any tour or reset the guided walkthrough state anytime."
+  },
+  "admin": {
+    "navTabsTitle": "Admin Sections",
+    "navTabsDesc": "Switch between Overview Dashboard, User Management, Moderation Reports, Support Tickets, and Audit Logs.",
+    "headerControlsTitle": "Time Filter & Search",
+    "headerControlsDesc": "Filter dashboard analytics by time range or quickly search users in the directory.",
+    "mainContentTitle": "Management Workspace",
+    "mainContentDesc": "Monitor system metrics, manage accounts/roles, handle user reports and support tickets, and review audit trails."
+  }
+}

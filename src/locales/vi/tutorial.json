@@ -1,0 +1,76 @@
+{
+  "buttons": {
+    "next": "Tiếp tục",
+    "prev": "Quay lại",
+    "done": "Hoàn tất",
+    "close": "Đóng"
+  },
+  "chat": {
+    "navRailTitle": "Thanh Điều Hướng Nhanh",
+    "navRailDesc": "Chuyển đổi tức thì giữa Tin nhắn, Danh bạ, Hồ sơ, Thông báo và Cài đặt (nằm trong mục Khác trên màn hình nhỏ).",
+    "searchFilterTitle": "Tìm Kiếm & Bộ Lọc",
+    "searchFilterDesc": "Tìm nhanh người dùng, nhóm, tin nhắn và lọc hội thoại ở thanh bộ lọc (Chưa đọc, Tin nhắn chờ, Nhóm, Bí mật, Lưu trữ).",
+    "conversationListTitle": "Danh Sách Trò Chuyện",
+    "conversationListDesc": "Xem tin nhắn mới nhất, ghim hội thoại quan trọng và trạng thái hoạt động của bạn bè.",
+    "headerActionsTitle": "Tương Tác Cuộc Trò Chuyện",
+    "headerActionsDesc": "Thực hiện cuộc gọi thoại, gọi video chất lượng cao hoặc ghim và xem thông tin hội thoại.",
+    "messageInputTitle": "Soạn Thảo & Đính Kèm",
+    "messageInputDesc": "Gửi tin nhắn, đính kèm file/hình ảnh, chọn Emoji cảm xúc và tạo cuộc bình chọn (Poll) nhóm."
+  },
+  "story": {
+    "feedTitle": "Story Bạn Bè (24 Giờ)",
+    "feedDesc": "Khám phá các khoảnh khắc và cập nhật mới nhất từ bạn bè của bạn trong vòng 24 giờ qua.",
+    "createBtnTitle": "Tạo Story Mới",
+    "createBtnDesc": "Chia sẻ khoảnh khắc với ảnh, văn bản và màu nền độc đáo với bạn bè."
+  },
+  "contacts": {
+    "qrActionsTitle": "Kết Bạn Nhanh Bằng Mã QR",
+    "qrActionsDesc": "Quét mã QR của bạn bè hoặc mở mã QR cá nhân để chia sẻ và kết nối tức thì.",
+    "tabsTitle": "Danh Mục Danh Bạ",
+    "tabsDesc": "Chuyển đổi giữa Bạn bè, Lời mời kết bạn, Đã gửi, Gợi ý kết bạn và Danh sách đã chặn.",
+    "searchToolbarTitle": "Tìm Kiếm, Lọc & Sắp Xếp",
+    "searchToolbarDesc": "Tìm nhanh bạn bè hoặc toàn hệ thống, lọc theo trạng thái online/gần đây và sắp xếp tên.",
+    "listPaneTitle": "Thao Tác Trực Tiếp",
+    "listPaneDesc": "Nhắn tin, gọi thoại/video, mở trò chuyện bí mật hoặc chấp nhận/từ chối lời mời ngay trên từng thẻ."
+  },
+  "profile": {
+    "avatarCoverTitle": "Ảnh Đại Diện & Ảnh Bìa",
+    "avatarCoverDesc": "Cập nhật ảnh đại diện, ảnh bìa và xem nhanh số liệu tương tác của bạn.",
+    "infoFieldsTitle": "Thông Tin Cá Nhân",
+    "infoFieldsDesc": "Hiển thị tên, biệt danh (@handle), trạng thái cá nhân và tiểu sử giới thiệu.",
+    "actionsTitle": "Thao Tác & Chia Sẻ Hồ Sơ",
+    "actionsDesc": "Chỉnh sửa thông tin cá nhân, sao chép liên kết hồ sơ hoặc mở mã QR cá nhân.",
+    "tabsTitle": "Khám Phá Trang Cá Nhân",
+    "tabsDesc": "Chuyển đổi giữa Dòng thời gian, Thông tin Giới thiệu, Bạn bè và Người theo dõi."
+  },
+  "notifications": {
+    "pushStatusTitle": "Thông Báo Đẩy Trình Duyệt",
+    "pushStatusDesc": "Bật thông báo đẩy trình duyệt, đồng bộ lại thiết bị hoặc xem hướng dẫn khắc phục lỗi.",
+    "tabsTitle": "Bộ Lọc Thông Báo",
+    "tabsDesc": "Lọc nhanh theo Tất cả, Chưa đọc, Tin nhắn hoặc Lời mời kết bạn.",
+    "toolbarActionsTitle": "Thao Tác Hàng Loạt",
+    "toolbarActionsDesc": "Đánh dấu tất cả thông báo là đã đọc hoặc dọn sạch danh sách thông báo chỉ với 1 lần nhấn.",
+    "feedTitle": "Danh Sách Thông Báo Tương Tác",
+    "feedDesc": "Nhấn vào thông báo để đi thẳng đến cuộc trò chuyện hoặc xử lý lời mời kết bạn ngay tại chỗ."
+  },
+  "settings": {
+    "navTitle": "Điều Hướng Cài Đặt",
+    "navDesc": "Chuyển nhanh giữa Quyền riêng tư, Thiết bị, Giao diện, Thông báo, Cột mốc, Bảo mật, Phiên đăng nhập và Trợ giúp.",
+    "themeTitle": "Giao Diện & Ngôn Ngữ",
+    "themeDesc": "Lựa chọn chế độ Sáng / Tối và thay đổi ngôn ngữ hiển thị của ứng dụng.",
+    "securityTitle": "Bảo Mật Hai Lớp (2FA)",
+    "securityDesc": "Bật xác thực hai yếu tố (2FA) và quản lý mã dự phòng để bảo vệ tài khoản tối đa.",
+    "sessionsTitle": "Quản Lý Phiên Đăng Nhập",
+    "sessionsDesc": "Theo dõi danh sách thiết bị đang đăng nhập và đăng xuất từ xa khi cần.",
+    "replayTitle": "Hướng Dẫn & Trợ Giúp",
+    "replayDesc": "Xem lại hướng dẫn cho từng trang hoặc đặt lại toàn bộ trạng thái hướng dẫn bất kỳ lúc nào."
+  },
+  "admin": {
+    "navTabsTitle": "Các Mục Quản Trị",
+    "navTabsDesc": "Chuyển đổi giữa Tổng quan, Quản lý người dùng, Kiểm duyệt báo cáo, Phiếu hỗ trợ và Nhật ký hệ thống.",
+    "headerControlsTitle": "Bộ Lọc & Tìm Kiếm",
+    "headerControlsDesc": "Lọc số liệu thống kê theo khoảng thời gian hoặc tìm kiếm nhanh tài khoản người dùng.",
+    "mainContentTitle": "Không Gian Quản Trị",
+    "mainContentDesc": "Theo dõi biểu đồ tăng trưởng, quản lý quyền/khóa tài khoản, xử lý báo cáo vi phạm, hỗ trợ và kiểm tra nhật ký."
+  }
+}
