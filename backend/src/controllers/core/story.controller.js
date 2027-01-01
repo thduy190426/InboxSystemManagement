@@ -6,7 +6,7 @@ const {
   deleteStoredMedia,
   validateMediaMagicBytes,
 } = require('../../config/upload');
-const { getIO } = require('../../realtime/socket');
+const { emitToUsers, getIO } = require('../../realtime/socket');
 const {
   PRIVILEGED_ACCOUNT_ROLES_SQL,
   isPrivilegedAccountRole,
@@ -19,6 +19,7 @@ const {
   computeStoryExpiresAt,
   normalizeStoryMusicTrim,
   sanitizeAndModerateStoryContent,
+  extractStoryMentions,
 } = require('../../services/story/storyContent.service');
 const {
   ensureStorySchema,
@@ -148,6 +149,82 @@ exports.createStory = async (req, res, next) => {
 
     const io = getIO();
     await emitToStoryAudience(io, userId, privacy, 'story:created', newStory);
+
+    // Resolve and notify @mentioned users on non-private stories
+    if (privacy !== 'only_me') {
+      const mentions = extractStoryMentions(moderatedTextContent);
+      if (mentions.length > 0) {
+        try {
+          const publicIds = mentions.map((m) => m.userId).filter(Boolean);
+          const handles = mentions.map((m) => m.handle).filter(Boolean);
+          const conds = [];
+          const params = [];
+          if (publicIds.length > 0) {
+            conds.push(`u.public_id IN (${publicIds.map(() => '?').join(', ')})`);
+            params.push(...publicIds);
+          }
+          if (handles.length > 0) {
+            conds.push(`LOWER(u.handle) IN (${handles.map(() => '?').join(', ')})`);
+            params.push(...handles);
+          }
+          if (conds.length > 0) {
+            const [mentionedRows] = await pool.query(
+              `SELECT u.id
+               FROM users u
+               WHERE (${conds.join(' OR ')})
+                 AND u.id <> ?
+                 AND u.is_active = 1
+                 AND u.deleted_at IS NULL
+                 AND u.deactivated_at IS NULL
+                 AND NOT EXISTS (
+                   SELECT 1 FROM contacts blk
+                   WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = u.id)
+                       OR (blk.owner_user_id = u.id AND blk.contact_user_id = ?))
+                     AND blk.status = 'blocked'
+                 )
+                 ${
+                   privacy === 'close_friends'
+                     ? 'AND EXISTS (SELECT 1 FROM story_close_friends scf WHERE scf.user_id = ? AND scf.friend_id = u.id)'
+                     : ''
+                 }
+               LIMIT 10`,
+              [
+                ...params,
+                userId,
+                userId,
+                userId,
+                ...(privacy === 'close_friends' ? [userId] : []),
+              ],
+            );
+
+            const authorLabel = user?.display_name || user?.full_name || 'Ai đó';
+            const notifiedIds = [];
+            for (const row of mentionedRows || []) {
+              const targetId = Number(row.id);
+              if (!Number.isSafeInteger(targetId) || targetId <= 0) continue;
+              await pool.query(
+                `INSERT INTO notifications (user_id, type, title, body)
+                 VALUES (?, 'system', ?, ?)`,
+                [
+                  targetId,
+                  'Nhắc tên trong Tin (Story)',
+                  `${authorLabel} đã nhắc đến bạn trong một Tin (Story).`,
+                ],
+              );
+              notifiedIds.push(targetId);
+            }
+            if (notifiedIds.length > 0 && typeof emitToUsers === 'function') {
+              emitToUsers(notifiedIds, 'notifications:changed', {
+                eventType: 'story_mention',
+                storyId,
+              });
+            }
+          }
+        } catch (mentionErr) {
+          logger.debug('[story.controller] Story mention notification skipped:', mentionErr?.message || mentionErr);
+        }
+      }
+    }
 
     res.status(201).json({
       success: true,

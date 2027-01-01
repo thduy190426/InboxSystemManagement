@@ -1,7 +1,8 @@
 import '../../styles/core/post-comments-threaded.css'
-import { lazy, Suspense, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  Check,
   FileText,
   Heart,
   IdCard,
@@ -56,6 +57,8 @@ export function ProfilePage({
   onViewUserProfile,
 }: ProfilePageProps) {
   const pendingFollowIdsRef = useRef<Set<string>>(new Set())
+  const copyFeedbackTimerRef = useRef<number | null>(null)
+  const [isLinkCopied, setIsLinkCopied] = useState(false)
   const {
     t,
     isOwnProfile,
@@ -134,6 +137,23 @@ export function ProfilePage({
     onUserChange,
     pushToast,
   })
+
+  useEffect(() => {
+    setIsLinkCopied(false)
+    if (copyFeedbackTimerRef.current !== null) {
+      window.clearTimeout(copyFeedbackTimerRef.current)
+      copyFeedbackTimerRef.current = null
+    }
+  }, [displayUser?.id])
+
+  useEffect(() => {
+    return () => {
+      if (copyFeedbackTimerRef.current !== null) {
+        window.clearTimeout(copyFeedbackTimerRef.current)
+        copyFeedbackTimerRef.current = null
+      }
+    }
+  }, [])
 
   if (profileLoadError && !displayUser) {
     return (
@@ -214,6 +234,20 @@ export function ProfilePage({
     )
   }
 
+  function handleCopyLinkClick() {
+    void handleCopyProfileLink().then((copied) => {
+      if (!copied) return
+      setIsLinkCopied(true)
+      if (copyFeedbackTimerRef.current !== null) {
+        window.clearTimeout(copyFeedbackTimerRef.current)
+      }
+      copyFeedbackTimerRef.current = window.setTimeout(() => {
+        setIsLinkCopied(false)
+        copyFeedbackTimerRef.current = null
+      }, 2000)
+    })
+  }
+
   return (
     <div className="public-profile-viewport" ref={profileViewportRef}>
       <section className="public-profile-shell" aria-labelledby="profile-heading">
@@ -221,25 +255,52 @@ export function ProfilePage({
           <div className="profile-route-topbar">
             {onBackToMyProfile ? (
               <button
-                className="profile-btn profile-btn--secondary profile-route-back-btn"
+                className="profile-route-action profile-route-back-btn"
                 onClick={onBackToMyProfile}
                 type="button"
               >
-                <ArrowLeft size={15} />
-                <span>{t('backToMyProfile', { defaultValue: 'Trang cá nhân của tôi' })}</span>
+                <span className="profile-route-icon-chip" aria-hidden="true">
+                  <ArrowLeft size={14} strokeWidth={2.25} className="profile-route-back-icon" />
+                </span>
+                <span className="profile-route-btn-label">
+                  {t('backToMyProfile', { defaultValue: 'Trang cá nhân của tôi' })}
+                </span>
               </button>
             ) : (
               <span />
             )}
             <div className="profile-route-meta">
               <button
-                className="profile-btn profile-btn--secondary profile-route-copy-btn"
-                onClick={handleCopyProfileLink}
-                title={t('copyProfileUrl', { defaultValue: 'Sao chép liên kết hồ sơ' })}
+                className={`profile-route-action profile-route-copy-btn${isLinkCopied ? ' is-copied' : ''}`}
+                onClick={handleCopyLinkClick}
+                title={
+                  isLinkCopied
+                    ? t('copiedProfileUrl', { defaultValue: 'Đã sao chép' })
+                    : t('copyProfileUrl', { defaultValue: 'Sao chép liên kết' })
+                }
+                aria-label={
+                  isLinkCopied
+                    ? t('copiedProfileUrl', { defaultValue: 'Đã sao chép' })
+                    : t('copyProfileUrl', { defaultValue: 'Sao chép liên kết' })
+                }
                 type="button"
               >
-                <Link2 size={14} />
-                <span>{t('copyProfileUrl', { defaultValue: 'Sao chép liên kết' })}</span>
+                <span className="profile-route-copy-icon-wrap" aria-hidden="true">
+                  {isLinkCopied ? (
+                    <Check key="check" size={14} strokeWidth={2.5} className="profile-route-copy-icon is-check" />
+                  ) : (
+                    <Link2 key="link" size={14} strokeWidth={2.2} className="profile-route-copy-icon" />
+                  )}
+                </span>
+                <span
+                  key={isLinkCopied ? 'copied' : 'copy'}
+                  className="profile-route-btn-label profile-route-copy-label"
+                  aria-live="polite"
+                >
+                  {isLinkCopied
+                    ? t('copiedProfileUrl', { defaultValue: 'Đã sao chép' })
+                    : t('copyProfileUrl', { defaultValue: 'Sao chép liên kết' })}
+                </span>
               </button>
             </div>
           </div>

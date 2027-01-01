@@ -153,6 +153,14 @@ async function sanitizeAndModerateStoryContent(
         }
         item.text = mod.text;
       }
+      if (item.type === 'mention') {
+        if (typeof item.mentionUserId === 'string') {
+          item.mentionUserId = item.mentionUserId.trim().slice(0, 64) || undefined;
+        }
+        if (typeof item.mentionHandle === 'string') {
+          item.mentionHandle = item.mentionHandle.trim().replace(/^@+/, '').slice(0, 64) || undefined;
+        }
+      }
       if (item.pollData && typeof item.pollData === 'object') {
         const qMod = await moderateField(String(item.pollData.question || '').slice(0, 140), moderateTextFn);
         const rawOpts = Array.isArray(item.pollData.options) ? item.pollData.options : ['Có', 'Không'];
@@ -228,6 +236,38 @@ function normalizeOverlayId(rawOverlayId) {
   return cleaned || 'default';
 }
 
+function extractStoryMentions(rawTextContent) {
+  if (!rawTextContent || typeof rawTextContent !== 'string') return [];
+  const trimmed = rawTextContent.trim();
+  if (!trimmed.startsWith('{')) return [];
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!parsed || !Array.isArray(parsed.overlays)) return [];
+    const seen = new Set();
+    const results = [];
+    for (const item of parsed.overlays) {
+      if (!item || item.type !== 'mention') continue;
+      const userId = typeof item.mentionUserId === 'string' ? item.mentionUserId.trim().slice(0, 64) : '';
+      const rawHandle =
+        typeof item.mentionHandle === 'string' && item.mentionHandle.trim()
+          ? item.mentionHandle.trim()
+          : typeof item.text === 'string'
+            ? item.text.trim()
+            : '';
+      const handle = rawHandle.replace(/^@+/, '').trim().toLowerCase().slice(0, 64);
+      if (!userId && !handle) continue;
+      const key = userId ? `id:${userId}` : `h:${handle}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({ userId: userId || null, handle: handle || null });
+      if (results.length >= 10) break;
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 module.exports = {
   VALID_PRIVACIES,
   MAX_TEXT_CONTENT_BYTES,
@@ -240,5 +280,6 @@ module.exports = {
   moderateField,
   sanitizeAndModerateStoryContent,
   extractPlainSnippetFromStoryText,
+  extractStoryMentions,
   normalizeOverlayId,
 };

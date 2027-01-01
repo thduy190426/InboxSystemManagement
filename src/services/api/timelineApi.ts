@@ -8,6 +8,10 @@ import type {
   PostComment,
   PostCommentsPage,
   PostLocation,
+  PostMediaComment,
+  PostMediaInteractionsResponse,
+  PostMediaReactionResponse,
+  PostMediaSummaryResponse,
   PostReactionType,
   PostReactionsPage,
   PostTagDraft,
@@ -24,6 +28,32 @@ export type PaginatedPostsResponse = {
   posts: TimelinePost[]
   total: number
   hasMore: boolean
+}
+
+export class TimelineApiError extends Error {
+  status: number
+  code?: string
+
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.name = 'TimelineApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+async function requestTimelineJson<T>(
+  path: string,
+  options: RequestInit,
+  fallbackMessage: string,
+): Promise<T> {
+  const response = await apiFetch(path, options)
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const msg = localizeServerMessage(data?.message) || fallbackMessage
+    throw new TimelineApiError(msg, response.status, typeof data?.code === 'string' ? data.code : undefined)
+  }
+  return data as T
 }
 
 export const timelineApi = {
@@ -455,5 +485,118 @@ export const timelineApi = {
       i18n.t('api.friendsLoadErr', { defaultValue: 'Không thể tải danh sách bạn bè' }),
     )
     return res.friends || []
+  },
+
+  async fetchPostMediaSummary(
+    postId: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<PostMediaSummaryResponse> {
+    return requestTimelineJson<PostMediaSummaryResponse>(
+      `/users/posts/${encodeURIComponent(postId)}/media-interactions`,
+      { signal: options?.signal },
+      i18n.t('api.error'),
+    )
+  },
+
+  async fetchPostMediaInteractions(
+    postId: string,
+    mediaId: number,
+    options?: { limit?: number; offset?: number; signal?: AbortSignal },
+  ): Promise<PostMediaInteractionsResponse> {
+    const params = new URLSearchParams()
+    if (options?.limit) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
+    const qs = params.toString() ? `?${params.toString()}` : ''
+    return requestTimelineJson<PostMediaInteractionsResponse>(
+      `/users/posts/${encodeURIComponent(postId)}/media/${mediaId}/interactions${qs}`,
+      { signal: options?.signal },
+      i18n.t('api.error'),
+    )
+  },
+
+  async togglePostMediaReaction(
+    postId: string,
+    mediaId: number,
+    type: PostReactionType = 'like',
+  ): Promise<PostMediaReactionResponse> {
+    return requestTimelineJson<PostMediaReactionResponse>(
+      `/users/posts/${encodeURIComponent(postId)}/media/${mediaId}/react`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ type }),
+      },
+      i18n.t('api.reactionSubmitErr', { defaultValue: 'Không thể gửi tương tác' }),
+    )
+  },
+
+  async addPostMediaComment(
+    postId: string,
+    mediaId: number,
+    content: string,
+  ): Promise<{ comment: PostMediaComment; commentsCount: number }> {
+    return requestTimelineJson<{ comment: PostMediaComment; commentsCount: number }>(
+      `/users/posts/${encodeURIComponent(postId)}/media/${mediaId}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      },
+      i18n.t('api.commentSubmitErr', { defaultValue: 'Không thể gửi bình luận' }),
+    )
+  },
+
+  async deletePostMediaComment(
+    postId: string,
+    mediaId: number,
+    commentId: string,
+  ): Promise<{ success: boolean; commentId: string; commentsCount: number }> {
+    return requestTimelineJson<{ success: boolean; commentId: string; commentsCount: number }>(
+      `/users/posts/${encodeURIComponent(postId)}/media/${mediaId}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+      i18n.t('api.commentDeleteErr', { defaultValue: 'Không thể xóa bình luận' }),
+    )
+  },
+
+  async reportPostMedia(
+    postId: string,
+    mediaId: number,
+    reason: string,
+  ): Promise<{ message: string; reportId: string }> {
+    return requestTimelineJson<{ message: string; reportId: string }>(
+      `/users/posts/${encodeURIComponent(postId)}/media/${mediaId}/report`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
+      i18n.t('api.error'),
+    )
+  },
+
+  async reportPost(
+    postId: string,
+    reason: string,
+  ): Promise<{ message: string; reportId: string }> {
+    return requestTimelineJson<{ message: string; reportId: string }>(
+      `/users/posts/${encodeURIComponent(postId)}/report`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
+      i18n.t('api.error'),
+    )
+  },
+
+  async reportPostComment(
+    postId: string,
+    commentId: string,
+    reason: string,
+  ): Promise<{ message: string; reportId: string }> {
+    return requestTimelineJson<{ message: string; reportId: string }>(
+      `/users/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/report`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
+      i18n.t('api.error'),
+    )
   },
 }

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const {
+  _resetPlaceCacheForTests,
   buildSafeGoogleMapsUrl,
   normalizePostLocation,
   parseLatLng,
@@ -143,4 +144,48 @@ test('validatePrivacyPayload accepts allowPostTagging and reviewTaggedPosts bool
   const bad = validatePrivacyPayload({ allowPostTagging: 'yes' })
   assert.equal(bad.isValid, false)
   assert.ok(bad.errors.allowPostTagging)
+})
+
+test('searchPlaces deduplicates concurrent in-flight requests and serves cached results', async () => {
+  _resetPlaceCacheForTests()
+  let fetchCalls = 0
+  const mockFetch = async () => {
+    fetchCalls += 1
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    return {
+      ok: true,
+      async json() {
+        return [
+          {
+            osm_type: 'node',
+            osm_id: 9001,
+            name: 'Hồ Hoàn Kiếm',
+            display_name: 'Hồ Hoàn Kiếm, Hoàn Kiếm, Hà Nội',
+            lat: '21.0285',
+            lon: '105.8542',
+            address: { city_district: 'Hoàn Kiếm', city: 'Hà Nội', country: 'Việt Nam' },
+          },
+        ]
+      },
+    }
+  }
+
+  const [r1, r2] = await Promise.all([
+    searchPlaces({ query: 'Hoan Kiem', lang: 'vi', fetchImpl: mockFetch, useCache: true, paceNominatim: false }),
+    searchPlaces({ query: 'Hoan Kiem', lang: 'vi', fetchImpl: mockFetch, useCache: true, paceNominatim: false }),
+  ])
+  assert.equal(fetchCalls, 1)
+  assert.equal(r1.places[0].name, 'Hồ Hoàn Kiếm')
+  assert.equal(r2.places[0].name, 'Hồ Hoàn Kiếm')
+
+  const r3 = await searchPlaces({
+    query: 'Hoan Kiem',
+    lang: 'vi',
+    fetchImpl: mockFetch,
+    useCache: true,
+    paceNominatim: false,
+  })
+  assert.equal(fetchCalls, 1)
+  assert.equal(r3.places[0].placeId, 'osm:node:9001')
+  _resetPlaceCacheForTests()
 })

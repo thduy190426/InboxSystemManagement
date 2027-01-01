@@ -3,12 +3,14 @@ const { postMediaUpload } = require('../../middleware/upload.middleware')
 const {
   commentRateLimit,
   contactMutationRateLimit,
+  placesSearchRateLimit,
   reactionRateLimit,
   updateProfileRateLimit,
 } = require('../../middleware/rateLimit.middleware')
 const timelineController = require('../../controllers/core/timeline.controller')
 const postMetaController = require('../../controllers/core/postMeta.controller')
 const postCommentController = require('../../controllers/core/postComment.controller')
+const postMediaInteractionController = require('../../controllers/core/postMediaInteraction.controller')
 const followController = require('../../controllers/core/follow.controller')
 const contentReportsController = require('../../controllers/system/contentReports.controller')
 
@@ -16,14 +18,20 @@ const router = express.Router()
 
 router.get('/feed', timelineController.getSocialFeed)
 router.get('/taggable', postMetaController.listTaggableUsers)
-router.get('/places/search', postMetaController.searchPlacesHandler)
+router.get('/places/search', placesSearchRateLimit, postMetaController.searchPlacesHandler)
 router.post('/me/posts', updateProfileRateLimit, postMediaUpload.array('media', 10), timelineController.createPost)
 router.get('/me/saved-posts', timelineController.listSavedPosts)
 router.get('/me/tagged-posts', timelineController.listMyTaggedPosts)
 router.get('/posts/:postId', timelineController.getPostById)
 router.patch('/posts/:postId/tags/me', reactionRateLimit, timelineController.manageMyPostTag)
 router.delete('/posts/:postId/tags/me', reactionRateLimit, timelineController.removeMyPostTag)
+router.get('/posts/:postId/media-interactions', postMediaInteractionController.getPostMediaSummary)
+router.get('/posts/:postId/media/:mediaId/interactions', postMediaInteractionController.getPostMediaInteractions)
 router.get('/posts/:postId/media/:mediaId/:kind', timelineController.getPostMedia)
+router.post('/posts/:postId/media/:mediaId/react', reactionRateLimit, postMediaInteractionController.togglePostMediaReaction)
+router.post('/posts/:postId/media/:mediaId/comments', commentRateLimit, postMediaInteractionController.addPostMediaComment)
+router.delete('/posts/:postId/media/:mediaId/comments/:commentId', commentRateLimit, postMediaInteractionController.deletePostMediaComment)
+router.post('/posts/:postId/media/:mediaId/report', contactMutationRateLimit, contentReportsController.reportPostMedia)
 router.patch('/posts/:postId', updateProfileRateLimit, postMediaUpload.array('media', 10), timelineController.updatePost)
 router.delete('/posts/:postId', updateProfileRateLimit, timelineController.deletePost)
 router.post('/posts/:postId/react', reactionRateLimit, timelineController.togglePostReaction)

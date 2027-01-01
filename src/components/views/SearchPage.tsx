@@ -1,4 +1,7 @@
+import '../../styles/core/search-redesign.css'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -18,6 +21,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Virtuoso } from 'react-virtuoso'
 import { VerifiedBadge } from '../ui/VerifiedBadge'
 import type { AuthUser } from '../../services/api/authApi'
 import {
@@ -61,11 +65,13 @@ import {
 } from '../../utils/searchUtils'
 import { GlobalSearchBar } from '../search/GlobalSearchBar'
 import { PostCard } from '../profile/PostCard'
-import { PostEditModal } from '../profile/PostEditModal'
-import { PostMediaLightbox } from '../profile/PostMediaLightbox'
-import { SharePostModal } from '../profile/SharePostModal'
 import { AvatarFallback } from '../ui/AvatarFallback'
-import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
+import type { ConfirmDialogState } from '../ui/ConfirmDialog'
+
+const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })))
+const PostEditModal = lazy(() => import('../profile/PostEditModal').then((m) => ({ default: m.PostEditModal })))
+const PostMediaLightbox = lazy(() => import('../profile/PostMediaLightbox').then((m) => ({ default: m.PostMediaLightbox })))
+const SharePostModal = lazy(() => import('../profile/SharePostModal').then((m) => ({ default: m.SharePostModal })))
 
 type SearchPageProps = {
   currentUser: AuthUser | null
@@ -129,10 +135,21 @@ export function SearchPage({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editCommentContent, setEditCommentContent] = useState('')
   const [isUpdatingComment, setIsUpdatingComment] = useState(false)
-  const [lightboxState, setLightboxState] = useState<{ images: string[]; initialIndex: number; tagsByUrl?: Map<string, PostTag[]> } | null>(null)
+  const [lightboxState, setLightboxState] = useState<{
+    images: string[]
+    initialIndex: number
+    tagsByUrl?: Map<string, PostTag[]>
+    post?: TimelinePost
+    initialMode?: 'album' | 'viewer'
+  } | null>(null)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null)
   const [isConfirming, setIsConfirming] = useState(false)
   const [sharePost, setSharePost] = useState<TimelinePost | null>(null)
+  const [hasOpenedShareModal, setHasOpenedShareModal] = useState(false)
+
+  useEffect(() => {
+    if (sharePost && !hasOpenedShareModal) setHasOpenedShareModal(true)
+  }, [sharePost, hasOpenedShareModal])
 
   // Edit post modal state
   const [editingPost, setEditingPost] = useState<TimelinePost | null>(null)
@@ -1218,6 +1235,19 @@ export function SearchPage({
                         <span>{tCommon('search.retry', { defaultValue: 'Thử lại' })}</span>
                       </button>
                     </div>
+                  ) : tab === 'posts' && posts.length >= 8 && scrollContainerRef.current ? (
+                    <div className="search-posts-list">
+                      <Virtuoso
+                        data={posts}
+                        customScrollParent={scrollContainerRef.current}
+                        computeItemKey={(_index, post) => post.id}
+                        overscan={600}
+                        increaseViewportBy={{ top: 400, bottom: 600 }}
+                        itemContent={(_index, post) => (
+                          <div style={{ paddingBottom: '16px' }}>{renderPostItem(post)}</div>
+                        )}
+                      />
+                    </div>
                   ) : (
                     <div className="search-posts-list">
                       {posts.map(renderPostItem)}
@@ -1269,76 +1299,99 @@ export function SearchPage({
       </div>
 
       {lightboxState ? (
-        <PostMediaLightbox
-          images={lightboxState.images}
-          initialIndex={lightboxState.initialIndex}
-          tagsByUrl={lightboxState.tagsByUrl}
-          onClose={() => setLightboxState(null)}
-        />
+        <Suspense fallback={null}>
+          <PostMediaLightbox
+            images={lightboxState.images}
+            initialIndex={lightboxState.initialIndex}
+            tagsByUrl={lightboxState.tagsByUrl}
+            post={lightboxState.post}
+            initialMode={lightboxState.initialMode}
+            currentUser={currentUser}
+            onTogglePostReaction={handleToggleReaction}
+            onSharePost={(target) => setSharePost(target)}
+            onPostUpdated={(updated) =>
+              setPosts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+            }
+            onOpenProfile={(slug) => {
+              window.history.pushState(null, '', `/profile/${encodeURIComponent(slug)}`)
+              window.dispatchEvent(new PopStateEvent('popstate'))
+            }}
+            pushToast={pushToast}
+            onClose={() => setLightboxState(null)}
+          />
+        </Suspense>
       ) : null}
 
       {confirmDialog ? (
-        <ConfirmDialog
-          dialog={confirmDialog}
-          isWorking={isConfirming}
-          onCancel={() => setConfirmDialog(null)}
-          onConfirm={() => void handleConfirmDialogAction()}
-        />
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            dialog={confirmDialog}
+            isWorking={isConfirming}
+            onCancel={() => setConfirmDialog(null)}
+            onConfirm={() => void handleConfirmDialogAction()}
+          />
+        </Suspense>
       ) : null}
 
       {editingPost ? (
-        <PostEditModal
-          cancelEditingPost={cancelEditingPost}
-          editContent={editContent}
-          editError={editError}
-          editFeelingId={editFeelingId}
-          editFeelingOption={editFeelingOption}
-          editFeelingSubmissionTag={editFeelingSubmissionTag}
-          editImageInputRef={editImageInputRef}
-          editMediaUrls={editMediaUrls}
-          editNewMedia={editNewMedia}
-          editTags={editTags}
-          setEditTags={setEditTags}
-          editLocation={editLocation}
-          setEditLocation={setEditLocation}
-          editPrivacy={editPrivacy}
-          editingPost={editingPost}
-          handleAddEditMediaFiles={handleAddEditMediaFiles}
-          handleEditMediaSelect={handleEditMediaSelect}
-          handleRemoveEditMedia={(idx) =>
-            setEditMediaUrls((prev) => prev.filter((_, i) => i !== idx))
-          }
-          handleRemoveEditNewMedia={(idx) => {
-            setEditNewMedia((prev) => {
-              const removed = prev[idx]
-              if (removed) URL.revokeObjectURL(removed.previewUrl)
-              return prev.filter((_, i) => i !== idx)
-            })
-          }}
-          handleResetEdit={handleResetEdit}
-          handleRestoreEditMedia={handleRestoreEditMedia}
-          handleSaveEdit={handleSaveEdit}
-          isUpdatingPost={isUpdatingPost}
-          setEditContent={setEditContent}
-          setEditError={setEditError}
-          setEditFeelingId={setEditFeelingId}
-          setEditPrivacy={setEditPrivacy}
-          t={tProfile}
-        />
+        <Suspense fallback={null}>
+          <PostEditModal
+            cancelEditingPost={cancelEditingPost}
+            editContent={editContent}
+            editError={editError}
+            editFeelingId={editFeelingId}
+            editFeelingOption={editFeelingOption}
+            editFeelingSubmissionTag={editFeelingSubmissionTag}
+            editImageInputRef={editImageInputRef}
+            editMediaUrls={editMediaUrls}
+            editNewMedia={editNewMedia}
+            editTags={editTags}
+            setEditTags={setEditTags}
+            editLocation={editLocation}
+            setEditLocation={setEditLocation}
+            editPrivacy={editPrivacy}
+            editingPost={editingPost}
+            handleAddEditMediaFiles={handleAddEditMediaFiles}
+            handleEditMediaSelect={handleEditMediaSelect}
+            handleRemoveEditMedia={(idx) =>
+              setEditMediaUrls((prev) => prev.filter((_, i) => i !== idx))
+            }
+            handleRemoveEditNewMedia={(idx) => {
+              setEditNewMedia((prev) => {
+                const removed = prev[idx]
+                if (removed) URL.revokeObjectURL(removed.previewUrl)
+                return prev.filter((_, i) => i !== idx)
+              })
+            }}
+            handleResetEdit={handleResetEdit}
+            handleRestoreEditMedia={handleRestoreEditMedia}
+            handleSaveEdit={handleSaveEdit}
+            isUpdatingPost={isUpdatingPost}
+            setEditContent={setEditContent}
+            setEditError={setEditError}
+            setEditFeelingId={setEditFeelingId}
+            setEditPrivacy={setEditPrivacy}
+            t={tProfile}
+          />
+        </Suspense>
       ) : null}
 
-      <SharePostModal
-        isAuthenticated={Boolean(currentUser)}
-        isOpen={Boolean(sharePost)}
-        onClose={() => setSharePost(null)}
-        post={sharePost}
-        pushToast={(text, tone) => pushToast?.(text, tone)}
-        shareUrl={
-          sharePost && typeof window !== 'undefined'
-            ? buildPostShareUrl(window.location.origin, getPostProfileSlug(sharePost), sharePost.id)
-            : ''
-        }
-      />
+      {(hasOpenedShareModal || Boolean(sharePost)) && (
+        <Suspense fallback={null}>
+          <SharePostModal
+            isAuthenticated={Boolean(currentUser)}
+            isOpen={Boolean(sharePost)}
+            onClose={() => setSharePost(null)}
+            post={sharePost}
+            pushToast={(text, tone) => pushToast?.(text, tone)}
+            shareUrl={
+              sharePost && typeof window !== 'undefined'
+                ? buildPostShareUrl(window.location.origin, getPostProfileSlug(sharePost), sharePost.id)
+                : ''
+            }
+          />
+        </Suspense>
+      )}
     </section>
   )
 }

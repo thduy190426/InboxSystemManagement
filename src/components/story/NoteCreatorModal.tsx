@@ -1,7 +1,7 @@
 import '../../styles/story/studio-creator.css'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Music, Smile, Trash2, Loader2, Users, Star, Clock, Search, Play, Pause, Check, Disc3, RotateCw, Send } from 'lucide-react'
+import { X, Music, Smile, Sparkles, Trash2, Loader2, Users, Star, Clock, Search, Play, Pause, Check, Disc3, RotateCw, Send } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { noteApi } from '../../services/api/noteApi'
@@ -46,7 +46,7 @@ export function NoteCreatorModal({
   const [content, setContent] = useState('')
   const [music, setMusic] = useState<NoteMusicMeta | null>(null)
   const [privacy, setPrivacy] = useState<'friends' | 'close_friends'>('friends')
-  const [activeTray, setActiveTray] = useState<'none' | 'music' | 'gif' | 'emoji'>('none')
+  const [activeTray, setActiveTray] = useState<'none' | 'music' | 'vibe' | 'emoji'>('none')
   const [isSaving, setIsSaving] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [isRendered, setIsRendered] = useState(isOpen)
@@ -252,12 +252,12 @@ export function NoteCreatorModal({
             </button>
             <button
               type="button"
-              className={`note-tool-circle-btn${activeTray === 'gif' ? ' is-active' : ''}`}
+              className={`note-tool-circle-btn${activeTray === 'vibe' ? ' is-active' : ''}`}
               title={t('noteQuickVibeBtn', { defaultValue: 'Trạng thái nhanh' })}
               aria-label={t('noteQuickVibeBtn', { defaultValue: 'Trạng thái nhanh' })}
-              onClick={() => setActiveTray((prev) => (prev === 'gif' ? 'none' : 'gif'))}
+              onClick={() => setActiveTray((prev) => (prev === 'vibe' ? 'none' : 'vibe'))}
             >
-              <span className="note-gif-badge">GIF</span>
+              <Sparkles size={19} />
             </button>
             <button
               type="button"
@@ -428,7 +428,7 @@ export function NoteCreatorModal({
             </div>
           )}
 
-          {activeTray === 'gif' && (
+          {activeTray === 'vibe' && (
             <div className="note-subpicker-chips">
               {QUICK_VIBE_TAGS.map((tag) => (
                 <button

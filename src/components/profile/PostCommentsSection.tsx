@@ -1,3 +1,5 @@
+import '../../styles/core/message-comments.css'
+import '../../styles/core/post-comments-threaded.css'
 import {
   useCallback,
   useEffect,
@@ -14,6 +16,7 @@ import {
   ChevronUp,
   CornerDownRight,
   Edit3,
+  Flag,
   Loader2,
   PenLine,
   RotateCcw,
@@ -42,7 +45,9 @@ import {
   type PostThreadState,
 } from '../../utils/postComments'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { ContentReportModal } from '../ui/ContentReportModal'
 import { VerifiedBadge } from '../ui/VerifiedBadge'
+import { toast } from 'sonner'
 import type { ConfirmDialogState } from '../ui/ConfirmDialog'
 
 type ReplyTarget = {
@@ -95,6 +100,7 @@ export function PostCommentsSection({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editContent, setEditContent] = useState('')
   const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [reportingComment, setReportingComment] = useState<PostComment | null>(null)
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const threadRef = useRef(thread)
@@ -570,6 +576,17 @@ export function PostCommentsSection({
                 <Edit3 size={12} />
               </button>
             ) : null}
+            {!isEditing && currentUser && !isCommentAuthor ? (
+              <button
+                aria-label={t('contentReport.reportCommentAction', { defaultValue: 'Báo cáo bình luận' })}
+                className="mc-action-link"
+                onClick={() => setReportingComment(comment)}
+                title={t('contentReport.reportCommentAction', { defaultValue: 'Báo cáo bình luận' })}
+                type="button"
+              >
+                <Flag size={12} />
+              </button>
+            ) : null}
             {!isEditing && canDelete ? (
               <button
                 aria-label={t('deleteComment', { defaultValue: 'Xóa bình luận' })}
@@ -902,6 +919,29 @@ export function PostCommentsSection({
           </form>
         </div>
       ) : null}
+
+      <ContentReportModal
+        isOpen={Boolean(reportingComment)}
+        targetType="comment"
+        targetPreview={reportingComment?.content}
+        onClose={() => setReportingComment(null)}
+        onSubmit={async (reason) => {
+          if (!reportingComment) return
+          try {
+            const res = await timelineApi.reportPostComment(postId, reportingComment.id, reason)
+            toast.success(
+              res.message || t('contentReport.sentSuccess', { defaultValue: 'Đã gửi báo cáo thành công' }),
+            )
+          } catch (err) {
+            toast.error(
+              err instanceof Error
+                ? err.message
+                : t('contentReport.sentError', { defaultValue: 'Không thể gửi báo cáo' }),
+            )
+            throw err
+          }
+        }}
+      />
     </div>
   )
 }

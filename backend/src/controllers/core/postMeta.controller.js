@@ -6,6 +6,11 @@ const { assertTargetUserAccess } = require('../../utils/adminAccessPolicy')
 const { emitToUsers } = require('../../realtime/socket')
 const { sendWebPushToUsers } = require('../../services/push.service')
 const { searchPlaces } = require('../../services/postPlaces.service')
+const {
+  buildNgramBooleanQuery,
+  escapeLikePattern,
+  foldVietnamese,
+} = require('../../utils/searchNormalization')
 
 const MAX_TAGS_PER_POST = 20
 const VALID_TAG_ACTIONS = new Set(['approve', 'reject', 'hide', 'unhide'])
@@ -388,37 +393,41 @@ async function hydratePostTagsForPosts(postRows, viewerId, mediaRows = []) {
 
   const postIds = postRows.map((p) => p.id)
   const postAuthorMap = new Map(postRows.map((p) => [p.id, Number(p.user_id)]))
-  const mediaUrlById = new Map()
-  for (const m of mediaRows) {
-    mediaUrlById.set(Number(m.id), timelineMediaUrl(m))
-  }
   const numericViewerId = viewerId ? Number(viewerId) : 0
   const placeholders = postIds.map(() => '?').join(', ')
 
-  const [tagRows] = await pool.query(
-    `SELECT t.id, t.post_id, t.media_id, t.tagged_user_id, t.pos_x, t.pos_y,
-            t.status, t.is_hidden_from_profile, t.reviewed_at, t.created_at,
-            u.public_id AS user_public_id, u.full_name, u.display_name,
-            u.handle, u.avatar_url, u.role AS user_role, u.is_verified_badge AS user_verified_badge
-     FROM profile_post_tags t
-     JOIN users u ON u.id = t.tagged_user_id
-     WHERE t.post_id IN (${placeholders})
-       AND t.status IN ('approved', 'pending')
-       AND u.is_active = 1
-       AND u.deleted_at IS NULL
-       AND u.deactivated_at IS NULL
-       AND u.deletion_scheduled_at IS NULL
-       AND (
-         ? = 0 OR NOT EXISTS (
-           SELECT 1 FROM contacts blk
-           WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = t.tagged_user_id)
-               OR (blk.owner_user_id = t.tagged_user_id AND blk.contact_user_id = ?))
-             AND blk.status = 'blocked'
+  const [[tagRows], resolvedMediaRows] = await Promise.all([
+    pool.query(
+      `SELECT t.id, t.post_id, t.media_id, t.tagged_user_id, t.pos_x, t.pos_y,
+              t.status, t.is_hidden_from_profile, t.reviewed_at, t.created_at,
+              u.public_id AS user_public_id, u.full_name, u.display_name,
+              u.handle, u.avatar_url, u.role AS user_role, u.is_verified_badge AS user_verified_badge
+       FROM profile_post_tags t
+       JOIN users u ON u.id = t.tagged_user_id
+       WHERE t.post_id IN (${placeholders})
+         AND t.status IN ('approved', 'pending')
+         AND u.is_active = 1
+         AND u.deleted_at IS NULL
+         AND u.deactivated_at IS NULL
+         AND u.deletion_scheduled_at IS NULL
+         AND (
+           ? = 0 OR NOT EXISTS (
+             SELECT 1 FROM contacts blk
+             WHERE ((blk.owner_user_id = ? AND blk.contact_user_id = t.tagged_user_id)
+                 OR (blk.owner_user_id = t.tagged_user_id AND blk.contact_user_id = ?))
+               AND blk.status = 'blocked'
+           )
          )
-       )
-     ORDER BY t.created_at ASC, t.id ASC`,
-    [...postIds, numericViewerId, numericViewerId, numericViewerId],
-  )
+       ORDER BY t.created_at ASC, t.id ASC`,
+      [...postIds, numericViewerId, numericViewerId, numericViewerId],
+    ),
+    Promise.resolve(mediaRows),
+  ])
+
+  const mediaUrlById = new Map()
+  for (const m of resolvedMediaRows || []) {
+    mediaUrlById.set(Number(m.id), timelineMediaUrl(m))
+  }
 
   for (const row of tagRows) {
     const postAuthorId = postAuthorMap.get(row.post_id)
@@ -485,9 +494,17 @@ async function listTaggableUsers(req, res, next) {
     const params = [viewerId, viewerId, viewerId, viewerId, viewerId]
     let searchSql = ''
     if (rawQuery) {
-      const like = `%${rawQuery.replace(/^@/, '')}%`
-      searchSql = `AND (u.full_name LIKE ? OR u.display_name LIKE ? OR u.handle LIKE ?)`
-      params.push(like, like, like)
+      const cleanedQuery = rawQuery.replace(/^@/, '')
+      const folded = foldVietnamese(cleanedQuery)
+      const like = `%${escapeLikePattern(folded || cleanedQuery)}%`
+      const ngramQuery = buildNgramBooleanQuery(folded)
+      if (ngramQuery) {
+        searchSql = `AND MATCH(u.search_folded) AGAINST (? IN BOOLEAN MODE) AND u.search_folded LIKE ? ESCAPE '\\\\'`
+        params.push(ngramQuery, like)
+      } else {
+        searchSql = `AND u.search_folded LIKE ? ESCAPE '\\\\'`
+        params.push(like)
+      }
     }
     const privilegedGuardSql = isViewerPrivileged
       ? '1 = 1'

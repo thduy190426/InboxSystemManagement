@@ -1,5 +1,6 @@
 import '../../styles/core/post-comments-threaded.css'
 import '../../styles/core/new-pages-redesign.css'
+import '../../styles/core/search-redesign.css'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Bookmark,
@@ -11,6 +12,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Virtuoso } from 'react-virtuoso'
 import type { AuthUser } from '../../services/api/authApi'
 import { timelineApi } from '../../services/api/timelineApi'
 import type { CreatePostPayload, PostLocation, PostPrivacy, PostReactionType, PostTagDraft, TimelinePost } from '../../types/timeline'
@@ -55,6 +57,11 @@ export function FeedPage({
   const [sharingPost, setSharingPost] = useState<TimelinePost | null>(null)
   const [hasOpenedShareModal, setHasOpenedShareModal] = useState(false)
   const scrollContainerRef = useRef<HTMLElement | null>(null)
+  const [scrollParentEl, setScrollParentEl] = useState<HTMLElement | null>(null)
+  const attachScrollContainerRef = useCallback((el: HTMLElement | null) => {
+    scrollContainerRef.current = el
+    setScrollParentEl(el)
+  }, [])
 
   const loadFeed = useCallback(
     async (targetFilter: FeedFilter, signal?: AbortSignal) => {
@@ -251,6 +258,39 @@ export function FeedPage({
     t,
   })
 
+  const handleManageMyTag = useCallback(
+    async (id: string, action: 'approve' | 'reject' | 'hide' | 'unhide') => {
+      const updated = await ctrl.handleManageMyTag(id, action)
+      if (updated) {
+        setPosts((prev) => prev.map((p) => (p.id === id ? updated : p)))
+      }
+      pushToast(
+        action === 'approve'
+          ? t('tagApprovedToast', { defaultValue: 'Đã duyệt thẻ bài viết' })
+          : action === 'reject'
+            ? t('tagRejectedToast', { defaultValue: 'Đã từ chối thẻ bài viết' })
+            : action === 'hide'
+              ? t('tagHiddenToast', { defaultValue: 'Đã ẩn bài viết khỏi trang cá nhân' })
+              : t('tagShownToast', { defaultValue: 'Đã hiện lại bài viết trên trang cá nhân' }),
+        'info',
+      )
+      return updated
+    },
+    [ctrl.handleManageMyTag, pushToast, t],
+  )
+
+  const handleRemoveMyTag = useCallback(
+    async (id: string) => {
+      const updated = await ctrl.handleRemoveMyTag(id)
+      if (updated) {
+        setPosts((prev) => prev.map((p) => (p.id === id ? updated : p)))
+      }
+      pushToast(t('tagRemovedToast', { defaultValue: 'Đã gỡ thẻ khỏi bài viết' }), 'info')
+      return updated
+    },
+    [ctrl.handleRemoveMyTag, pushToast, t],
+  )
+
   const filterOptions: Array<{ id: FeedFilter; label: string; icon: typeof LayoutGrid }> = [
     { id: 'all', label: tCommon('feed.filterAll', { defaultValue: 'Tất cả' }), icon: LayoutGrid },
     { id: 'friends', label: tCommon('feed.filterFriends', { defaultValue: 'Bạn bè' }), icon: Users },
@@ -260,7 +300,7 @@ export function FeedPage({
 
   return (
     <section
-      ref={scrollContainerRef}
+      ref={attachScrollContainerRef}
       className="feed-page-viewport ui-view-enter"
       aria-label={tCommon('feed.title', { defaultValue: 'Bảng tin' })}
     >
@@ -369,6 +409,56 @@ export function FeedPage({
                     })}
               </p>
             </div>
+          ) : posts.length >= 8 && scrollParentEl ? (
+            <Virtuoso
+              data={posts}
+              customScrollParent={scrollParentEl}
+              computeItemKey={(_index, post) => post.id}
+              overscan={600}
+              increaseViewportBy={{ top: 400, bottom: 600 }}
+              itemContent={(_index, post) => (
+                <div className="feed-post-wrapper" style={{ paddingBottom: '16px' }}>
+                  <PostCard
+                    post={post}
+                    currentUser={currentUser}
+                    isOwnProfile={String(post.userId) === String(currentUser?.id)}
+                    feedFilter={filter === 'saved' ? 'saved' : 'all'}
+                    isHighlighted={false}
+                    isCommentsOpen={ctrl.expandedComments[post.id] ?? false}
+                    copiedPostId={ctrl.copiedPostId}
+                    editingCommentId={ctrl.editingCommentId}
+                    editCommentContent={ctrl.editCommentContent}
+                    isUpdatingComment={ctrl.isUpdatingComment}
+                    submittingCommentPostId={ctrl.submittingCommentPostId}
+                    commentInput={ctrl.commentInputs[post.id] || ''}
+                    commentError={ctrl.commentErrors[post.id] || null}
+                    setLightboxState={ctrl.setLightboxState}
+                    setConfirmDialog={ctrl.setConfirmDialog}
+                    setEditingCommentId={ctrl.setEditingCommentId}
+                    setEditCommentContent={ctrl.setEditCommentContent}
+                    setCommentInputs={ctrl.setCommentInputs}
+                    setCommentErrors={ctrl.setCommentErrors}
+                    formatRelativeTime={ctrl.formatRelativeTime}
+                    startEditingPost={ctrl.startEditingPost}
+                    onDeletePost={handleDeletePost}
+                    onToggleReaction={handleToggleReaction}
+                    toggleComments={ctrl.toggleComments}
+                    handleShareClick={ctrl.handleShareClick}
+                    handleToggleSaveClick={ctrl.handleToggleSaveClick}
+                    onToggleSavePost={handleToggleSavePost}
+                    onUpdateComment={handleUpdateComment}
+                    onDeleteComment={handleDeleteComment}
+                    handleSendComment={ctrl.handleSendComment}
+                    handleSaveCommentEdit={ctrl.handleSaveCommentEdit}
+                    onManageMyTag={handleManageMyTag}
+                    onRemoveMyTag={handleRemoveMyTag}
+                    onOpenProfile={onOpenProfile}
+                    onOpenPostDetail={onOpenPostDetail}
+                    t={t}
+                  />
+                </div>
+              )}
+            />
           ) : (
             posts.map((post) => (
               <div className="feed-post-wrapper" key={post.id}>
@@ -404,31 +494,8 @@ export function FeedPage({
                   onDeleteComment={handleDeleteComment}
                   handleSendComment={ctrl.handleSendComment}
                   handleSaveCommentEdit={ctrl.handleSaveCommentEdit}
-                  onManageMyTag={async (id, action) => {
-                    const updated = await ctrl.handleManageMyTag(id, action)
-                    if (updated) {
-                      setPosts((prev) => prev.map((p) => (p.id === id ? updated : p)))
-                    }
-                    pushToast(
-                      action === 'approve'
-                        ? t('tagApprovedToast', { defaultValue: 'Đã duyệt thẻ bài viết' })
-                        : action === 'reject'
-                          ? t('tagRejectedToast', { defaultValue: 'Đã từ chối thẻ bài viết' })
-                          : action === 'hide'
-                            ? t('tagHiddenToast', { defaultValue: 'Đã ẩn bài viết khỏi trang cá nhân' })
-                            : t('tagShownToast', { defaultValue: 'Đã hiện lại bài viết trên trang cá nhân' }),
-                      'info',
-                    )
-                    return updated
-                  }}
-                  onRemoveMyTag={async (id) => {
-                    const updated = await ctrl.handleRemoveMyTag(id)
-                    if (updated) {
-                      setPosts((prev) => prev.map((p) => (p.id === id ? updated : p)))
-                    }
-                    pushToast(t('tagRemovedToast', { defaultValue: 'Đã gỡ thẻ khỏi bài viết' }), 'info')
-                    return updated
-                  }}
+                  onManageMyTag={handleManageMyTag}
+                  onRemoveMyTag={handleRemoveMyTag}
                   onOpenProfile={onOpenProfile}
                   onOpenPostDetail={onOpenPostDetail}
                   t={t}
@@ -534,6 +601,16 @@ export function FeedPage({
             images={ctrl.lightboxState.images}
             initialIndex={ctrl.lightboxState.initialIndex}
             tagsByUrl={ctrl.lightboxState.tagsByUrl}
+            post={ctrl.lightboxState.post}
+            initialMode={ctrl.lightboxState.initialMode}
+            currentUser={currentUser}
+            onTogglePostReaction={handleToggleReaction}
+            onSharePost={(target) => setSharingPost(target)}
+            onPostUpdated={(updated) =>
+              setPosts((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+            }
+            onOpenProfile={onOpenProfile}
+            pushToast={pushToast}
             onClose={() => ctrl.setLightboxState(null)}
           />
         </Suspense>

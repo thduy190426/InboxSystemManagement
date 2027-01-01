@@ -1,3 +1,4 @@
+import '../../styles/core/search-redesign.css'
 import {
   useCallback,
   useEffect,

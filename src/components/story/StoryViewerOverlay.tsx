@@ -1,5 +1,6 @@
 import '../../styles/story.css'
 import '../../styles/story/studio-creator.css'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   X,
@@ -7,6 +8,7 @@ import {
   ChevronRight,
   Heart,
   Eye,
+  Flag,
   Star,
   Volume2,
   VolumeX,
@@ -18,6 +20,9 @@ import {
 } from 'lucide-react'
 import type { UserStoryGroup } from '../../types'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { ContentReportModal } from '../ui/ContentReportModal'
+import { storyApi } from '../../services/api/storyApi'
+import { toast } from 'sonner'
 import { StoryReactionSelector } from './StoryReactionSelector'
 import { StoryViewerDrawer } from './StoryViewerDrawer'
 import {
@@ -105,6 +110,8 @@ export function StoryViewerOverlay({
     pushToast,
     isClosing,
   })
+
+  const [showReportModal, setShowReportModal] = useState(false)
 
   if (!currentItem || !mounted || typeof document === 'undefined') return null
 
@@ -209,6 +216,21 @@ export function StoryViewerOverlay({
                   <Trash2 size={18} />
                 </button>
               </>
+            )}
+            {!isAuthor && (
+              <button
+                className="story-action-icon-btn"
+                onClick={() => {
+                  setIsPaused(true)
+                  setShowReportModal(true)
+                }}
+                type="button"
+                style={{ color: '#fff' }}
+                title={t('reportStory', { defaultValue: 'Báo cáo tin' })}
+                aria-label={t('reportStory', { defaultValue: 'Báo cáo tin' })}
+              >
+                <Flag size={18} />
+              </button>
             )}
             {(currentItem.media_type === 'video' || storyMetadata?.music) && (
               <button
@@ -394,15 +416,45 @@ export function StoryViewerOverlay({
                     )}
 
                     {item.type === 'hashtag' && (
-                      <div className="story-hashtag-tag">
+                      <button
+                        type="button"
+                        className="story-hashtag-tag"
+                        style={{ pointerEvents: 'auto', cursor: 'pointer', border: 'none' }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          const tag = String(item.text || '').trim()
+                          if (!tag) return
+                          onClose()
+                          const targetUrl = `/search?q=${encodeURIComponent(tag)}&tab=posts`
+                          window.history.pushState(null, '', targetUrl)
+                          window.dispatchEvent(new PopStateEvent('popstate'))
+                        }}
+                      >
                         <span>{item.text}</span>
-                      </div>
+                      </button>
                     )}
 
                     {item.type === 'mention' && (
-                      <div className="story-mention-tag">
+                      <button
+                        type="button"
+                        className="story-mention-tag"
+                        style={{ pointerEvents: 'auto', cursor: 'pointer', border: 'none' }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          const slug = String(
+                            item.mentionHandle || item.mentionUserId || item.text || '',
+                          )
+                            .trim()
+                            .replace(/^@+/, '')
+                          if (!slug) return
+                          onClose()
+                          const targetUrl = `/profile/${encodeURIComponent(slug)}`
+                          window.history.pushState(null, '', targetUrl)
+                          window.dispatchEvent(new PopStateEvent('popstate'))
+                        }}
+                      >
                         <span>{item.text}</span>
-                      </div>
+                      </button>
                     )}
 
                     {item.type === 'poll' && item.pollData && (
@@ -593,6 +645,30 @@ export function StoryViewerOverlay({
           </div>
         </div>
       )}
+      <ContentReportModal
+        isOpen={showReportModal}
+        targetType="story"
+        onClose={() => {
+          setShowReportModal(false)
+          setIsPaused(false)
+        }}
+        onSubmit={async (reason) => {
+          try {
+            const res = await storyApi.reportStory(currentItem.id, reason)
+            const msg = res.message || t('reportStorySent', { defaultValue: 'Đã gửi báo cáo tin thành công' })
+            if (pushToast) pushToast(msg, 'info')
+            else toast.success(msg)
+          } catch (err) {
+            const errMsg =
+              err instanceof Error
+                ? err.message
+                : t('reportStoryFailed', { defaultValue: 'Không thể gửi báo cáo tin' })
+            if (pushToast) pushToast(errMsg, 'error')
+            else toast.error(errMsg)
+            throw err
+          }
+        }}
+      />
     </div>,
     document.body,
   )

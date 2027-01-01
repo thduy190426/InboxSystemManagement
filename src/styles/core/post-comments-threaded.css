@@ -30,7 +30,7 @@
 
 .ppc-section {
   --mc-accent: var(--chat-theme-color, #14b8a6);
-  --mc-connector: rgba(148, 163, 184, 0.48);
+  --mc-connector: #475569;
   --mc-bubble-bg: #262b35;
   --mc-surface: transparent;
   --mc-surface-soft: rgba(148, 163, 184, 0.08);
@@ -49,7 +49,7 @@
 }
 
 html:not(.dark) .ppc-section {
-  --mc-connector: rgba(100, 116, 139, 0.36);
+  --mc-connector: #cbd5e1;
   --mc-bubble-bg: #f0f2f5;
   --mc-surface-soft: rgba(15, 23, 42, 0.04);
   --mc-border: rgba(15, 23, 42, 0.1);
@@ -180,7 +180,7 @@ html:not(.dark) .ppc-edit-input {
   }
 
   .ppc-section .mc-children-level-1 > .mc-branch-item::before {
-    width: 19px;
+    width: 15px;
   }
 
   .ppc-section .mc-children-level-1 > .mc-branch-toggle-item::before {
@@ -193,11 +193,11 @@ html:not(.dark) .ppc-edit-input {
   }
 
   .ppc-section .mc-children-level-2 > .mc-branch-item::before {
-    width: 17px;
+    width: 13px;
   }
 
   .ppc-section .mc-children-level-2 > .mc-branch-toggle-item::before {
-    width: 14px;
+    width: 13px;
   }
 }
 

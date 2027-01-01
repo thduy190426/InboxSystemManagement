@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  Flag,
   Globe,
   Lock,
   MapPin,
@@ -20,8 +21,16 @@ import {
   X,
 } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
+import { toast } from 'sonner'
+import { timelineApi } from '../../services/api/timelineApi'
 import { isTimelineVideo } from '../../services/api/timelineMediaClient'
-import type { PostPrivacy, PostReactionType, PostTag, TimelinePost } from '../../types/timeline'
+import type {
+  PostLightboxState,
+  PostPrivacy,
+  PostReactionType,
+  PostTag,
+  TimelinePost,
+} from '../../types/timeline'
 import { parsePostContentHashtags } from '../../utils/postHashtags'
 import { buildSearchPath } from '../../utils/searchUtils'
 import {
@@ -30,6 +39,7 @@ import {
   groupTagsByMediaUrl,
 } from '../../utils/postTagsAndLocation'
 import { AvatarFallback } from '../ui/AvatarFallback'
+import { ContentReportModal } from '../ui/ContentReportModal'
 import { VerifiedBadge } from '../ui/VerifiedBadge'
 import type { ConfirmDialogState } from '../ui/ConfirmDialog'
 import {
@@ -56,7 +66,7 @@ type PostCardProps = {
   submittingCommentPostId: string | null
   commentInput: string
   commentError: string | null
-  setLightboxState: (state: { images: string[]; initialIndex: number; tagsByUrl?: Map<string, PostTag[]> } | null) => void
+  setLightboxState: (state: PostLightboxState | null) => void
   setConfirmDialog: (dialog: ConfirmDialogState | null) => void
   setEditingCommentId: (id: string | null) => void
   setEditCommentContent: (content: string) => void
@@ -136,6 +146,7 @@ export const PostCard = memo(function PostCard({
   const [liveCommentsCount, setLiveCommentsCount] = useState(baseCommentsCount)
   const [hasMountedComments, setHasMountedComments] = useState(isCommentsOpen)
   const [isReactionsModalOpen, setIsReactionsModalOpen] = useState(false)
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false)
   const [isTagActionBusy, setIsTagActionBusy] = useState(false)
 
   const postTags = useMemo(() => (Array.isArray(post.tags) ? post.tags : []), [post.tags])
@@ -406,7 +417,7 @@ export const PostCard = memo(function PostCard({
           </div>
         </div>
 
-        {isAuthor && (
+        {isAuthor ? (
           <div style={{ display: 'flex', gap: '4px' }}>
             <button
               aria-label={t('editPost', { defaultValue: 'Chỉnh sửa bài viết' })}
@@ -440,7 +451,20 @@ export const PostCard = memo(function PostCard({
               <Trash2 size={15} />
             </button>
           </div>
-        )}
+        ) : currentUser ? (
+          <div style={{ display: 'flex', gap: '4px' }}>
+            <button
+              aria-label={t('contentReport.reportPostAction', { defaultValue: 'Báo cáo bài viết' })}
+              className="profile-btn profile-btn--ghost"
+              onClick={() => setIsReportModalOpen(true)}
+              style={{ padding: '6px' }}
+              title={t('contentReport.reportPostAction', { defaultValue: 'Báo cáo bài viết' })}
+              type="button"
+            >
+              <Flag size={15} />
+            </button>
+          </div>
+        ) : null}
       </header>
 
       {post.content && (
@@ -453,7 +477,7 @@ export const PostCard = memo(function PostCard({
                   key={`${post.id}-ht-${idx}`}
                   href={targetUrl}
                   className="post-hashtag-link"
-                  title={t('searchByHashtag', {
+                  aria-label={t('searchByHashtag', {
                     tag: token.value,
                     defaultValue: `Tìm bài viết với ${token.value}`,
                   })}
@@ -483,48 +507,71 @@ export const PostCard = memo(function PostCard({
         </div>
       )}
 
-      {post.mediaUrls.length > 0 && (
-        <div className="post-media-grid">
-          {post.mediaUrls.map((mediaUrl, i) => {
-            const mediaTags = mediaTagsByUrl.get(mediaUrl) || []
-            return (
-              <button
-                aria-label={`${t('lightboxTitle', { defaultValue: 'Xem media bài viết' })} ${i + 1}`}
-                className="post-media-btn"
-                key={`${mediaUrl}-${i}`}
-                onClick={() =>
-                  setLightboxState({
-                    images: post.mediaUrls,
-                    initialIndex: i,
-                    tagsByUrl: mediaTagsByUrl,
-                  })
-                }
-                type="button"
-              >
-                {isTimelineVideo(mediaUrl) ? (
-                  <div className="post-media-video-thumb">
-                    <TimelineProtectedMedia mediaUrl={mediaUrl} autoPlayInView />
-                    <span className="post-media-video-badge" aria-hidden="true">
-                      <Film size={14} />
+      {post.mediaUrls.length > 0 && (() => {
+        const mediaCount = post.mediaUrls.length
+        const maxVisibleMedia = 5
+        const visibleMedia = mediaCount > maxVisibleMedia ? post.mediaUrls.slice(0, maxVisibleMedia) : post.mediaUrls
+        const overflowCount = Math.max(0, mediaCount - maxVisibleMedia)
+        const mediaLayout = mediaCount >= 5 ? '5' : String(mediaCount)
+        return (
+          <div className="post-media-grid" data-layout={mediaLayout}>
+            {visibleMedia.map((mediaUrl, i) => {
+              const mediaTags = mediaTagsByUrl.get(mediaUrl) || []
+              const showMoreOverlay = overflowCount > 0 && i === visibleMedia.length - 1
+              return (
+                <button
+                  aria-label={
+                    showMoreOverlay
+                      ? `${t('lightboxTitle', { defaultValue: 'Xem media bài viết' })} ${i + 1} (${t('moreMediaCount', {
+                          count: overflowCount,
+                          defaultValue: `Còn ${overflowCount} ảnh/video khác`,
+                        })})`
+                      : `${t('lightboxTitle', { defaultValue: 'Xem media bài viết' })} ${i + 1}`
+                  }
+                  className={`post-media-btn${showMoreOverlay ? ' has-more-overlay' : ''}`}
+                  key={`${mediaUrl}-${i}`}
+                  onClick={() =>
+                    setLightboxState({
+                      images: post.mediaUrls,
+                      initialIndex: i,
+                      tagsByUrl: mediaTagsByUrl,
+                      post,
+                    })
+                  }
+                  type="button"
+                >
+                  {isTimelineVideo(mediaUrl) ? (
+                    <div className="post-media-video-thumb">
+                      <TimelineProtectedMedia mediaUrl={mediaUrl} autoPlayInView />
+                      {!showMoreOverlay && (
+                        <span className="post-media-video-badge" aria-hidden="true">
+                          <Film size={14} />
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <TimelineProtectedMedia mediaUrl={mediaUrl} />
+                  )}
+                  {mediaTags.length > 0 && !showMoreOverlay && (
+                    <span
+                      className="post-media-tag-badge"
+                      title={mediaTags.map((item) => item.userName).join(', ')}
+                    >
+                      <Tag size={11} />
+                      <span>{mediaTags.length}</span>
                     </span>
-                  </div>
-                ) : (
-                  <TimelineProtectedMedia mediaUrl={mediaUrl} />
-                )}
-                {mediaTags.length > 0 && (
-                  <span
-                    className="post-media-tag-badge"
-                    title={mediaTags.map((item) => item.userName).join(', ')}
-                  >
-                    <Tag size={11} />
-                    <span>{mediaTags.length}</span>
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-      )}
+                  )}
+                  {showMoreOverlay && (
+                    <span className="post-media-more-overlay" aria-hidden="true">
+                      <span>+{overflowCount}</span>
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )
+      })()}
 
       {post.myTag && post.myTag.status === 'approved' && (onManageMyTag || onRemoveMyTag) && (
         <div className="post-my-tag-banner is-approved">
@@ -684,6 +731,28 @@ export const PostCard = memo(function PostCard({
         onClose={() => setIsReactionsModalOpen(false)}
         postId={post.id}
         t={t}
+      />
+
+      <ContentReportModal
+        isOpen={isReportModalOpen}
+        targetType="post"
+        targetPreview={post.content}
+        onClose={() => setIsReportModalOpen(false)}
+        onSubmit={async (reason) => {
+          try {
+            const res = await timelineApi.reportPost(post.id, reason)
+            toast.success(
+              res.message || t('contentReport.sentSuccess', { defaultValue: 'Đã gửi báo cáo thành công' }),
+            )
+          } catch (err) {
+            toast.error(
+              err instanceof Error
+                ? err.message
+                : t('contentReport.sentError', { defaultValue: 'Không thể gửi báo cáo' }),
+            )
+            throw err
+          }
+        }}
       />
 
       <div

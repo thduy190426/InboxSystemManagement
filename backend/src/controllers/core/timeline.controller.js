@@ -397,6 +397,14 @@ async function hydratePosts(postRows, viewerId = null) {
   const maxCommentsPerPost = isSinglePost ? 50 : 15
   const numericViewerId = viewerId ? Number(viewerId) : 0
 
+  const mediaQueryPromise = pool.query(
+    `SELECT id, post_id, media_type, order_index
+     FROM profile_post_media
+     WHERE post_id IN (${placeholders})
+     ORDER BY order_index ASC, id ASC`,
+    postIds,
+  )
+
   const [
     [mediaRows],
     [likeRows],
@@ -404,14 +412,9 @@ async function hydratePosts(postRows, viewerId = null) {
     [commentRows],
     [commentCountRows],
     saveQueryResult,
+    tagResult,
   ] = await Promise.all([
-    pool.query(
-      `SELECT id, post_id, media_type, order_index
-       FROM profile_post_media
-       WHERE post_id IN (${placeholders})
-       ORDER BY order_index ASC, id ASC`,
-      postIds,
-    ),
+    mediaQueryPromise,
     pool.query(
       `SELECT ranked.post_id, ranked.reaction, ranked.created_at, ranked.user_public_id, ranked.full_name, ranked.display_name
        FROM (
@@ -492,6 +495,9 @@ async function hydratePosts(postRows, viewerId = null) {
           [Number(viewerId), ...postIds],
         )
       : Promise.resolve([[]]),
+    typeof hydratePostTagsForPosts === 'function'
+      ? hydratePostTagsForPosts(postRows, viewerId, mediaQueryPromise.then(([rows]) => rows))
+      : Promise.resolve({ tagsByPost: new Map(), myTagByPost: new Map() }),
   ])
 
   const mediaByPost = new Map()
@@ -562,13 +568,8 @@ async function hydratePosts(postRows, viewerId = null) {
     savedPostIds.add(s.post_id)
   }
 
-  let tagsByPost = new Map()
-  let myTagByPost = new Map()
-  if (typeof hydratePostTagsForPosts === 'function') {
-    const tagResult = await hydratePostTagsForPosts(postRows, viewerId, mediaRows)
-    tagsByPost = tagResult.tagsByPost
-    myTagByPost = tagResult.myTagByPost
-  }
+  const tagsByPost = tagResult?.tagsByPost || new Map()
+  const myTagByPost = tagResult?.myTagByPost || new Map()
 
   return postRows.map((p) => {
     const hydratedComments = commentsByPost.get(p.id) || []

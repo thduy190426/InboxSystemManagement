@@ -1,12 +1,17 @@
-import { useState } from 'react'
-import { X, Smile, MapPin, Plus, Vote, SlidersHorizontal, Hourglass } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { X, Smile, MapPin, Plus, Vote, SlidersHorizontal, Hourglass, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { timelineApi } from '../../services/api/timelineApi'
+import type { TaggableUser } from '../../types/timeline'
+import { AvatarFallback } from '../ui/AvatarFallback'
 
 export interface StoryOverlayItem {
   id: string
   type: 'text' | 'emoji' | 'location' | 'hashtag' | 'mention' | 'poll' | 'slider' | 'countdown'
   text?: string
   value?: string
+  mentionUserId?: string
+  mentionHandle?: string
   color?: string
   bgColor?: string
   font?: string
@@ -59,6 +64,32 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
   const [locationInput, setLocationInput] = useState('')
   const [hashtagInput, setHashtagInput] = useState('')
   const [mentionInput, setMentionInput] = useState('')
+  const [mentionSuggestions, setMentionSuggestions] = useState<TaggableUser[]>([])
+  const [loadingMentions, setLoadingMentions] = useState(false)
+
+  useEffect(() => {
+    if (activeTab !== 'mention') return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      setLoadingMentions(true)
+      void timelineApi
+        .searchTaggableUsers(mentionInput.replace(/^@+/, '').trim(), {
+          limit: 8,
+          signal: controller.signal,
+        })
+        .then((users) => setMentionSuggestions(users))
+        .catch(() => {
+          if (!controller.signal.aborted) setMentionSuggestions([])
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoadingMentions(false)
+        })
+    }, 220)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [activeTab, mentionInput])
 
   const [pollQuestion, setPollQuestion] = useState('')
   const [pollOptA, setPollOptA] = useState(() => t('pollDefaultYes', { defaultValue: 'Có' }))
@@ -169,7 +200,7 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
     onClose()
   }
 
-  const handleAddMention = (username: string) => {
+  const handleAddMention = (username: string, pickedUser?: TaggableUser) => {
     let clean = username.trim()
     if (!clean) return
     if (!clean.startsWith('@')) clean = `@${clean}`
@@ -177,6 +208,8 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
       id: `overlay-men-${Date.now()}`,
       type: 'mention',
       text: clean,
+      mentionUserId: pickedUser?.userId,
+      mentionHandle: pickedUser?.userHandle || clean.replace(/^@+/, ''),
       x: 50,
       y: 60,
       scale: 1,
@@ -506,13 +539,13 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
       )}
 
       {activeTab === 'mention' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div style={{ display: 'flex', gap: '8px' }}>
             <div style={{ position: 'relative', flex: 1 }}>
               <input
                 type="text"
                 className="cp-input"
-                placeholder={t('mentionPlaceholder', { defaultValue: 'Nhập tên người dùng (ví dụ: linh_dan)' })}
+                placeholder={t('mentionPlaceholder', { defaultValue: 'Tìm tên hoặc @handle bạn bè' })}
                 value={mentionInput}
                 onChange={e => setMentionInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAddMention(mentionInput)}
@@ -529,8 +562,51 @@ export function StoryStickerPicker({ onAddOverlay, onClose }: StoryStickerPicker
               <span>{t('mentionAction', { defaultValue: 'Nhắc' })}</span>
             </button>
           </div>
+
+          {loadingMentions ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: 'rgba(255,255,255,0.72)' }}>
+              <Loader2 size={14} className="animate-spin" />
+              <span>{t('mentionSearching', { defaultValue: 'Đang tìm bạn bè' })}</span>
+            </div>
+          ) : mentionSuggestions.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+              {mentionSuggestions.map((user) => {
+                const label = user.userHandle || user.userName
+                return (
+                  <button
+                    key={user.userId}
+                    type="button"
+                    onClick={() => handleAddMention(label, user)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      background: 'rgba(255,255,255,0.06)',
+                      color: '#fff',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <AvatarFallback name={user.userName} src={user.userAvatar || null} />
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ display: 'block', fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {user.userName}
+                      </strong>
+                      {user.userHandle ? (
+                        <small style={{ opacity: 0.72, fontSize: '0.76rem' }}>@{user.userHandle}</small>
+                      ) : null}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+
           <p style={{ fontSize: '0.8rem', color: 'rgba(255, 255, 255, 0.6)', margin: 0 }}>
-            {t('mentionHelperText', { defaultValue: 'Thêm thẻ nhắc tên bạn bè để họ nhận thông báo khi xem Story của bạn.' })}
+            {t('mentionHelperText', { defaultValue: 'Chọn bạn bè để gắn thẻ nhắc tên và gửi thông báo khi đăng Story.' })}
           </p>
         </div>
       )}

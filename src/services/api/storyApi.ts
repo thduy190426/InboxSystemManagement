@@ -176,5 +176,13 @@ export const storyApi = {
       method: 'DELETE',
     })
   },
+
+  reportStory: async (storyId: string, reason: string): Promise<{ message: string; reportId: string }> => {
+    return requestJson<{ message: string; reportId: string }>(`/stories/${encodeURIComponent(storyId)}/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    })
+  },
 }
 

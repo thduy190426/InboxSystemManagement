@@ -781,16 +781,17 @@ export function useProfilePageController({
     }
   }
 
-  function handleCopyProfileLink() {
-    if (!displayUser) return
+  function handleCopyProfileLink(): Promise<boolean> {
+    if (!displayUser) return Promise.resolve(false)
     const slug = buildProfileSlug(displayUser)
     const link = `${window.location.origin}/profile/${encodeURIComponent(slug)}`
-    void copyTextWithFallback(link).then((copied) => {
+    return copyTextWithFallback(link).then((copied) => {
       if (copied) {
         pushToast(t('copyLinkSuccess', { defaultValue: 'Đã sao chép liên kết trang cá nhân' }), 'info')
       } else {
         pushToast(t('copyLinkFailed', { defaultValue: 'Không thể sao chép liên kết' }), 'error')
       }
+      return copied
     })
   }
 

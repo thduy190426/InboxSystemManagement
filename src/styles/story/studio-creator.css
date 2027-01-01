@@ -1932,8 +1932,7 @@ html:not(.dark) .story-highlight-modal-footer {
 }
 
 @media (max-width: 760px) {
-  .story-highlight-modal-dialog,
-  .close-friends-modal {
+  .story-highlight-modal-dialog {
     width: 100vw;
     max-width: 100vw;
     height: 100dvh;

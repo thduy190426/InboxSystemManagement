@@ -1,10 +1,14 @@
 const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org'
-const PLACE_CACHE_TTL_MS = 5 * 60 * 1000
-const PLACE_CACHE_MAX_ENTRIES = 100
+const PLACE_CACHE_TTL_MS = 15 * 60 * 1000
+const PLACE_CACHE_MAX_ENTRIES = 500
 const PLACE_FETCH_TIMEOUT_MS = 4000
+const NOMINATIM_MIN_INTERVAL_MS = 1000
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g
 
 const placeCache = new Map()
+const inFlightPlaceSearches = new Map()
+let nominatimQueueTail = Promise.resolve()
+let lastNominatimRequestAt = 0
 
 function cleanText(raw, maxLen) {
   if (typeof raw !== 'string') return ''
@@ -111,15 +115,38 @@ function readCache(key) {
     placeCache.delete(key)
     return null
   }
+  // True LRU: refresh insertion order on hit.
+  placeCache.delete(key)
+  placeCache.set(key, entry)
   return entry.data
 }
 
 function writeCache(key, data) {
-  if (placeCache.size >= PLACE_CACHE_MAX_ENTRIES) {
+  if (placeCache.has(key)) {
+    placeCache.delete(key)
+  } else if (placeCache.size >= PLACE_CACHE_MAX_ENTRIES) {
     const oldestKey = placeCache.keys().next().value
-    if (oldestKey) placeCache.delete(oldestKey)
+    if (oldestKey !== undefined) placeCache.delete(oldestKey)
   }
   placeCache.set(key, { at: Date.now(), data })
+}
+
+function scheduleNominatimRequest(task) {
+  const run = async () => {
+    const elapsed = Date.now() - lastNominatimRequestAt
+    const waitMs = Math.max(0, NOMINATIM_MIN_INTERVAL_MS - elapsed)
+    if (waitMs > 0) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, waitMs)
+        if (timer.unref) timer.unref()
+      })
+    }
+    lastNominatimRequestAt = Date.now()
+    return task()
+  }
+  const scheduled = nominatimQueueTail.then(run, run)
+  nominatimQueueTail = scheduled.catch(() => undefined)
+  return scheduled
 }
 
 function formatNominatimAddress(item) {
@@ -165,31 +192,42 @@ function mapNominatimPlace(item) {
   }
 }
 
-async function fetchNominatimJson(url, fetchImpl = globalThis.fetch) {
+async function fetchNominatimJson(url, fetchImpl = globalThis.fetch, { pace = false } = {}) {
   if (typeof fetchImpl !== 'function') {
     throw new Error('fetch unavailable')
   }
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PLACE_FETCH_TIMEOUT_MS)
-  try {
-    const res = await fetchImpl(url, {
-      method: 'GET',
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'InboxSystemManagement/1.0 (check-in lookup)',
-      },
-    })
-    if (!res.ok) {
-      throw new Error(`Nominatim HTTP ${res.status}`)
+  const execFetch = async () => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), PLACE_FETCH_TIMEOUT_MS)
+    try {
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'InboxSystemManagement/1.0 (check-in lookup)',
+        },
+      })
+      if (!res.ok) {
+        throw new Error(`Nominatim HTTP ${res.status}`)
+      }
+      return await res.json()
+    } finally {
+      clearTimeout(timer)
     }
-    return await res.json()
-  } finally {
-    clearTimeout(timer)
   }
+  return pace ? scheduleNominatimRequest(execFetch) : execFetch()
 }
 
-async function searchPlaces({ query = '', lat = null, lng = null, lang = 'vi', fetchImpl = globalThis.fetch } = {}) {
+async function searchPlaces({
+  query = '',
+  lat = null,
+  lng = null,
+  lang = 'vi',
+  fetchImpl = globalThis.fetch,
+  useCache,
+  paceNominatim,
+} = {}) {
   const cleanQuery = cleanText(query, 100)
   const coords = parseLatLng(lat, lng)
   const acceptLang = String(lang || 'vi').toLowerCase().startsWith('en') ? 'en' : 'vi'
@@ -198,113 +236,142 @@ async function searchPlaces({ query = '', lat = null, lng = null, lang = 'vi', f
     return { places: [], source: 'empty', canUseCustom: true }
   }
 
+  const isLiveFetch = fetchImpl === globalThis.fetch
+  const enableCache = typeof useCache === 'boolean' ? useCache : isLiveFetch
+  const enablePacing = typeof paceNominatim === 'boolean' ? paceNominatim : isLiveFetch
   const cacheKey = `${acceptLang}|${cleanQuery.toLowerCase()}|${coords ? `${coords.lat.toFixed(3)},${coords.lng.toFixed(3)}` : ''}`
-  if (fetchImpl === globalThis.fetch) {
+
+  if (enableCache) {
     const cached = readCache(cacheKey)
     if (cached) return cached
+    const pending = inFlightPlaceSearches.get(cacheKey)
+    if (pending) return pending
   }
 
-  const places = []
-  const seenKeys = new Set()
-  const pushPlace = (place) => {
-    if (!place) return
-    const dedupeKey = place.placeId || `${place.name.toLowerCase()}|${place.lat ?? ''}|${place.lng ?? ''}`
-    if (seenKeys.has(dedupeKey)) return
-    seenKeys.add(dedupeKey)
-    places.push(place)
-  }
+  const executeSearch = async () => {
+    const places = []
+    const seenKeys = new Set()
+    const pushPlace = (place) => {
+      if (!place) return
+      const dedupeKey = place.placeId || `${place.name.toLowerCase()}|${place.lat ?? ''}|${place.lng ?? ''}`
+      if (seenKeys.has(dedupeKey)) return
+      seenKeys.add(dedupeKey)
+      places.push(place)
+    }
 
-  try {
-    if (cleanQuery) {
-      const params = new URLSearchParams({
-        format: 'jsonv2',
-        q: cleanQuery,
-        limit: '8',
-        addressdetails: '1',
-        'accept-language': acceptLang,
-      })
-      if (coords) {
-        const delta = 0.15
-        params.set(
-          'viewbox',
-          `${(coords.lng - delta).toFixed(4)},${(coords.lat + delta).toFixed(4)},${(coords.lng + delta).toFixed(4)},${(coords.lat - delta).toFixed(4)}`,
-        )
-      }
-      const rows = await fetchNominatimJson(`${NOMINATIM_BASE}/search?${params.toString()}`, fetchImpl)
-      if (Array.isArray(rows)) {
-        for (const item of rows) pushPlace(mapNominatimPlace(item))
-      }
-    } else if (coords) {
-      const reverseParams = new URLSearchParams({
-        format: 'jsonv2',
-        lat: coords.lat.toFixed(6),
-        lon: coords.lng.toFixed(6),
-        zoom: '18',
-        addressdetails: '1',
-        'accept-language': acceptLang,
-      })
-      const reverse = await fetchNominatimJson(`${NOMINATIM_BASE}/reverse?${reverseParams.toString()}`, fetchImpl)
-      const primary = mapNominatimPlace(reverse)
-      if (primary) pushPlace(primary)
-
-      const broadHint = cleanText(
-        reverse?.address?.suburb ||
-          reverse?.address?.neighbourhood ||
-          reverse?.address?.city_district ||
-          reverse?.address?.city ||
-          reverse?.address?.town ||
-          '',
-        80,
-      )
-      if (broadHint) {
-        const delta = 0.03
-        const nearParams = new URLSearchParams({
+    try {
+      if (cleanQuery) {
+        const params = new URLSearchParams({
           format: 'jsonv2',
-          q: broadHint,
-          limit: '6',
+          q: cleanQuery,
+          limit: '8',
           addressdetails: '1',
-          bounded: '1',
-          viewbox: `${(coords.lng - delta).toFixed(4)},${(coords.lat + delta).toFixed(4)},${(coords.lng + delta).toFixed(4)},${(coords.lat - delta).toFixed(4)}`,
           'accept-language': acceptLang,
         })
-        const nearRows = await fetchNominatimJson(`${NOMINATIM_BASE}/search?${nearParams.toString()}`, fetchImpl).catch(() => [])
-        if (Array.isArray(nearRows)) {
-          for (const item of nearRows) pushPlace(mapNominatimPlace(item))
+        if (coords) {
+          const delta = 0.15
+          params.set(
+            'viewbox',
+            `${(coords.lng - delta).toFixed(4)},${(coords.lat + delta).toFixed(4)},${(coords.lng + delta).toFixed(4)},${(coords.lat - delta).toFixed(4)}`,
+          )
+        }
+        const rows = await fetchNominatimJson(`${NOMINATIM_BASE}/search?${params.toString()}`, fetchImpl, { pace: enablePacing })
+        if (Array.isArray(rows)) {
+          for (const item of rows) pushPlace(mapNominatimPlace(item))
+        }
+      } else if (coords) {
+        const reverseParams = new URLSearchParams({
+          format: 'jsonv2',
+          lat: coords.lat.toFixed(6),
+          lon: coords.lng.toFixed(6),
+          zoom: '18',
+          addressdetails: '1',
+          'accept-language': acceptLang,
+        })
+        const reverse = await fetchNominatimJson(`${NOMINATIM_BASE}/reverse?${reverseParams.toString()}`, fetchImpl, { pace: enablePacing })
+        const primary = mapNominatimPlace(reverse)
+        if (primary) pushPlace(primary)
+
+        const broadHint = cleanText(
+          reverse?.address?.suburb ||
+            reverse?.address?.neighbourhood ||
+            reverse?.address?.city_district ||
+            reverse?.address?.city ||
+            reverse?.address?.town ||
+            '',
+          80,
+        )
+        if (broadHint) {
+          const delta = 0.03
+          const nearParams = new URLSearchParams({
+            format: 'jsonv2',
+            q: broadHint,
+            limit: '6',
+            addressdetails: '1',
+            bounded: '1',
+            viewbox: `${(coords.lng - delta).toFixed(4)},${(coords.lat + delta).toFixed(4)},${(coords.lng + delta).toFixed(4)},${(coords.lat - delta).toFixed(4)}`,
+            'accept-language': acceptLang,
+          })
+          const nearRows = await fetchNominatimJson(
+            `${NOMINATIM_BASE}/search?${nearParams.toString()}`,
+            fetchImpl,
+            { pace: enablePacing },
+          ).catch(() => [])
+          if (Array.isArray(nearRows)) {
+            for (const item of nearRows) pushPlace(mapNominatimPlace(item))
+          }
         }
       }
-    }
 
-    const result = {
-      places: places.slice(0, 8),
-      source: 'nominatim',
-      canUseCustom: true,
-    }
-    if (fetchImpl === globalThis.fetch) writeCache(cacheKey, result)
-    return result
-  } catch {
-    if (coords && !cleanQuery) {
-      const fallbackPlace = {
-        placeId: `coords:${coords.lat.toFixed(5)},${coords.lng.toFixed(5)}`,
-        name: acceptLang === 'en' ? 'Current location' : 'Vị trí hiện tại',
-        address: `${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`,
-        lat: coords.lat,
-        lng: coords.lng,
+      const result = {
+        places: places.slice(0, 8),
+        source: 'nominatim',
+        canUseCustom: true,
+      }
+      if (enableCache) writeCache(cacheKey, result)
+      return result
+    } catch {
+      if (coords && !cleanQuery) {
+        const fallbackPlace = {
+          placeId: `coords:${coords.lat.toFixed(5)},${coords.lng.toFixed(5)}`,
+          name: acceptLang === 'en' ? 'Current location' : 'Vị trí hiện tại',
+          address: `${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`,
+          lat: coords.lat,
+          lng: coords.lng,
+        }
+        return {
+          places: [{ ...fallbackPlace, url: buildSafeGoogleMapsUrl(fallbackPlace) }],
+          source: 'coordinates',
+          canUseCustom: true,
+        }
       }
       return {
-        places: [{ ...fallbackPlace, url: buildSafeGoogleMapsUrl(fallbackPlace) }],
-        source: 'coordinates',
+        places: [],
+        source: 'unavailable',
         canUseCustom: true,
       }
     }
-    return {
-      places: [],
-      source: 'unavailable',
-      canUseCustom: true,
-    }
   }
+
+  if (!enableCache) {
+    return executeSearch()
+  }
+
+  const promise = executeSearch().finally(() => {
+    inFlightPlaceSearches.delete(cacheKey)
+  })
+  inFlightPlaceSearches.set(cacheKey, promise)
+  return promise
+}
+
+function _resetPlaceCacheForTests() {
+  placeCache.clear()
+  inFlightPlaceSearches.clear()
+  lastNominatimRequestAt = 0
 }
 
 module.exports = {
+  _resetPlaceCacheForTests,
   buildSafeGoogleMapsUrl,
   normalizePostLocation,
   parseLatLng,

@@ -15,23 +15,27 @@ export interface TimelineMediaBlobState {
   src?: string
   error?: string
   errorCode?: TimelineMediaErrorCode
+  errorStatus?: number
 }
 
 const MAX_CACHE_ENTRIES = 64
+const MAX_CACHE_BYTES = 40 * 1024 * 1024
 let activeSessionToken: string | null = null
-const blobUrlCache = new Map<string, string>()
+let totalCacheBytes = 0
+const blobUrlCache = new Map<string, { url: string; bytes: number }>()
 const inFlightRequests = new Map<string, Promise<string>>()
 
 function syncSessionCache(token: string | null) {
   if (token === activeSessionToken) return
-  for (const url of blobUrlCache.values()) {
+  for (const entry of blobUrlCache.values()) {
     try {
-      URL.revokeObjectURL(url)
+      URL.revokeObjectURL(entry.url)
     } catch {
       // Ignore revoke errors during cleanup
     }
   }
   blobUrlCache.clear()
+  totalCacheBytes = 0
   inFlightRequests.clear()
   activeSessionToken = token
 }
@@ -44,10 +48,11 @@ function getOrTouchCachedSrc(mediaUrl: string, token: string | null): string | n
   // Refresh LRU recency
   blobUrlCache.delete(mediaUrl)
   blobUrlCache.set(mediaUrl, cached)
-  return cached
+  return cached.url
 }
 
-function storeCachedSrc(mediaUrl: string, token: string, src: string) {
+function storeCachedSrc(mediaUrl: string, token: string, src: string, bytes = 0) {
+  const safeBytes = Number.isFinite(bytes) && bytes > 0 ? bytes : 0
   if (token !== activeSessionToken) {
     try {
       URL.revokeObjectURL(src)
@@ -58,7 +63,7 @@ function storeCachedSrc(mediaUrl: string, token: string, src: string) {
   }
   if (blobUrlCache.has(mediaUrl)) {
     const existing = blobUrlCache.get(mediaUrl)!
-    if (existing !== src) {
+    if (existing.url !== src) {
       try {
         URL.revokeObjectURL(src)
       } catch {
@@ -69,20 +74,25 @@ function storeCachedSrc(mediaUrl: string, token: string, src: string) {
     blobUrlCache.set(mediaUrl, existing)
     return
   }
-  while (blobUrlCache.size >= MAX_CACHE_ENTRIES) {
+  while (
+    blobUrlCache.size > 0 &&
+    (blobUrlCache.size >= MAX_CACHE_ENTRIES || totalCacheBytes + safeBytes > MAX_CACHE_BYTES)
+  ) {
     const oldestKey = blobUrlCache.keys().next().value
     if (oldestKey === undefined) break
-    const oldestUrl = blobUrlCache.get(oldestKey)
+    const oldest = blobUrlCache.get(oldestKey)
     blobUrlCache.delete(oldestKey)
-    if (oldestUrl) {
+    if (oldest) {
+      totalCacheBytes = Math.max(0, totalCacheBytes - oldest.bytes)
       try {
-        URL.revokeObjectURL(oldestUrl)
+        URL.revokeObjectURL(oldest.url)
       } catch {
         // Ignore revoke errors
       }
     }
   }
-  blobUrlCache.set(mediaUrl, src)
+  blobUrlCache.set(mediaUrl, { url: src, bytes: safeBytes })
+  totalCacheBytes += safeBytes
 }
 
 export function getCachedTimelineMediaSrc(mediaUrl: string): string | null {
@@ -94,10 +104,25 @@ export function clearTimelineMediaCache() {
   clearAllVideoPlaybackStates()
 }
 
+export function evictTimelineMediaCache(mediaUrl: string) {
+  if (!mediaUrl) return
+  const existing = blobUrlCache.get(mediaUrl)
+  if (existing) {
+    blobUrlCache.delete(mediaUrl)
+    totalCacheBytes = Math.max(0, totalCacheBytes - existing.bytes)
+    try {
+      URL.revokeObjectURL(existing.url)
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+  inFlightRequests.delete(mediaUrl)
+}
+
 function fetchTimelineMediaSrc(mediaUrl: string, token: string): Promise<string> {
   syncSessionCache(token)
   const cached = blobUrlCache.get(mediaUrl)
-  if (cached) return Promise.resolve(cached)
+  if (cached) return Promise.resolve(cached.url)
 
   const existing = inFlightRequests.get(mediaUrl)
   if (existing) return existing
@@ -116,8 +141,8 @@ function fetchTimelineMediaSrc(mediaUrl: string, token: string): Promise<string>
         throw new TimelineMediaError('TIMELINE_MEDIA_SESSION_CHANGED', 'Phiên truy cập media đã thay đổi.')
       }
       const objectUrl = URL.createObjectURL(blob)
-      storeCachedSrc(mediaUrl, token, objectUrl)
-      return blobUrlCache.get(mediaUrl) ?? objectUrl
+      storeCachedSrc(mediaUrl, token, objectUrl, blob.size)
+      return blobUrlCache.get(mediaUrl)?.url ?? objectUrl
     })
     .finally(() => {
       if (inFlightRequests.get(mediaUrl) === promise) {
@@ -129,7 +154,7 @@ function fetchTimelineMediaSrc(mediaUrl: string, token: string): Promise<string>
   return promise
 }
 
-export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
+export function useTimelineMediaBlob(mediaUrl: string, enabled = true, retryKey = 0) {
   const token = getStoredRefreshToken()
   const cachedSrc = enabled ? getOrTouchCachedSrc(mediaUrl, token) : null
   const [result, setResult] = useState<TimelineMediaBlobState | null>(() =>
@@ -149,6 +174,11 @@ export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
           : { key: mediaUrl, token: currentToken, src: hit },
       )
     } else if (currentToken) {
+      setResult((prev) =>
+        prev?.key === mediaUrl && prev.token === currentToken && !prev.src && !prev.error
+          ? prev
+          : null,
+      )
       fetchTimelineMediaSrc(mediaUrl, currentToken)
         .then((src) => {
           if (!active) return
@@ -163,6 +193,7 @@ export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
             error: localizeServerMessage(rawMessage),
             errorCode:
               error instanceof TimelineMediaError ? error.code : 'TIMELINE_MEDIA_LOAD_FAILED',
+            errorStatus: error instanceof TimelineMediaError ? error.status : undefined,
           })
         })
     } else {
@@ -199,7 +230,7 @@ export function useTimelineMediaBlob(mediaUrl: string, enabled = true) {
       window.removeEventListener('focus', invalidate)
       document.removeEventListener('visibilitychange', invalidate)
     }
-  }, [mediaUrl, token, enabled])
+  }, [mediaUrl, token, enabled, retryKey])
 
   if (!enabled) return null
   if (cachedSrc) return { key: mediaUrl, token, src: cachedSrc }

@@ -177,3 +177,62 @@ export type CreatePostPayload = {
   location?: PostLocation | null
   tags?: PostTagDraft[]
 }
+
+export type PostMediaSummaryItem = {
+  mediaId: number
+  reactionsCount: number
+  commentsCount: number
+  myReaction: PostReactionType | null
+  reactionSummary: PostReactionSummary
+}
+
+export type PostMediaSummaryResponse = {
+  postId: string
+  byMediaId: Record<string, PostMediaSummaryItem>
+}
+
+export type PostMediaComment = {
+  id: string
+  postId: string
+  mediaId: number
+  userId: string
+  userName: string
+  userAvatar?: string | null
+  userHandle?: string | null
+  userRole?: string | null
+  userVerifiedBadge?: boolean
+  isPostAuthor?: boolean
+  content: string
+  canDelete?: boolean
+  createdAt: string
+  updatedAt?: string
+}
+
+export type PostMediaInteractionsResponse = {
+  postId: string
+  mediaId: number
+  reactionsCount: number
+  reactionSummary: PostReactionSummary
+  myReaction: PostReactionType | null
+  reactions: PostReaction[]
+  comments: PostMediaComment[]
+  commentsCount: number
+  hasMoreComments: boolean
+}
+
+export type PostMediaReactionResponse = {
+  postId: string
+  mediaId: number
+  reactionsCount: number
+  reactionSummary: PostReactionSummary
+  myReaction: PostReactionType | null
+  reactions: PostReaction[]
+}
+
+export type PostLightboxState = {
+  images: string[]
+  initialIndex: number
+  tagsByUrl?: Map<string, PostTag[]>
+  post?: TimelinePost
+  initialMode?: 'album' | 'viewer'
+}

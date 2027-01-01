@@ -15,6 +15,66 @@ import {
   updateAutoPlayVideoRatio,
 } from './timelineVideoPlaybackStore'
 
+// Shared module-level observers avoid allocating 1-2 native IntersectionObservers per timeline media card.
+const visibilityCallbacks = new WeakMap<Element, () => void>()
+let sharedVisibilityObserver: IntersectionObserver | null = null
+
+function observeTimelineVisibility(el: Element, onVisible: () => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') {
+    onVisible()
+    return () => undefined
+  }
+  if (!sharedVisibilityObserver) {
+    sharedVisibilityObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const cb = visibilityCallbacks.get(entry.target)
+          if (cb) {
+            visibilityCallbacks.delete(entry.target)
+            sharedVisibilityObserver?.unobserve(entry.target)
+            cb()
+          }
+        }
+      },
+      { rootMargin: '200px' },
+    )
+  }
+  visibilityCallbacks.set(el, onVisible)
+  sharedVisibilityObserver.observe(el)
+  return () => {
+    visibilityCallbacks.delete(el)
+    sharedVisibilityObserver?.unobserve(el)
+  }
+}
+
+const autoPlayCallbacks = new WeakMap<Element, (ratio: number) => void>()
+let sharedAutoPlayObserver: IntersectionObserver | null = null
+
+function observeAutoPlayRatio(el: Element, onRatio: (ratio: number) => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') return () => undefined
+  if (!sharedAutoPlayObserver) {
+    sharedAutoPlayObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const cb = autoPlayCallbacks.get(entry.target)
+          if (cb) cb(entry.isIntersecting ? entry.intersectionRatio : 0)
+        }
+      },
+      {
+        threshold: [0, 0.25, 0.35, 0.55, 0.75, 1],
+        rootMargin: '0px',
+      },
+    )
+  }
+  autoPlayCallbacks.set(el, onRatio)
+  sharedAutoPlayObserver.observe(el)
+  return () => {
+    autoPlayCallbacks.delete(el)
+    sharedAutoPlayObserver?.unobserve(el)
+  }
+}
+
 export function resolveTimelineMediaErrorText(
   t: TFunction<'profile'>,
   errorCode?: TimelineMediaErrorCode,
@@ -104,22 +164,14 @@ export function TimelineProtectedMedia({
   }, [mediaUrl, shouldAutoPlay, updateProgressBarDom])
 
   useEffect(() => {
-    if (!ref.current || !('IntersectionObserver' in window)) {
+    if (visible) return
+    const target = ref.current
+    if (!target) {
       setVisible(true)
       return
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '200px' },
-    )
-    observer.observe(ref.current)
-    return () => observer.disconnect()
-  }, [])
+    return observeTimelineVisibility(target, () => setVisible(true))
+  }, [visible])
 
   useEffect(() => {
     if (!shouldAutoPlay || !result?.src) return
@@ -173,22 +225,9 @@ export function TimelineProtectedMedia({
       },
     })
 
-    let observer: IntersectionObserver | null = null
-    if ('IntersectionObserver' in window) {
-      observer = new IntersectionObserver(
-        (entries) => {
-          const latest = entries[entries.length - 1]
-          if (!latest) return
-          const ratio = latest.isIntersecting ? latest.intersectionRatio : 0
-          updateAutoPlayVideoRatio(instanceId, ratio)
-        },
-        {
-          threshold: [0, 0.25, 0.35, 0.55, 0.75, 1],
-          rootMargin: '0px',
-        },
-      )
-      observer.observe(targetEl)
-    }
+    const stopObservingAutoPlay = observeAutoPlayRatio(targetEl, (ratio) => {
+      updateAutoPlayVideoRatio(instanceId, ratio)
+    })
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
@@ -201,7 +240,7 @@ export function TimelineProtectedMedia({
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
-      observer?.disconnect()
+      stopObservingAutoPlay()
       saveCurrentVideoProgress()
       videoRef.current?.pause()
       unregisterAutoPlayVideo(instanceId)

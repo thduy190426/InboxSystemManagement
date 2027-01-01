@@ -1,16 +1,17 @@
-import { lazy, Suspense, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useState, type RefObject } from 'react'
 import { Bookmark, LayoutGrid, Loader2, RotateCcw, Tag } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Virtuoso } from 'react-virtuoso'
 import type { AuthUser } from '../../services/api/authApi'
 import type { PostLocation, PostPrivacy, PostReactionType, PostTagDraft, TimelinePost } from '../../types/timeline'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PostCard } from './PostCard'
-import { PostComposerModal } from './PostComposerModal'
-import { PostEditModal } from './PostEditModal'
 import { TimelineComposerCard } from './TimelineComposerCard'
 import { useTimelineTabController } from '../../hooks/views/useTimelineTabController'
 
+const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })))
+const PostComposerModal = lazy(() => import('./PostComposerModal').then((m) => ({ default: m.PostComposerModal })))
+const PostEditModal = lazy(() => import('./PostEditModal').then((m) => ({ default: m.PostEditModal })))
 const PostMediaLightbox = lazy(() => import('./PostMediaLightbox').then((m) => ({ default: m.PostMediaLightbox })))
 
 type TimelineTabProps = {
@@ -185,6 +186,11 @@ export function TimelineTab({
     t,
   })
 
+  const [hasOpenedComposer, setHasOpenedComposer] = useState(false)
+  useEffect(() => {
+    if (isComposerOpen && !hasOpenedComposer) setHasOpenedComposer(true)
+  }, [isComposerOpen, hasOpenedComposer])
+
   const visiblePosts =
     feedFilter === 'saved' ? savedPosts : feedFilter === 'tagged' ? taggedPosts : posts
   const activeHasMore =
@@ -307,6 +313,54 @@ export function TimelineTab({
                   : t('noPostsYet', { defaultValue: 'Chưa có bài viết nào trên dòng thời gian.' })}
             </p>
           </div>
+        ) : visiblePosts.length >= 8 && scrollContainerRef?.current ? (
+          <Virtuoso
+            data={visiblePosts}
+            customScrollParent={scrollContainerRef.current}
+            computeItemKey={(_index, post) => post.id}
+            overscan={600}
+            increaseViewportBy={{ top: 400, bottom: 600 }}
+            itemContent={(_index, post) => (
+              <div style={{ paddingBottom: '16px' }}>
+                <PostCard
+                  post={post}
+                  currentUser={currentUser}
+                  isOwnProfile={isOwnProfile}
+                  feedFilter={feedFilter}
+                  isHighlighted={highlightedPostId === post.id}
+                  isCommentsOpen={expandedComments[post.id] ?? false}
+                  copiedPostId={copiedPostId}
+                  editingCommentId={editingCommentId}
+                  editCommentContent={editCommentContent}
+                  isUpdatingComment={isUpdatingComment}
+                  submittingCommentPostId={submittingCommentPostId}
+                  commentInput={commentInputs[post.id] || ''}
+                  commentError={commentErrors[post.id] ?? null}
+                  setLightboxState={setLightboxState}
+                  setConfirmDialog={setConfirmDialog}
+                  setEditingCommentId={setEditingCommentId}
+                  setEditCommentContent={setEditCommentContent}
+                  setCommentInputs={setCommentInputs}
+                  setCommentErrors={setCommentErrors}
+                  formatRelativeTime={formatRelativeTime}
+                  startEditingPost={startEditingPost}
+                  onDeletePost={onDeletePost}
+                  onToggleReaction={onToggleReaction}
+                  toggleComments={toggleComments}
+                  handleShareClick={handleShareClick}
+                  handleToggleSaveClick={handleToggleSaveClick}
+                  onToggleSavePost={onToggleSavePost}
+                  onUpdateComment={onUpdateComment}
+                  onDeleteComment={onDeleteComment}
+                  handleSendComment={handleSendComment}
+                  handleSaveCommentEdit={handleSaveCommentEdit}
+                  onManageMyTag={isOwnProfile ? handleManageMyTag : undefined}
+                  onRemoveMyTag={isOwnProfile ? handleRemoveMyTag : undefined}
+                  t={t}
+                />
+              </div>
+            )}
+          />
         ) : (
           visiblePosts.map((post) => (
             <PostCard
@@ -388,69 +442,73 @@ export function TimelineTab({
         ) : null}
       </div>
 
-      {isOwnProfile && currentUser && (
-        <PostComposerModal
-          composerError={composerError}
-          content={content}
-          currentUser={currentUser}
-          feelingSubmissionTag={feelingSubmissionTag}
-          imageInputRef={imageInputRef}
-          initialSection={composerSection}
-          isOpen={isComposerOpen}
-          isSubmitting={isSubmitting}
-          onAddMediaFiles={addComposerMediaFiles}
-          onClearAllMedia={clearAllComposerMedia}
-          onClearDraft={clearComposerDraft}
-          onClose={closeComposer}
-          onMediaSelect={handleMediaSelect}
-          onRemoveMedia={handleRemoveMedia}
-          onSubmit={handleComposerSubmit}
-          privacy={privacy}
-          selectedFeelingId={selectedFeelingId}
-          selectedFeelingOption={selectedFeelingOption}
-          selectedLocation={selectedLocation}
-          selectedMedia={selectedMedia}
-          selectedTags={selectedTags}
-          setComposerError={setComposerError}
-          setContent={setContent}
-          setPrivacy={setPrivacy}
-          setSelectedFeelingId={setSelectedFeelingId}
-          setSelectedLocation={setSelectedLocation}
-          setSelectedTags={setSelectedTags}
-        />
+      {isOwnProfile && currentUser && (hasOpenedComposer || isComposerOpen) && (
+        <Suspense fallback={null}>
+          <PostComposerModal
+            composerError={composerError}
+            content={content}
+            currentUser={currentUser}
+            feelingSubmissionTag={feelingSubmissionTag}
+            imageInputRef={imageInputRef}
+            initialSection={composerSection}
+            isOpen={isComposerOpen}
+            isSubmitting={isSubmitting}
+            onAddMediaFiles={addComposerMediaFiles}
+            onClearAllMedia={clearAllComposerMedia}
+            onClearDraft={clearComposerDraft}
+            onClose={closeComposer}
+            onMediaSelect={handleMediaSelect}
+            onRemoveMedia={handleRemoveMedia}
+            onSubmit={handleComposerSubmit}
+            privacy={privacy}
+            selectedFeelingId={selectedFeelingId}
+            selectedFeelingOption={selectedFeelingOption}
+            selectedLocation={selectedLocation}
+            selectedMedia={selectedMedia}
+            selectedTags={selectedTags}
+            setComposerError={setComposerError}
+            setContent={setContent}
+            setPrivacy={setPrivacy}
+            setSelectedFeelingId={setSelectedFeelingId}
+            setSelectedLocation={setSelectedLocation}
+            setSelectedTags={setSelectedTags}
+          />
+        </Suspense>
       )}
 
       {editingPost && (
-        <PostEditModal
-          editingPost={editingPost}
-          editContent={editContent}
-          setEditContent={setEditContent}
-          editFeelingId={editFeelingId}
-          setEditFeelingId={setEditFeelingId}
-          editFeelingOption={editFeelingOption}
-          editFeelingSubmissionTag={editFeelingSubmissionTag}
-          editPrivacy={editPrivacy}
-          setEditPrivacy={setEditPrivacy}
-          editMediaUrls={editMediaUrls}
-          editNewMedia={editNewMedia}
-          editTags={editTags}
-          setEditTags={setEditTags}
-          editLocation={editLocation}
-          setEditLocation={setEditLocation}
-          editImageInputRef={editImageInputRef}
-          isUpdatingPost={isUpdatingPost}
-          editError={editError}
-          setEditError={setEditError}
-          cancelEditingPost={cancelEditingPost}
-          handleResetEdit={handleResetEdit}
-          handleAddEditMediaFiles={handleAddEditMediaFiles}
-          handleRestoreEditMedia={handleRestoreEditMedia}
-          handleEditMediaSelect={handleEditMediaSelect}
-          handleRemoveEditMedia={handleRemoveEditMedia}
-          handleRemoveEditNewMedia={handleRemoveEditNewMedia}
-          handleSaveEdit={handleSaveEdit}
-          t={t}
-        />
+        <Suspense fallback={null}>
+          <PostEditModal
+            editingPost={editingPost}
+            editContent={editContent}
+            setEditContent={setEditContent}
+            editFeelingId={editFeelingId}
+            setEditFeelingId={setEditFeelingId}
+            editFeelingOption={editFeelingOption}
+            editFeelingSubmissionTag={editFeelingSubmissionTag}
+            editPrivacy={editPrivacy}
+            setEditPrivacy={setEditPrivacy}
+            editMediaUrls={editMediaUrls}
+            editNewMedia={editNewMedia}
+            editTags={editTags}
+            setEditTags={setEditTags}
+            editLocation={editLocation}
+            setEditLocation={setEditLocation}
+            editImageInputRef={editImageInputRef}
+            isUpdatingPost={isUpdatingPost}
+            editError={editError}
+            setEditError={setEditError}
+            cancelEditingPost={cancelEditingPost}
+            handleResetEdit={handleResetEdit}
+            handleAddEditMediaFiles={handleAddEditMediaFiles}
+            handleRestoreEditMedia={handleRestoreEditMedia}
+            handleEditMediaSelect={handleEditMediaSelect}
+            handleRemoveEditMedia={handleRemoveEditMedia}
+            handleRemoveEditNewMedia={handleRemoveEditNewMedia}
+            handleSaveEdit={handleSaveEdit}
+            t={t}
+          />
+        </Suspense>
       )}
 
       {lightboxState && (
@@ -459,17 +517,32 @@ export function TimelineTab({
             images={lightboxState.images}
             initialIndex={lightboxState.initialIndex}
             tagsByUrl={lightboxState.tagsByUrl}
+            post={lightboxState.post}
+            initialMode={lightboxState.initialMode}
+            currentUser={currentUser}
+            onTogglePostReaction={onToggleReaction}
+            onSharePost={
+              onSharePost
+                ? (target) => {
+                    void onSharePost(target)
+                  }
+                : undefined
+            }
             onClose={() => setLightboxState(null)}
           />
         </Suspense>
       )}
 
-      <ConfirmDialog
-        dialog={confirmDialog}
-        isWorking={isConfirmWorking}
-        onCancel={() => setConfirmDialog(null)}
-        onConfirm={executeConfirmDialog}
-      />
+      {confirmDialog && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            dialog={confirmDialog}
+            isWorking={isConfirmWorking}
+            onCancel={() => setConfirmDialog(null)}
+            onConfirm={executeConfirmDialog}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

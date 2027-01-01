@@ -3,7 +3,6 @@ import '../../styles/story/studio-creator.css'
 import { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { Camera, Image as ImageIcon, Loader2 } from 'lucide-react'
-import imageCompression from 'browser-image-compression'
 import { storyApi } from '../../services/api/storyApi'
 import { useTranslation } from 'react-i18next'
 import { StoryCameraViewfinder } from './StoryCameraViewfinder'
@@ -201,6 +200,7 @@ export function StoryCreatorModal({
 
         if (fileToUpload.size > 1024 * 1024) {
           try {
+            const { default: imageCompression } = await import('browser-image-compression')
             fileToUpload = await imageCompression(fileToUpload as File, {
               maxSizeMB: 1,
               maxWidthOrHeight: 1920,

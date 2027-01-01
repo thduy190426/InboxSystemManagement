@@ -11,11 +11,13 @@ export type TimelineMediaErrorCode =
 
 export class TimelineMediaError extends Error {
   code: TimelineMediaErrorCode
+  status?: number
 
-  constructor(code: TimelineMediaErrorCode, message: string) {
+  constructor(code: TimelineMediaErrorCode, message: string, status?: number) {
     super(message)
     this.name = 'TimelineMediaError'
     this.code = code
+    this.status = status
   }
 }
 
@@ -58,7 +60,11 @@ export async function loadTimelineMediaBlob(
       body?.code === 'TIMELINE_MEDIA_ROLLOUT_BLOCKED'
         ? 'TIMELINE_MEDIA_ROLLOUT_BLOCKED'
         : 'TIMELINE_MEDIA_LOAD_FAILED'
-    throw new TimelineMediaError(code, body?.message || 'Không thể tải media bài viết')
+    throw new TimelineMediaError(
+      code,
+      body?.message || 'Không thể tải media bài viết',
+      response.status,
+    )
   }
   if (Number(response.headers.get('content-length')) > MAX_MEDIA_BYTES) {
     throw new TimelineMediaError('TIMELINE_MEDIA_TOO_LARGE', 'Media vượt quá dung lượng cho phép.')

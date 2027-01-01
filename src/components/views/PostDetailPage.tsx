@@ -1,6 +1,6 @@
 import '../../styles/core/post-comments-threaded.css'
 import '../../styles/core/new-pages-redesign.css'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -14,6 +14,8 @@ import { timelineApi } from '../../services/api/timelineApi'
 import type { PostLocation, PostPrivacy, PostReactionType, PostTagDraft, TimelinePost } from '../../types/timeline'
 import { useTimelineTabController } from '../../hooks/views/useTimelineTabController'
 import { buildPostShareUrl, copyTextWithFallback } from '../../utils/postShare'
+import { extractTimelineMediaId } from '../../utils/postMediaViewer'
+import { groupTagsByMediaUrl } from '../../utils/postTagsAndLocation'
 import { PostCard } from '../profile/PostCard'
 import { PostEditModal } from '../profile/PostEditModal'
 import { PostMediaLightbox } from '../profile/PostMediaLightbox'
@@ -43,6 +45,7 @@ export function PostDetailPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [copiedLink, setCopiedLink] = useState(false)
   const [sharingPost, setSharingPost] = useState<TimelinePost | null>(null)
+  const deepLinkedMediaRef = useRef<string | null>(null)
 
   const loadPost = useCallback(
     async (signal?: AbortSignal) => {
@@ -138,6 +141,29 @@ export function PostDetailPage({
       window.setTimeout(() => setCopiedLink(false), 1800)
     }
   }
+
+  useEffect(() => {
+    if (!post || post.mediaUrls.length === 0 || typeof window === 'undefined') return
+    const rawMediaParam = new URLSearchParams(window.location.search).get('media')
+    if (!rawMediaParam) return
+    const deepLinkKey = `${post.id}:${rawMediaParam}`
+    if (deepLinkedMediaRef.current === deepLinkKey) return
+    const targetMediaId = Number(rawMediaParam)
+    if (!Number.isSafeInteger(targetMediaId) || targetMediaId <= 0) return
+    const matchedIdx = post.mediaUrls.findIndex(
+      (url) => extractTimelineMediaId(url) === targetMediaId,
+    )
+    if (matchedIdx >= 0) {
+      deepLinkedMediaRef.current = deepLinkKey
+      ctrl.setLightboxState({
+        images: post.mediaUrls,
+        initialIndex: matchedIdx,
+        tagsByUrl: groupTagsByMediaUrl(post.tags),
+        post,
+        initialMode: 'viewer',
+      })
+    }
+  }, [post, ctrl.setLightboxState])
 
   return (
     <section className="feed-page-viewport ui-view-enter" aria-label={tCommon('postDetail.title', { defaultValue: 'Chi tiết bài viết' })}>
@@ -323,6 +349,27 @@ export function PostDetailPage({
           images={ctrl.lightboxState.images}
           initialIndex={ctrl.lightboxState.initialIndex}
           tagsByUrl={ctrl.lightboxState.tagsByUrl}
+          post={ctrl.lightboxState.post || post || undefined}
+          initialMode={ctrl.lightboxState.initialMode}
+          currentUser={currentUser}
+          onTogglePostReaction={async (id, type: PostReactionType) => {
+            if (!currentUser) return
+            try {
+              const updated = await timelineApi.toggleReaction(id, currentUser, type)
+              setPost(updated)
+            } catch (err) {
+              pushToast(
+                err instanceof Error
+                  ? err.message
+                  : t('reactionError', { defaultValue: 'Không thể cập nhật cảm xúc' }),
+                'error',
+              )
+            }
+          }}
+          onSharePost={(target) => setSharingPost(target)}
+          onPostUpdated={(updated) => setPost(updated)}
+          onOpenProfile={onOpenProfile}
+          pushToast={pushToast}
           onClose={() => ctrl.setLightboxState(null)}
         />
       ) : null}

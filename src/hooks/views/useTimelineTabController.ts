@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import type { TFunction } from 'i18next'
 import { timelineApi } from '../../services/api/timelineApi'
 import type { AuthUser } from '../../services/api/authApi'
-import type { PostLocation, PostPrivacy, PostTag, PostTagDraft, TimelinePost } from '../../types/timeline'
+import type {
+  PostLightboxState,
+  PostLocation,
+  PostPrivacy,
+  PostTagDraft,
+  TimelinePost,
+} from '../../types/timeline'
 import {
   buildDraftTagsFromPost,
   haveSamePostLocation,
@@ -209,11 +215,7 @@ export function useTimelineTabController({
   const [editCommentContent, setEditCommentContent] = useState('')
   const [isUpdatingComment, setIsUpdatingComment] = useState(false)
 
-  const [lightboxState, setLightboxState] = useState<{
-    images: string[]
-    initialIndex: number
-    tagsByUrl?: Map<string, PostTag[]>
-  } | null>(null)
+  const [lightboxState, setLightboxState] = useState<PostLightboxState | null>(null)
 
   const [editingPost, setEditingPost] = useState<TimelinePost | null>(null)
   const [editContent, setEditContent] = useState('')
