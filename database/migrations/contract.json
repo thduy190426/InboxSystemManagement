@@ -110,6 +110,21 @@
       "version": 22,
       "file": "022_post_tags_and_checkins.sql",
       "checksum": "eb0fa3d42dfe80f26784f392e1fe2552abe15c9549e9c4f35a448b1cd2aed346"
+    },
+    {
+      "version": 23,
+      "file": "023_phase2_performance_indexes.sql",
+      "checksum": "cd72f1ed0635afb64197cf66308b818c65341ed2225464e9907dc3ff14b13f39"
+    },
+    {
+      "version": 24,
+      "file": "024_post_media_interactions.sql",
+      "checksum": "b3b84760ab56e4a9f83a6ca3c495b15619be3fecfc49ee3e7b1a33b6df729b0d"
+    },
+    {
+      "version": 25,
+      "file": "025_phase2_billing_and_appeals.sql",
+      "checksum": "623dbb32256db1138e101fd51578532582451e1be06c9a7fc788a066212c503c"
     }
   ]
 }
