@@ -20,7 +20,7 @@
 
 .mc-panel {
   --mc-accent: var(--chat-theme-color, #14b8a6);
-  --mc-connector: rgba(148, 163, 184, 0.45);
+  --mc-connector: #475569;
   --mc-bubble-bg: #242933;
   --mc-surface: #141821;
   --mc-surface-soft: #1b212d;
@@ -49,7 +49,7 @@
 }
 
 html:not(.dark) .mc-panel {
-  --mc-connector: rgba(100, 116, 139, 0.36);
+  --mc-connector: #cbd5e1;
   --mc-bubble-bg: #f0f2f5;
   --mc-surface: #ffffff;
   --mc-surface-soft: #f8fafc;
@@ -388,14 +388,24 @@ html:not(.dark) .mc-reply-mention {
 }
 
 .mc-like-pill-icon {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  line-height: 0;
+  flex-shrink: 0;
   background: var(--mc-like);
   color: #fff;
+}
+
+.mc-like-pill-icon svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+  transform: translate(0.25px, -0.5px);
 }
 
 /* Continuous vertical stem touching the parent avatar bottom edge */
@@ -404,7 +414,7 @@ html:not(.dark) .mc-reply-mention {
   content: '';
   position: absolute;
   width: 1.5px;
-  bottom: -10px;
+  bottom: -8px;
   background: var(--mc-connector);
   pointer-events: none;
   z-index: 0;
@@ -420,7 +430,7 @@ html:not(.dark) .mc-reply-mention {
   top: 28px;
 }
 
-/* Curved gray connector lines (stops cleanly at last child) */
+/* Curved connector lines (single-stroke, zero overlap, stops cleanly at last child) */
 .mc-children-list {
   position: relative;
   margin-top: 8px;
@@ -459,13 +469,13 @@ html:not(.dark) .mc-reply-mention {
   }
 }
 
-/* Vertical spine segment for every non-last child */
+/* Vertical spine segment for every non-last child (exact gap span, no overshoot) */
 .mc-children-level-1 > .mc-branch-item::after {
   content: '';
   position: absolute;
   left: -25px;
-  top: -8px;
-  bottom: -10px;
+  top: 0;
+  bottom: -8px;
   width: 1.5px;
   background: var(--mc-connector);
   pointer-events: none;
@@ -475,8 +485,8 @@ html:not(.dark) .mc-reply-mention {
   content: '';
   position: absolute;
   left: -23px;
-  top: -8px;
-  bottom: -10px;
+  top: 0;
+  bottom: -8px;
   width: 1.5px;
   background: var(--mc-connector);
   pointer-events: none;
@@ -487,17 +497,18 @@ html:not(.dark) .mc-reply-mention {
   display: none;
 }
 
-/* Curved L-connector from parent avatar spine into each child avatar */
+/* Curved L-connector peeling cleanly off parent spine toward child avatar */
 .mc-children-level-1 > .mc-branch-item::before {
   content: '';
   position: absolute;
   left: -25px;
-  top: -8px;
-  width: 25px;
-  height: 22px;
+  top: 0;
+  width: 21px;
+  height: 15px;
   border-left: 1.5px solid var(--mc-connector);
   border-bottom: 1.5px solid var(--mc-connector);
-  border-bottom-left-radius: 12px;
+  border-bottom-left-radius: 10px;
+  box-sizing: border-box;
   pointer-events: none;
 }
 
@@ -505,24 +516,25 @@ html:not(.dark) .mc-reply-mention {
   content: '';
   position: absolute;
   left: -23px;
-  top: -8px;
-  width: 23px;
-  height: 22px;
+  top: 0;
+  width: 19px;
+  height: 15px;
   border-left: 1.5px solid var(--mc-connector);
   border-bottom: 1.5px solid var(--mc-connector);
-  border-bottom-left-radius: 11px;
+  border-bottom-left-radius: 10px;
+  box-sizing: border-box;
   pointer-events: none;
 }
 
 /* Toggle/footer items curve gently into the label text */
 .mc-children-level-1 > .mc-branch-toggle-item::before {
   width: 21px;
-  height: 19px;
+  height: 12px;
 }
 
 .mc-children-level-2 > .mc-branch-toggle-item::before {
   width: 19px;
-  height: 19px;
+  height: 12px;
 }
 
 /* D, E... stay aligned at visual level 2 */
@@ -700,7 +712,7 @@ html:not(.dark) .mc-inline-error {
 
 .mc-composer-form {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 
@@ -711,16 +723,17 @@ html:not(.dark) .mc-inline-error {
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 700;
-  margin-bottom: 3px;
+  margin: 0;
 }
 
 .mc-composer-pill {
   flex: 1;
   min-width: 0;
+  min-height: 40px;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px;
-  padding: 7px 10px 7px 14px;
+  padding: 5px 8px 5px 14px;
   border-radius: 22px;
   background: var(--mc-bubble-bg);
   border: 1px solid var(--mc-border);
@@ -736,17 +749,21 @@ html:not(.dark) .mc-inline-error {
 }
 
 .mc-composer-pill textarea {
+  display: block;
   flex: 1;
   min-width: 0;
+  height: auto;
+  min-height: 20px;
   border: 0;
   background: transparent;
   color: var(--mc-text);
   font-family: inherit;
   font-size: 13.5px;
-  line-height: 1.4;
+  line-height: 20px;
   resize: none;
   max-height: 120px;
-  padding: 2px 0;
+  margin: 0;
+  padding: 4px 0;
   outline: none;
   box-shadow: none;
   scrollbar-width: none;
@@ -770,6 +787,8 @@ html:not(.dark) .mc-inline-error {
 .mc-send-btn {
   width: 28px;
   height: 28px;
+  align-self: flex-end;
+  margin: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;

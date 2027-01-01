@@ -163,12 +163,31 @@ html.dark .auth-shell::before {
   font-size: 13.5px;
 }
 
+.auth-recaptcha-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin: 4px 0;
+}
+
+.auth-recaptcha-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-muted, #94a3b8);
+}
+
 .auth-recaptcha-wrap {
   display: flex;
   justify-content: center;
   width: 100%;
   overflow: hidden;
-  margin: 4px 0;
+}
+
+.auth-recaptcha-notice {
+  margin: 0;
 }
 
 .auth-step-indicator {
@@ -570,6 +589,10 @@ html:not(.dark) .account-switcher-popover {
 
   .auth-oauth-group {
     grid-template-columns: 1fr;
+  }
+
+  .auth-recaptcha-block {
+    gap: 6px;
   }
 
   .auth-recaptcha-wrap > div {
@@ -2582,6 +2605,13 @@ html.dark .nf-btn--primary:hover {
   .nf-footer-links a {
     min-height: 44px;
     padding: 0 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  .auth-recaptcha-wrap > div {
+    transform: scale(0.78);
+    transform-origin: center;
   }
 }
 

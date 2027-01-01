@@ -32,7 +32,7 @@ dialog.gallery-dialog {
 
 @media (prefers-reduced-motion: no-preference) {
   dialog.gallery-dialog {
-    transform: scale(0.985);
+    transform: scale(0.965);
   }
 }
 
@@ -68,7 +68,7 @@ dialog.gallery-dialog[open]:where(:not([data-closing])) {
     transform: scale(1);
 
     @starting-style {
-      transform: scale(0.985);
+      transform: scale(0.965);
     }
   }
 
@@ -83,6 +83,20 @@ dialog.gallery-dialog[open]:where(:not([data-closing])) {
       -webkit-backdrop-filter: blur(0px);
     }
   }
+}
+
+dialog.gallery-dialog[data-closing] {
+  opacity: 0;
+  transform: scale(0.965);
+  pointer-events: none;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+}
+
+dialog.gallery-dialog[data-closing]::backdrop {
+  background-color: rgba(6, 9, 14, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
 }
 
 /* Subtle top vignette overlay */
@@ -109,6 +123,26 @@ dialog.gallery-dialog[open]:where(:not([data-closing])) {
   gap: 12px;
   padding: calc(12px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-right, 0px)) 14px calc(18px + env(safe-area-inset-left, 0px));
   background: linear-gradient(180deg, rgba(6, 9, 14, 0.88) 0%, rgba(6, 9, 14, 0.42) 70%, transparent 100%);
+  opacity: 0;
+  transform: translateY(-12px);
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+dialog.gallery-dialog[open]:where(:not([data-closing])) .gallery-topbar {
+  opacity: 1;
+  transform: translateY(0);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+dialog.gallery-dialog[data-closing] .gallery-topbar {
+  opacity: 0;
+  transform: translateY(-12px);
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
 }
 
 .gallery-meta-group {
@@ -346,6 +380,26 @@ dialog.gallery-dialog[open]:where(:not([data-closing])) {
   padding: 8px calc(68px + env(safe-area-inset-right, 0px)) 16px calc(68px + env(safe-area-inset-left, 0px));
   overflow: hidden;
   touch-action: none;
+  opacity: 0;
+  transform: scale(0.965);
+  transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+dialog.gallery-dialog[open]:where(:not([data-closing])) .gallery-stage {
+  opacity: 1;
+  transform: scale(1);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.965);
+  }
+}
+
+dialog.gallery-dialog[data-closing] .gallery-stage {
+  opacity: 0;
+  transform: scale(0.965);
+  transition-duration: 0.21s;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
 }
 
 .gallery-canvas {
@@ -500,6 +554,32 @@ dialog.gallery-dialog[open]:where(:not([data-closing])) {
   padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px));
 }
 
+.gallery-filmstrip,
+.gallery-protected-footer {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+dialog.gallery-dialog[open]:where(:not([data-closing])) .gallery-filmstrip,
+dialog.gallery-dialog[open]:where(:not([data-closing])) .gallery-protected-footer {
+  opacity: 1;
+  transform: translateY(0);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+dialog.gallery-dialog[data-closing] .gallery-filmstrip,
+dialog.gallery-dialog[data-closing] .gallery-protected-footer {
+  opacity: 0;
+  transform: translateY(16px);
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+}
+
 /* Coarse pointer touch targets >= 44px */
 @media (pointer: coarse) {
   .gallery-action-btn,
@@ -572,8 +652,13 @@ dialog.gallery-dialog[open]:where(:not([data-closing])) {
 
 @media (prefers-reduced-motion: reduce) {
   dialog.gallery-dialog,
-  dialog.gallery-dialog::backdrop {
+  dialog.gallery-dialog::backdrop,
+  .gallery-topbar,
+  .gallery-stage,
+  .gallery-filmstrip,
+  .gallery-protected-footer {
     transition-duration: 0.1s;
+    transform: none !important;
   }
   .gallery-image,
   .gallery-action-btn,

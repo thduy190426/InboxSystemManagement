@@ -1,16 +1,21 @@
+import '../../../styles/core/support-tickets.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
   ExternalLink,
   Filter,
+  Inbox,
+  Layers,
   LifeBuoy,
   Loader2,
   RefreshCw,
   RotateCcw,
   Search,
+  XCircle,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -27,16 +32,24 @@ import { AdminColumnVisibilityMenu } from './AdminColumnVisibilityMenu'
 import { useVisibleColumns } from '../../../hooks/ui/useVisibleColumns'
 import { useResizableColumns, type ResizableColumnConfig } from '../../../hooks/ui/useResizableColumns'
 import { AdminColGroup, AdminColResizer } from './AdminResizableTableParts'
+import {
+  TicketCategoryBadge,
+  TicketCodeBadge,
+  TicketPriorityPill,
+  TicketStatusBadge,
+  TicketThreadList,
+} from '../../support/SupportTicketParts'
+import { TICKET_LIMITS, validateTicketReply } from '../../../utils/supportTicketValidation'
 
 const SUPPORT_TABLE_LOCKED_COLUMNS = ['ticket', 'actions'] as const
 
 const SUPPORT_TABLE_COLUMNS: readonly ResizableColumnConfig[] = [
-  { key: 'ticket', defaultWidth: 125, minWidth: 95, maxWidth: 240 },
-  { key: 'requester', defaultWidth: 220, minWidth: 160, maxWidth: 380 },
-  { key: 'content', defaultWidth: 320, minWidth: 200, maxWidth: 560 },
-  { key: 'status', defaultWidth: 145, minWidth: 110, maxWidth: 260 },
-  { key: 'time', defaultWidth: 160, minWidth: 120, maxWidth: 260 },
-  { key: 'actions', defaultWidth: 150, minWidth: 115, maxWidth: 260 },
+  { key: 'ticket', defaultWidth: 195, minWidth: 165, maxWidth: 290 },
+  { key: 'requester', defaultWidth: 215, minWidth: 160, maxWidth: 360 },
+  { key: 'content', defaultWidth: 340, minWidth: 220, maxWidth: 560 },
+  { key: 'status', defaultWidth: 150, minWidth: 120, maxWidth: 260 },
+  { key: 'time', defaultWidth: 145, minWidth: 115, maxWidth: 240 },
+  { key: 'actions', defaultWidth: 168, minWidth: 145, maxWidth: 260 },
 ]
 
 type AdminSupportTabProps = {
@@ -87,6 +100,7 @@ export function AdminSupportTab({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [busyTicketCode, setBusyTicketCode] = useState<string | null>(null)
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
+  const [replyErrors, setReplyErrors] = useState<Record<string, string>>({})
   const { columnWidths, resizingKey, startResize, resetColumnWidth } = useResizableColumns(
     'admin-support',
     SUPPORT_TABLE_COLUMNS,
@@ -147,15 +161,41 @@ export function AdminSupportTab({
     void loadTickets()
   }, [loadTickets])
 
+  const getReplyErrorText = (code?: 'replyRequired' | 'replyTooShort' | 'replyTooLong') => {
+    if (code === 'replyTooShort') {
+      return t('supportReplyTooShort', {
+        defaultValue: 'Phản hồi cần tối thiểu 2 ký tự (hoặc để trống nếu chỉ đổi trạng thái)',
+      })
+    }
+    if (code === 'replyTooLong') {
+      return t('supportReplyTooLong', { defaultValue: 'Phản hồi tối đa 2000 ký tự' })
+    }
+    return ''
+  }
+
   const handleUpdateStatus = async (ticket: AdminSupportTicket, nextStatus: SupportTicketStatus) => {
+    const rawDraft = replyDrafts[ticket.ticketCode] ?? ''
+    const check = validateTicketReply(rawDraft, { required: false })
+    if (!check.isValid) {
+      const message = getReplyErrorText(check.error)
+      setReplyErrors((prev) => ({ ...prev, [ticket.ticketCode]: message }))
+      pushToast?.(message, 'error')
+      return
+    }
+
     setBusyTicketCode(ticket.ticketCode)
-    const draftReply = replyDrafts[ticket.ticketCode]
-    const replyToSend = typeof draftReply === 'string' ? draftReply.trim() : undefined
+    setReplyErrors((prev) => {
+      if (!(ticket.ticketCode in prev)) return prev
+      const next = { ...prev }
+      delete next[ticket.ticketCode]
+      return next
+    })
+    const replyToSend = check.trimmed.length > 0 ? check.trimmed : undefined
     try {
       const res = await updateAdminSupportTicketStatus(
         ticket.ticketCode,
         nextStatus,
-        replyToSend !== undefined ? replyToSend : undefined,
+        replyToSend,
       )
       setTickets((prev) => {
         const next = prev.map((item) =>
@@ -166,7 +206,7 @@ export function AdminSupportTab({
         }
         return next
       })
-      if (typeof draftReply === 'string') {
+      if (replyDrafts[ticket.ticketCode]) {
         setReplyDrafts((prev) => {
           const next = { ...prev }
           delete next[ticket.ticketCode]
@@ -234,7 +274,7 @@ export function AdminSupportTab({
         <div className="section-header">
           <div>
             <h2>
-              <LifeBuoy size={20} />
+              <LifeBuoy size={20} aria-hidden="true" />
               {t('supportTicketsTitle', { defaultValue: 'Trung tâm Hỗ trợ & Khôi phục tài khoản' })}
             </h2>
             <p className="section-subtitle">
@@ -246,7 +286,7 @@ export function AdminSupportTab({
 
           <div className="audit-toolbar">
             <div className="audit-search-wrap">
-              <Search size={16} className="search-icon" />
+              <Search size={16} className="search-icon" aria-hidden="true" />
               <input
                 type="text"
                 placeholder={t('searchSupportPlaceholder', {
@@ -259,7 +299,7 @@ export function AdminSupportTab({
 
             <AdminSelect
               value={categoryFilter}
-              icon={<Filter size={15} />}
+              icon={<Filter size={15} aria-hidden="true" />}
               align="right"
               ariaLabel={t('supportCategoryFilterLabel', { defaultValue: 'Lọc phân loại phiếu' })}
               onChange={(nextCategory) => {
@@ -291,7 +331,7 @@ export function AdminSupportTab({
               onClick={() => void loadTickets()}
               disabled={isLoading}
             >
-              {isLoading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+              {isLoading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />}
               {t('refreshBtn')}
             </button>
           </div>
@@ -300,28 +340,32 @@ export function AdminSupportTab({
         <div className="admin-support-status-pills" role="tablist" aria-label={t('supportStatusFilterLabel', { defaultValue: 'Lọc theo trạng thái' })}>
           {(
             [
-              { id: 'all', label: t('supportStatusAll', { defaultValue: 'Tất cả' }), count: totalAllTickets },
-              { id: 'open', label: getTicketStatusLabel('open'), count: statusCounts.open || 0 },
-              { id: 'in_progress', label: getTicketStatusLabel('in_progress'), count: statusCounts.in_progress || 0 },
-              { id: 'resolved', label: getTicketStatusLabel('resolved'), count: statusCounts.resolved || 0 },
-              { id: 'closed', label: getTicketStatusLabel('closed'), count: statusCounts.closed || 0 },
+              { id: 'all', icon: Layers, label: t('supportStatusAll', { defaultValue: 'Tất cả' }), count: totalAllTickets },
+              { id: 'open', icon: Inbox, label: getTicketStatusLabel('open'), count: statusCounts.open || 0 },
+              { id: 'in_progress', icon: Clock3, label: getTicketStatusLabel('in_progress'), count: statusCounts.in_progress || 0 },
+              { id: 'resolved', icon: CheckCircle2, label: getTicketStatusLabel('resolved'), count: statusCounts.resolved || 0 },
+              { id: 'closed', icon: XCircle, label: getTicketStatusLabel('closed'), count: statusCounts.closed || 0 },
             ] as const
-          ).map((pill) => (
-            <button
-              key={pill.id}
-              type="button"
-              role="tab"
-              aria-selected={statusFilter === pill.id}
-              className={`admin-support-status-pill ${statusFilter === pill.id ? 'active' : ''}`}
-              onClick={() => {
-                setStatusFilter(pill.id)
-                setPage(1)
-              }}
-            >
-              <span>{pill.label}</span>
-              <span className="admin-support-pill-count">{formatNumber(pill.count)}</span>
-            </button>
-          ))}
+          ).map((pill) => {
+            const Icon = pill.icon
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === pill.id}
+                className={`admin-support-status-pill ${statusFilter === pill.id ? 'active' : ''}`}
+                onClick={() => {
+                  setStatusFilter(pill.id)
+                  setPage(1)
+                }}
+              >
+                <Icon size={14} aria-hidden="true" />
+                <span>{pill.label}</span>
+                <span className="admin-support-pill-count">{formatNumber(pill.count)}</span>
+              </button>
+            )
+          })}
         </div>
 
         <div className="admin-table-wrapper admin-support-table-container">
@@ -380,9 +424,11 @@ export function AdminSupportTab({
                 <tr>
                   <td colSpan={colVis.visibleCount}>
                     <div className="admin-empty-row" role="alert">
+                      <AlertCircle size={32} aria-hidden="true" />
                       <p>{loadError}</p>
                       <button type="button" className="btn-secondary" onClick={() => void loadTickets()}>
-                        {t('retryBtn', { defaultValue: 'Thử lại' })}
+                        <RefreshCw size={14} aria-hidden="true" />
+                        <span>{t('retryBtn', { defaultValue: 'Thử lại' })}</span>
                       </button>
                     </div>
                   </td>
@@ -391,7 +437,7 @@ export function AdminSupportTab({
                 <tr>
                   <td colSpan={colVis.visibleCount}>
                     <div className="admin-empty-row">
-                      <LifeBuoy size={36} />
+                      <LifeBuoy size={36} aria-hidden="true" />
                       <p>{t('noSupportTickets', { defaultValue: 'Không có phiếu hỗ trợ nào phù hợp' })}</p>
                     </div>
                   </td>
@@ -399,15 +445,36 @@ export function AdminSupportTab({
               ) : (
                 tickets.map((ticket) => {
                   const isBusy = busyTicketCode === ticket.ticketCode
+                  const draftValue = replyDrafts[ticket.ticketCode] ?? ''
+                  const replyCheck = validateTicketReply(draftValue, { required: false })
+                  const replyError = replyErrors[ticket.ticketCode] || ''
+                  const replyErrorId = `admin-reply-err-${ticket.ticketCode}`
                   return (
                     <tr key={ticket.ticketCode}>
                       {colVis.isVisible('ticket') ? (
                         <td data-label={t('supportColTicket', { defaultValue: 'Mã phiếu' })}>
                           <div className="support-ticket-code-col">
-                            <code className="support-ticket-code">{ticket.ticketCode}</code>
-                            <span className={`support-category-badge cat-${ticket.category}`}>
-                              {getCategoryLabel(ticket.category)}
-                            </span>
+                            <TicketCodeBadge
+                              code={ticket.ticketCode}
+                              copyAriaLabel={t('supportCopyCodeAria', {
+                                code: ticket.ticketCode,
+                                defaultValue: `Sao chép mã phiếu ${ticket.ticketCode}`,
+                              })}
+                              copiedTitle={t('copied', { defaultValue: 'Đã chép' })}
+                              onCopied={(code) =>
+                                pushToast?.(
+                                  t('supportCopiedCode', {
+                                    code,
+                                    defaultValue: `Đã sao chép mã phiếu ${code}`,
+                                  }),
+                                  'info',
+                                )
+                              }
+                            />
+                            <TicketCategoryBadge
+                              category={ticket.category}
+                              label={getCategoryLabel(ticket.category)}
+                            />
                           </div>
                         </td>
                       ) : null}
@@ -424,7 +491,7 @@ export function AdminSupportTab({
                                 onClick={() => onOpenUserById?.(ticket.matchedUser!.publicId)}
                                 title={t('supportInspectAccountBtn', { defaultValue: 'Mở hồ sơ tài khoản để kiểm tra & khôi phục' })}
                               >
-                                <ExternalLink size={12} />
+                                <ExternalLink size={12} aria-hidden="true" />
                                 <span>{t('supportInspectAccountBtn', { defaultValue: 'Kiểm tra tài khoản' })}</span>
                               </button>
                             ) : null}
@@ -436,47 +503,98 @@ export function AdminSupportTab({
                         <td className="support-content-cell" data-label={t('supportColContent', { defaultValue: 'Nội dung yêu cầu' })}>
                           <div className="support-message-cell">
                             <strong>{ticket.subject}</strong>
-                            <p>{ticket.message}</p>
-                            {ticket.adminReply ? (
-                              <div className="support-admin-reply-preview">
+                            {!(Array.isArray(ticket.messages) && ticket.messages.some((m) => m.senderRole === 'user' && m.body.trim() === String(ticket.message || '').trim())) && ticket.message ? (
+                              <p>{ticket.message}</p>
+                            ) : null}
+                            {Array.isArray(ticket.messages) && ticket.messages.length > 0 ? (
+                              <TicketThreadList
+                                messages={ticket.messages}
+                                heading={t('supportThreadHeading', {
+                                  count: ticket.messages.length,
+                                  defaultValue: `Lịch sử trao đổi (${ticket.messages.length})`,
+                                })}
+                                adminLabel={t('supportSenderAdmin', { defaultValue: 'Quản trị viên' })}
+                                userLabel={t('supportSenderUser', { defaultValue: 'Người dùng' })}
+                                formatTime={(iso) => new Date(iso).toLocaleString()}
+                              />
+                            ) : ticket.adminReply ? (
+                              <div className="ticket-admin-reply is-admin">
                                 <small>{t('supportAdminReplyLabel', { defaultValue: 'Phản hồi đã gửi:' })}</small>
                                 <p>{ticket.adminReply}</p>
                               </div>
                             ) : null}
-                            <textarea
-                              className="support-reply-input"
-                              rows={2}
-                              maxLength={2000}
-                              disabled={isBusy}
-                              aria-label={t('supportReplyInputLabel', {
-                                defaultValue: 'Nhập phản hồi cho phiếu hỗ trợ {{code}}',
-                                code: ticket.ticketCode,
-                              })}
-                              placeholder={t('supportReplyPlaceholder', {
-                                defaultValue: 'Nhập phản hồi gửi tới người dùng (tùy chọn)',
-                              })}
-                              value={replyDrafts[ticket.ticketCode] ?? ticket.adminReply ?? ''}
-                              onChange={(e) =>
-                                setReplyDrafts((prev) => ({
-                                  ...prev,
-                                  [ticket.ticketCode]: e.target.value,
-                                }))
-                              }
-                            />
+                            <div className="support-reply-wrap">
+                              <textarea
+                                className={`support-reply-input${replyError ? ' is-invalid' : ''}`}
+                                rows={2}
+                                maxLength={TICKET_LIMITS.replyMax}
+                                disabled={isBusy}
+                                aria-invalid={Boolean(replyError)}
+                                aria-describedby={replyError ? replyErrorId : undefined}
+                                aria-label={t('supportReplyInputLabel', {
+                                  defaultValue: 'Nhập phản hồi cho phiếu hỗ trợ {{code}}',
+                                  code: ticket.ticketCode,
+                                })}
+                                placeholder={t('supportReplyNewPlaceholder', {
+                                  defaultValue: 'Nhập phản hồi mới gửi tới người dùng (tùy chọn)',
+                                })}
+                                value={draftValue}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value
+                                  setReplyDrafts((prev) => ({
+                                    ...prev,
+                                    [ticket.ticketCode]: nextVal,
+                                  }))
+                                  if (replyErrors[ticket.ticketCode]) {
+                                    const nextCheck = validateTicketReply(nextVal, { required: false })
+                                    setReplyErrors((prev) => {
+                                      const next = { ...prev }
+                                      if (nextCheck.isValid) delete next[ticket.ticketCode]
+                                      else next[ticket.ticketCode] = getReplyErrorText(nextCheck.error)
+                                      return next
+                                    })
+                                  }
+                                }}
+                                onBlur={() => {
+                                  if (!draftValue.trim()) return
+                                  const blurCheck = validateTicketReply(draftValue, { required: false })
+                                  if (!blurCheck.isValid) {
+                                    setReplyErrors((prev) => ({
+                                      ...prev,
+                                      [ticket.ticketCode]: getReplyErrorText(blurCheck.error),
+                                    }))
+                                  }
+                                }}
+                              />
+                              <div className="support-reply-footer">
+                                {replyError ? (
+                                  <span id={replyErrorId} className="support-field-error" role="alert">
+                                    <AlertCircle size={12} aria-hidden="true" />
+                                    <span>{replyError}</span>
+                                  </span>
+                                ) : <span />}
+                                <span
+                                  className={`support-char-counter${!replyCheck.isValid && draftValue.trim().length > 0 ? ' is-invalid' : ''}`}
+                                >
+                                  {draftValue.length}/{TICKET_LIMITS.replyMax}
+                                </span>
+                              </div>
+                            </div>
                           </div>
                         </td>
                       ) : null}
 
                       {colVis.isVisible('status') ? (
                         <td data-label={t('supportColStatus', { defaultValue: 'Trạng thái' })}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
-                            <span className={`support-status-badge status-${ticket.status}`}>
-                              {getTicketStatusLabel(ticket.status)}
-                            </span>
+                          <div className="support-status-col">
+                            <TicketStatusBadge
+                              status={ticket.status}
+                              label={getTicketStatusLabel(ticket.status)}
+                            />
                             {ticket.priority === 'high' ? (
-                              <span className="report-action-pill is-warning" style={{ fontSize: '11px' }}>
-                                {t('supportPriorityHigh', { defaultValue: 'Ưu tiên Pro' })}
-                              </span>
+                              <TicketPriorityPill
+                                label={t('supportPriorityHigh', { defaultValue: 'Ưu tiên Pro' })}
+                              />
                             ) : null}
                           </div>
                         </td>
@@ -490,52 +608,54 @@ export function AdminSupportTab({
 
                       {colVis.isVisible('actions') ? (
                         <td data-label={t('colActions')}>
-                        <div className="support-row-actions">
-                          {ticket.status !== 'in_progress' && ticket.status !== 'resolved' ? (
-                            <button
-                              type="button"
-                              className="support-action-btn progress"
-                              disabled={isBusy}
-                              onClick={() => void handleUpdateStatus(ticket, 'in_progress')}
-                            >
-                              {isBusy ? <Loader2 size={13} className="animate-spin" /> : <Clock3 size={13} />}
-                              <span>{t('supportMarkInProgressBtn', { defaultValue: 'Tiếp nhận' })}</span>
-                            </button>
-                          ) : null}
+                          <div className="support-row-actions">
+                            {ticket.status !== 'in_progress' && ticket.status !== 'resolved' ? (
+                              <button
+                                type="button"
+                                className="support-action-btn progress"
+                                disabled={isBusy}
+                                onClick={() => void handleUpdateStatus(ticket, 'in_progress')}
+                              >
+                                {isBusy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Clock3 size={13} aria-hidden="true" />}
+                                <span>{t('supportMarkInProgressBtn', { defaultValue: 'Tiếp nhận' })}</span>
+                              </button>
+                            ) : null}
 
-                          {ticket.status !== 'resolved' && ticket.status !== 'closed' ? (
-                            <button
-                              type="button"
-                              className="support-action-btn resolve"
-                              disabled={isBusy}
-                              onClick={() => void handleUpdateStatus(ticket, 'resolved')}
-                            >
-                              {isBusy ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
-                              <span>{t('supportMarkResolvedBtn', { defaultValue: 'Giải quyết' })}</span>
-                            </button>
-                          ) : null}
-                          {ticket.status !== 'closed' ? (
-                            <button
-                              type="button"
-                              className="support-action-btn"
-                              disabled={isBusy}
-                              onClick={() => void handleUpdateStatus(ticket, 'closed')}
-                            >
-                              <span>{t('supportCloseBtn', { defaultValue: 'Đóng' })}</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="support-action-btn reopen"
-                              disabled={isBusy}
-                              onClick={() => void handleUpdateStatus(ticket, 'open')}
-                            >
-                              {isBusy ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
-                              <span>{t('supportReopenBtn', { defaultValue: 'Mở lại' })}</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
+                            {ticket.status !== 'resolved' && ticket.status !== 'closed' ? (
+                              <button
+                                type="button"
+                                className="support-action-btn resolve"
+                                disabled={isBusy}
+                                onClick={() => void handleUpdateStatus(ticket, 'resolved')}
+                              >
+                                {isBusy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={13} aria-hidden="true" />}
+                                <span>{t('supportMarkResolvedBtn', { defaultValue: 'Giải quyết' })}</span>
+                              </button>
+                            ) : null}
+
+                            {ticket.status !== 'closed' ? (
+                              <button
+                                type="button"
+                                className="support-action-btn close"
+                                disabled={isBusy}
+                                onClick={() => void handleUpdateStatus(ticket, 'closed')}
+                              >
+                                {isBusy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <XCircle size={13} aria-hidden="true" />}
+                                <span>{t('supportCloseBtn', { defaultValue: 'Đóng' })}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="support-action-btn reopen"
+                                disabled={isBusy}
+                                onClick={() => void handleUpdateStatus(ticket, 'open')}
+                              >
+                                {isBusy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <RotateCcw size={13} aria-hidden="true" />}
+                                <span>{t('supportReopenBtn', { defaultValue: 'Mở lại' })}</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       ) : null}
                     </tr>
                   )

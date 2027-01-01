@@ -2970,92 +2970,6 @@ html[data-theme='dark'] {
   color: inherit;
 }
 
-.support-ticket-code-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.support-ticket-code {
-  padding: 3px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  background: var(--surface-hover);
-  border: 1px solid var(--line);
-  color: var(--text);
-}
-
-.support-category-badge,
-.support-status-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 9px;
-  border-radius: 9999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.support-category-badge.cat-2fa_recovery {
-  background: rgba(239, 68, 68, 0.12);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.28);
-}
-
-.support-category-badge.cat-e2ee_verify {
-  background: rgba(59, 130, 246, 0.12);
-  color: #60a5fa;
-  border: 1px solid rgba(59, 130, 246, 0.28);
-}
-
-.support-category-badge.cat-account_appeal {
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.28);
-}
-
-.support-category-badge.cat-bug_report {
-  background: rgba(168, 85, 247, 0.14);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.28);
-}
-
-.support-category-badge.cat-other {
-  background: rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-}
-
-.support-status-badge.status-open {
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.3);
-}
-
-.support-status-badge.status-in_progress {
-  background: rgba(59, 130, 246, 0.14);
-  color: #60a5fa;
-  border: 1px solid rgba(59, 130, 246, 0.3);
-}
-
-.support-status-badge.status-resolved {
-  background: rgba(34, 197, 94, 0.14);
-  color: #4ade80;
-  border: 1px solid rgba(34, 197, 94, 0.3);
-}
-
-html:not(.dark) .support-category-badge.cat-2fa_recovery { color: #b91c1c; }
-html:not(.dark) .support-category-badge.cat-e2ee_verify { color: #1d4ed8; }
-html:not(.dark) .support-category-badge.cat-account_appeal { color: #b45309; }
-html:not(.dark) .support-category-badge.cat-bug_report { color: #7e22ce; }
-html:not(.dark) .support-category-badge.cat-other { color: #475569; }
-html:not(.dark) .support-status-badge.status-open { color: #b45309; }
-html:not(.dark) .support-status-badge.status-in_progress { color: #1d4ed8; }
-html:not(.dark) .support-status-badge.status-resolved { color: #15803d; }
-
 .support-requester-cell {
   display: flex;
   flex-direction: column;
@@ -3119,54 +3033,10 @@ html:not(.dark) .support-status-badge.status-resolved { color: #15803d; }
   overflow: hidden;
 }
 
-.support-row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.support-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.support-action-btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.support-action-btn.resolve {
-  background: rgba(34, 197, 94, 0.12);
-  border-color: rgba(34, 197, 94, 0.3);
-  color: #16a34a;
-}
-
-.support-action-btn.progress {
-  background: rgba(59, 130, 246, 0.12);
-  border-color: rgba(59, 130, 246, 0.3);
-  color: #2563eb;
-}
-
-html.dark .support-action-btn.resolve { color: #4ade80; }
-html.dark .support-action-btn.progress { color: #60a5fa; }
-
-.support-action-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 /* Dashboard subscription KPI row */
 .admin-dashboard-sub-kpis {
-  margin-top: 16px;
+  margin-top: -12px;
+  margin-bottom: 24px;
 }
 
 /* Broadcast Announcement Card */

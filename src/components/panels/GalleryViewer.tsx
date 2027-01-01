@@ -27,35 +27,7 @@ export type GalleryViewerProps = {
 const MIN_ZOOM = 1
 const MAX_ZOOM = 4
 const ZOOM_STEP = 0.5
-
-let cachedDisplayTransitionSupport: boolean | undefined
-
-function canTransitionDisplay(): boolean {
-  if (cachedDisplayTransitionSupport !== undefined) return cachedDisplayTransitionSupport
-  if (
-    typeof window === 'undefined' ||
-    !window.CSS?.supports?.('transition-behavior', 'allow-discrete') ||
-    !document.body
-  ) {
-    return false
-  }
-  const probe = document.createElement('div')
-  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;'
-  document.body.appendChild(probe)
-  void getComputedStyle(probe).display
-  probe.style.display = 'none'
-  cachedDisplayTransitionSupport = getComputedStyle(probe).display === 'block'
-  probe.remove()
-  return cachedDisplayTransitionSupport
-}
-
-function supportsTopLayerExit(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    Boolean(window.CSS?.supports?.('overlay', 'auto')) &&
-    canTransitionDisplay()
-  )
-}
+const GALLERY_EXIT_DURATION_MS = 240
 
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(2))))
@@ -72,6 +44,7 @@ export function GalleryViewer({
   const stageRef = useRef<HTMLDivElement>(null)
   const activeThumbRef = useRef<HTMLButtonElement>(null)
   const isClosingRef = useRef(false)
+  const closeTimerRef = useRef<number | null>(null)
   const dragRef = useRef<{
     startX: number
     startY: number
@@ -143,6 +116,15 @@ export function GalleryViewer({
     return () => document.removeEventListener('fullscreenchange', handleFsChange)
   }, [])
 
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+    }
+  }, [])
+
   const closeAnimated = useCallback(async () => {
     if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
       try {
@@ -159,22 +141,28 @@ export function GalleryViewer({
     }
     isClosingRef.current = true
 
-    if (!supportsTopLayerExit()) {
-      dialog.setAttribute('data-closing', '')
-      const animations =
-        typeof dialog.getAnimations === 'function' ? dialog.getAnimations({ subtree: true }) : []
-      if (animations.length > 0) {
-        await Promise.race([
-          Promise.allSettled(animations.map((a) => a.finished)),
-          new Promise((resolve) => window.setTimeout(resolve, 420)),
-        ])
-      }
-      if (!dialog.hasAttribute('data-closing')) {
-        isClosingRef.current = false
-        return
-      }
-      dialog.removeAttribute('data-closing')
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    // Always animate [data-closing] while the dialog remains open & mounted in the top layer
+    // (calling dialog.close() directly triggers onClose immediately and unmounts before exit finishes).
+    dialog.setAttribute('data-closing', '')
+    if (!prefersReducedMotion) {
+      await new Promise<void>((resolve) => {
+        closeTimerRef.current = window.setTimeout(() => {
+          closeTimerRef.current = null
+          resolve()
+        }, GALLERY_EXIT_DURATION_MS)
+      })
     }
+
+    if (!dialog.hasAttribute('data-closing')) {
+      isClosingRef.current = false
+      return
+    }
+    dialog.removeAttribute('data-closing')
 
     if (dialog.open) {
       dialog.close()

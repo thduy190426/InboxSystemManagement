@@ -587,9 +587,9 @@ export function CreateGroupModal({
             borderRadius: '10px',
             background: canSubmit
               ? 'var(--chat-theme-color, var(--primary, #0f9f8e))'
-              : 'var(--surface-strong)',
+              : 'var(--surface-soft, #f1f5f9)',
             color: canSubmit ? '#fff' : 'var(--muted)',
-            border: 'none',
+            border: canSubmit ? 'none' : '1px solid var(--line, #dfe7eb)',
             cursor: canSubmit ? 'pointer' : 'not-allowed',
             boxShadow: canSubmit ? '0 4px 14px color-mix(in srgb, var(--chat-theme-color, var(--primary, #0f9f8e)) 26%, transparent)' : 'none',
             transition: 'all 0.2s',

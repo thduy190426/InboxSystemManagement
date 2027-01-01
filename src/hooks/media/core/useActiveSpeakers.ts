@@ -155,6 +155,7 @@ export function useActiveSpeakers({
     }
 
     const poll = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
       if (!context || context.state === 'closed') return
       if (context.state === 'suspended') {
         resumeIfSuspended()

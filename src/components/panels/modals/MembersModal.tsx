@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { MoreHorizontal, Save, Search, SearchX, Shield, ShieldCheck, Tag, Trash2, UserCog, Users, X } from 'lucide-react'
+import { Ban, MoreHorizontal, Save, Search, SearchX, Shield, ShieldCheck, Tag, Trash2, UserCog, Users, X } from 'lucide-react'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { VerifiedBadge } from '../../ui/VerifiedBadge'
 import type { ConversationMember } from '../../../types'
@@ -31,7 +31,7 @@ export type MembersModalProps = {
   currentUserRole?: ConversationMember['role']
   onUpdateMemberRole: (userId: string, role: 'admin' | 'moderator' | 'member') => void
   onTransferOwner: (userId: string) => void
-  onRemoveMember: (userId: string) => void
+  onRemoveMember: (userId: string, options?: { ban?: boolean; reason?: string }) => void
 }
 
 export function MembersModal({
@@ -402,19 +402,34 @@ export function MembersModal({
                         ) : null}
 
                         {canRemoveThisMember ? (
-                          <button
-                            className="detail-member-menu-item is-danger"
-                            role="menuitem"
-                            type="button"
-                            disabled={Boolean(busyAction)}
-                            onClick={() => {
-                              onRemoveMember(member.id)
-                              setActionMenuMemberId(null)
-                            }}
-                          >
-                            <Trash2 size={14} />
-                            <span>{t('removeMemberMenu')}</span>
-                          </button>
+                          <>
+                            <button
+                              className="detail-member-menu-item is-danger"
+                              role="menuitem"
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => {
+                                onRemoveMember(member.id)
+                                setActionMenuMemberId(null)
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              <span>{t('removeMemberMenu')}</span>
+                            </button>
+                            <button
+                              className="detail-member-menu-item is-danger"
+                              role="menuitem"
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => {
+                                onRemoveMember(member.id, { ban: true })
+                                setActionMenuMemberId(null)
+                              }}
+                            >
+                              <Ban size={14} />
+                              <span>{t('banMemberMenu', { defaultValue: 'Xóa & chặn khỏi nhóm' })}</span>
+                            </button>
+                          </>
                         ) : null}
                       </div>
                     ) : null}

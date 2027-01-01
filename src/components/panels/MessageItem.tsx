@@ -394,7 +394,8 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
               !shouldRenderMessageText(message) &&
               editingMessageId !== message.id &&
               hasOnlyImageAttachments
-            const shouldShowExternalHeader = !isImageOnlyMessage && !isGroupedWithPrevious
+            const shouldShowExternalHeader =
+              effectiveAuthor !== 'me' && !isImageOnlyMessage && !isGroupedWithPrevious
             const hasReactions = Boolean(message.reactions && message.reactions.length > 0)
             const showEditedLabel = Boolean(message.isEdited && !isCallMessage && !isImageOnlyMessage)
             const showOutgoingStatus = Boolean(
@@ -589,27 +590,15 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                       ) : null}
                       <div className="message-bubble-stack">
                         {shouldShowExternalHeader ? (
-                          <span
-                            className={`message-sender-name is-external${effectiveAuthor === 'me' ? ' is-outgoing' : ''}`}
-                          >
-                            {effectiveAuthor === 'me' ? (
-                              <>
-                                <span className="message-header-time">{formatMessageTime(message)}</span>
-                                <span className="message-header-time-sep" aria-hidden="true">·</span>
-                                <span>{t('comments.you', { defaultValue: isEnglish ? 'You' : 'Bạn' })}</span>
-                              </>
-                            ) : (
-                              <>
-                                <span>{message.senderName || activeConversation.name}</span>
-                                <VerifiedBadge
-                                  verified={message.senderVerifiedBadge}
-                                  role={activeConversation.type === 'group' ? undefined : activeConversation.userRole}
-                                  size="xs"
-                                />
-                                <span className="message-header-time-sep" aria-hidden="true">·</span>
-                                <span className="message-header-time">{formatMessageTime(message)}</span>
-                              </>
-                            )}
+                          <span className="message-sender-name is-external">
+                            <span>{message.senderName || activeConversation.name}</span>
+                            <VerifiedBadge
+                              verified={message.senderVerifiedBadge}
+                              role={activeConversation.type === 'group' ? undefined : activeConversation.userRole}
+                              size="xs"
+                            />
+                            <span className="message-header-time-sep" aria-hidden="true">·</span>
+                            <span className="message-header-time">{formatMessageTime(message)}</span>
                           </span>
                         ) : null}
                         {isPinnedMessage ? (

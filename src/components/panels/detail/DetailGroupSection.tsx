@@ -1,7 +1,12 @@
-import { Check, Copy, Settings2, ShieldCheck, UserPlus, Users, X } from 'lucide-react'
+import { useState } from 'react'
+import { Ban, Check, Copy, QrCode, Settings2, ShieldCheck, UserPlus, Users, X } from 'lucide-react'
 import type { Conversation, ConversationMember, GroupJoinRequest } from '../../../types'
 import { AvatarFallback } from '../../ui/AvatarFallback'
 import { VerifiedBadge } from '../../ui/VerifiedBadge'
+import {
+  GroupInviteAndBansModal,
+  type GroupInviteAndBansTab,
+} from '../modals/GroupInviteAndBansModal'
 
 type DetailGroupSectionProps = {
   activeConversation: Conversation
@@ -17,8 +22,10 @@ type DetailGroupSectionProps = {
   openMembersModal: () => void
   onCopyGroupInviteLink: () => Promise<void> | void
   onResetGroupInviteLink: () => Promise<void> | void
+  onSyncGroupInviteToken?: (token: string) => void
   onUpdateGroupSettings?: (settings: { requireJoinApproval?: boolean; onlyAdminsCanSend?: boolean }) => Promise<void> | void
   onReviewGroupJoinRequest: (requestId: string, action: 'approve' | 'decline') => Promise<void> | void
+  pushToast?: (text: string, tone?: 'info' | 'error') => void
   t: any
 }
 
@@ -36,10 +43,14 @@ export function DetailGroupSection({
   openMembersModal,
   onCopyGroupInviteLink,
   onResetGroupInviteLink,
+  onSyncGroupInviteToken,
   onUpdateGroupSettings,
   onReviewGroupJoinRequest,
+  pushToast,
   t,
 }: DetailGroupSectionProps) {
+  const [manageModalTab, setManageModalTab] = useState<GroupInviteAndBansTab | null>(null)
+
   return (
     <section className="detail-section group-management">
       <div className="detail-section-title">
@@ -70,6 +81,16 @@ export function DetailGroupSection({
               <UserPlus size={15} />
             </span>
             <span>{t('addMemberTitle')}</span>
+          </button>
+          <button
+            className="detail-soft-btn"
+            onClick={() => setManageModalTab('bans')}
+            type="button"
+          >
+            <span className="detail-soft-btn-icon">
+              <Ban size={15} />
+            </span>
+            <span>{t('groupBansTitle', { defaultValue: 'Danh sách thành viên bị chặn' })}</span>
           </button>
         </div>
       ) : null}
@@ -110,6 +131,15 @@ export function DetailGroupSection({
               type="button"
             >
               <ShieldCheck size={15} />
+            </button>
+            <button
+              aria-label={t('groupInviteQrSettingsBtn', { defaultValue: 'Mã QR & Hạn mức link mời' })}
+              disabled={Boolean(busyAction)}
+              onClick={() => setManageModalTab('invite')}
+              title={t('groupInviteQrSettingsBtn', { defaultValue: 'Mã QR & Hạn mức link mời' })}
+              type="button"
+            >
+              <QrCode size={15} />
             </button>
           </div>
 
@@ -209,6 +239,18 @@ export function DetailGroupSection({
           <span>{t('viewAllMembers', { count: members.length })}</span>
         </button>
       </div>
+
+      <GroupInviteAndBansModal
+        isOpen={manageModalTab !== null}
+        initialTab={manageModalTab ?? 'invite'}
+        conversationId={activeConversation.id}
+        groupTitle={activeConversation.name}
+        initialToken={groupInviteToken}
+        onClose={() => setManageModalTab(null)}
+        onTokenChange={onSyncGroupInviteToken}
+        pushToast={pushToast}
+        t={t}
+      />
     </section>
   )
 }

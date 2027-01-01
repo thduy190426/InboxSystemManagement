@@ -1,3 +1,5 @@
+import '../../styles/core/notifications-redesign.css'
+import '../../styles/core/rich-announcements.css'
 import {
   AlertCircle,
   AtSign,
@@ -105,8 +107,7 @@ export function NotificationsPanel({
   const { data: upcomingMilestones = [] } = useQuery({
     queryKey: ['upcomingMilestones'],
     queryFn: () => fetchUpcomingMilestones(30),
-    staleTime: 30_000,
-    refetchOnMount: 'always',
+    staleTime: 60_000,
   })
 
   const [activeTab, setActiveTab] = useState<NotificationTab>('all')

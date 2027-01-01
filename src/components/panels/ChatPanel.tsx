@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight,
   List,
@@ -13,7 +13,7 @@ import {
 import type { Conversation, Message, TypingUser } from '../../types'
 import type { MessageSearchFilters, MessageSearchResponse } from '../../services/api/chatApi'
 import { type GifSearchResult } from '../../services/api/gifApi'
-import { AttachmentPreviewOverlay } from './AttachmentPreviewOverlay'
+const AttachmentPreviewOverlay = lazy(() => import('./AttachmentPreviewOverlay').then((m) => ({ default: m.AttachmentPreviewOverlay })))
 import { MessageInput } from './MessageInput'
 import { LikeIcon, isDefaultLikeEmoji } from '../ui/LikeIcon'
 import { ChatStateContext, MessageActionContext, ChatUIContext, ChatInputContext } from './ChatContexts'
@@ -280,6 +280,60 @@ export function ChatPanel(props: ChatPanelProps) {
     setActivePinnedIndex(0)
   }, [activeConversation.id])
 
+  const lastPendingAttachmentsRef = useRef(pendingAttachments)
+  const skipNextPreviewExitRef = useRef(false)
+  const [exitingPreviewAttachments, setExitingPreviewAttachments] = useState<typeof pendingAttachments | null>(null)
+  const previewExitTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (pendingAttachments.length > 0) {
+      if (previewExitTimerRef.current !== null) {
+        window.clearTimeout(previewExitTimerRef.current)
+        previewExitTimerRef.current = null
+      }
+      lastPendingAttachmentsRef.current = pendingAttachments
+      setExitingPreviewAttachments(null)
+      return
+    }
+    if (skipNextPreviewExitRef.current) {
+      skipNextPreviewExitRef.current = false
+      lastPendingAttachmentsRef.current = []
+      setExitingPreviewAttachments(null)
+      return
+    }
+    if (lastPendingAttachmentsRef.current.length === 0) return
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (prefersReducedMotion) {
+      lastPendingAttachmentsRef.current = []
+      setExitingPreviewAttachments(null)
+      return
+    }
+    const snapshot = lastPendingAttachmentsRef.current
+    lastPendingAttachmentsRef.current = []
+    setExitingPreviewAttachments(snapshot)
+    previewExitTimerRef.current = window.setTimeout(() => {
+      previewExitTimerRef.current = null
+      setExitingPreviewAttachments(null)
+    }, 210)
+  }, [pendingAttachments])
+
+  useEffect(() => {
+    return () => {
+      if (previewExitTimerRef.current !== null) {
+        window.clearTimeout(previewExitTimerRef.current)
+        previewExitTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const handleCloseAttachmentPreview = useCallback(() => {
+    skipNextPreviewExitRef.current = true
+    clearPendingAttachments()
+  }, [clearPendingAttachments])
+
   const canInitiateCall =
     !isBlocked &&
     !activeConversation.restricted &&
@@ -528,7 +582,7 @@ export function ChatPanel(props: ChatPanelProps) {
     parseMessageDate,
     setOpenActionMenuId: (...args: Parameters<typeof setOpenActionMenuId>) => uiRenderersRef.current.setOpenActionMenuId(...args),
     setOpenReactionPickerId: (...args: Parameters<typeof setOpenReactionPickerId>) => uiRenderersRef.current.setOpenReactionPickerId(...args),
-  }), [boundFormatMessageTime, messageRefs, busyMessageId, messageSearch, t, locale])
+  }), [boundFormatMessageTime, messageRefs])
 
   const virtuosoContext = useMemo<ThreadVirtuosoContext>(
     () => ({
@@ -866,14 +920,21 @@ export function ChatPanel(props: ChatPanelProps) {
         />
       </div>
 
-      {pendingAttachments.length > 0 && (
-        <AttachmentPreviewOverlay
-          attachments={pendingAttachments}
-          onClose={clearPendingAttachments}
-          onRemove={handleRemovePendingAttachment}
-          onUpdate={handleUpdatePendingAttachment}
-          onSend={handleSendPendingAttachments}
-        />
+      {(pendingAttachments.length > 0 || (exitingPreviewAttachments && exitingPreviewAttachments.length > 0)) && (
+        <Suspense fallback={null}>
+          <AttachmentPreviewOverlay
+            attachments={
+              pendingAttachments.length > 0
+                ? pendingAttachments
+                : (exitingPreviewAttachments ?? [])
+            }
+            isExiting={pendingAttachments.length === 0}
+            onClose={handleCloseAttachmentPreview}
+            onRemove={handleRemovePendingAttachment}
+            onUpdate={handleUpdatePendingAttachment}
+            onSend={handleSendPendingAttachments}
+          />
+        </Suspense>
       )}
 
       <ChatInputContext.Provider value={chatInputValue}>

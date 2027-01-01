@@ -184,6 +184,103 @@ export function useChatRealtime({
       }
     }
 
+    const REALTIME_REFETCH_COALESCE_MS = 200
+    let conversationsRefreshTimer: number | null = null
+    const pendingNotifyConvIds = new Set<string>()
+    const pendingIncomingConvIds = new Set<string>()
+    let activeRefreshTimer: number | null = null
+    let pendingActiveRefresh: { conversationId: string; notifyBubble: boolean } | null = null
+    let contactsRefreshTimer: number | null = null
+    let notificationsRefreshTimer: number | null = null
+    let pendingNotifyAppNotifications = false
+
+    function scheduleConversationsRefresh(options?: {
+      notifyConversationId?: string
+      incomingConversationId?: string
+    }) {
+      if (options?.notifyConversationId) {
+        pendingNotifyConvIds.add(options.notifyConversationId)
+      }
+      if (options?.incomingConversationId) {
+        pendingIncomingConvIds.add(options.incomingConversationId)
+      }
+      if (conversationsRefreshTimer !== null) {
+        window.clearTimeout(conversationsRefreshTimer)
+      }
+      conversationsRefreshTimer = window.setTimeout(() => {
+        conversationsRefreshTimer = null
+        const notifyIds = Array.from(pendingNotifyConvIds)
+        const incomingIds = Array.from(pendingIncomingConvIds)
+        pendingNotifyConvIds.clear()
+        pendingIncomingConvIds.clear()
+        fetchConversations()
+          .then((nextConversations) => {
+            setConversations(nextConversations)
+            for (const id of notifyIds) {
+              notifyConversationUpdate(id, nextConversations)
+            }
+            for (const id of incomingIds) {
+              onIncomingConversationMessage?.(id, nextConversations)
+            }
+          })
+          .catch(() => undefined)
+      }, REALTIME_REFETCH_COALESCE_MS)
+    }
+
+    function scheduleActiveConversationRefresh(conversationId: string, notifyBubbleOnUpdate = false) {
+      if (pendingActiveRefresh && pendingActiveRefresh.conversationId === conversationId) {
+        pendingActiveRefresh.notifyBubble = pendingActiveRefresh.notifyBubble || notifyBubbleOnUpdate
+      } else {
+        pendingActiveRefresh = { conversationId, notifyBubble: notifyBubbleOnUpdate }
+      }
+      if (activeRefreshTimer !== null) {
+        window.clearTimeout(activeRefreshTimer)
+      }
+      activeRefreshTimer = window.setTimeout(() => {
+        activeRefreshTimer = null
+        const target = pendingActiveRefresh
+        pendingActiveRefresh = null
+        if (!target) return
+        refreshActiveConversation(target.conversationId, target.notifyBubble).catch(() => undefined)
+      }, 180)
+    }
+
+    function scheduleContactsRefresh() {
+      if (contactsRefreshTimer !== null) {
+        window.clearTimeout(contactsRefreshTimer)
+      }
+      contactsRefreshTimer = window.setTimeout(() => {
+        contactsRefreshTimer = null
+        Promise.all([fetchFriends(), fetchIncomingRequests(), fetchConversations()])
+          .then(([nextFriends, nextFriendRequests, nextConversations]) => {
+            setFriends(nextFriends)
+            setFriendRequests(nextFriendRequests)
+            setConversations(nextConversations)
+          })
+          .catch(() => undefined)
+      }, REALTIME_REFETCH_COALESCE_MS)
+    }
+
+    function scheduleNotificationsRefresh(withAppNotify = false) {
+      pendingNotifyAppNotifications = pendingNotifyAppNotifications || withAppNotify
+      if (notificationsRefreshTimer !== null) {
+        window.clearTimeout(notificationsRefreshTimer)
+      }
+      notificationsRefreshTimer = window.setTimeout(() => {
+        notificationsRefreshTimer = null
+        const shouldNotifyApp = pendingNotifyAppNotifications
+        pendingNotifyAppNotifications = false
+        fetchNotifications()
+          .then((nextNotifications) => {
+            setNotifications(nextNotifications)
+            if (shouldNotifyApp) {
+              notifyAppNotifications(nextNotifications)
+            }
+          })
+          .catch(() => undefined)
+      }, REALTIME_REFETCH_COALESCE_MS)
+    }
+
     async function refreshActiveConversation(
       conversationId: string,
       notifyBubbleOnUpdate = false,
@@ -335,7 +432,7 @@ export function useChatRealtime({
         if (locallyDisbandedConversationIdsRef.current.has(conversationId)) {
           locallyDisbandedConversationIdsRef.current.delete(conversationId)
           removeConversationLocally(conversationId)
-          fetchConversations().then(setConversations).catch(() => undefined)
+          scheduleConversationsRefresh()
           return
         }
 
@@ -349,7 +446,7 @@ export function useChatRealtime({
             : t('groupDisbanded'),
         )
         removeConversationLocally(conversationId)
-        fetchConversations().then(setConversations).catch(() => undefined)
+        scheduleConversationsRefresh()
         return
       }
 
@@ -389,7 +486,7 @@ export function useChatRealtime({
         const shouldNotifyBubble =
           !isFromCurrentUser &&
           (payload.eventType === 'message:created' || payload.eventType === 'message:forwarded')
-        refreshActiveConversation(conversationId, shouldNotifyBubble).catch(() => undefined)
+        scheduleActiveConversationRefresh(conversationId, shouldNotifyBubble)
         return
       }
 
@@ -408,31 +505,18 @@ export function useChatRealtime({
           .catch(() => undefined)
       }
 
-      fetchConversations()
-        .then((nextConversations) => {
-          setConversations(nextConversations)
-          if (
-            payload.eventType === 'message:created' ||
-            payload.eventType === 'message:forwarded'
-          ) {
-            notifyConversationUpdate(conversationId, nextConversations)
-            if (!isFromCurrentUser && conversationId) {
-              onIncomingConversationMessage?.(conversationId, nextConversations)
-            }
-          }
-        })
-        .catch(() => undefined)
+      const isNewMessageEvent =
+        payload.eventType === 'message:created' ||
+        payload.eventType === 'message:forwarded'
+      scheduleConversationsRefresh({
+        notifyConversationId: isNewMessageEvent ? conversationId : undefined,
+        incomingConversationId: isNewMessageEvent && !isFromCurrentUser && conversationId ? conversationId : undefined,
+      })
     }
 
     function handleContactsChanged(payload?: { eventType?: string; actorUserId?: string }) {
       realtimeSocket.emit('realtime:refresh-conversations')
-      Promise.all([fetchFriends(), fetchIncomingRequests(), fetchConversations()])
-        .then(([nextFriends, nextFriendRequests, nextConversations]) => {
-          setFriends(nextFriends)
-          setFriendRequests(nextFriendRequests)
-          setConversations(nextConversations)
-        })
-        .catch(() => undefined)
+      scheduleContactsRefresh()
       onContactsRealtimeEvent?.(payload)
     }
 
@@ -489,12 +573,7 @@ export function useChatRealtime({
     }
 
     function handleNotificationsChanged(payload?: { eventType?: string; actorUserId?: string }) {
-      fetchNotifications()
-        .then((nextNotifications) => {
-          setNotifications(nextNotifications)
-          notifyAppNotifications(nextNotifications)
-        })
-        .catch(() => undefined)
+      scheduleNotificationsRefresh(true)
 
       if (payload?.eventType) {
         const myPublicId = currentUserIdRef.current ? String(currentUserIdRef.current) : ''
@@ -650,7 +729,7 @@ export function useChatRealtime({
           }
           : current,
       )
-      fetchNotifications().then(setNotifications).catch(() => undefined)
+      scheduleNotificationsRefresh(false)
       loadCallHistory(payload.conversationId).catch(() => undefined)
     }
 
@@ -1056,6 +1135,10 @@ export function useChatRealtime({
     realtimeSocket.on('system:settings-updated', handleSystemSettingsUpdated)
 
     return () => {
+      if (conversationsRefreshTimer !== null) window.clearTimeout(conversationsRefreshTimer)
+      if (activeRefreshTimer !== null) window.clearTimeout(activeRefreshTimer)
+      if (contactsRefreshTimer !== null) window.clearTimeout(contactsRefreshTimer)
+      if (notificationsRefreshTimer !== null) window.clearTimeout(notificationsRefreshTimer)
       typingTimeouts.forEach((timer) => window.clearTimeout(timer))
       typingTimeouts.clear()
       realtimeSocket.off('connect', handleSocketConnect)

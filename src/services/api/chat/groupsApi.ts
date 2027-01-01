@@ -13,8 +13,18 @@ type ConversationMembersResponse = {
   members: ConversationMember[]
 }
 
+export type GroupInviteDetails = {
+  token: string
+  expiresAt: string | null
+  maxUses: number | null
+  usesCount: number
+}
+
 type GroupInviteResponse = {
   token: string
+  expiresAt?: string | null
+  maxUses?: number | null
+  usesCount?: number
 }
 
 type GroupJoinRequestsResponse = {
@@ -72,6 +82,17 @@ export async function fetchGroupInvite(conversationId: string) {
   return response.token
 }
 
+export async function fetchGroupInviteDetails(conversationId: string): Promise<GroupInviteDetails> {
+  const response = await request<GroupInviteResponse>(`/conversations/${conversationId}/invite`)
+
+  return {
+    token: response.token,
+    expiresAt: response.expiresAt ?? null,
+    maxUses: response.maxUses ?? null,
+    usesCount: Number(response.usesCount ?? 0),
+  }
+}
+
 export async function resetGroupInvite(
   conversationId: string,
   options?: { expiresInHours?: number | null; maxUses?: number | null },
@@ -85,6 +106,26 @@ export async function resetGroupInvite(
   )
 
   return response.token
+}
+
+export async function resetGroupInviteWithDetails(
+  conversationId: string,
+  options?: { expiresInHours?: number | null; maxUses?: number | null },
+): Promise<GroupInviteDetails> {
+  const response = await request<GroupInviteResponse>(
+    `/conversations/${conversationId}/invite/reset`,
+    {
+      method: 'POST',
+      body: JSON.stringify(options || {}),
+    },
+  )
+
+  return {
+    token: response.token,
+    expiresAt: response.expiresAt ?? null,
+    maxUses: response.maxUses ?? null,
+    usesCount: Number(response.usesCount ?? 0),
+  }
 }
 
 export async function revokeGroupInvite(conversationId: string) {

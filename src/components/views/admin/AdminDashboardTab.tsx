@@ -105,6 +105,41 @@ export function AdminDashboardTab({ stats, isStatsLoading, timeFilter, t }: Admi
         </div>
       </div>
 
+      {stats.subscriptionStats ? (
+        <div className="admin-dashboard-cards admin-dashboard-sub-kpis">
+          <div className="stat-card">
+            <div className="stat-icon active-icon"><Crown size={22} /></div>
+            <div className="stat-info">
+              <h3>{t('activePaidSubsTitle', { defaultValue: 'Gói trả phí đang chạy' })}</h3>
+              <div className="stat-value">
+                {formatNumber(stats.subscriptionStats.activePaidSubscriptions)}
+              </div>
+              <span className="stat-trend positive">Plus / Pro</span>
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-icon users-icon"><Gift size={22} /></div>
+            <div className="stat-info">
+              <h3>{t('activePromosTitle', { defaultValue: 'Khuyến mãi đang bật' })}</h3>
+              <div className="stat-value">
+                {formatNumber(stats.subscriptionStats.activePromotions)}
+              </div>
+              <span className="stat-trend positive">{t('activePromosSubtitle', { defaultValue: 'Đang áp dụng' })}</span>
+            </div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-icon online-icon"><Wallet size={22} /></div>
+            <div className="stat-info">
+              <h3>{t('totalRevenueTitle', { defaultValue: 'Tổng doanh thu ghi nhận' })}</h3>
+              <div className="stat-value">
+                {formatNumber(stats.subscriptionStats.totalRevenueVnd)}₫
+              </div>
+              <span className="stat-trend positive">{t('succeededTxLabel', { defaultValue: 'Giao dịch thành công' })}</span>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <Suspense fallback={<div className="admin-chart-placeholder">{t('chartLoading')}</div>}>
         <div className="admin-chart-grid admin-chart-grid--trends">
           <section className="admin-chart-panel admin-chart-panel-wide">
@@ -196,41 +231,6 @@ export function AdminDashboardTab({ stats, isStatsLoading, timeFilter, t }: Admi
           ) : null}
         </div>
       </Suspense>
-
-      {stats.subscriptionStats ? (
-        <div className="admin-dashboard-cards admin-dashboard-sub-kpis">
-          <div className="stat-card">
-            <div className="stat-icon active-icon"><Crown size={22} /></div>
-            <div className="stat-info">
-              <h3>{t('activePaidSubsTitle', { defaultValue: 'Gói trả phí đang chạy' })}</h3>
-              <div className="stat-value">
-                {formatNumber(stats.subscriptionStats.activePaidSubscriptions)}
-              </div>
-              <span className="stat-trend positive">Plus / Pro</span>
-            </div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon users-icon"><Gift size={22} /></div>
-            <div className="stat-info">
-              <h3>{t('activePromosTitle', { defaultValue: 'Khuyến mãi đang bật' })}</h3>
-              <div className="stat-value">
-                {formatNumber(stats.subscriptionStats.activePromotions)}
-              </div>
-              <span className="stat-trend positive">{t('activePromosSubtitle', { defaultValue: 'Đang áp dụng' })}</span>
-            </div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon online-icon"><Wallet size={22} /></div>
-            <div className="stat-info">
-              <h3>{t('totalRevenueTitle', { defaultValue: 'Tổng doanh thu ghi nhận' })}</h3>
-              <div className="stat-value">
-                {formatNumber(stats.subscriptionStats.totalRevenueVnd)}₫
-              </div>
-              <span className="stat-trend positive">{t('succeededTxLabel', { defaultValue: 'Giao dịch thành công' })}</span>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   )
 }

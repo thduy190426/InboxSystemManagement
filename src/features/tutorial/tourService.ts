@@ -154,6 +154,9 @@ export async function startTour(
     return false
   }
 
+  await i18n.loadNamespaces('tutorial')
+  if (launchId !== activeLaunchId) return false
+
   const validSteps: DriveStep[] = matchedDefs.map((def) => ({
     element: def.element,
     popover: {

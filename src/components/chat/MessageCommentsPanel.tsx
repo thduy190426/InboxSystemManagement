@@ -1,3 +1,4 @@
+import '../../styles/core/message-comments.css'
 import {
   useCallback,
   useEffect,

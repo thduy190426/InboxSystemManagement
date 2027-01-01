@@ -1316,7 +1316,9 @@ html.dark .conversation-context-menu button.is-danger:hover {
   display: grid;
   place-items: center;
   padding: 18px;
-  background: rgba(16, 32, 39, 0.36);
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: var(--app-blur);
+  -webkit-backdrop-filter: var(--app-blur);
 }
 
 .group-modal {
@@ -1330,9 +1332,8 @@ html.dark .conversation-context-menu button.is-danger:hover {
   overflow: auto;
   padding: 20px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line, #dfe7eb);
   box-shadow: var(--shadow);
 }
 

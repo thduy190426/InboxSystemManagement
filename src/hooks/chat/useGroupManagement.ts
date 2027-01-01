@@ -145,21 +145,30 @@ export function useGroupManagement({
     }
   }
 
-  async function handleRemoveMember(userId: string) {
+  async function handleRemoveMember(userId: string, options?: { ban?: boolean; reason?: string }) {
     if (!activeConversation || activeConversation.type !== 'group' || busyConversationAction) {
       return
     }
 
+    const shouldBan = Boolean(options?.ban)
     setConfirmDialog({
-      title: t('removeMemberTitle'),
-      description: t('removeMemberDesc'),
-      confirmLabel: t('removeMemberBtn'),
+      title: shouldBan
+        ? t('banMemberTitle', { defaultValue: 'Xóa & chặn thành viên khỏi nhóm' })
+        : t('removeMemberTitle'),
+      description: shouldBan
+        ? t('banMemberDesc', {
+            defaultValue: 'Thành viên này sẽ bị xóa khỏi nhóm và không thể tham gia lại qua link mời cho đến khi được gỡ cấm.',
+          })
+        : t('removeMemberDesc'),
+      confirmLabel: shouldBan
+        ? t('banMemberBtn', { defaultValue: 'Xóa & Chặn' })
+        : t('removeMemberBtn'),
       tone: 'danger',
-      onConfirm: () => removeActiveGroupMember(userId),
+      onConfirm: () => removeActiveGroupMember(userId, options),
     })
   }
 
-  async function removeActiveGroupMember(userId: string) {
+  async function removeActiveGroupMember(userId: string, options?: { ban?: boolean; reason?: string }) {
     if (!activeConversation || activeConversation.type !== 'group' || busyConversationAction) {
       return
     }
@@ -167,13 +176,16 @@ export function useGroupManagement({
     try {
       setBusyConversationAction('member')
       setErrorMessage('')
-      const members = await removeGroupMember(activeConversation.id, userId)
+      const members = await removeGroupMember(activeConversation.id, userId, options)
 
       setMembersByConversation((current: any) => ({
         ...current,
         [activeConversation.id]: members,
       }))
       await refreshActiveGroup(activeConversation.id)
+      if (options?.ban) {
+        pushToast(t('banMemberSuccess', { defaultValue: 'Đã xóa và chặn thành viên khỏi nhóm' }), 'info')
+      }
     } catch (error) {
       setErrorMessage(getErrorMessage(error, t('removeMemberErr')))
     } finally {
@@ -459,6 +471,14 @@ export function useGroupManagement({
     }
   }
 
+  function handleSyncGroupInviteToken(nextToken: string) {
+    if (!activeConversation || activeConversation.type !== 'group') return
+    setGroupInviteTokensByConversation((current: any) => ({
+      ...current,
+      [activeConversation.id]: nextToken,
+    }))
+  }
+
   return {
     handleUpdateGroup,
     handleAddMember,
@@ -468,6 +488,7 @@ export function useGroupManagement({
     handleTransferOwner,
     handleCopyGroupInviteLink,
     handleResetGroupInviteLink,
+    handleSyncGroupInviteToken,
     handleReviewGroupJoinRequest,
     handleLeaveGroup,
     handleDisbandGroup,

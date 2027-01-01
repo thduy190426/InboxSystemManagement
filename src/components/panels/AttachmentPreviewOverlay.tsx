@@ -23,6 +23,7 @@ export type PendingAttachment = {
 
 type Props = {
   attachments: PendingAttachment[]
+  isExiting?: boolean
   onClose: () => void
   onRemove: (id: string) => void
   onUpdate: (id: string, updates: Partial<PendingAttachment>) => void
@@ -37,7 +38,14 @@ type CropPreset = 'original' | '1:1' | '4:3' | '16:9' | '9:16'
 const MAX_CHAT_CROP_DIMENSION = 2048
 const CROP_EXIT_MS = 160
 
-export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpdate, onSend }: Props) {
+export function AttachmentPreviewOverlay({
+  attachments,
+  isExiting = false,
+  onClose,
+  onRemove,
+  onUpdate,
+  onSend,
+}: Props) {
   const { t } = useTranslation('panels')
   const [activeIndex, setActiveIndex] = useState(0)
   const activeAttachment = attachments[activeIndex]
@@ -111,6 +119,40 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
   const [naturalAspect, setNaturalAspect] = useState(1)
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null)
   const [isApplyingCrop, setIsApplyingCrop] = useState(false)
+  const [isClosing, setIsClosing] = useState(false)
+  const isClosingRef = useRef(false)
+  const closeTimerRef = useRef<number | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const requestClose = useCallback(() => {
+    if (isClosingRef.current) return
+    isClosingRef.current = true
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    if (prefersReducedMotion) {
+      onCloseRef.current()
+      return
+    }
+
+    setIsClosing(true)
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      onCloseRef.current()
+    }, 210)
+  }, [])
 
   const onCropComplete = useCallback((_croppedArea: Area, areaPixels: Area) => {
     setCroppedAreaPixels(areaPixels)
@@ -176,7 +218,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
           abortControllerRef.current?.abort()
           return
         }
-        onClose()
+        requestClose()
         return
       }
 
@@ -311,13 +353,13 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
       abortControllerRef.current?.abort()
       return
     }
-    onClose()
+    requestClose()
   }
 
   return (
     <div
       aria-modal="true"
-      className="attachment-preview-overlay"
+      className={`attachment-preview-overlay${isClosing || isExiting ? ' is-closing' : ''}`}
       onDragStartCapture={handlePreventAssetDragStart}
       role="dialog"
       style={{
@@ -354,6 +396,7 @@ export function AttachmentPreviewOverlay({ attachments, onClose, onRemove, onUpd
       }}>
         {activeAttachment.type === 'image' && !isCropRendered && (
           <img
+            key={activeAttachment.id}
             className="preview-image-stage"
             src={activeAttachment.url}
             alt={activeAttachment.file.name}

@@ -1,3 +1,4 @@
+import '../../styles/core/contacts-redesign.css'
 import { lazy, Suspense, useRef } from 'react'
 import {
   BadgeCheck,

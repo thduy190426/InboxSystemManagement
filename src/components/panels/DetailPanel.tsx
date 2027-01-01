@@ -1,4 +1,5 @@
 
+import '../../styles/core/detail-redesign.css'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTheme } from '../providers/ThemeProvider'
 import { handlePreventAssetDragStart } from '../../utils/preventAssetDrag'
@@ -56,9 +57,10 @@ export type DetailPanelProps = {
   onCopyGroupInviteLink: () => Promise<void> | void
   onDisbandGroup: () => Promise<void> | void
   onLeaveGroup: () => Promise<void> | void
-  onRemoveMember: (userId: string) => Promise<void> | void
+  onRemoveMember: (userId: string, options?: { ban?: boolean; reason?: string }) => Promise<void> | void
   onOpenPinnedMessage: (messageId: string) => void
   onResetGroupInviteLink: () => Promise<void> | void
+  onSyncGroupInviteToken?: (token: string) => void
   onReviewGroupJoinRequest: (requestId: string, action: 'approve' | 'decline') => Promise<void> | void
   onToggleBlocked: () => void
   onToggleRestricted?: (conversationId?: string) => void
@@ -196,7 +198,7 @@ export function DetailPanel(props: DetailPanelProps) {
     }
   }, [isMuteMenuOpen, isMoreMenuOpen, setIsMuteMenuOpen])
   const {
-    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, onOpenAllCalls, onOpenAllMedia, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
+    activeConversation, busyAction, callHistory = [], hasActiveCall = false, onStartCall, onOpenAllCalls, onOpenAllMedia, currentUserId, currentUserNumericId, groupInviteToken, isOpen, joinRequests, members, pinnedMessages, restrictedContacts, onArchive, onClose, onCopyGroupInviteLink, onDisbandGroup, onLeaveGroup, onRemoveMember, onOpenPinnedMessage, onResetGroupInviteLink, onSyncGroupInviteToken, onReviewGroupJoinRequest, onToggleBlocked, onToggleRestricted, onToggleMuted, onTogglePinned, onTransferOwner, onUpdateContactNickname, onUpdateBackground, onUpdateThemeColor, onUpdateGroupSettings, onUpdateMemberRole, onUpdateQuickEmoji, onStartSecretChat, onResetE2eeSession, pushToast
   } = props
   const localMember = members.find((member) => String(member.id) === String(currentUserId))
   const remoteMember = members.find((member) => String(member.id) !== String(currentUserId))
@@ -628,8 +630,10 @@ export function DetailPanel(props: DetailPanelProps) {
           openMembersModal={openMembersModal}
           onCopyGroupInviteLink={onCopyGroupInviteLink}
           onResetGroupInviteLink={onResetGroupInviteLink}
+          onSyncGroupInviteToken={onSyncGroupInviteToken}
           onUpdateGroupSettings={onUpdateGroupSettings}
           onReviewGroupJoinRequest={onReviewGroupJoinRequest}
+          pushToast={pushToast}
           t={t}
         />
       ) : null}

@@ -19,6 +19,7 @@ import {
   MessageSquareWarning,
   MessagesSquare,
   Mic,
+  Music,
   Paperclip,
   PhoneMissed,
   RefreshCw,
@@ -62,6 +63,70 @@ import { formatReportTime, getErrorMessage, getReportStatusLabel } from './Admin
 type ReportSubTab = 'messages' | 'users' | 'content'
 
 const REPORT_PAGE_SIZE = 10
+
+const PENALTY_DURATION_OPTIONS = [
+  { value: '1', shortLabel: '1h', key: 'duration1h', fallback: '1 giờ' },
+  { value: '6', shortLabel: '6h', key: 'duration6h', fallback: '6 giờ' },
+  { value: '24', shortLabel: '24h', key: 'duration24h', fallback: '24 giờ' },
+  { value: '72', shortLabel: '72h', key: 'duration72h', fallback: '72 giờ' },
+  { value: '168', shortLabel: '7d', key: 'duration7d', fallback: '7 ngày' },
+  { value: '720', shortLabel: '30d', key: 'duration30d', fallback: '30 ngày' },
+] as const
+
+function getShortDurationLabel(hours: number): string {
+  const match = PENALTY_DURATION_OPTIONS.find((opt) => Number(opt.value) === hours)
+  if (match) return match.shortLabel
+  return hours >= 24 && hours % 24 === 0 ? `${hours / 24}d` : `${hours}h`
+}
+
+function parseContentPreview(
+  targetType: string,
+  rawText?: string | null,
+): { textLines: string[]; musicLabel: string | null } {
+  const raw = typeof rawText === 'string' ? rawText.trim() : ''
+  if (!raw) return { textLines: [], musicLabel: null }
+
+  if (targetType === 'story' && raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && parsed.version === 2) {
+        const textLines: string[] = []
+        if (typeof parsed.caption === 'string' && parsed.caption.trim()) {
+          textLines.push(parsed.caption.trim())
+        }
+        if (Array.isArray(parsed.overlays)) {
+          const overlays = parsed.overlays
+            .map((item: { text?: unknown }) => (typeof item?.text === 'string' ? item.text.trim() : ''))
+            .filter(Boolean)
+          if (overlays.length) textLines.push(overlays.join(' · '))
+        }
+        const title = typeof parsed.music?.title === 'string' ? parsed.music.title.trim() : ''
+        const artist = typeof parsed.music?.artist === 'string' ? parsed.music.artist.trim() : ''
+        const musicLabel = [title, artist].filter(Boolean).join(' — ') || null
+        return { textLines, musicLabel }
+      }
+    } catch {
+      // Fall through to plain text formatting
+    }
+  }
+
+  if (targetType === 'story') {
+    const textLines: string[] = []
+    let musicLabel: string | null = null
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      if (trimmed.startsWith('♪ ')) {
+        musicLabel = trimmed.slice(2).trim() || null
+      } else {
+        textLines.push(trimmed)
+      }
+    }
+    return { textLines, musicLabel }
+  }
+
+  return { textLines: [raw], musicLabel: null }
+}
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|heic)$/i
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|mkv|avi)$/i
@@ -197,6 +262,8 @@ export function AdminReportsSection({
 
   const [contentReports, setContentReports] = useState<ContentReport[]>([])
   const [contentPage, setContentPage] = useState(1)
+  const [contentTargetType, setContentTargetType] = useState<'all' | 'post' | 'comment' | 'story'>('all')
+  const [contentPenaltyHours, setContentPenaltyHours] = useState<Record<string, number>>({})
   const [contentPagination, setContentPagination] = useState<AdminUsersPagination>({
     page: 1,
     limit: REPORT_PAGE_SIZE,
@@ -286,6 +353,7 @@ export function AdminReportsSection({
         page: contentPage,
         limit: REPORT_PAGE_SIZE,
         status: reportStatus,
+        targetType: contentTargetType,
         search: debouncedSearch,
       })
       if (contentSeqRef.current !== seq) return
@@ -300,7 +368,7 @@ export function AdminReportsSection({
         setIsContentLoading(false)
       }
     }
-  }, [contentPage, debouncedSearch, pushToast, reportStatus, t])
+  }, [contentPage, contentTargetType, debouncedSearch, pushToast, reportStatus, t])
 
   useEffect(() => {
     if (subTab === 'messages') {
@@ -645,6 +713,23 @@ export function AdminReportsSection({
               { value: 'all', label: t('filterAll') },
             ]}
           />
+          {subTab === 'content' ? (
+            <AdminSelect
+              value={contentTargetType}
+              ariaLabel={t('contentTargetTypeFilterAria', { defaultValue: 'Lọc loại nội dung bị báo cáo' })}
+              className="report-status-filter-picker"
+              onChange={(nextType) => {
+                setContentPage(1)
+                setContentTargetType(nextType as 'all' | 'post' | 'comment' | 'story')
+              }}
+              options={[
+                { value: 'all', label: t('contentTypeAll', { defaultValue: 'Tất cả loại' }) },
+                { value: 'post', label: t('contentTypePost', { defaultValue: 'Bài viết' }) },
+                { value: 'comment', label: t('contentTypeComment', { defaultValue: 'Bình luận' }) },
+                { value: 'story', label: t('contentTypeStory', { defaultValue: 'Tin (Story)' }) },
+              ]}
+            />
+          ) : null}
           <button
             className="btn-secondary report-toolbar-btn"
             disabled={isLoadingCurrent}
@@ -1263,15 +1348,50 @@ export function AdminReportsSection({
                   </div>
                 </div>
 
-                {report.targetPreview ? (
-                  <div className="report-card__evidence">
-                    <div className="report-card__evidence-label">
-                      <FileWarning size={13} aria-hidden="true" />
-                      <span>{t('reportedContentLabel')}</span>
+                {(() => {
+                  const parsedPreview = parseContentPreview(report.targetType, report.targetPreview)
+                  const hasEvidence =
+                    parsedPreview.textLines.length > 0 ||
+                    Boolean(parsedPreview.musicLabel) ||
+                    Boolean(report.targetMediaUrl)
+                  if (!hasEvidence) return null
+                  return (
+                    <div className="report-card__evidence">
+                      <div className="report-card__evidence-label">
+                        <FileWarning size={13} aria-hidden="true" />
+                        <span>{t('reportedContentLabel')}</span>
+                      </div>
+                      {parsedPreview.textLines.map((line, idx) => (
+                        <p key={idx} className="report-card__evidence-text">{line}</p>
+                      ))}
+                      {parsedPreview.musicLabel ? (
+                        <div className="report-story-music-chip">
+                          <Music size={12} aria-hidden="true" />
+                          <span>{parsedPreview.musicLabel}</span>
+                        </div>
+                      ) : null}
+                      {report.targetMediaUrl ? (
+                        <div className="report-card__evidence-media">
+                          {report.targetMediaType === 'video' ? (
+                            <video
+                              src={report.targetMediaUrl}
+                              controls
+                              preload="metadata"
+                            />
+                          ) : (
+                            <a href={report.targetMediaUrl} target="_blank" rel="noreferrer">
+                              <img
+                                src={report.targetMediaUrl}
+                                alt={t('reportedContentLabel')}
+                                loading="lazy"
+                              />
+                            </a>
+                          )}
+                        </div>
+                      ) : null}
                     </div>
-                    <p className="report-card__evidence-text">{report.targetPreview}</p>
-                  </div>
-                ) : null}
+                  )
+                })()}
 
                 <div className="report-card__meta">
                   <span className="report-card__meta-text">
@@ -1297,6 +1417,24 @@ export function AdminReportsSection({
                   ) : null}
 
                   <div className="report-card__actions">
+                    <AdminSelect
+                      value={String(contentPenaltyHours[report.id] ?? 24)}
+                      icon={<Clock size={13} aria-hidden="true" />}
+                      align="right"
+                      disabled={isBusy}
+                      className="report-duration-picker"
+                      ariaLabel={t('penaltyDurationAria', { defaultValue: 'Thời hạn xử phạt' })}
+                      onChange={(nextValue) =>
+                        setContentPenaltyHours((prev) => ({
+                          ...prev,
+                          [report.id]: Number(nextValue),
+                        }))
+                      }
+                      options={PENALTY_DURATION_OPTIONS.map((opt) => ({
+                        value: opt.value,
+                        label: t(opt.key, { defaultValue: opt.fallback }),
+                      }))}
+                    />
                     <button
                       className="report-action-btn is-warning"
                       disabled={isBusy || isSelfReported}
@@ -1309,20 +1447,44 @@ export function AdminReportsSection({
                     <button
                       className="report-action-btn is-warning"
                       disabled={isBusy || isSelfReported}
-                      onClick={() => void handleContentReportAction(report, 'resolved', 'mute', 24)}
+                      onClick={() =>
+                        void handleContentReportAction(
+                          report,
+                          'resolved',
+                          'mute',
+                          contentPenaltyHours[report.id] ?? 24,
+                        )
+                      }
                       type="button"
                     >
                       <VolumeX size={14} aria-hidden="true" />
-                      <span>{t('muteUserBtn')}</span>
+                      <span>
+                        {t('muteUserDynamicBtn', {
+                          duration: getShortDurationLabel(contentPenaltyHours[report.id] ?? 24),
+                          defaultValue: `Hạn chế ${getShortDurationLabel(contentPenaltyHours[report.id] ?? 24)}`,
+                        })}
+                      </span>
                     </button>
                     <button
                       className="report-action-btn is-danger"
                       disabled={isBusy || isAlreadyLocked || isSelfReported}
-                      onClick={() => void handleContentReportAction(report, 'resolved', 'temp_ban', 72)}
+                      onClick={() =>
+                        void handleContentReportAction(
+                          report,
+                          'resolved',
+                          'temp_ban',
+                          contentPenaltyHours[report.id] ?? 72,
+                        )
+                      }
                       type="button"
                     >
                       <Clock size={14} aria-hidden="true" />
-                      <span>{t('tempBanBtn')}</span>
+                      <span>
+                        {t('tempBanDynamicBtn', {
+                          duration: getShortDurationLabel(contentPenaltyHours[report.id] ?? 72),
+                          defaultValue: `Khóa ${getShortDurationLabel(contentPenaltyHours[report.id] ?? 72)}`,
+                        })}
+                      </span>
                     </button>
                     <button
                       className="report-action-btn is-danger"

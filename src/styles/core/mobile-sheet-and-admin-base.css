@@ -2619,7 +2619,7 @@ html.dark .group-modal,
 html.dark .forward-dialog,
 html.dark .contact-profile-dialog,
 html.dark .call-window {
-  background: rgba(26, 29, 36, 0.95);
+  background: #1a1d24;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.24);
 }
 

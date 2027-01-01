@@ -1,3 +1,4 @@
+import '../../styles/core/contacts-redesign.css'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Clock, Phone, User, Users, Video, X } from 'lucide-react'

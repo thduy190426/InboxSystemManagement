@@ -33,9 +33,9 @@ export async function fetchConversations(options: { archived?: boolean } = {}) {
   if (options.archived) {
     qs.set('archived', 'true')
   }
-  qs.set('_t', Date.now().toString())
 
-  const path = `/conversations?${qs.toString()}`
+  const query = qs.toString()
+  const path = query ? `/conversations?${query}` : '/conversations'
   
   if (!navigator.onLine) {
     if (!options.archived) {

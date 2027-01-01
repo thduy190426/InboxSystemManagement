@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   addOrFocusBubble,
   clampDockPosition,
+  clampLiveDragPosition,
+  formatMiniChatSystemOrCallText,
   getDefaultDockPosition,
   getMaxBubblesForViewport,
   isWithinDismissDropZone,
@@ -276,5 +278,34 @@ describe('floatingChatHeads utilities', () => {
         ;(globalThis as any).window = originalWindow
       }
     }
+  })
+
+  it('clamps live drag coordinates inside viewport bounds and formats mini-chat call/system text', () => {
+    const clampedMin = clampLiveDragPosition(-50, -30, 1280, 800, 1)
+    assert.deepEqual(clampedMin, { left: 8, top: 8 })
+
+    const clampedMax = clampLiveDragPosition(2000, 1200, 1280, 800, 1)
+    assert.equal(clampedMax.left, 1280 - 52 - 8)
+    assert.equal(clampedMax.top, 800 - 52 - 8)
+
+    const panelDict: Record<string, string> = {
+      inboxCallCanceled: 'Cuộc gọi: Đã hủy',
+      inboxMissedCall: 'Cuộc gọi nhỡ',
+      inboxDeclined: 'Đã từ chối',
+    }
+    const translatePanel = (key: string, opts?: Record<string, unknown>) =>
+      panelDict[key] ?? String(opts?.defaultValue ?? key)
+
+    const canceled = formatMiniChatSystemOrCallText('Cuộc gọi thoại: Đã hủy!', translatePanel, {
+      localeLanguage: 'vi',
+    })
+    assert.equal(canceled.isCall, true)
+    assert.equal(canceled.text, 'Cuộc gọi: Đã hủy')
+
+    const strippedSystem = formatMiniChatSystemOrCallText('Đã ghim một tin nhắn!', translatePanel, {
+      localeLanguage: 'vi',
+    })
+    assert.equal(strippedSystem.isCall, false)
+    assert.ok(!strippedSystem.text.endsWith('!'))
   })
 })

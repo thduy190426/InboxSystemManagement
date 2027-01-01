@@ -23,6 +23,7 @@ import { VerifiedBadge } from '../ui/VerifiedBadge'
 import { formatConversationActivityStatus } from '../../utils/presenceFormatters'
 import { formatRecalledMessagePlaceholder, isMessageRecalled } from '../../utils/messageRecall'
 import { isPinNoticeText } from '../../utils/systemMessageFormatters'
+import { formatMiniChatSystemOrCallText } from '../../utils/floatingChatHeads'
 import {
   getCachedE2eePlaintext,
   getCachedE2eePlaintextSync,
@@ -52,35 +53,54 @@ export type MiniChatPopupProps = {
 function getCompactMessagePreview(
   message: Message,
   t: (key: string, opts?: any) => string,
+  localeLanguage: string,
   fallbackSenderName?: string,
-): string {
+): { text: string; isCall: boolean } {
+  const translatePanel = (key: string, opts?: Record<string, unknown>) => t(`panels:${key}`, opts)
+
   if (isMessageRecalled(message) || message.metadata?.recalled) {
-    return formatRecalledMessagePlaceholder(
-      {
-        isOwnMessage: message.author === 'me',
-        senderName: message.senderName || fallbackSenderName,
-      },
-      (key, opts) => t(key, opts),
-    )
+    return {
+      isCall: false,
+      text: formatRecalledMessagePlaceholder(
+        {
+          isOwnMessage: message.author === 'me',
+          senderName: message.senderName || fallbackSenderName,
+        },
+        translatePanel,
+      ),
+    }
   }
   if (message.text?.trim()) {
-    return message.text
+    const formatted = formatMiniChatSystemOrCallText(message.text, translatePanel, {
+      localeLanguage,
+      actorName: message.senderName || fallbackSenderName,
+    })
+    if (formatted.isCall) {
+      return formatted
+    }
+    return { isCall: false, text: message.text }
   }
   if (message.type === 'poll' || message.poll) {
-    return `📊 ${message.poll?.question || t('pollLabel', { defaultValue: 'Bình chọn' })}`
+    return {
+      isCall: false,
+      text: `📊 ${message.poll?.question || t('pollLabel', { defaultValue: 'Bình chọn' })}`,
+    }
   }
   if (message.metadata?.callId || message.metadata?.callType) {
-    return t('callMessagePreview', { defaultValue: 'Cuộc gọi' })
+    return {
+      isCall: true,
+      text: t('callMessagePreview', { defaultValue: 'Cuộc gọi' }),
+    }
   }
   const att = message.attachments?.[0]
   if (att) {
-    if (att.mimeType === 'image/gif') return `GIF`
-    if (att.type === 'image') return `📷 ${t('photoAttachment', { defaultValue: 'Hình ảnh' })}`
-    if (att.type === 'video') return `🎬 ${t('videoAttachment', { defaultValue: 'Video' })}`
-    if (att.type === 'audio') return `🎵 ${t('audioAttachment', { defaultValue: 'Âm thanh' })}`
-    return `📎 ${att.name || t('fileAttachment', { defaultValue: 'Tệp đính kèm' })}`
+    if (att.mimeType === 'image/gif') return { isCall: false, text: 'GIF' }
+    if (att.type === 'image') return { isCall: false, text: `📷 ${t('photoAttachment', { defaultValue: 'Hình ảnh' })}` }
+    if (att.type === 'video') return { isCall: false, text: `🎬 ${t('videoAttachment', { defaultValue: 'Video' })}` }
+    if (att.type === 'audio') return { isCall: false, text: `🎵 ${t('audioAttachment', { defaultValue: 'Âm thanh' })}` }
+    return { isCall: false, text: `📎 ${att.name || t('fileAttachment', { defaultValue: 'Tệp đính kèm' })}` }
   }
-  return ''
+  return { isCall: false, text: '' }
 }
 
 function MiniChatMessageBubble({
@@ -93,6 +113,7 @@ function MiniChatMessageBubble({
   showAvatar,
   isMe,
   showStatusMeta,
+  localeLanguage,
   t,
 }: {
   msg: Message
@@ -104,6 +125,7 @@ function MiniChatMessageBubble({
   showAvatar: boolean
   isMe: boolean
   showStatusMeta: boolean
+  localeLanguage: string
   t: (key: string, opts?: any) => string
 }) {
   const recalled = isMessageRecalled(msg) || Boolean(msg.metadata?.recalled)
@@ -114,7 +136,7 @@ function MiniChatMessageBubble({
     if (!isSecretUnlocked) return lockedLabel
     return (
       getCachedE2eePlaintextSync(currentUserId, msg.id) ??
-      t('e2eeDecrypting', { defaultValue: 'Đang giải mã' })
+      t('panels:e2eeDecrypting', { defaultValue: 'Đang giải mã' })
     )
   })
 
@@ -140,7 +162,7 @@ function MiniChatMessageBubble({
       return
     }
 
-    setResolvedText(t('e2eeDecrypting', { defaultValue: 'Đang giải mã' }))
+    setResolvedText(t('panels:e2eeDecrypting', { defaultValue: 'Đang giải mã' }))
 
     void (async () => {
       const persistedHit = await getCachedE2eePlaintext(currentUserId, msg.id)
@@ -165,7 +187,7 @@ function MiniChatMessageBubble({
           }
         } catch {
           if (!cancelled && vault.isUnlocked()) {
-            setResolvedText(t('e2eeDecryptFailed', { defaultValue: '[Không thể giải mã]' }))
+            setResolvedText(t('panels:e2eeDecryptFailed', { defaultValue: '[Không thể giải mã]' }))
           }
         }
         return
@@ -174,10 +196,10 @@ function MiniChatMessageBubble({
         setResolvedText(msg.text)
         return
       }
-      setResolvedText(t('e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }))
+      setResolvedText(t('panels:e2eeOwnSecretMessage', { defaultValue: '[Tin nhắn bí mật của bạn]' }))
     })().catch(() => {
       if (!cancelled && vault.isUnlocked()) {
-        setResolvedText(t('e2eeDecryptFailed', { defaultValue: '[Không thể đọc kho bí mật]' }))
+        setResolvedText(t('panels:e2eeDecryptFailed', { defaultValue: '[Không thể đọc kho bí mật]' }))
       }
     })
 
@@ -191,9 +213,13 @@ function MiniChatMessageBubble({
     : msg.isE2ee
       ? { ...msg, text: isSecretUnlocked ? resolvedText : lockedLabel }
       : msg
-  const content = getCompactMessagePreview(effectiveMessage, t, resolvedSenderName)
+  const preview = getCompactMessagePreview(effectiveMessage, t, localeLanguage, resolvedSenderName)
+  const content = preview.text
+  const isCall =
+    !recalled &&
+    Boolean(preview.isCall || effectiveMessage.metadata?.callId || effectiveMessage.metadata?.callType)
   const hasAttachment = !recalled && Boolean(effectiveMessage.attachments && effectiveMessage.attachments.length > 0)
-  const isPinNotice = !recalled && !hasAttachment && isPinNoticeText(effectiveMessage.text)
+  const isPinNotice = !recalled && !hasAttachment && !isCall && isPinNoticeText(effectiveMessage.text)
 
   return (
     <div
@@ -216,10 +242,10 @@ function MiniChatMessageBubble({
           </span>
         ) : null}
         <div
-          className={`fch-msg-bubble ${recalled ? 'is-recalled' : ''} ${isPinNotice ? 'is-pin-notice' : ''}`}
+          className={`fch-msg-bubble ${recalled ? 'is-recalled' : ''} ${isPinNotice ? 'is-pin-notice' : ''} ${isCall ? 'is-call' : ''}`}
           title={msg.time}
         >
-          {effectiveMessage.metadata?.callId || effectiveMessage.metadata?.callType ? (
+          {isCall ? (
             <Phone size={13} className="fch-msg-inline-icon" />
           ) : null}
           {hasAttachment && !effectiveMessage.text?.trim() ? (
@@ -271,7 +297,8 @@ export function MiniChatPopup({
   onCloseBubble,
   onMarkRead,
 }: MiniChatPopupProps) {
-  const { t } = useTranslation(['chatapp', 'panels'])
+  const { t, i18n } = useTranslation(['chatapp', 'panels'])
+  const localeLanguage = i18n.language || 'vi'
   const [draft, setDraft] = useState('')
   const [isEmojiOpen, setIsEmojiOpen] = useState(false)
   const [isAtBottom, setIsAtBottom] = useState(true)
@@ -531,9 +558,15 @@ export function MiniChatPopup({
               const isSystem = msg.type === 'system' || msg.author === 'system'
               const isMe = msg.author === 'me'
               if (isSystem) {
+                const sysFormatted = formatMiniChatSystemOrCallText(
+                  msg.text,
+                  (key, opts) => t(`panels:${key}`, opts),
+                  { localeLanguage, actorName: msg.senderName },
+                )
                 return (
                   <div key={msg.id} className="fch-msg-system">
-                    <span>{msg.text}</span>
+                    {sysFormatted.isCall ? <Phone size={12} className="fch-msg-inline-icon" /> : null}
+                    <span>{sysFormatted.text}</span>
                   </div>
                 )
               }
@@ -577,6 +610,7 @@ export function MiniChatPopup({
                   showAvatar={showAvatar}
                   isMe={isMe}
                   showStatusMeta={idx === recentMessages.length - 1}
+                  localeLanguage={localeLanguage}
                   t={t}
                 />
               )

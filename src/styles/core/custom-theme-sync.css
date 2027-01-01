@@ -2118,6 +2118,72 @@ html.dark .report-card__reviewed-meta {
   flex-wrap: wrap;
 }
 
+.report-duration-picker .admin-toolbar-select-trigger {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  gap: 6px;
+}
+
+.report-duration-picker .admin-toolbar-select-trigger:focus,
+.report-duration-picker .admin-toolbar-select-trigger:focus-visible,
+.report-duration-picker .admin-toolbar-select-trigger.is-open {
+  border-color: var(--line);
+  box-shadow: none;
+  outline: 2px solid var(--primary, #0f9f8e);
+  outline-offset: 2px;
+}
+
+.report-story-music-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--primary, #0f9f8e) 28%, transparent);
+  background: var(--primary-soft, rgba(15, 159, 142, 0.1));
+  color: var(--primary-strong, #0a756b);
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+html.dark .report-story-music-chip,
+html[data-theme='dark'] .report-story-music-chip {
+  color: color-mix(in srgb, var(--primary, #14b8a6) 60%, #ffffff);
+}
+
+.report-story-music-chip svg {
+  flex-shrink: 0;
+}
+
+.report-story-music-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-card__evidence-media {
+  margin-top: 8px;
+}
+
+.report-card__evidence-media img,
+.report-card__evidence-media video {
+  display: block;
+  max-width: min(260px, 100%);
+  max-height: 170px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+}
+
 .report-action-btn {
   display: inline-flex;
   align-items: center;

@@ -1,3 +1,6 @@
+import '../../styles/core/admin-drawers-and-audit.css'
+import '../../styles/core/subscriptions-redesign.css'
+import '../../styles/core/rich-announcements.css'
 import { Suspense, lazy, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { BarChart3, Check, ChevronDown, Crown, FileText, Filter, Flag, LifeBuoy, Search, Users } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'

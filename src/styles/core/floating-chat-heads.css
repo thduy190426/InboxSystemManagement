@@ -75,6 +75,11 @@
   transition: none;
 }
 
+.fch-dock.is-dragging .fch-bubble-btn {
+  cursor: grabbing;
+  transform: scale(1.06);
+}
+
 .fch-bubble-item {
   position: relative;
   width: 52px;
@@ -91,8 +96,11 @@
   border: 2.5px solid #ffffff;
   background: #ffffff;
   color: #0f172a;
-  cursor: pointer;
+  cursor: grab;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -165,6 +173,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .fch-bubble-avatar .avatar-fallback {
@@ -174,6 +185,9 @@
   object-fit: cover;
   font-size: 1rem;
   font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .fch-bubble-presence.is-online {
@@ -521,13 +535,19 @@
 
 .fch-msg-system {
   align-self: center;
-  max-width: 90%;
+  max-width: 92%;
   padding: 4px 10px;
   border-radius: 999px;
   background: #f1f5f9;
   color: #64748b;
   font-size: 0.72rem;
   text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 :is(html.dark, [data-theme='dark']) .fch-msg-system {
@@ -539,6 +559,7 @@
   display: flex;
   flex-direction: column;
   max-width: 88%;
+  min-width: 0;
   gap: 2px;
 }
 
@@ -557,6 +578,7 @@
   align-items: flex-end;
   gap: 6px;
   max-width: 100%;
+  min-width: 0;
 }
 
 .fch-msg-avatar-slot {
@@ -590,15 +612,24 @@
 }
 
 .fch-msg-bubble {
+  min-width: 0;
+  max-width: calc(100% - 30px);
   padding: 8px 12px;
   border-radius: 15px;
   font-size: 0.855rem;
   line-height: 1.4;
+  overflow-wrap: anywhere;
   word-break: break-word;
   white-space: pre-wrap;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
+}
+
+.fch-msg-bubble > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .fch-msg-row.is-them .fch-msg-bubble {
@@ -628,15 +659,27 @@
   color: #fecaca;
 }
 
-.fch-msg-bubble.is-recalled {
-  opacity: 0.85;
+.fch-msg-row .fch-msg-bubble.is-recalled {
+  opacity: 0.9;
   font-style: italic;
-  border: 1.5px dashed rgba(148, 163, 184, 0.48);
-  background: rgba(148, 163, 184, 0.06);
+  color: #64748b;
+  border: 1.5px dashed rgba(148, 163, 184, 0.52);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+:is(html.dark, [data-theme='dark']) .fch-msg-row .fch-msg-bubble.is-recalled {
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.fch-msg-row .fch-msg-bubble.is-pin-notice {
+  font-style: italic;
 }
 
 .fch-msg-inline-icon {
   flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .fch-msg-meta {

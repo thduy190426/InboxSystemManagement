@@ -1,3 +1,6 @@
+import { formatLocalizedCallDuration, parseCallSummaryText } from './callFormatters.ts'
+import { translateSystemMessageText } from './systemMessageFormatters.ts'
+
 export type BubbleEdge = 'left' | 'right'
 
 export type BubbleDockPosition = {
@@ -80,6 +83,26 @@ export function clampDockPosition(
   return {
     edge,
     top: clampedTop,
+  }
+}
+
+export function clampLiveDragPosition(
+  left: number,
+  top: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  bubbleCount = 1,
+): { left: number; top: number } {
+  const safeWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1280
+  const safeHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 800
+  const { bubbleSize } = getBubbleMetrics(safeWidth)
+  const dockHeight = estimateDockHeight(bubbleCount, safeWidth)
+  const minPad = 8
+  const maxLeft = Math.max(minPad, safeWidth - bubbleSize - minPad)
+  const maxTop = Math.max(minPad, safeHeight - dockHeight - minPad)
+  return {
+    left: Math.min(maxLeft, Math.max(minPad, Math.round(Number.isFinite(left) ? left : maxLeft))),
+    top: Math.min(maxTop, Math.max(minPad, Math.round(Number.isFinite(top) ? top : maxTop))),
   }
 }
 
@@ -304,6 +327,69 @@ export function loadFloatingChatHeadsState(
   } catch {
     return fallback
   }
+}
+
+export function formatMiniChatSystemOrCallText(
+  rawText: string,
+  translatePanel: (key: string, options?: Record<string, unknown>) => string,
+  options: { localeLanguage?: string; actorName?: string | null } = {},
+): { text: string; isCall: boolean } {
+  const normalized = String(rawText || '').replace(/\s+/g, ' ').trim()
+  if (!normalized) return { text: '', isCall: false }
+
+  const isEnglish = (options.localeLanguage || 'vi').startsWith('en')
+  const parsedCall = parseCallSummaryText(normalized)
+  if (parsedCall) {
+    if (parsedCall.status === 'ended' && parsedCall.durationRaw) {
+      return {
+        isCall: true,
+        text: translatePanel('inboxCallEndedDuration', {
+          duration: formatLocalizedCallDuration(parsedCall.durationRaw, isEnglish),
+          defaultValue: isEnglish
+            ? `Call ended · ${formatLocalizedCallDuration(parsedCall.durationRaw, true)}`
+            : `Cuộc gọi đã kết thúc · ${formatLocalizedCallDuration(parsedCall.durationRaw, false)}`,
+        }),
+      }
+    }
+    if (parsedCall.status === 'ongoing' && parsedCall.durationRaw) {
+      return {
+        isCall: true,
+        text: translatePanel('inboxCallOngoingDuration', {
+          duration: formatLocalizedCallDuration(parsedCall.durationRaw, isEnglish),
+          defaultValue: isEnglish
+            ? `Call in progress · ${formatLocalizedCallDuration(parsedCall.durationRaw, true)}`
+            : `Đang trong cuộc gọi · ${formatLocalizedCallDuration(parsedCall.durationRaw, false)}`,
+        }),
+      }
+    }
+    if (parsedCall.status === 'missed') {
+      return {
+        isCall: true,
+        text: /^Cuộc gọi nhỡ!?$/i.test(normalized)
+          ? translatePanel('inboxMissedCall', { defaultValue: isEnglish ? 'Missed call' : 'Cuộc gọi nhỡ' })
+          : translatePanel('inboxCallNoAnswer', { defaultValue: isEnglish ? 'Call: No answer' : 'Cuộc gọi: Không trả lời' }),
+      }
+    }
+    if (parsedCall.status === 'canceled') {
+      return {
+        isCall: true,
+        text: translatePanel('inboxCallCanceled', { defaultValue: isEnglish ? 'Call: Canceled' : 'Cuộc gọi: Đã hủy' }),
+      }
+    }
+    if (parsedCall.status === 'declined') {
+      return {
+        isCall: true,
+        text: translatePanel('inboxDeclined', { defaultValue: isEnglish ? 'Call: Declined' : 'Cuộc gọi: Đã từ chối' }),
+      }
+    }
+  }
+
+  const translatedSystem = translateSystemMessageText(normalized, translatePanel, options.actorName)
+  if (translatedSystem) {
+    return { text: translatedSystem.replace(/!+$/, ''), isCall: false }
+  }
+
+  return { text: normalized.replace(/!+$/, ''), isCall: false }
 }
 
 export function saveFloatingChatHeadsState(

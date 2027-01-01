@@ -3596,11 +3596,9 @@ html.dark .conversation-context-menu button.is-danger {
 html.dark .conversation-context-menu button.is-danger:hover {
   background: rgba(244, 63, 94, 0.16) !important;
 }html.dark .group-modal {
-  background: rgba(24, 28, 36, 0.98) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  background: #181c24 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
   color: #ffffff !important;
 }
 

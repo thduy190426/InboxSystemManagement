@@ -295,8 +295,9 @@ html:not(.dark) .np-page .np-push-badge-card.is-warning {
 }
 
 .np-page .np-tabs {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 6px;
   padding: 4px;
@@ -304,12 +305,14 @@ html:not(.dark) .np-page .np-push-badge-card.is-warning {
   background: var(--np-surface-subtle) !important;
   border: 1px solid var(--np-border-subtle);
   max-width: 100%;
+  min-width: 0;
 }
 
 .np-page .np-tab-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 1 0 auto;
   gap: 7px;
   min-height: 34px;
   padding: 6px 12px;

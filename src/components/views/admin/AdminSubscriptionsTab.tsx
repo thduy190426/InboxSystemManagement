@@ -55,6 +55,7 @@ import {
 import { useSubscription } from '../../providers/SubscriptionProvider'
 import { AdminEditPlanModal } from './AdminEditPlanModal'
 import { AdminPromotionModal } from './AdminPromotionModal'
+import { AdminCouponsSection } from './AdminCouponsSection'
 import { AdminSelect } from './AdminSelect'
 import { AdminColumnVisibilityMenu } from './AdminColumnVisibilityMenu'
 import { useVisibleColumns } from '../../../hooks/ui/useVisibleColumns'
@@ -878,6 +879,8 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
           </div>
         )}
       </div>
+
+      <AdminCouponsSection isOwner={isOwner} pushToast={pushToast} />
 
       <div className="admin-content-section">
         <div className="section-header">

@@ -22,7 +22,7 @@ import {
 } from '../../services/storage/notificationPrefs'
 import { fetchActiveConversationCall, fetchConversations, fetchConversationCalls, fetchConversationMembers, fetchGroupInvite, fetchGroupJoinRequests, fetchPinnedMessages, markConversationDelivered, markConversationRead, updateTypingStatus, fetchMessagesPage } from '../../services/api/chatApi'
 import { fetchNotifications, markConversationNotificationsRead } from '../../services/api/notificationApi'
-import { disconnectRealtimeSocket, emitTypingStart, emitTypingStop } from '../../services/realtime/realtime'
+import { disconnectRealtimeSocket, emitTypingStart, emitTypingStop, isRealtimeSocketConnected } from '../../services/realtime/realtime'
 import { playAlertSound, flashDocumentTitle, playCallRing } from '../../services/core/alertNotifier'
 import type { AppNotification, AppView, CallHistoryItem, CallSession, ContactUser, Conversation, ConversationMember, GroupJoinRequest, Message, TypingUser } from '../../types'
 import { useOfflineQueue } from '../../hooks/chat/useOfflineQueue'
@@ -670,7 +670,11 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     }
 
     const presenceTimer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      if (
+        document.visibilityState === 'hidden' ||
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        isRealtimeSocketConnected()
+      ) {
         return
       }
       touchPresence().catch(() => undefined)
@@ -714,7 +718,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
       return
     }
     try {
-      const adminStats = await fetchAdminStats('7days', { refresh: true })
+      const adminStats = await fetchAdminStats('7days')
       const nextTotal = (Number(adminStats.alertCount) || 0) + (Number(adminStats.openSupportTickets) || 0)
       setAdminAlertBadgeCount(nextTotal)
       window.dispatchEvent(
@@ -1898,6 +1902,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
         handleTransferOwner,
         handleCopyGroupInviteLink,
         handleResetGroupInviteLink,
+        handleSyncGroupInviteToken,
         handleReviewGroupJoinRequest,
         handleLeaveGroup,
         handleDisbandGroup,
@@ -2070,7 +2075,7 @@ export function useChatAppController({ currentUser, onLogout }: ChatAppProps) {
     activeCallHistory: activeId ? (callHistoryByConversation[activeId] || []) : [],
     isLoading, notificationBadgeCount, navBadgeCounts,
     handleAcceptedFriend, handleEnableBrowserNotifications, handleChangeView, handleOpenConversationMedia, handleChangeConversationMediaTab, handleOpenProfile, handleOpenPostFromSearch, handleOpenPostDetail, handleOpenSearch, handleOpenContacts, handleOpenActiveContactProfile, closeContactProfile, handleSelectConversation, handleOpenNotification, handleMarkSingleNotificationRead, handleLoadMoreNotifications, handleAcceptFriendRequestFromNotification, handleDeclineFriendRequestFromNotification, handleMarkAllNotificationsRead, handleDeleteNotification, handleClearAllNotifications, handleDraftChange, handleSubmit, handleConfirmDialog, handleOpenPinnedMessage, handleSelectConversationMessage, handleStartCall, handleStartDirectCall, handleResetE2eeSession, handleLogout, handleResizerMouseDown, pushToast,
-    handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
+    handleUpdateGroup, handleAddMember, handleRemoveMember, handleUpdateMemberNickname, handleUpdateMemberRole, handleTransferOwner, handleCopyGroupInviteLink, handleResetGroupInviteLink, handleSyncGroupInviteToken, handleReviewGroupJoinRequest, handleLeaveGroup, handleDisbandGroup,
     handleDeleteConversation, handleRestoreConversation, handleArchiveConversation, handleArchiveConversationById, handleStartDirectMessage, handleStartSecretChat, handleTogglePinConversation, handleToggleMuted, handleToggleRestricted, handleUpdateThemeColor, handleUpdateGroupSettings, handleToggleMarkUnread, handleAcceptMessageRequest, handleDeclineMessageRequest, handleToggleBlocked, handleCreateGroup, handleUpdateContactNickname, handleTogglePinned, handleUpdateBackground, handleUpdateQuickEmoji,
     handleDeleteMessage, handleRecallMessage, handleEditMessage, handleForwardMessage, handleReportMessage, handleSendGif, handleToggleMessagePin, handleRemoveMessageReaction, handleRetryMessage, handleDiscardFailedMessage, handleLoadOlderMessages, handleSendQuickMessage, handleSendPoll, handleVotePoll, handleClosePoll, handleMarkAttachmentViewedOnce, handleToggleMessageReaction, handleUploadAttachment, handleSearchMessages, handleJumpToMessage, handleSendSticker, sendActiveConversationMessage, handleSendBubbleMessage,
     markConversationReadDeduped, floatingChatHeads, composerLinkPreview, handleUpdateMessageCommentCount,

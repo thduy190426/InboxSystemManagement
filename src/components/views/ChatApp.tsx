@@ -1,3 +1,16 @@
+import '../../styles/core/shell-and-inbox.css'
+import '../../styles/core/contacts-notifications-chat.css'
+import '../../styles/core/calls-detail-responsive.css'
+import '../../styles/core/mobile-sheet-and-admin-base.css'
+import '../../styles/core/settings-contacts-notifications-v2.css'
+import '../../styles/core/chat-polls-e2ee-themes.css'
+import '../../styles/core/accounts-and-profile.css'
+import '../../styles/core/sidebar-redesign.css'
+import '../../styles/core/inbox-redesign.css'
+import '../../styles/core/composer-redesign.css'
+import '../../styles/core/chat-header-redesign.css'
+import '../../styles/core/chat-messages-redesign.css'
+import '../../styles/core/text-file-preview.css'
 import '../../styles/story.css'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import {
@@ -24,8 +37,8 @@ import type { ContactUser } from '../../types'
 import { useChatAppController } from '../../hooks/chat/useChatAppController'
 import { buildProfileSlug, matchesProfileSlug } from '../../utils/profileSlug'
 import { isPrivilegedAdminRole } from '../../services/core/appRoutes'
-import { MutualFriendsModal } from '../ui/MutualFriendsModal'
 import { createLazyLoader, registerAppViewPreloader } from '../../services/core/lazyRouteLoader'
+const MutualFriendsModal = lazy(() => import('../ui/MutualFriendsModal').then(m => ({ default: m.MutualFriendsModal })))
 import {
   AdminSkeleton,
   CallsSkeleton,
@@ -39,15 +52,15 @@ const adminPageLoader = createLazyLoader(() => import('./AdminPage').then(m => (
 const AdminPage = adminPageLoader.Component
 const CallOverlay = lazy(() => import('../media/CallOverlay').then(m => ({ default: m.CallOverlay })))
 import { ChatPanel } from '../panels/ChatPanel'
-import { FloatingChatHeads } from '../chat/FloatingChatHeads'
-import { MessageCommentsPanel } from '../chat/MessageCommentsPanel'
+const FloatingChatHeads = lazy(() => import('../chat/FloatingChatHeads').then(m => ({ default: m.FloatingChatHeads })))
+const MessageCommentsPanel = lazy(() => import('../chat/MessageCommentsPanel').then(m => ({ default: m.MessageCommentsPanel })))
 const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then(m => ({ default: m.ConfirmDialog })))
 const UserQrModal = lazy(() => import('../modals/UserQrModal').then(m => ({ default: m.UserQrModal })))
 const ForbiddenPage = lazy(() => import('../../pages/errors/ForbiddenPage').then(m => ({ default: m.ForbiddenPage })))
 const contactsPanelLoader = createLazyLoader(() => import('../panels/ContactsPanel').then(m => ({ default: m.ContactsPanel })))
 const ContactsPanel = contactsPanelLoader.Component
-const ContactProfile = lazy(() => import('../panels/ContactsPanel').then(m => ({ default: m.ContactProfile })))
-import { DetailPanel } from '../panels/DetailPanel'
+const ContactProfile = lazy(() => import('../contacts/ContactProfile').then(m => ({ default: m.ContactProfile })))
+const DetailPanel = lazy(() => import('../panels/DetailPanel').then(m => ({ default: m.DetailPanel })))
 import { InboxPanel } from '../panels/InboxPanel'
 import { InboxSkeleton, ChatSkeleton } from '../ui/AppSkeleton'
 import { NavRail } from '../layout/NavRail'
@@ -105,6 +118,23 @@ export function ChatApp(props: ChatAppProps) {
   const [chatMutualModalUser, setChatMutualModalUser] = useState<{ id: string; name: string } | null>(null)
   const [isInboxQrOpen, setIsInboxQrOpen] = useState(false)
   const [activeCommentMessageId, setActiveCommentMessageId] = useState('')
+  const [hasOpenedDetail, setHasOpenedDetail] = useState(false)
+  const [hasOpenedComments, setHasOpenedComments] = useState(false)
+  const [hasOpenedFloatingHeads, setHasOpenedFloatingHeads] = useState(false)
+
+  useEffect(() => {
+    if (ctrl.isDetailOpen && !hasOpenedDetail) setHasOpenedDetail(true)
+  }, [ctrl.isDetailOpen, hasOpenedDetail])
+
+  useEffect(() => {
+    if (activeCommentMessageId && !hasOpenedComments) setHasOpenedComments(true)
+  }, [activeCommentMessageId, hasOpenedComments])
+
+  useEffect(() => {
+    if (ctrl.floatingChatHeads.bubbleIds.length > 0 && !hasOpenedFloatingHeads) {
+      setHasOpenedFloatingHeads(true)
+    }
+  }, [ctrl.floatingChatHeads.bubbleIds.length, hasOpenedFloatingHeads])
 
   // Clear open message comments panel when switching conversations
   useEffect(() => {
@@ -941,63 +971,72 @@ export function ChatApp(props: ChatAppProps) {
           tabIndex={ctrl.isDetailOpen ? 0 : -1}
           type="button"
         />
-        <DetailPanel
-          activeConversation={ctrl.activeConversation}
-          busyAction={ctrl.busyConversationAction}
-          callHistory={ctrl.activeCallHistory}
-          hasActiveCall={Boolean(ctrl.activeCall)}
-          onStartCall={ctrl.handleStartCall}
-          onOpenAllCalls={() => ctrl.handleChangeView('calls')}
-          onOpenAllMedia={(tab) => ctrl.handleOpenConversationMedia(ctrl.activeConversation?.id, tab)}
-          currentUserId={props.currentUser?.id}
-          friends={ctrl.friends}
-          groupInviteToken={ctrl.activeGroupInviteToken}
-          joinRequests={ctrl.activeGroupJoinRequests}
-          isOpen={ctrl.isDetailOpen}
-          members={ctrl.activeMembers}
-          pinnedMessages={ctrl.pinnedMessages}
-          restrictedContacts={ctrl.restrictedContacts}
-          onAddMember={ctrl.handleAddMember}
-          onArchive={ctrl.handleArchiveConversation}
-          onCopyGroupInviteLink={ctrl.handleCopyGroupInviteLink}
-          onDisbandGroup={ctrl.handleDisbandGroup}
-          onLeaveGroup={ctrl.handleLeaveGroup}
-          onRemoveMember={ctrl.handleRemoveMember}
-          onOpenPinnedMessage={ctrl.handleOpenPinnedMessage}
-          onResetGroupInviteLink={ctrl.handleResetGroupInviteLink}
-          onReviewGroupJoinRequest={ctrl.handleReviewGroupJoinRequest}
-          onToggleBlocked={ctrl.handleToggleBlocked}
-          onToggleRestricted={(convId) => ctrl.handleToggleRestricted(convId)}
-          onToggleMuted={(mutedUntil) => ctrl.handleToggleMuted(undefined, mutedUntil)}
-          onTogglePinned={ctrl.handleTogglePinned}
-          onTransferOwner={ctrl.handleTransferOwner}
-          onUpdateContactNickname={ctrl.handleUpdateContactNickname}
-          onUpdateGroup={ctrl.handleUpdateGroup}
-          onUpdateBackground={ctrl.handleUpdateBackground}
-          onUpdateThemeColor={ctrl.handleUpdateThemeColor}
-          onUpdateGroupSettings={ctrl.handleUpdateGroupSettings}
-          onUpdateMemberNickname={ctrl.handleUpdateMemberNickname}
-          onUpdateMemberRole={ctrl.handleUpdateMemberRole}
-          onUpdateQuickEmoji={ctrl.handleUpdateQuickEmoji}
-          onStartSecretChat={ctrl.handleStartSecretChat}
-          onResetE2eeSession={ctrl.handleResetE2eeSession}
-          pushToast={ctrl.pushToast}
-          onClose={() => ctrl.setIsDetailOpen(false)}
-        />
-        <MessageCommentsPanel
-          isOpen={Boolean(activeCommentMessage)}
-          conversation={ctrl.activeConversation}
-          message={activeCommentMessage}
-          currentUserId={props.currentUser?.id}
-          currentUserName={props.currentUser?.displayName || props.currentUser?.fullName}
-          currentUserAvatar={props.currentUser?.avatarUrl}
-          isBlocked={Boolean(ctrl.activeConversation.blocked)}
-          onClose={() => setActiveCommentMessageId('')}
-          onCommentCountChange={(messageId, totalCount) => {
-            if (!ctrl.activeConversation) return
-            ctrl.handleUpdateMessageCommentCount(ctrl.activeConversation.id, messageId, totalCount)
-          }}
-        />
+        {(hasOpenedDetail || ctrl.isDetailOpen) && (
+          <Suspense fallback={null}>
+            <DetailPanel
+              activeConversation={ctrl.activeConversation}
+              busyAction={ctrl.busyConversationAction}
+              callHistory={ctrl.activeCallHistory}
+              hasActiveCall={Boolean(ctrl.activeCall)}
+              onStartCall={ctrl.handleStartCall}
+              onOpenAllCalls={() => ctrl.handleChangeView('calls')}
+              onOpenAllMedia={(tab) => ctrl.handleOpenConversationMedia(ctrl.activeConversation?.id, tab)}
+              currentUserId={props.currentUser?.id}
+              friends={ctrl.friends}
+              groupInviteToken={ctrl.activeGroupInviteToken}
+              joinRequests={ctrl.activeGroupJoinRequests}
+              isOpen={ctrl.isDetailOpen}
+              members={ctrl.activeMembers}
+              pinnedMessages={ctrl.pinnedMessages}
+              restrictedContacts={ctrl.restrictedContacts}
+              onAddMember={ctrl.handleAddMember}
+              onArchive={ctrl.handleArchiveConversation}
+              onCopyGroupInviteLink={ctrl.handleCopyGroupInviteLink}
+              onDisbandGroup={ctrl.handleDisbandGroup}
+              onLeaveGroup={ctrl.handleLeaveGroup}
+              onRemoveMember={ctrl.handleRemoveMember}
+              onOpenPinnedMessage={ctrl.handleOpenPinnedMessage}
+              onResetGroupInviteLink={ctrl.handleResetGroupInviteLink}
+              onSyncGroupInviteToken={ctrl.handleSyncGroupInviteToken}
+              onReviewGroupJoinRequest={ctrl.handleReviewGroupJoinRequest}
+              onToggleBlocked={ctrl.handleToggleBlocked}
+              onToggleRestricted={(convId) => ctrl.handleToggleRestricted(convId)}
+              onToggleMuted={(mutedUntil) => ctrl.handleToggleMuted(undefined, mutedUntil)}
+              onTogglePinned={ctrl.handleTogglePinned}
+              onTransferOwner={ctrl.handleTransferOwner}
+              onUpdateContactNickname={ctrl.handleUpdateContactNickname}
+              onUpdateGroup={ctrl.handleUpdateGroup}
+              onUpdateBackground={ctrl.handleUpdateBackground}
+              onUpdateThemeColor={ctrl.handleUpdateThemeColor}
+              onUpdateGroupSettings={ctrl.handleUpdateGroupSettings}
+              onUpdateMemberNickname={ctrl.handleUpdateMemberNickname}
+              onUpdateMemberRole={ctrl.handleUpdateMemberRole}
+              onUpdateQuickEmoji={ctrl.handleUpdateQuickEmoji}
+              onStartSecretChat={ctrl.handleStartSecretChat}
+              onResetE2eeSession={ctrl.handleResetE2eeSession}
+              pushToast={ctrl.pushToast}
+              onClose={() => ctrl.setIsDetailOpen(false)}
+            />
+          </Suspense>
+        )}
+        {(hasOpenedComments || Boolean(activeCommentMessage)) && (
+          <Suspense fallback={null}>
+            <MessageCommentsPanel
+              isOpen={Boolean(activeCommentMessage)}
+              conversation={ctrl.activeConversation}
+              message={activeCommentMessage}
+              currentUserId={props.currentUser?.id}
+              currentUserName={props.currentUser?.displayName || props.currentUser?.fullName}
+              currentUserAvatar={props.currentUser?.avatarUrl}
+              isBlocked={Boolean(ctrl.activeConversation.blocked)}
+              onClose={() => setActiveCommentMessageId('')}
+              onCommentCountChange={(messageId, totalCount) => {
+                if (!ctrl.activeConversation) return
+                ctrl.handleUpdateMessageCommentCount(ctrl.activeConversation.id, messageId, totalCount)
+              }}
+            />
+          </Suspense>
+        )}
         {ctrl.profileContactToOpen && (
           <Suspense fallback={null}>
             <ContactProfile
@@ -1015,20 +1054,22 @@ export function ChatApp(props: ChatAppProps) {
           </Suspense>
         )}
         {chatMutualModalUser && (
-          <MutualFriendsModal
-            isOpen={Boolean(chatMutualModalUser)}
-            onClose={() => setChatMutualModalUser(null)}
-            onMessage={(user) => {
-              void ctrl.handleStartDirectMessage(user)
-            }}
-            onProfile={(user) => {
-              const resolved =
-                ctrl.friends.find((f) => f.id === user.id || f.userId === user.userId) || user
-              ctrl.setProfileContactToOpen(resolved)
-            }}
-            targetName={chatMutualModalUser.name}
-            targetUserId={chatMutualModalUser.id}
-          />
+          <Suspense fallback={null}>
+            <MutualFriendsModal
+              isOpen={Boolean(chatMutualModalUser)}
+              onClose={() => setChatMutualModalUser(null)}
+              onMessage={(user) => {
+                void ctrl.handleStartDirectMessage(user)
+              }}
+              onProfile={(user) => {
+                const resolved =
+                  ctrl.friends.find((f) => f.id === user.id || f.userId === user.userId) || user
+                ctrl.setProfileContactToOpen(resolved)
+              }}
+              targetName={chatMutualModalUser.name}
+              targetUserId={chatMutualModalUser.id}
+            />
+          </Suspense>
         )}
       </main>
     )
@@ -1052,34 +1093,38 @@ export function ChatApp(props: ChatAppProps) {
       )}
       {renderCallOverlay()}
       {renderConfirmDialog()}
-      <FloatingChatHeads
-        conversations={ctrl.conversations}
-        currentUserId={props.currentUser?.id}
-        currentUserName={props.currentUser?.displayName || props.currentUser?.fullName}
-        currentUserAvatar={props.currentUser?.avatarUrl}
-        bubbleIds={ctrl.floatingChatHeads.bubbleIds}
-        activeBubbleId={ctrl.floatingChatHeads.activeBubbleId}
-        dockPosition={ctrl.floatingChatHeads.dockPosition}
-        messagesByConversation={ctrl.messagesByConversation}
-        membersByConversation={ctrl.membersByConversation}
-        typingUsersByConversation={ctrl.typingUsersByConversation}
-        isVaultUnlocked={ctrl.isVaultUnlocked}
-        isSending={ctrl.isSending}
-        hasActiveCall={Boolean(ctrl.activeCall)}
-        onToggleBubble={ctrl.floatingChatHeads.toggleChatBubble}
-        onCloseBubble={ctrl.floatingChatHeads.closeChatBubble}
-        onCloseAllBubbles={ctrl.floatingChatHeads.closeAllChatBubbles}
-        onMinimizePopup={ctrl.floatingChatHeads.collapseActiveBubblePopup}
-        onSetDockPosition={ctrl.floatingChatHeads.setDockPosition}
-        onSendMessage={ctrl.handleSendBubbleMessage}
-        onExpandConversation={(conversationId) => {
-          ctrl.floatingChatHeads.collapseActiveBubblePopup()
-          ctrl.handleSelectConversation(conversationId)
-        }}
-        onMarkRead={(conversationId) => {
-          void ctrl.markConversationReadDeduped(conversationId)
-        }}
-      />
+      {(hasOpenedFloatingHeads || ctrl.floatingChatHeads.bubbleIds.length > 0) && (
+        <Suspense fallback={null}>
+          <FloatingChatHeads
+            conversations={ctrl.conversations}
+            currentUserId={props.currentUser?.id}
+            currentUserName={props.currentUser?.displayName || props.currentUser?.fullName}
+            currentUserAvatar={props.currentUser?.avatarUrl}
+            bubbleIds={ctrl.floatingChatHeads.bubbleIds}
+            activeBubbleId={ctrl.floatingChatHeads.activeBubbleId}
+            dockPosition={ctrl.floatingChatHeads.dockPosition}
+            messagesByConversation={ctrl.messagesByConversation}
+            membersByConversation={ctrl.membersByConversation}
+            typingUsersByConversation={ctrl.typingUsersByConversation}
+            isVaultUnlocked={ctrl.isVaultUnlocked}
+            isSending={ctrl.isSending}
+            hasActiveCall={Boolean(ctrl.activeCall)}
+            onToggleBubble={ctrl.floatingChatHeads.toggleChatBubble}
+            onCloseBubble={ctrl.floatingChatHeads.closeChatBubble}
+            onCloseAllBubbles={ctrl.floatingChatHeads.closeAllChatBubbles}
+            onMinimizePopup={ctrl.floatingChatHeads.collapseActiveBubblePopup}
+            onSetDockPosition={ctrl.floatingChatHeads.setDockPosition}
+            onSendMessage={ctrl.handleSendBubbleMessage}
+            onExpandConversation={(conversationId) => {
+              ctrl.floatingChatHeads.collapseActiveBubblePopup()
+              ctrl.handleSelectConversation(conversationId)
+            }}
+            onMarkRead={(conversationId) => {
+              void ctrl.markConversationReadDeduped(conversationId)
+            }}
+          />
+        </Suspense>
+      )}
       {isInboxQrOpen && (
         <Suspense fallback={null}>
           <UserQrModal
