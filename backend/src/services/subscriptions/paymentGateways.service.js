@@ -230,8 +230,11 @@ async function createStripeCheckoutSession({ intent, returnUrl, cancelUrl, custo
     err.code = 'GATEWAY_NOT_CONFIGURED'
     throw err
   }
+  const useRecurring =
+    String(env.STRIPE_RECURRING_ENABLED || '').trim().toLowerCase() === 'true' &&
+    ['monthly', 'yearly'].includes(String(intent.billing_cycle || '').toLowerCase())
   const form = new URLSearchParams()
-  form.set('mode', 'payment')
+  form.set('mode', useRecurring ? 'subscription' : 'payment')
   form.set('success_url', returnUrl)
   form.set('cancel_url', cancelUrl || returnUrl)
   form.set('client_reference_id', intent.public_id)
@@ -240,6 +243,12 @@ async function createStripeCheckoutSession({ intent, returnUrl, cancelUrl, custo
   form.set('line_items[0][price_data][currency]', 'vnd')
   form.set('line_items[0][price_data][unit_amount]', String(Math.round(Number(intent.amount || 0))))
   form.set('line_items[0][price_data][product_data][name]', `TDuyyMessage ${String(intent.plan_tier || '').toUpperCase()} (${intent.billing_cycle})`)
+  if (useRecurring) {
+    form.set(
+      'line_items[0][price_data][recurring][interval]',
+      String(intent.billing_cycle).toLowerCase() === 'yearly' ? 'year' : 'month',
+    )
+  }
   form.set('metadata[intentPublicId]', intent.public_id)
 
   const controller = new AbortController()
@@ -402,10 +411,78 @@ async function issueGatewayRefund({
   throw err
 }
 
+async function createStripeBillingPortalSession({
+  customerEmail,
+  returnUrl,
+  env = process.env,
+  fetchImpl = fetch,
+}) {
+  const secretKey = String(env.STRIPE_SECRET_KEY || '').trim()
+  if (!secretKey) {
+    const err = new Error('Cổng quản lý phương thức thanh toán Stripe chưa được cấu hình trên máy chủ')
+    err.statusCode = 501
+    err.code = 'STRIPE_PORTAL_NOT_CONFIGURED'
+    throw err
+  }
+  const email = String(customerEmail || '').trim().toLowerCase()
+  if (!email) {
+    const err = new Error('Không tìm thấy email khách hàng để mở cổng thanh toán')
+    err.statusCode = 400
+    err.code = 'MISSING_CUSTOMER_EMAIL'
+    throw err
+  }
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), GATEWAY_FETCH_TIMEOUT_MS)
+  try {
+    const searchRes = await fetchImpl(
+      `https://api.stripe.com/v1/customers?email=${encodeURIComponent(email)}&limit=1`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${secretKey}` },
+        signal: controller.signal,
+      },
+    )
+    const searchData = await searchRes.json().catch(() => ({}))
+    const customerId = searchData?.data?.[0]?.id
+    if (!searchRes.ok || !customerId) {
+      const err = new Error('Tài khoản chưa có phương thức thanh toán Stripe đã lưu')
+      err.statusCode = 404
+      err.code = 'STRIPE_CUSTOMER_NOT_FOUND'
+      throw err
+    }
+
+    const portalBody = new URLSearchParams()
+    portalBody.set('customer', customerId)
+    portalBody.set('return_url', returnUrl)
+
+    const portalRes = await fetchImpl('https://api.stripe.com/v1/billing_portal/sessions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: portalBody.toString(),
+      signal: controller.signal,
+    })
+    const portalData = await portalRes.json().catch(() => ({}))
+    if (!portalRes.ok || !portalData.url) {
+      const err = new Error(portalData?.error?.message || 'Không thể khởi tạo phiên Stripe Customer Portal')
+      err.statusCode = 502
+      err.code = 'STRIPE_PORTAL_ERROR'
+      throw err
+    }
+    return { url: String(portalData.url) }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 module.exports = {
   buildVnpayCheckoutUrl,
   createGatewayCheckoutSession,
   createMomoCheckoutSession,
+  createStripeBillingPortalSession,
   createStripeCheckoutSession,
   getAvailablePaymentProviders,
   isMomoConfigured,

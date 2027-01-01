@@ -8,6 +8,7 @@ const { getPublicPlansCatalog } = require('../../services/subscriptions/subscrip
 const { sendSubscriptionInvoiceEmail } = require('../../services/mail.service')
 const { generateSubscriptionInvoicePdf } = require('../../services/subscriptions/invoicePdf.service')
 const {
+  createStripeBillingPortalSession,
   getAvailablePaymentProviders,
   verifyMomoWebhook,
   verifyStripeWebhook,
@@ -19,6 +20,7 @@ const {
   checkoutSubscription,
   createCoupon,
   createPromotion,
+  createRefundRequest,
   deleteCoupon,
   deletePromotion,
   getAdminSubscriptionsOverview,
@@ -30,12 +32,14 @@ const {
   quoteSubscriptionCheckout,
   refundSubscriptionTransaction,
   resetPlanConfig,
+  scheduleSubscriptionPlanChange,
   setSubscriptionCancelAtPeriodEnd,
   toggleCoupon,
   togglePromotion,
   updateCoupon,
   updatePlanConfig,
   updatePromotion,
+  upsertUserBillingProfile,
 } = require('../../services/subscriptions/subscription.service')
 
 async function listPlans(_request, response, next) {
@@ -199,6 +203,67 @@ async function checkout(request, response, next) {
   }
 }
 
+const INVOICE_PDF_CACHE_TTL_MS = 10 * 60 * 1000
+const INVOICE_PDF_CACHE_MAX_ENTRIES = 50
+const INVOICE_PDF_CACHE_MAX_BYTES = 15 * 1024 * 1024
+let invoicePdfCacheBytes = 0
+const invoicePdfCache = new Map()
+
+function buildInvoicePdfCacheKey(data) {
+  const tx = data?.transaction || {}
+  const customer = data?.customer || {}
+  const bp = customer?.billingProfile || {}
+  return [
+    tx.publicId || tx.id || '',
+    tx.status || '',
+    tx.amount ?? '',
+    tx.currency || '',
+    customer.userPublicId || '',
+    customer.email || '',
+    customer.fullName || '',
+    bp.companyName || '',
+    bp.taxId || '',
+    bp.billingAddress || '',
+    bp.billingEmail || '',
+  ].join('|')
+}
+
+function getCachedInvoicePdf(key, now = Date.now()) {
+  const entry = invoicePdfCache.get(key)
+  if (!entry) return null
+  if (entry.expiresAt <= now) {
+    invoicePdfCache.delete(key)
+    invoicePdfCacheBytes = Math.max(0, invoicePdfCacheBytes - entry.bytes)
+    return null
+  }
+  invoicePdfCache.delete(key)
+  invoicePdfCache.set(key, entry)
+  return entry.pdf
+}
+
+function setCachedInvoicePdf(key, pdf, now = Date.now()) {
+  const bytes = Buffer.isBuffer(pdf?.content) ? pdf.content.length : 0
+  if (!bytes || bytes > INVOICE_PDF_CACHE_MAX_BYTES) return
+  if (invoicePdfCache.has(key)) {
+    const prev = invoicePdfCache.get(key)
+    invoicePdfCacheBytes = Math.max(0, invoicePdfCacheBytes - prev.bytes)
+    invoicePdfCache.delete(key)
+  }
+  while (
+    invoicePdfCache.size > 0 &&
+    (invoicePdfCache.size >= INVOICE_PDF_CACHE_MAX_ENTRIES ||
+      invoicePdfCacheBytes + bytes > INVOICE_PDF_CACHE_MAX_BYTES)
+  ) {
+    const oldestKey = invoicePdfCache.keys().next().value
+    if (oldestKey === undefined) break
+    const oldest = invoicePdfCache.get(oldestKey)
+    invoicePdfCache.delete(oldestKey)
+    if (oldest) invoicePdfCacheBytes = Math.max(0, invoicePdfCacheBytes - oldest.bytes)
+  }
+  invoicePdfCache.set(key, { pdf, bytes, expiresAt: now + INVOICE_PDF_CACHE_TTL_MS })
+  invoicePdfCacheBytes += bytes
+}
+
 async function downloadTransactionInvoicePdf(request, response, next) {
   try {
     const isAdmin = request.user?.role === 'admin' || request.user?.role === 'owner'
@@ -207,15 +272,21 @@ async function downloadTransactionInvoicePdf(request, response, next) {
       requestUserId: request.user.id,
       isAdmin,
     })
-    const pdf = await generateSubscriptionInvoicePdf({
-      email: data.customer?.email || '',
-      fullName: data.customer?.fullName || '',
-      phone: data.customer?.phone || '',
-      userPublicId: data.customer?.userPublicId || '',
-      transaction: data.transaction,
-      subscription: data.subscription,
-      billingUrl: resolveBillingUrl(),
-    })
+    const cacheKey = buildInvoicePdfCacheKey(data)
+    let pdf = getCachedInvoicePdf(cacheKey)
+    if (!pdf) {
+      pdf = await generateSubscriptionInvoicePdf({
+        email: data.customer?.email || '',
+        fullName: data.customer?.fullName || '',
+        phone: data.customer?.phone || '',
+        userPublicId: data.customer?.userPublicId || '',
+        billingProfile: data.customer?.billingProfile || null,
+        transaction: data.transaction,
+        subscription: data.subscription,
+        billingUrl: resolveBillingUrl(),
+      })
+      setCachedInvoicePdf(cacheKey, pdf)
+    }
     response.setHeader('Content-Type', pdf.contentType || 'application/pdf')
     response.setHeader('Content-Disposition', `attachment; filename="${pdf.filename}"`)
     response.setHeader('Cache-Control', 'private, no-store')
@@ -415,6 +486,8 @@ async function cancelSubscription(request, response, next) {
     const subscription = await setSubscriptionCancelAtPeriodEnd({
       userId: request.user.id,
       cancelAtPeriodEnd: true,
+      cancelReason: typeof request.body?.reason === 'string' ? request.body.reason : null,
+      cancelFeedback: typeof request.body?.feedback === 'string' ? request.body.feedback : null,
     })
     invalidateUserSessionCache(request.user.id)
     emitToUsers([request.user.id], 'user:subscription_updated', {
@@ -811,6 +884,74 @@ async function deleteAdminPromotion(request, response, next) {
   }
 }
 
+async function updateBillingProfile(request, response, next) {
+  try {
+    const billingProfile = await upsertUserBillingProfile({
+      userId: request.user.id,
+      payload: request.body || {},
+    })
+    const summary = await getMySubscriptionSummary(request.user.id)
+    response.json({
+      message: 'Đã lưu thông tin xuất hóa đơn VAT',
+      billingProfile,
+      subscription: summary,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function schedulePlanChange(request, response, next) {
+  try {
+    const activeRecord = await scheduleSubscriptionPlanChange({
+      userId: request.user.id,
+      planTier: request.body?.planTier ?? null,
+      billingCycle: request.body?.billingCycle ?? null,
+    })
+    invalidateUserSessionCache(request.user.id)
+    const summary = await getMySubscriptionSummary(request.user.id)
+    response.json({
+      message: activeRecord.scheduledPlanTier
+        ? `Đã lên lịch chuyển sang gói ${activeRecord.scheduledPlanTier.toUpperCase()} (${activeRecord.scheduledBillingCycle}) vào cuối chu kỳ hiện tại`
+        : 'Đã hủy lịch chuyển đổi gói',
+      subscription: summary,
+      activeRecord,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function requestTransactionRefund(request, response, next) {
+  try {
+    const refundRequest = await createRefundRequest({
+      userId: request.user.id,
+      transactionPublicId: request.params.transactionId,
+      reason: request.body?.reason,
+    })
+    const summary = await getMySubscriptionSummary(request.user.id)
+    response.status(201).json({
+      message: 'Đã gửi yêu cầu hoàn tiền tới đội ngũ hỗ trợ',
+      refundRequest,
+      subscription: summary,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+async function openBillingPortal(request, response, next) {
+  try {
+    const [rows] = await pool.execute('SELECT email FROM users WHERE id = ? LIMIT 1', [request.user.id])
+    const email = rows[0]?.email || request.user.email || ''
+    const returnUrl = resolveBillingUrl() || 'http://localhost:5173/billing'
+    const session = await createStripeBillingPortalSession({ customerEmail: email, returnUrl })
+    response.json({ url: session.url })
+  } catch (error) {
+    next(error)
+  }
+}
+
 module.exports = {
   cancelSubscription,
   checkout,
@@ -826,14 +967,18 @@ module.exports = {
   handlePaymentWebhook,
   listPaymentProviders,
   listPlans,
+  openBillingPortal,
   quoteCheckout,
   refundAdminTransaction,
+  requestTransactionRefund,
   resetAdminSubscriptionPlan,
   resumeSubscription,
+  schedulePlanChange,
   toggleAdminCoupon,
   toggleAdminPromotion,
   updateAdminCoupon,
   updateAdminPromotion,
   updateAdminSubscriptionPlan,
   updateAdminUserSubscription,
+  updateBillingProfile,
 }

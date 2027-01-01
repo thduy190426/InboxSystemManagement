@@ -1,24 +1,48 @@
 import '../../styles/core/legal-redesign.css'
-import { useMemo, useState, type FormEvent } from 'react'
+import '../../styles/core/support-tickets.css'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  AlertCircle,
   ArrowLeft,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   FileText,
   HelpCircle,
   KeyRound,
   LifeBuoy,
+  Loader2,
   Lock,
+  RotateCcw,
   Search,
   Send,
   ShieldAlert,
   ShieldCheck,
+  Ticket,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
+import {
+  TicketCategoryBadge,
+  TicketCodeBadge,
+  TicketPriorityPill,
+  TicketStatusBadge,
+  TicketThreadList,
+  type SharedTicketMessage,
+  type SharedTicketStatus,
+} from '../../components/support/SupportTicketParts'
 import { AdminSelect } from '../../components/views/admin/AdminSelect'
 import { apiFetch } from '../../services/api/apiClient'
 import type { AuthUser } from '../../services/api/authApi'
+import {
+  TICKET_LIMITS,
+  normalizeTicketCode,
+  validateSupportTicketCreate,
+  validateTicketLookup,
+  type TicketCreateErrorCode,
+  type TicketLookupErrorCode,
+} from '../../utils/supportTicketValidation'
 
 type HelpSupportPageProps = {
   isAuthenticated?: boolean
@@ -26,7 +50,7 @@ type HelpSupportPageProps = {
   onNavigate?: (path: string) => void
 }
 
-type SupportCategory = 'all' | '2fa_recovery' | 'e2ee_verify' | 'account_appeal' | 'bug_report' | 'other'
+type SupportCategory = 'all' | '2fa_recovery' | 'e2ee_verify' | 'account_appeal' | 'bug_report' | 'billing' | 'other'
 
 export function HelpSupportPage({
   isAuthenticated = false,
@@ -47,23 +71,35 @@ export function HelpSupportPage({
   const [ticketCategory, setTicketCategory] = useState<Exclude<SupportCategory, 'all'>>('2fa_recovery')
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
+  const [createTouched, setCreateTouched] = useState<Partial<Record<'name' | 'email' | 'subject' | 'message', boolean>>>({})
+  const [createSubmitted, setCreateSubmitted] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [submittedTicketCode, setSubmittedTicketCode] = useState<string | null>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const subjectRef = useRef<HTMLInputElement>(null)
+  const messageRef = useRef<HTMLTextAreaElement>(null)
 
   const [lookupCode, setLookupCode] = useState('')
   const [lookupEmail, setLookupEmail] = useState(currentUser?.email || '')
+  const [lookupTouched, setLookupTouched] = useState<{ code?: boolean; email?: boolean }>({})
+  const [lookupSubmitted, setLookupSubmitted] = useState(false)
   const [isLookingUp, setIsLookingUp] = useState(false)
   const [lookupError, setLookupError] = useState('')
   const [lookupResult, setLookupResult] = useState<{
     ticketCode: string
     category: string
     subject: string
-    status: 'open' | 'in_progress' | 'resolved'
+    status: SharedTicketStatus
+    priority?: 'normal' | 'high'
     adminReply?: string | null
     repliedAt?: string | null
     createdAt: string
+    messages?: SharedTicketMessage[]
   } | null>(null)
+  const lookupCodeRef = useRef<HTMLInputElement>(null)
+  const lookupEmailRef = useRef<HTMLInputElement>(null)
 
   const quickGuides = useMemo(
     () => [
@@ -141,6 +177,81 @@ export function HelpSupportPage({
     })
   }, [faqItems, searchQuery, selectedCategory])
 
+  function getCreateErrorText(code?: TicketCreateErrorCode) {
+    switch (code) {
+      case 'nameRequired':
+        return t('help:validationNameRequired', { defaultValue: 'Vui lòng nhập họ và tên' })
+      case 'nameTooShort':
+        return t('help:validationNameTooShort', { defaultValue: 'Họ và tên cần tối thiểu 2 ký tự' })
+      case 'nameTooLong':
+        return t('help:validationNameTooLong', { defaultValue: 'Họ và tên tối đa 120 ký tự' })
+      case 'emailRequired':
+        return t('help:validationEmailRequired', { defaultValue: 'Vui lòng nhập địa chỉ email' })
+      case 'emailInvalid':
+        return t('help:validationEmailInvalid', { defaultValue: 'Địa chỉ email không đúng định dạng' })
+      case 'emailTooLong':
+        return t('help:validationEmailTooLong', { defaultValue: 'Email tối đa 190 ký tự' })
+      case 'subjectRequired':
+        return t('help:validationSubjectRequired', { defaultValue: 'Vui lòng nhập tiêu đề yêu cầu' })
+      case 'subjectTooShort':
+        return t('help:validationSubjectTooShort', { defaultValue: 'Tiêu đề cần tối thiểu 4 ký tự' })
+      case 'subjectTooLong':
+        return t('help:validationSubjectTooLong', { defaultValue: 'Tiêu đề tối đa 180 ký tự' })
+      case 'messageRequired':
+        return t('help:validationMessageRequired', { defaultValue: 'Vui lòng nhập nội dung chi tiết' })
+      case 'messageTooShort':
+        return t('help:validationMessageTooShort', { min: TICKET_LIMITS.messageMin, defaultValue: `Nội dung cần tối thiểu ${TICKET_LIMITS.messageMin} ký tự` })
+      case 'messageTooLong':
+        return t('help:validationMessageTooLong', { max: TICKET_LIMITS.messageMax, defaultValue: `Nội dung tối đa ${TICKET_LIMITS.messageMax} ký tự` })
+      default:
+        return ''
+    }
+  }
+
+  function getLookupErrorText(code?: TicketLookupErrorCode) {
+    switch (code) {
+      case 'codeRequired':
+        return t('help:validationCodeRequired', { defaultValue: 'Vui lòng nhập mã phiếu hỗ trợ' })
+      case 'codeInvalid':
+        return t('help:validationCodeInvalid', { defaultValue: 'Mã phiếu cần có dạng SUP-XXXX (4-12 ký tự chữ/số sau SUP-)' })
+      case 'emailRequired':
+        return t('help:validationEmailRequired', { defaultValue: 'Vui lòng nhập địa chỉ email' })
+      case 'emailInvalid':
+        return t('help:validationEmailInvalid', { defaultValue: 'Địa chỉ email không đúng định dạng' })
+      case 'emailTooLong':
+        return t('help:validationEmailTooLong', { defaultValue: 'Email tối đa 190 ký tự' })
+      default:
+        return ''
+    }
+  }
+
+  function getCategoryLabel(cat: string) {
+    switch (cat) {
+      case '2fa_recovery':
+        return t('help:cat2fa')
+      case 'e2ee_verify':
+        return t('help:catE2ee')
+      case 'account_appeal':
+        return t('help:catAppeal')
+      case 'bug_report':
+        return t('help:catBug')
+      case 'billing':
+        return t('help:catBilling', { defaultValue: 'Thanh toán & Gói cước' })
+      default:
+        return t('help:catOther')
+    }
+  }
+
+  const createValidation = validateSupportTicketCreate({ name, email, subject, message })
+  const showNameErr = (createSubmitted || createTouched.name) ? getCreateErrorText(createValidation.errors.name) : ''
+  const showEmailErr = (createSubmitted || createTouched.email) ? getCreateErrorText(createValidation.errors.email) : ''
+  const showSubjectErr = (createSubmitted || createTouched.subject) ? getCreateErrorText(createValidation.errors.subject) : ''
+  const showMessageErr = (createSubmitted || createTouched.message) ? getCreateErrorText(createValidation.errors.message) : ''
+
+  const lookupValidation = validateTicketLookup(lookupCode, lookupEmail)
+  const showLookupCodeErr = (lookupSubmitted || lookupTouched.code) ? getLookupErrorText(lookupValidation.errors.code) : ''
+  const showLookupEmailErr = (lookupSubmitted || lookupTouched.email) ? getLookupErrorText(lookupValidation.errors.email) : ''
+
   function handleNavClick(event: React.MouseEvent<HTMLAnchorElement>, path: string) {
     if (onNavigate) {
       event.preventDefault()
@@ -151,10 +262,19 @@ export function HelpSupportPage({
   async function handleSubmitTicket(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (isSubmitting) return
-
-    setIsSubmitting(true)
+    setCreateSubmitted(true)
     setSubmitError('')
 
+    const check = validateSupportTicketCreate({ name, email, subject, message })
+    if (!check.isValid) {
+      if (check.errors.name) nameRef.current?.focus()
+      else if (check.errors.email) emailRef.current?.focus()
+      else if (check.errors.subject) subjectRef.current?.focus()
+      else if (check.errors.message) messageRef.current?.focus()
+      return
+    }
+
+    setIsSubmitting(true)
     try {
       const response = await apiFetch('/support/tickets', {
         method: 'POST',
@@ -163,11 +283,11 @@ export function HelpSupportPage({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
+          name: check.normalized.name,
+          email: check.normalized.email,
           category: ticketCategory,
-          subject: subject.trim(),
-          message: message.trim(),
+          subject: check.normalized.subject,
+          message: check.normalized.message,
         }),
       })
 
@@ -179,6 +299,8 @@ export function HelpSupportPage({
       setSubmittedTicketCode(payload?.ticketCode || 'SUP-OK')
       setSubject('')
       setMessage('')
+      setCreateSubmitted(false)
+      setCreateTouched({})
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : t('help:submitFailed'))
     } finally {
@@ -189,13 +311,22 @@ export function HelpSupportPage({
   async function handleLookupTicket(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (isLookingUp) return
-    setIsLookingUp(true)
+    setLookupSubmitted(true)
     setLookupError('')
+
+    const check = validateTicketLookup(lookupCode, lookupEmail)
+    if (!check.isValid) {
+      if (check.errors.code) lookupCodeRef.current?.focus()
+      else if (check.errors.email) lookupEmailRef.current?.focus()
+      return
+    }
+
+    setIsLookingUp(true)
     setLookupResult(null)
     try {
       const params = new URLSearchParams({
-        code: lookupCode.trim().toUpperCase(),
-        email: lookupEmail.trim().toLowerCase(),
+        code: check.normalizedCode,
+        email: check.normalizedEmail,
       })
       const response = await apiFetch(`/support/tickets/lookup?${params.toString()}`, {
         method: 'GET',
@@ -203,14 +334,29 @@ export function HelpSupportPage({
       })
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
-        throw new Error(payload?.message || t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ' }))
+        if (response.status === 429) {
+          throw new Error(t('help:lookupRateLimited', { defaultValue: 'Bạn đã tra cứu quá nhiều lần. Vui lòng thử lại sau.' }))
+        }
+        if (response.status === 404) {
+          throw new Error(t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ khớp với thông tin đã nhập' }))
+        }
+        throw new Error(payload?.message || t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ khớp với thông tin đã nhập' }))
       }
       setLookupResult(payload?.ticket || null)
     } catch (err) {
-      setLookupError(err instanceof Error ? err.message : t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ' }))
+      setLookupError(err instanceof Error ? err.message : t('help:lookupFailed', { defaultValue: 'Không tìm thấy phiếu hỗ trợ khớp với thông tin đã nhập' }))
     } finally {
       setIsLookingUp(false)
     }
+  }
+
+  function handleClearLookup() {
+    setLookupResult(null)
+    setLookupError('')
+    setLookupSubmitted(false)
+    setLookupTouched({})
+    setLookupCode('')
+    lookupCodeRef.current?.focus()
   }
 
   function formatTicketDate(value?: string) {
@@ -222,7 +368,8 @@ export function HelpSupportPage({
     return `${day}/${month}/${d.getFullYear()}`
   }
 
-  function getTicketStatusText(status: 'open' | 'in_progress' | 'resolved') {
+  function getTicketStatusText(status: SharedTicketStatus) {
+    if (status === 'closed') return t('help:statusClosed', { defaultValue: 'Đã đóng' })
     if (status === 'resolved') return t('help:statusResolved', { defaultValue: 'Đã giải quyết' })
     if (status === 'in_progress') return t('help:statusInProgress', { defaultValue: 'Đang xử lý' })
     return t('help:statusOpen', { defaultValue: 'Mới tiếp nhận' })
@@ -241,7 +388,7 @@ export function HelpSupportPage({
             href={backHref}
             onClick={(e) => handleNavClick(e, backHref)}
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={18} aria-hidden="true" />
             {backLabel}
           </a>
           <div className="legal-nav-links">
@@ -250,7 +397,7 @@ export function HelpSupportPage({
               href="/support/tickets"
               onClick={(e) => handleNavClick(e, '/support/tickets')}
             >
-              <LifeBuoy size={15} />
+              <Ticket size={15} aria-hidden="true" />
               {t('help:trackTicketsLink', { defaultValue: 'Theo dõi phiếu hỗ trợ' })}
             </a>
             <a
@@ -258,7 +405,7 @@ export function HelpSupportPage({
               href="/terms"
               onClick={(e) => handleNavClick(e, '/terms')}
             >
-              <FileText size={15} />
+              <FileText size={15} aria-hidden="true" />
               {t('terms:title')}
             </a>
             <a
@@ -266,7 +413,7 @@ export function HelpSupportPage({
               href="/privacy"
               onClick={(e) => handleNavClick(e, '/privacy')}
             >
-              <ShieldCheck size={15} />
+              <ShieldCheck size={15} aria-hidden="true" />
               {t('privacy:title')}
             </a>
           </div>
@@ -274,7 +421,7 @@ export function HelpSupportPage({
 
         <header className="legal-hero">
           <div className="legal-icon">
-            <LifeBuoy size={30} />
+            <LifeBuoy size={30} aria-hidden="true" />
           </div>
           <div>
             <span className="section-kicker">{t('help:kicker')}</span>
@@ -295,7 +442,7 @@ export function HelpSupportPage({
               }}
             >
               <div className="help-guide-icon">
-                <guide.icon size={20} />
+                <guide.icon size={20} aria-hidden="true" />
               </div>
               <h2>{guide.title}</h2>
               <p>{guide.desc}</p>
@@ -347,7 +494,7 @@ export function HelpSupportPage({
 
           {filteredFaqs.length === 0 ? (
             <div className="help-faq-empty">
-              <HelpCircle size={20} />
+              <HelpCircle size={20} aria-hidden="true" />
               <span>{t('help:faqEmpty')}</span>
             </div>
           ) : (
@@ -363,7 +510,7 @@ export function HelpSupportPage({
                       onClick={() => setOpenFaqId(isOpen ? null : item.id)}
                     >
                       <span>{item.question}</span>
-                      <ChevronDown size={18} className="help-faq-chevron" />
+                      <ChevronDown size={18} className="help-faq-chevron" aria-hidden="true" />
                     </button>
                     {isOpen && <div className="help-faq-answer">{item.answer}</div>}
                   </div>
@@ -383,59 +530,101 @@ export function HelpSupportPage({
 
           {submittedTicketCode ? (
             <div className="help-ticket-success" role="status">
-              <CheckCircle2 size={24} />
-              <div>
+              <CheckCircle2 size={24} aria-hidden="true" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 240px' }}>
                 <h3>{t('help:ticketCreatedTitle')}</h3>
-                <p>
-                  {t('help:ticketCreatedDesc', { code: submittedTicketCode })}
-                </p>
+                <p>{t('help:ticketCreatedDesc', { code: submittedTicketCode })}</p>
+                <TicketCodeBadge
+                  code={submittedTicketCode}
+                  large
+                  copyAriaLabel={t('help:copyCodeAria', {
+                    code: submittedTicketCode,
+                    defaultValue: `Sao chép mã phiếu ${submittedTicketCode}`,
+                  })}
+                  copiedTitle={t('help:copiedCode', { defaultValue: 'Đã sao chép mã phiếu' })}
+                />
               </div>
-              <button
-                type="button"
-                className="help-reset-btn"
-                onClick={() => setSubmittedTicketCode(null)}
-              >
-                {t('help:sendAnother')}
-              </button>
+              <div className="help-ticket-success-actions">
+                <a
+                  className="help-reset-btn"
+                  href="/support/tickets"
+                  onClick={(e) => handleNavClick(e, '/support/tickets')}
+                >
+                  <Ticket size={14} aria-hidden="true" />
+                  <span>{t('help:trackTicketsLink', { defaultValue: 'Theo dõi phiếu hỗ trợ' })}</span>
+                </a>
+                <button
+                  type="button"
+                  className="help-reset-btn"
+                  onClick={() => setSubmittedTicketCode(null)}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>{t('help:sendAnother')}</span>
+                </button>
+              </div>
             </div>
           ) : (
-            <form className="help-contact-form" onSubmit={handleSubmitTicket}>
+            <form className="help-contact-form" onSubmit={handleSubmitTicket} noValidate>
               {submitError && (
                 <div className="auth-error-notice" role="alert">
-                  {submitError}
+                  <AlertCircle size={16} aria-hidden="true" />
+                  <span>{submitError}</span>
                 </div>
               )}
 
               <div className="help-form-grid">
-                <label className="help-field">
-                  <span>{t('help:nameLabel')}</span>
+                <div className="help-field">
+                  <label htmlFor="help-name"><strong>{t('help:nameLabel')} *</strong></label>
                   <input
+                    ref={nameRef}
+                    id="help-name"
                     type="text"
-                    required
-                    minLength={2}
-                    maxLength={120}
+                    maxLength={TICKET_LIMITS.nameMax}
+                    className={showNameErr ? 'is-invalid' : undefined}
+                    aria-invalid={Boolean(showNameErr)}
+                    aria-describedby={showNameErr ? 'help-name-err' : undefined}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    onBlur={() => setCreateTouched((prev) => ({ ...prev, name: true }))}
                     placeholder={t('help:namePlaceholder')}
                   />
-                </label>
+                  {showNameErr ? (
+                    <span id="help-name-err" className="support-field-error" role="alert">
+                      <AlertCircle size={12} aria-hidden="true" />
+                      <span>{showNameErr}</span>
+                    </span>
+                  ) : null}
+                </div>
 
-                <label className="help-field">
-                  <span>{t('help:emailLabel')}</span>
+                <div className="help-field">
+                  <label htmlFor="help-email"><strong>{t('help:emailLabel')} *</strong></label>
                   <input
+                    ref={emailRef}
+                    id="help-email"
                     type="email"
-                    required
-                    maxLength={190}
+                    maxLength={TICKET_LIMITS.emailMax}
+                    className={showEmailErr ? 'is-invalid' : undefined}
+                    aria-invalid={Boolean(showEmailErr)}
+                    aria-describedby={showEmailErr ? 'help-email-err' : undefined}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onBlur={() => setCreateTouched((prev) => ({ ...prev, email: true }))}
                     placeholder={t('help:emailPlaceholder')}
                   />
-                </label>
+                  {showEmailErr ? (
+                    <span id="help-email-err" className="support-field-error" role="alert">
+                      <AlertCircle size={12} aria-hidden="true" />
+                      <span>{showEmailErr}</span>
+                    </span>
+                  ) : null}
+                </div>
               </div>
 
               <div className="help-form-grid">
                 <div className="help-field">
-                  <span>{t('help:categoryLabel')}</span>
+                  <div className="help-label-row">
+                    <span><strong>{t('help:categoryLabel')}</strong></span>
+                  </div>
                   <AdminSelect
                     value={ticketCategory}
                     ariaLabel={t('help:categoryLabel')}
@@ -448,37 +637,68 @@ export function HelpSupportPage({
                       { value: 'e2ee_verify', label: t('help:catE2ee') },
                       { value: 'account_appeal', label: t('help:catAppeal') },
                       { value: 'bug_report', label: t('help:catBug') },
+                      { value: 'billing', label: t('help:catBilling', { defaultValue: 'Thanh toán & Gói cước' }) },
                       { value: 'other', label: t('help:catOther') },
                     ]}
                   />
                 </div>
 
-                <label className="help-field">
-                  <span>{t('help:subjectLabel')}</span>
+                <div className="help-field">
+                  <div className="help-label-row">
+                    <label htmlFor="help-subject"><strong>{t('help:subjectLabel')} *</strong></label>
+                    <span className={`support-char-counter${subject.length > TICKET_LIMITS.subjectMax ? ' is-invalid' : ''}`}>
+                      {subject.length}/{TICKET_LIMITS.subjectMax}
+                    </span>
+                  </div>
                   <input
+                    ref={subjectRef}
+                    id="help-subject"
                     type="text"
-                    required
-                    minLength={4}
-                    maxLength={180}
+                    maxLength={TICKET_LIMITS.subjectMax}
+                    className={showSubjectErr ? 'is-invalid' : undefined}
+                    aria-invalid={Boolean(showSubjectErr)}
+                    aria-describedby={showSubjectErr ? 'help-subject-err' : undefined}
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
+                    onBlur={() => setCreateTouched((prev) => ({ ...prev, subject: true }))}
                     placeholder={t('help:subjectPlaceholder')}
                   />
-                </label>
+                  {showSubjectErr ? (
+                    <span id="help-subject-err" className="support-field-error" role="alert">
+                      <AlertCircle size={12} aria-hidden="true" />
+                      <span>{showSubjectErr}</span>
+                    </span>
+                  ) : null}
+                </div>
               </div>
 
-              <label className="help-field">
-                <span>{t('help:messageLabel')}</span>
+              <div className="help-field">
+                <div className="help-label-row">
+                  <label htmlFor="help-message"><strong>{t('help:messageLabel')} *</strong></label>
+                  <span className={`support-char-counter${message.length > TICKET_LIMITS.messageMax ? ' is-invalid' : ''}`}>
+                    {message.length}/{TICKET_LIMITS.messageMax}
+                  </span>
+                </div>
                 <textarea
-                  required
+                  ref={messageRef}
+                  id="help-message"
                   rows={4}
-                  minLength={10}
-                  maxLength={4000}
+                  maxLength={TICKET_LIMITS.messageMax}
+                  className={showMessageErr ? 'is-invalid' : undefined}
+                  aria-invalid={Boolean(showMessageErr)}
+                  aria-describedby={showMessageErr ? 'help-message-err' : undefined}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
+                  onBlur={() => setCreateTouched((prev) => ({ ...prev, message: true }))}
                   placeholder={t('help:messagePlaceholder')}
                 />
-              </label>
+                {showMessageErr ? (
+                  <span id="help-message-err" className="support-field-error" role="alert">
+                    <AlertCircle size={12} aria-hidden="true" />
+                    <span>{showMessageErr}</span>
+                  </span>
+                ) : null}
+              </div>
 
               <div className="help-form-actions">
                 <button
@@ -486,7 +706,7 @@ export function HelpSupportPage({
                   className="auth-primary help-submit-btn"
                   disabled={isSubmitting}
                 >
-                  <Send size={16} />
+                  {isSubmitting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                   <span>{isSubmitting ? t('help:submitting') : t('help:submitBtn')}</span>
                 </button>
               </div>
@@ -502,45 +722,83 @@ export function HelpSupportPage({
             </div>
           </div>
 
-          <form className="help-contact-form" onSubmit={handleLookupTicket}>
+          <form className="help-contact-form" onSubmit={handleLookupTicket} noValidate>
             {lookupError ? (
               <div className="auth-error-notice" role="alert">
-                {lookupError}
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{lookupError}</span>
               </div>
             ) : null}
 
             <div className="help-form-grid">
-              <label className="help-field">
-                <span>{t('help:lookupCodeLabel', { defaultValue: 'Mã phiếu hỗ trợ' })}</span>
+              <div className="help-field">
+                <label htmlFor="help-lookup-code"><strong>{t('help:lookupCodeLabel', { defaultValue: 'Mã phiếu hỗ trợ' })}</strong></label>
+                <span id="help-lookup-code-hint" className="support-field-hint">
+                  {t('help:lookupCodeHint', { defaultValue: 'Định dạng: SUP-XXXXXX (ví dụ SUP-MOCK08)' })}
+                </span>
                 <input
+                  ref={lookupCodeRef}
+                  id="help-lookup-code"
                   type="text"
-                  required
-                  maxLength={20}
+                  maxLength={TICKET_LIMITS.codeMax}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={showLookupCodeErr ? 'is-invalid' : undefined}
+                  aria-invalid={Boolean(showLookupCodeErr)}
+                  aria-describedby={showLookupCodeErr ? 'help-lookup-code-hint help-lookup-code-err' : 'help-lookup-code-hint'}
                   value={lookupCode}
-                  onChange={(e) => setLookupCode(e.target.value.toUpperCase())}
-                  placeholder="SUP-A1B2C3"
+                  onChange={(e) => setLookupCode(normalizeTicketCode(e.target.value))}
+                  onBlur={() => setLookupTouched((prev) => ({ ...prev, code: true }))}
+                  placeholder="SUP-MOCK08"
                 />
-              </label>
-              <label className="help-field">
-                <span>{t('help:emailLabel')}</span>
+                {showLookupCodeErr ? (
+                  <span id="help-lookup-code-err" className="support-field-error" role="alert">
+                    <AlertCircle size={12} aria-hidden="true" />
+                    <span>{showLookupCodeErr}</span>
+                  </span>
+                ) : null}
+              </div>
+              <div className="help-field">
+                <label htmlFor="help-lookup-email"><strong>{t('help:emailLabel')}</strong></label>
+                <span id="help-lookup-email-hint" className="support-field-hint">
+                  {t('help:lookupEmailHint', { defaultValue: 'Email bạn đã dùng khi gửi yêu cầu' })}
+                </span>
                 <input
+                  ref={lookupEmailRef}
+                  id="help-lookup-email"
                   type="email"
-                  required
-                  maxLength={190}
+                  maxLength={TICKET_LIMITS.emailMax}
+                  className={showLookupEmailErr ? 'is-invalid' : undefined}
+                  aria-invalid={Boolean(showLookupEmailErr)}
+                  aria-describedby={showLookupEmailErr ? 'help-lookup-email-hint help-lookup-email-err' : 'help-lookup-email-hint'}
                   value={lookupEmail}
                   onChange={(e) => setLookupEmail(e.target.value)}
+                  onBlur={() => setLookupTouched((prev) => ({ ...prev, email: true }))}
                   placeholder={t('help:emailPlaceholder')}
                 />
-              </label>
+                {showLookupEmailErr ? (
+                  <span id="help-lookup-email-err" className="support-field-error" role="alert">
+                    <AlertCircle size={12} aria-hidden="true" />
+                    <span>{showLookupEmailErr}</span>
+                  </span>
+                ) : null}
+              </div>
             </div>
 
-            <div className="help-form-actions">
+            <div className="help-lookup-actions">
+              {lookupResult ? (
+                <button type="button" className="help-reset-btn" onClick={handleClearLookup}>
+                  <X size={15} aria-hidden="true" />
+                  <span>{t('help:clearLookupBtn', { defaultValue: 'Xóa kết quả' })}</span>
+                </button>
+              ) : null}
               <button
                 type="submit"
                 className="auth-primary help-submit-btn"
-                disabled={isLookingUp || !lookupCode.trim() || !lookupEmail.trim()}
+                disabled={isLookingUp}
               >
-                <Search size={16} />
+                {isLookingUp ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
                 <span>{isLookingUp ? t('help:lookingUp', { defaultValue: 'Đang tra cứu' }) : t('help:lookupBtn', { defaultValue: 'Tra cứu' })}</span>
               </button>
             </div>
@@ -549,24 +807,53 @@ export function HelpSupportPage({
           {lookupResult ? (
             <div className="help-lookup-result" role="status">
               <div className="help-lookup-result__top">
-                <strong className="support-ticket-code">{lookupResult.ticketCode}</strong>
-                <span className={`support-status-badge status-${lookupResult.status}`}>
-                  {getTicketStatusText(lookupResult.status)}
-                </span>
+                <TicketCodeBadge
+                  code={lookupResult.ticketCode}
+                  large
+                  copyAriaLabel={t('help:copyCodeAria', {
+                    code: lookupResult.ticketCode,
+                    defaultValue: `Sao chép mã phiếu ${lookupResult.ticketCode}`,
+                  })}
+                  copiedTitle={t('help:copiedCode', { defaultValue: 'Đã sao chép mã phiếu' })}
+                />
+                <div className="help-lookup-result__badges">
+                  <TicketStatusBadge
+                    status={lookupResult.status}
+                    label={getTicketStatusText(lookupResult.status)}
+                  />
+                  {lookupResult.priority === 'high' ? (
+                    <TicketPriorityPill label={t('help:priorityHigh', { defaultValue: 'Ưu tiên Pro' })} />
+                  ) : null}
+                </div>
               </div>
               <p className="help-lookup-result__subject">{lookupResult.subject}</p>
-              {lookupResult.adminReply ? (
-                <div className="ticket-admin-reply">
+              {Array.isArray(lookupResult.messages) && lookupResult.messages.length > 0 ? (
+                <TicketThreadList
+                  messages={lookupResult.messages}
+                  heading={t('help:ticketThreadCount', {
+                    count: lookupResult.messages.length,
+                    defaultValue: `Trao đổi (${lookupResult.messages.length})`,
+                  })}
+                  adminLabel={t('help:adminReplyLabel', { defaultValue: 'Đội ngũ hỗ trợ' }).replace(/:$/, '')}
+                  userLabel={t('help:userReplyLabel', { defaultValue: 'Bạn' })}
+                  formatTime={formatTicketDate}
+                />
+              ) : lookupResult.adminReply ? (
+                <div className="ticket-admin-reply is-admin">
                   <strong>{t('help:adminReplyLabel', { defaultValue: 'Phản hồi từ đội ngũ hỗ trợ:' })}</strong>
                   <p>{lookupResult.adminReply}</p>
                 </div>
               ) : null}
-              <small className="help-lookup-result__meta">
-                {t('help:lookupCreatedAt', {
-                  date: formatTicketDate(lookupResult.createdAt),
-                  defaultValue: `Ngày gửi: ${formatTicketDate(lookupResult.createdAt)}`,
-                })}
-              </small>
+              <div className="help-lookup-result__footer">
+                <TicketCategoryBadge
+                  category={lookupResult.category}
+                  label={getCategoryLabel(lookupResult.category)}
+                />
+                <small className="help-lookup-result__meta" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Calendar size={12} aria-hidden="true" />
+                  <span>{formatTicketDate(lookupResult.createdAt)}</span>
+                </small>
+              </div>
             </div>
           ) : null}
         </section>

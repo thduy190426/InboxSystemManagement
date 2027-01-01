@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs')
+const { hashPassword } = require('../../utils/passwordHash')
 const { randomUUID } = require('crypto')
 const { pool } = require('../../config/db')
 const { validateRegisterPayload } = require('../../utils/validation')
@@ -189,8 +189,7 @@ async function createAdminUser(request, response, next) {
       })
     }
 
-    const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS || 10)
-    const passwordHash = await bcrypt.hash(password, saltRounds)
+    const passwordHash = await hashPassword(password)
     const publicId = randomUUID()
 
     const rows = await runAdminTransaction(async (connection) => {

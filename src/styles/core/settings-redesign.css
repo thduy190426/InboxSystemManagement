@@ -1489,6 +1489,8 @@ html:not(.dark) .sp-page .sp-btn--secondary:hover:not(:disabled) {
   border-radius: 14px;
   border: 1px solid var(--sp-border);
   background: var(--sp-surface-subtle);
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 24px;
   animation: spFadeSlideIn 180ms ease;
 }
 

@@ -47,10 +47,46 @@ function toSubscriptionDto(row) {
     currentPeriodStart: row.current_period_start || null,
     currentPeriodEnd: row.current_period_end || null,
     cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
+    scheduledPlanTier: row.scheduled_plan_tier ? normalizePlanTier(row.scheduled_plan_tier) : null,
+    scheduledBillingCycle: row.scheduled_billing_cycle || null,
+    cancelReason: row.cancel_reason || null,
+    cancelFeedback: row.cancel_feedback || null,
     source: row.source_provider || row.source || 'sandbox',
     canceledAt: row.canceled_at || null,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
+  }
+}
+
+function toBillingProfileDto(row) {
+  if (!row) {
+    return {
+      companyName: '',
+      taxId: '',
+      billingAddress: '',
+      billingEmail: '',
+      updatedAt: null,
+    }
+  }
+  return {
+    companyName: row.company_name || '',
+    taxId: row.tax_id || '',
+    billingAddress: row.billing_address || '',
+    billingEmail: row.billing_email || '',
+    updatedAt: row.updated_at || null,
+  }
+}
+
+function toRefundRequestDto(row) {
+  if (!row) return null
+  return {
+    id: row.public_id,
+    transactionId: row.tx_public_id || String(row.transaction_id),
+    reason: row.reason,
+    status: row.status || 'pending',
+    adminNote: row.admin_note || null,
+    reviewedAt: row.reviewed_at || null,
+    createdAt: row.created_at || null,
   }
 }
 
@@ -214,7 +250,7 @@ async function getMySubscriptionSummary(userId, options = {}) {
 
   const storedTier = normalizePlanTier(userRow.plan_tier)
   const effectiveTier = resolveEffectiveTier(storedTier, userRow.role)
-  const [activeSub, usage, [txRows], [pendingIntentRows]] = await Promise.all([
+  const [activeSub, usage, [txRows], [pendingIntentRows], [billingProfileRows], [refundRequestRows]] = await Promise.all([
     getActiveSubscriptionRow(db, userId),
     getUserSubscriptionUsage(db, userId),
     db.execute(
@@ -235,6 +271,23 @@ async function getMySubscriptionSummary(userId, options = {}) {
        LIMIT 10`,
       [userId],
     ).catch(() => [[]]),
+    db.execute(
+      `SELECT company_name, tax_id, billing_address, billing_email, updated_at
+       FROM user_billing_profiles
+       WHERE user_id = ?
+       LIMIT 1`,
+      [userId],
+    ).catch(() => [[]]),
+    db.execute(
+      `SELECT r.public_id, r.transaction_id, t.public_id AS tx_public_id, r.reason, r.status,
+              r.admin_note, r.reviewed_at, r.created_at
+       FROM subscription_refund_requests r
+       INNER JOIN subscription_transactions t ON t.id = r.transaction_id
+       WHERE r.user_id = ?
+       ORDER BY r.id DESC
+       LIMIT 20`,
+      [userId],
+    ).catch(() => [[]]),
   ])
 
   const summary = {
@@ -246,6 +299,8 @@ async function getMySubscriptionSummary(userId, options = {}) {
     usage,
     transactions: txRows.map(toTransactionDto),
     pendingIntents: (pendingIntentRows || []).map(toPaymentIntentDto),
+    billingProfile: toBillingProfileDto((billingProfileRows || [])[0] || null),
+    refundRequests: (refundRequestRows || []).map(toRefundRequestDto),
     providers: getAvailablePaymentProviders(),
     plans: getPublicPlansCatalog(),
   }
@@ -1175,6 +1230,17 @@ async function getTransactionForInvoice({
   if (!isAdmin && Number(row.user_id) !== Number(requestUserId)) {
     throw createHttpError(403, 'Bạn không có quyền tải hóa đơn này', 'FORBIDDEN')
   }
+  const [bpRows] = await pool
+    .execute(
+      `SELECT company_name, tax_id, billing_address, billing_email, updated_at
+       FROM user_billing_profiles
+       WHERE user_id = ?
+       LIMIT 1`,
+      [row.user_id],
+    )
+    .catch(() => [[]])
+  const billingProfile = toBillingProfileDto((bpRows || [])[0] || null)
+
   return {
     transaction: toTransactionDto(row),
     customer: {
@@ -1182,6 +1248,7 @@ async function getTransactionForInvoice({
       email: row.email,
       phone: row.phone || null,
       userPublicId: row.user_public_id,
+      billingProfile,
     },
     subscription: row.sub_public_id
       ? {
@@ -1319,14 +1386,34 @@ async function deleteCoupon({ couponId, pool = defaultPool, skipReadiness = fals
   return { deleted: { id: existing.public_id, code: existing.code }, coupons }
 }
 
+const ALLOWED_CANCEL_REASONS = new Set([
+  'too_expensive',
+  'missing_features',
+  'switching_service',
+  'temporary_pause',
+  'bugs_or_quality',
+  'other',
+])
+
 async function setSubscriptionCancelAtPeriodEnd({
   userId,
   cancelAtPeriodEnd,
+  cancelReason = null,
+  cancelFeedback = null,
   pool = defaultPool,
   skipReadiness = false,
   now = new Date(),
 }) {
   if (!skipReadiness) await assertSchemaReady(pool)
+
+  const normalizedReason =
+    cancelAtPeriodEnd && typeof cancelReason === 'string' && ALLOWED_CANCEL_REASONS.has(cancelReason.trim())
+      ? cancelReason.trim()
+      : null
+  const normalizedFeedback =
+    cancelAtPeriodEnd && typeof cancelFeedback === 'string'
+      ? cancelFeedback.trim().slice(0, 500) || null
+      : null
 
   const connection = await pool.getConnection()
   try {
@@ -1360,6 +1447,21 @@ async function setSubscriptionCancelAtPeriodEnd({
        WHERE id = ?`,
       [nextFlag, nextCanceledAt, activeSub.id],
     )
+    if (cancelAtPeriodEnd) {
+      try {
+        await connection.execute(
+          `UPDATE user_subscriptions
+           SET cancel_reason = ?,
+               cancel_feedback = ?,
+               scheduled_plan_tier = NULL,
+               scheduled_billing_cycle = NULL
+           WHERE id = ?`,
+          [normalizedReason, normalizedFeedback, activeSub.id],
+        )
+      } catch {
+        // Optional Phase 2 columns on older schemas/mocks
+      }
+    }
 
     const [updatedRows] = await connection.execute(
       'SELECT * FROM user_subscriptions WHERE id = ? LIMIT 1',
@@ -1373,6 +1475,206 @@ async function setSubscriptionCancelAtPeriodEnd({
     throw error
   } finally {
     connection.release()
+  }
+}
+
+async function upsertUserBillingProfile({ userId, payload = {}, pool = defaultPool, skipReadiness = false }) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const companyName = typeof payload.companyName === 'string' ? payload.companyName.trim().slice(0, 180) || null : null
+  const taxId = typeof payload.taxId === 'string' ? payload.taxId.trim().slice(0, 64) || null : null
+  const billingAddress = typeof payload.billingAddress === 'string' ? payload.billingAddress.trim().slice(0, 320) || null : null
+  const billingEmail = typeof payload.billingEmail === 'string' ? payload.billingEmail.trim().toLowerCase().slice(0, 190) || null : null
+
+  if (billingEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail)) {
+    throw createHttpError(422, 'Email nhận hóa đơn không hợp lệ', 'INVALID_BILLING_EMAIL')
+  }
+
+  await pool.execute(
+    `INSERT INTO user_billing_profiles (user_id, company_name, tax_id, billing_address, billing_email)
+     VALUES (?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       company_name = VALUES(company_name),
+       tax_id = VALUES(tax_id),
+       billing_address = VALUES(billing_address),
+       billing_email = VALUES(billing_email),
+       updated_at = CURRENT_TIMESTAMP`,
+    [userId, companyName, taxId, billingAddress, billingEmail],
+  )
+  invalidateSubscriptionSummaryCache(userId)
+  const [rows] = await pool.execute(
+    `SELECT company_name, tax_id, billing_address, billing_email, updated_at
+     FROM user_billing_profiles WHERE user_id = ? LIMIT 1`,
+    [userId],
+  )
+  return toBillingProfileDto(rows[0] || null)
+}
+
+async function scheduleSubscriptionPlanChange({
+  userId,
+  planTier = null,
+  billingCycle = null,
+  pool = defaultPool,
+  skipReadiness = false,
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const connection = await pool.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [subRows] = await connection.execute(
+      `SELECT *
+       FROM user_subscriptions
+       WHERE user_id = ?
+         AND status = 'active'
+         AND (current_period_end IS NULL OR current_period_end > CURRENT_TIMESTAMP)
+       ORDER BY id DESC
+       LIMIT 1 FOR UPDATE`,
+      [userId],
+    )
+    const activeSub = subRows[0]
+    if (!activeSub || normalizePlanTier(activeSub.plan_tier) === 'free') {
+      await connection.rollback()
+      throw createHttpError(404, 'Bạn chưa có gói trả phí đang hoạt động', 'NO_ACTIVE_SUBSCRIPTION')
+    }
+    if (!activeSub.current_period_end || activeSub.billing_cycle === 'lifetime') {
+      await connection.rollback()
+      throw createHttpError(409, 'Gói vĩnh viễn không cần lên lịch đổi chu kỳ hoặc hạ gói', 'LIFETIME_SUBSCRIPTION')
+    }
+
+    // Clear scheduled change when planTier is null/empty
+    if (!planTier) {
+      await connection.execute(
+        `UPDATE user_subscriptions
+         SET scheduled_plan_tier = NULL, scheduled_billing_cycle = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [activeSub.id],
+      )
+      const [updatedRows] = await connection.execute('SELECT * FROM user_subscriptions WHERE id = ? LIMIT 1', [activeSub.id])
+      await connection.commit()
+      invalidateSubscriptionSummaryCache(userId)
+      return toSubscriptionDto(updatedRows[0])
+    }
+
+    const nextTier = String(planTier).trim().toLowerCase()
+    const nextCycle = String(billingCycle || activeSub.billing_cycle || 'monthly').trim().toLowerCase()
+    if (!PAID_PLAN_TIERS.has(nextTier)) {
+      await connection.rollback()
+      throw createHttpError(422, 'Gói chuyển đổi phải là Plus hoặc Pro', 'INVALID_PLAN_TIER')
+    }
+    if (!CHECKOUT_BILLING_CYCLES.has(nextCycle)) {
+      await connection.rollback()
+      throw createHttpError(422, 'Chu kỳ thanh toán phải là monthly hoặc yearly', 'INVALID_BILLING_CYCLE')
+    }
+
+    const currentTier = normalizePlanTier(activeSub.plan_tier)
+    const currentCycle = String(activeSub.billing_cycle || 'monthly').toLowerCase()
+    if (PLAN_RANK[nextTier] > PLAN_RANK[currentTier]) {
+      await connection.rollback()
+      throw createHttpError(409, 'Để nâng cấp gói ngay lập tức, vui lòng dùng luồng thanh toán nâng cấp', 'USE_IMMEDIATE_UPGRADE')
+    }
+    if (nextTier === currentTier && nextCycle === currentCycle) {
+      await connection.rollback()
+      throw createHttpError(409, 'Gói và chu kỳ bạn chọn trùng với gói đang hoạt động', 'SAME_PLAN_AND_CYCLE')
+    }
+
+    await connection.execute(
+      `UPDATE user_subscriptions
+       SET scheduled_plan_tier = ?,
+           scheduled_billing_cycle = ?,
+           cancel_at_period_end = 0,
+           canceled_at = NULL,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [nextTier, nextCycle, activeSub.id],
+    )
+    const [updatedRows] = await connection.execute('SELECT * FROM user_subscriptions WHERE id = ? LIMIT 1', [activeSub.id])
+    await connection.commit()
+    invalidateSubscriptionSummaryCache(userId)
+    return toSubscriptionDto(updatedRows[0])
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+async function createRefundRequest({
+  userId,
+  transactionPublicId,
+  reason,
+  pool = defaultPool,
+  skipReadiness = false,
+}) {
+  if (!skipReadiness) await assertSchemaReady(pool)
+  const cleanedReason = String(reason || '').trim().slice(0, 500)
+  if (cleanedReason.length < 5) {
+    throw createHttpError(422, 'Vui lòng mô tả lý do yêu cầu hoàn tiền (tối thiểu 5 ký tự)', 'INVALID_REFUND_REASON')
+  }
+
+  const [txRows] = await pool.execute(
+    `SELECT t.id, t.public_id, t.user_id, t.amount, t.status, t.plan_tier, t.billing_cycle,
+            u.full_name, u.display_name, u.email
+     FROM subscription_transactions t
+     INNER JOIN users u ON u.id = t.user_id
+     WHERE t.public_id = ? AND t.user_id = ?
+     LIMIT 1`,
+    [String(transactionPublicId || '').trim(), userId],
+  )
+  const tx = txRows[0]
+  if (!tx) {
+    throw createHttpError(404, 'Không tìm thấy giao dịch', 'TRANSACTION_NOT_FOUND')
+  }
+  if (tx.status !== 'succeeded') {
+    throw createHttpError(409, 'Chỉ có thể yêu cầu hoàn tiền cho giao dịch đã thanh toán thành công', 'TX_NOT_REFUNDABLE')
+  }
+  if (Number(tx.amount || 0) <= 0) {
+    throw createHttpError(409, 'Giao dịch 0đ không thể gửi yêu cầu hoàn tiền', 'ZERO_AMOUNT_TX')
+  }
+
+  const [existingRows] = await pool.execute(
+    `SELECT id FROM subscription_refund_requests
+     WHERE user_id = ? AND transaction_id = ? AND status = 'pending'
+     LIMIT 1`,
+    [userId, tx.id],
+  )
+  if (existingRows[0]) {
+    throw createHttpError(409, 'Bạn đã có yêu cầu hoàn tiền đang chờ xử lý cho giao dịch này', 'REFUND_REQUEST_EXISTS')
+  }
+
+  const publicId = randomUUID()
+  await pool.execute(
+    `INSERT INTO subscription_refund_requests (public_id, transaction_id, user_id, reason, status)
+     VALUES (?, ?, ?, ?, 'pending')`,
+    [publicId, tx.id, userId, cleanedReason],
+  )
+
+  // Also log a billing support ticket so Admins get immediate visibility in Support alerts
+  const ticketCode = `SUP-${randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`
+  try {
+    await pool.execute(
+      `INSERT INTO support_tickets (ticket_code, user_id, name, email, category, subject, message, status, priority)
+       VALUES (?, ?, ?, ?, 'billing', ?, ?, 'open', 'high')`,
+      [
+        ticketCode,
+        userId,
+        tx.display_name || tx.full_name || tx.email || 'User',
+        tx.email || '',
+        `Yêu cầu hoàn tiền giao dịch ${tx.public_id}`,
+        `Giao dịch: ${tx.public_id} (${String(tx.plan_tier).toUpperCase()} / ${tx.billing_cycle} · ${Number(tx.amount).toLocaleString('vi-VN')}đ)\nLý do: ${cleanedReason}`,
+      ],
+    )
+  } catch {
+    // Support ticket mirror is best-effort
+  }
+
+  invalidateSubscriptionSummaryCache(userId)
+  return {
+    id: publicId,
+    transactionId: tx.public_id,
+    reason: cleanedReason,
+    status: 'pending',
+    ticketCode,
+    createdAt: new Date().toISOString(),
   }
 }
 
@@ -2127,6 +2429,7 @@ module.exports = {
   checkoutSubscription,
   createCoupon,
   createPromotion,
+  createRefundRequest,
   deleteCoupon,
   deletePromotion,
   expireOverdueSubscriptions,
@@ -2144,8 +2447,11 @@ module.exports = {
   quoteSubscriptionCheckout,
   refundSubscriptionTransaction,
   resetPlanConfig,
+  scheduleSubscriptionPlanChange,
   setSubscriptionCancelAtPeriodEnd,
+  toBillingProfileDto,
   toPaymentIntentDto,
+  toRefundRequestDto,
   toSubscriptionDto,
   toTransactionDto,
   toggleCoupon,
@@ -2153,4 +2459,5 @@ module.exports = {
   updateCoupon,
   updatePlanConfig,
   updatePromotion,
+  upsertUserBillingProfile,
 }

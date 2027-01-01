@@ -168,6 +168,41 @@ async function reportPost(request, response, next) {
   }
 }
 
+async function reportPostMedia(request, response, next) {
+  try {
+    const { resolveAccessiblePostMedia } = require('../core/postMediaInteraction.controller')
+    const postId = String(request.params.postId || '').trim()
+    const rawMediaId = request.params.mediaId
+    const baseReason = normalizeReason(request.body)
+    if (!postId || !rawMediaId) {
+      return response.status(400).json({ message: 'Mã bài viết hoặc hình ảnh không hợp lệ' })
+    }
+
+    const check = await resolveAccessiblePostMedia(request.user, postId, rawMediaId)
+    if (!check.ok) {
+      return response.status(check.statusCode).json({
+        code: check.code,
+        message: check.message,
+      })
+    }
+
+    const mediaNumber = Number(check.media.order_index || 0) + 1
+    const prefix = `[Media #${mediaNumber} · ID ${check.media.id}] `
+    const scopedReason = `${prefix}${baseReason}`.slice(0, MAX_REPORT_REASON_LEN)
+
+    return await submitContentReport({
+      targetType: 'post',
+      targetId: check.post.id,
+      reporterId: request.user.id,
+      reportedUserId: check.post.user_id,
+      reason: scopedReason,
+      response,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 async function reportPostComment(request, response, next) {
   try {
     const postId = String(request.params.postId || '').trim()
@@ -281,6 +316,41 @@ async function loadTargetPreviews(rows) {
     )
   }
 
+function formatStoryPreviewText(rawTextContent) {
+  const raw = typeof rawTextContent === 'string' ? rawTextContent.trim() : ''
+  if (!raw) return ''
+  if (!raw.startsWith('{')) {
+    return raw.slice(0, 280)
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 2) {
+      return raw.slice(0, 280)
+    }
+    const parts = []
+    if (typeof parsed.caption === 'string' && parsed.caption.trim()) {
+      parts.push(parsed.caption.trim())
+    }
+    if (Array.isArray(parsed.overlays)) {
+      const overlayTexts = parsed.overlays
+        .map((item) => (typeof item?.text === 'string' ? item.text.trim() : ''))
+        .filter(Boolean)
+      if (overlayTexts.length) {
+        parts.push(overlayTexts.join(' · '))
+      }
+    }
+    const musicTitle = typeof parsed.music?.title === 'string' ? parsed.music.title.trim() : ''
+    const musicArtist = typeof parsed.music?.artist === 'string' ? parsed.music.artist.trim() : ''
+    if (musicTitle || musicArtist) {
+      const musicLabel = [musicTitle, musicArtist].filter(Boolean).join(' — ')
+      parts.push(`♪ ${musicLabel}`)
+    }
+    return parts.join('\n').slice(0, 280)
+  } catch {
+    return raw.slice(0, 280)
+  }
+}
+
   if (storyIds.length) {
     const ph = storyIds.map(() => '?').join(', ')
     tasks.push(
@@ -289,7 +359,7 @@ async function loadTargetPreviews(rows) {
         .then(([items]) => {
           for (const item of items || []) {
             previews.set(`story:${item.id}`, {
-              text: String(item.text_content || '').slice(0, 280),
+              text: formatStoryPreviewText(item.text_content),
               mediaUrl: item.media_url || null,
               mediaType: item.media_type || null,
               deleted: false,
@@ -353,8 +423,12 @@ function buildContentReportFilter(query) {
   const params = []
 
   if (status && ALLOWED_CONTENT_STATUSES.has(status)) {
-    filters.push('cr.status = ?')
-    params.push(status)
+    if (status === 'reviewed') {
+      filters.push("cr.status IN ('reviewed', 'resolved')")
+    } else {
+      filters.push('cr.status = ?')
+      params.push(status)
+    }
   }
   if (targetType && ALLOWED_TARGET_TYPES.has(targetType)) {
     filters.push('cr.target_type = ?')
@@ -733,6 +807,7 @@ module.exports = {
   notifyUserSafe,
   reportPost,
   reportPostComment,
+  reportPostMedia,
   reportStory,
   updateContentReport,
 }

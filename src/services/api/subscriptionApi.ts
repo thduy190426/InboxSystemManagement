@@ -12,6 +12,24 @@ import type {
 
 export type SubscriptionStatus = 'active' | 'canceled' | 'expired'
 
+export type UserBillingProfile = {
+  companyName: string
+  taxId: string
+  billingAddress: string
+  billingEmail: string
+  updatedAt?: string | null
+}
+
+export type SubscriptionRefundRequest = {
+  id: string
+  transactionId: string
+  reason: string
+  status: 'pending' | 'approved' | 'rejected'
+  adminNote: string | null
+  reviewedAt: string | null
+  createdAt: string | null
+}
+
 export type SubscriptionRecord = {
   id: string
   planTier: PlanTier
@@ -20,6 +38,10 @@ export type SubscriptionRecord = {
   currentPeriodStart: string | null
   currentPeriodEnd: string | null
   cancelAtPeriodEnd: boolean
+  scheduledPlanTier?: PlanTier | null
+  scheduledBillingCycle?: BillingCycle | null
+  cancelReason?: string | null
+  cancelFeedback?: string | null
   source: string
   canceledAt?: string | null
   createdAt?: string | null
@@ -117,6 +139,8 @@ export type SubscriptionSummary = {
   usage: SubscriptionUsage
   transactions: SubscriptionTransaction[]
   pendingIntents?: PaymentIntentRecord[]
+  billingProfile?: UserBillingProfile
+  refundRequests?: SubscriptionRefundRequest[]
   providers?: PaymentProviderInfo[]
   plans?: SubscriptionPlanDefinition[]
 }
@@ -202,6 +226,24 @@ export type AdminUpdateSubscriptionPayload = {
   note?: string | null
 }
 
+export async function fetchSubscriptionPlansApi(): Promise<{
+  plans: SubscriptionPlanDefinition[]
+  providers?: PaymentProviderInfo[]
+}> {
+  const response = await apiFetch('/subscriptions/plans', { method: 'GET', auth: false })
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(
+      body?.message ||
+        i18n.t('subscription.errors.loadSummaryFailed', {
+          ns: 'common',
+          defaultValue: 'Không thể tải danh sách gói đăng ký',
+        }),
+    )
+  }
+  return body as { plans: SubscriptionPlanDefinition[]; providers?: PaymentProviderInfo[] }
+}
+
 export async function fetchMySubscription() {
   return requestJson<SubscriptionSummary>(
     '/subscriptions/me',
@@ -255,11 +297,75 @@ export async function checkoutSubscriptionApi(payload: CheckoutSubscriptionPaylo
   )
 }
 
-export async function cancelSubscriptionApi() {
+export async function cancelSubscriptionApi(payload?: { reason?: string; feedback?: string }) {
   return requestJson<{ message: string; subscription: SubscriptionSummary }>(
     '/subscriptions/cancel',
-    { method: 'POST' },
+    {
+      method: 'POST',
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
+    },
     i18n.t('subscription.errors.cancelFailed', { ns: 'common', defaultValue: 'Không thể hủy gia hạn tự động' }),
+  )
+}
+
+export async function updateBillingProfileApi(payload: {
+  companyName?: string
+  taxId?: string
+  billingAddress?: string
+  billingEmail?: string
+}) {
+  return requestJson<{
+    message: string
+    billingProfile: UserBillingProfile
+    subscription: SubscriptionSummary
+  }>(
+    '/subscriptions/billing-profile',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('billingPage.vatSaveError', { ns: 'common', defaultValue: 'Không thể lưu thông tin hóa đơn VAT' }),
+  )
+}
+
+export async function scheduleSubscriptionPlanChangeApi(payload: {
+  planTier: Exclude<PlanTier, 'free'> | null
+  billingCycle?: BillingCycle | null
+}) {
+  return requestJson<{
+    message: string
+    subscription: SubscriptionSummary
+    activeRecord: SubscriptionRecord
+  }>(
+    '/subscriptions/schedule-change',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    i18n.t('subscription.errors.scheduleChangeFailed', { ns: 'common', defaultValue: 'Không thể lên lịch chuyển đổi gói' }),
+  )
+}
+
+export async function requestTransactionRefundApi(transactionId: string, reason: string) {
+  return requestJson<{
+    message: string
+    refundRequest: SubscriptionRefundRequest
+    subscription: SubscriptionSummary
+  }>(
+    `/subscriptions/transactions/${encodeURIComponent(transactionId)}/refund-request`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    },
+    i18n.t('billingPage.refundRequestError', { ns: 'common', defaultValue: 'Không thể gửi yêu cầu hoàn tiền' }),
+  )
+}
+
+export async function openBillingPortalApi() {
+  return requestJson<{ url: string }>(
+    '/subscriptions/billing-portal',
+    { method: 'POST' },
+    i18n.t('billingPage.portalError', { ns: 'common', defaultValue: 'Không thể mở cổng quản lý phương thức thanh toán' }),
   )
 }
 

@@ -1,0 +1,834 @@
+/* Shared Support Ticket UI Tokens & Components (Admin, SupportTicketsPage, HelpSupportPage, BanAppealPage) */
+
+.support-ticket-code-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.support-ticket-code-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.support-ticket-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  background: var(--primary-soft, rgba(15, 159, 142, 0.12));
+  border: 1px solid color-mix(in srgb, var(--primary, #0f9f8e) 32%, transparent);
+  color: var(--primary-strong, #0a756b);
+  white-space: nowrap;
+}
+
+html.dark .support-ticket-code,
+html[data-theme='dark'] .support-ticket-code {
+  background: color-mix(in srgb, var(--primary, #14b8a6) 16%, transparent);
+  border-color: color-mix(in srgb, var(--primary, #14b8a6) 36%, transparent);
+  color: color-mix(in srgb, var(--primary, #14b8a6) 55%, #ffffff);
+}
+
+.support-ticket-code.is-lg {
+  padding: 6px 12px;
+  font-size: 13.5px;
+  border-radius: 10px;
+}
+
+.support-ticket-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.support-ticket-copy-btn:hover {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--primary, #0f9f8e) 42%, var(--line));
+  color: var(--primary);
+}
+
+.support-ticket-copy-btn:active {
+  transform: scale(0.95);
+}
+
+.support-ticket-copy-btn.is-copied {
+  background: var(--sp-success-bg, rgba(16, 185, 129, 0.14));
+  border-color: rgba(16, 185, 129, 0.36);
+  color: var(--sp-success, #047857);
+}
+
+html.dark .support-ticket-copy-btn.is-copied,
+html[data-theme='dark'] .support-ticket-copy-btn.is-copied {
+  color: #4ade80;
+}
+
+.support-category-badge,
+.support-status-badge,
+.support-priority-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.support-category-badge svg,
+.support-status-badge svg,
+.support-priority-pill svg {
+  flex-shrink: 0;
+}
+
+/* Category colors (all 6 categories, light & dark) */
+.support-category-badge.cat-2fa_recovery {
+  background: rgba(239, 68, 68, 0.12);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+}
+
+.support-category-badge.cat-e2ee_verify {
+  background: rgba(59, 130, 246, 0.12);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.28);
+}
+
+.support-category-badge.cat-account_appeal {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.support-category-badge.cat-bug_report {
+  background: rgba(168, 85, 247, 0.14);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.28);
+}
+
+.support-category-badge.cat-billing {
+  background: var(--primary-soft, rgba(15, 159, 142, 0.14));
+  color: var(--primary, #14b8a6);
+  border: 1px solid color-mix(in srgb, var(--primary, #14b8a6) 36%, transparent);
+}
+
+.support-category-badge.cat-other {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+html:not(.dark) .support-category-badge.cat-2fa_recovery { color: #b91c1c; }
+html:not(.dark) .support-category-badge.cat-e2ee_verify { color: #1d4ed8; }
+html:not(.dark) .support-category-badge.cat-account_appeal { color: #b45309; }
+html:not(.dark) .support-category-badge.cat-bug_report { color: #7e22ce; }
+html:not(.dark) .support-category-badge.cat-billing { color: var(--primary-strong, #0a756b); }
+html:not(.dark) .support-category-badge.cat-other { color: #475569; }
+
+/* Status colors (all 4 statuses, light & dark) */
+.support-status-badge.status-open {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+}
+
+.support-status-badge.status-in_progress {
+  background: rgba(59, 130, 246, 0.14);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.32);
+}
+
+.support-status-badge.status-resolved {
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.32);
+}
+
+.support-status-badge.status-closed {
+  background: rgba(100, 116, 139, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(100, 116, 139, 0.34);
+}
+
+html:not(.dark) .support-status-badge.status-open { color: #b45309; }
+html:not(.dark) .support-status-badge.status-in_progress { color: #1d4ed8; }
+html:not(.dark) .support-status-badge.status-resolved { color: #15803d; }
+html:not(.dark) .support-status-badge.status-closed { color: #475569; background: rgba(100, 116, 139, 0.1); }
+
+.support-priority-pill {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  font-size: 11px;
+}
+
+html.dark .support-priority-pill,
+html[data-theme='dark'] .support-priority-pill {
+  color: #fbbf24;
+}
+
+.support-status-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* Conversation thread & replies (shared across Admin & User pages) */
+.support-thread-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.support-thread-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.support-thread-msg,
+.ticket-admin-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.support-thread-msg.is-admin,
+.ticket-admin-reply.is-admin {
+  background: var(--primary-soft, rgba(15, 159, 142, 0.08));
+  border-color: color-mix(in srgb, var(--primary, #0f9f8e) 24%, var(--line));
+  border-left-color: var(--primary, #0f9f8e);
+}
+
+.support-thread-msg.is-user,
+.ticket-admin-reply.is-user {
+  background: var(--surface);
+  border-left-color: var(--line-strong, #94a3b8);
+}
+
+.support-thread-msg__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.support-thread-msg__sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.support-thread-msg.is-admin .support-thread-msg__sender {
+  color: var(--primary-strong, #0a756b);
+}
+
+html.dark .support-thread-msg.is-admin .support-thread-msg__sender,
+html[data-theme='dark'] .support-thread-msg.is-admin .support-thread-msg__sender {
+  color: color-mix(in srgb, var(--primary, #14b8a6) 55%, #ffffff);
+}
+
+.support-thread-msg p,
+.ticket-admin-reply p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+  display: block;
+}
+
+.ticket-admin-reply small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Reply textarea / input & character counter */
+.support-reply-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.support-reply-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.support-reply-input {
+  width: 100%;
+  min-height: 38px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.support-reply-input:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+.support-reply-input:focus,
+.support-reply-input:focus-visible {
+  border-color: var(--line);
+  box-shadow: none;
+  outline: 2px solid var(--primary, #0f9f8e);
+  outline-offset: 2px;
+}
+
+.support-reply-input.is-invalid {
+  border-color: var(--sp-danger, #ef4444);
+}
+
+.support-reply-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.support-reply-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.support-reply-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.support-char-counter {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.support-char-counter.is-invalid {
+  color: var(--sp-danger, #ef4444);
+}
+
+/* Inline validation messages & hints */
+.support-field-hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.help-document .help-field > .support-field-error,
+.support-field-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #dc2626;
+}
+
+html.dark .help-document .help-field > .support-field-error,
+html.dark .support-field-error,
+html[data-theme='dark'] .help-document .help-field > .support-field-error,
+html[data-theme='dark'] .support-field-error {
+  color: #fca5a5;
+}
+
+.support-field-error svg {
+  flex-shrink: 0;
+}
+
+.support-ticket-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.support-ticket-feedback.is-info {
+  background: var(--primary-soft, rgba(15, 159, 142, 0.12));
+  color: var(--primary-strong, #0a756b);
+}
+
+.support-ticket-feedback.is-error {
+  background: rgba(239, 68, 68, 0.12);
+  color: #b91c1c;
+}
+
+html.dark .support-ticket-feedback.is-info,
+html[data-theme='dark'] .support-ticket-feedback.is-info {
+  color: color-mix(in srgb, var(--primary, #14b8a6) 60%, #ffffff);
+}
+
+html.dark .support-ticket-feedback.is-error,
+html[data-theme='dark'] .support-ticket-feedback.is-error {
+  color: #fca5a5;
+}
+
+/* Action buttons */
+.support-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.support-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.support-action-btn svg {
+  flex-shrink: 0;
+}
+
+.support-action-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.support-action-btn.resolve {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.32);
+  color: #15803d;
+}
+
+.support-action-btn.resolve:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.2);
+}
+
+.support-action-btn.progress {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.32);
+  color: #1d4ed8;
+}
+
+.support-action-btn.progress:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.2);
+}
+
+.support-action-btn.close {
+  background: rgba(100, 116, 139, 0.1);
+  border-color: rgba(100, 116, 139, 0.28);
+  color: #475569;
+}
+
+.support-action-btn.close:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #b91c1c;
+}
+
+.support-action-btn.reopen {
+  background: var(--primary-soft, rgba(15, 159, 142, 0.12));
+  border-color: color-mix(in srgb, var(--primary, #0f9f8e) 34%, transparent);
+  color: var(--primary-strong, #0a756b);
+}
+
+html.dark .support-action-btn.resolve { color: #4ade80; }
+html.dark .support-action-btn.progress { color: #60a5fa; }
+html.dark .support-action-btn.close { color: #cbd5e1; }
+html.dark .support-action-btn.close:hover:not(:disabled) { color: #fca5a5; }
+html.dark .support-action-btn.reopen { color: color-mix(in srgb, var(--primary, #14b8a6) 60%, #ffffff); }
+
+.support-action-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+/* Public Support / Legal page polish (alert contrast, double border, picker height, mobile header) */
+.legal-document .auth-error-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+html:not(.dark) .legal-document .auth-error-notice {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.legal-document .auth-error-notice svg {
+  flex-shrink: 0;
+}
+
+/* Remove double hairline border when section directly follows .legal-hero */
+.legal-document .legal-hero + .help-contact-section {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 20px;
+}
+
+/* Match Help form inputs and AdminSelect trigger height/alignment */
+.help-document .help-field input,
+.help-document .help-field select {
+  height: 42px;
+  min-height: 42px;
+}
+
+.help-document .help-field input.is-invalid,
+.help-document .help-field textarea.is-invalid {
+  border-color: var(--sp-danger, #ef4444);
+}
+
+.help-document .help-field input:focus-visible,
+.help-document .help-field textarea:focus-visible,
+.help-document .help-field select:focus-visible {
+  border-color: var(--line);
+  box-shadow: none;
+  outline: 2px solid var(--primary, #0f9f8e);
+  outline-offset: 2px;
+}
+
+.help-document .help-category-picker {
+  width: 100%;
+  display: block;
+}
+
+.help-document .help-field > .support-field-hint,
+.support-field-hint {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.35;
+  min-height: 16.2px;
+}
+
+.help-document .help-category-picker .admin-toolbar-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.help-document .help-category-picker .admin-toolbar-select-value {
+  flex: 1 1 auto;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.help-document .help-category-picker .composer-privacy-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* Lookup result & created ticket success card polish */
+.help-lookup-result {
+  gap: 10px;
+  border-color: color-mix(in srgb, var(--primary, #0f9f8e) 36%, var(--line));
+  background: var(--surface-soft);
+}
+
+.help-lookup-result__top {
+  gap: 10px;
+}
+
+.help-lookup-result__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.help-lookup-result__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.help-ticket-success-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.help-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
+}
+
+.help-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Support Ticket card grid polish */
+.tickets-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.ticket-card {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ticket-card__top {
+  align-items: center;
+  gap: 8px;
+}
+
+.ticket-card__status-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ticket-card h3 {
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.ticket-card > p {
+  color: var(--muted);
+  -webkit-line-clamp: 3;
+}
+
+.ticket-card__meta {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.ticket-card__meta small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.help-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.help-document .help-field > label {
+  min-height: 20px;
+  display: flex;
+  align-items: baseline;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.help-lookup-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Admin support message cell polish */
+.admin-support-table-container .support-message-cell {
+  max-width: none;
+  width: 100%;
+}
+
+.admin-support-table-container .support-message-cell > p {
+  -webkit-line-clamp: 3;
+}
+
+/* Responsive mobile layout */
+@media (max-width: 640px) {
+  .legal-shell {
+    padding-top: 64px;
+  }
+
+  .legal-shell .auth-top-controls {
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: 14px;
+  }
+
+  .help-document .legal-hero {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .help-document .legal-hero h1 {
+    font-size: 28px;
+    line-height: 1.15;
+  }
+
+  .help-document .legal-top-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .help-document .legal-nav-links {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+
+  .help-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .help-submit-btn {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .support-reply-inline {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .support-reply-inline button {
+    justify-content: center;
+  }
+
+  .help-ticket-success-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .help-ticket-success-actions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 900px) {
+  .admin-support-table-container .support-ticket-code-col,
+  .admin-support-table-container .support-status-col,
+  .admin-support-table-container .support-requester-cell {
+    align-items: flex-end;
+    text-align: right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .support-ticket-copy-btn,
+  .support-action-btn,
+  .support-reply-input {
+    transition: none;
+  }
+}

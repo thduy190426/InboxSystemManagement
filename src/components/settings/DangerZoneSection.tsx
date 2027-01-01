@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AuthUser } from '../../services/api/authApi'
 import {
   downloadMyDataExport,
@@ -79,8 +79,63 @@ export function DangerZoneSection({
   const estimatedDeadline = formatEstimatedDeadline(lng)
   const isBusy = isDeactivatingAccount || isDeletingAccount
   const [isExporting, setIsExporting] = useState(false)
+  const pendingScrollActionRef = useRef<'deactivate' | 'delete' | null>(null)
+  const scrollRafRef = useRef<number | null>(null)
+  const deactivatePanelRef = useRef<HTMLFormElement>(null)
+  const deletePanelRef = useRef<HTMLFormElement>(null)
   const isHighlighted =
     highlightedSection === 'deactivate-account' || highlightedSection === 'delete-account'
+
+  const scrollToActionPanel = useCallback((action: 'deactivate' | 'delete') => {
+    if (scrollRafRef.current !== null) {
+      window.cancelAnimationFrame(scrollRafRef.current)
+      scrollRafRef.current = null
+    }
+    const outerRaf = window.requestAnimationFrame(() => {
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null
+        const target = action === 'delete' ? deletePanelRef.current : deactivatePanelRef.current
+        if (!target) return
+        const prefersReducedMotion = Boolean(
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+        )
+        const rect = target.getBoundingClientRect()
+        const block: ScrollLogicalPosition =
+          rect.height > window.innerHeight * 0.85 ? 'start' : 'nearest'
+        target.scrollIntoView({
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          block,
+        })
+      })
+    })
+    scrollRafRef.current = outerRaf
+  }, [])
+
+  useEffect(() => {
+    const pending = pendingScrollActionRef.current
+    if (pending && selectedAction === pending) {
+      pendingScrollActionRef.current = null
+      scrollToActionPanel(pending)
+    }
+  }, [selectedAction, scrollToActionPanel])
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
+    }
+  }, [])
+
+  function handleOptionClick(action: 'deactivate' | 'delete') {
+    if (selectedAction === action) {
+      scrollToActionPanel(action)
+      return
+    }
+    pendingScrollActionRef.current = action
+    onSelectAction(action)
+  }
 
   return (
     <Card
@@ -150,7 +205,7 @@ export function DangerZoneSection({
             className={`sp-lifecycle-option sp-lifecycle-option--warning${
               selectedAction === 'deactivate' ? ' is-selected' : ''
             }`}
-            onClick={() => onSelectAction('deactivate')}
+            onClick={() => handleOptionClick('deactivate')}
           >
             <span className="sp-lifecycle-option-icon">
               <PauseCircle size={18} />
@@ -175,7 +230,7 @@ export function DangerZoneSection({
             className={`sp-lifecycle-option sp-lifecycle-option--danger${
               selectedAction === 'delete' ? ' is-selected' : ''
             }`}
-            onClick={() => onSelectAction('delete')}
+            onClick={() => handleOptionClick('delete')}
           >
             <span className="sp-lifecycle-option-icon">
               <Trash2 size={18} />
@@ -194,6 +249,7 @@ export function DangerZoneSection({
 
         {selectedAction === 'deactivate' ? (
           <form
+            ref={deactivatePanelRef}
             id="deactivate-form"
             className="sp-lifecycle-panel sp-lifecycle-panel--warning"
             onSubmit={handleDeactivateAccountSubmit}
@@ -292,6 +348,7 @@ export function DangerZoneSection({
 
         {selectedAction === 'delete' ? (
           <form
+            ref={deletePanelRef}
             id="delete-form"
             className="sp-lifecycle-panel sp-lifecycle-panel--danger"
             onSubmit={handleDeleteAccountSubmit}

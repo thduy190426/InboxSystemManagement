@@ -8,8 +8,8 @@ import {
 } from '../src/utils/systemMessageFormatters.ts'
 
 const require = createRequire(import.meta.url)
-const viLocale = require('../src/locales/vi.json') as { panels: Record<string, string> }
-const enLocale = require('../src/locales/en.json') as { panels: Record<string, string> }
+const viLocale = { panels: require('../src/locales/vi/panels.json') as Record<string, string> }
+const enLocale = { panels: require('../src/locales/en/panels.json') as Record<string, string> }
 
 function makeTranslator(dict: Record<string, string>) {
   return (key: string, options?: Record<string, unknown>) => {

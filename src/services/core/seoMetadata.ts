@@ -30,6 +30,16 @@ const SEO_COPY = {
     termsDesc: 'Điều khoản sử dụng dịch vụ và quy định cộng đồng của nền tảng nhắn tin TDuyyMessage.',
     privacyTitle: 'Chính sách bảo mật · TDuyyMessage',
     privacyDesc: 'Tìm hiểu cách TDuyyMessage bảo vệ dữ liệu cá nhân, tin nhắn và quyền riêng tư của bạn.',
+    cookiesTitle: 'Chính sách Cookie · TDuyyMessage',
+    cookiesDesc: 'Cách TDuyyMessage sử dụng HttpOnly cookie xác thực, bộ nhớ cục bộ và IndexedDB E2EE.',
+    guidelinesTitle: 'Tiêu chuẩn cộng đồng · TDuyyMessage',
+    guidelinesDesc: 'Quy tắc an toàn và tôn trọng cộng đồng trên nền tảng nhắn tin TDuyyMessage.',
+    pricingTitle: 'Bảng giá & Gói cước · TDuyyMessage',
+    pricingDesc: 'So sánh quyền lợi các gói Free, Plus và Pro trên TDuyyMessage.',
+    statusTitle: 'Trạng thái hệ thống · TDuyyMessage',
+    statusDesc: 'Theo dõi tình trạng hoạt động thời gian thực của API, cơ sở dữ liệu và dịch vụ nhắn tin TDuyyMessage.',
+    appealTitle: 'Kháng nghị khóa tài khoản · TDuyyMessage',
+    appealDesc: 'Gửi yêu cầu rà soát và mở khóa tài khoản TDuyyMessage.',
     helpTitle: 'Trung tâm hỗ trợ · TDuyyMessage',
     helpDesc: 'Hướng dẫn sử dụng, câu hỏi thường gặp và hỗ trợ kỹ thuật cho TDuyyMessage.',
     joinTitle: 'Tham gia nhóm trò chuyện · TDuyyMessage',
@@ -65,6 +75,16 @@ const SEO_COPY = {
     termsDesc: 'Terms of Service and community guidelines for using TDuyyMessage.',
     privacyTitle: 'Privacy Policy · TDuyyMessage',
     privacyDesc: 'Learn how TDuyyMessage safeguards your messages, account security, and personal privacy.',
+    cookiesTitle: 'Cookie Policy · TDuyyMessage',
+    cookiesDesc: 'How TDuyyMessage uses essential HttpOnly auth cookies, local storage, and encrypted E2EE storage.',
+    guidelinesTitle: 'Community Guidelines · TDuyyMessage',
+    guidelinesDesc: 'Safety rules and community standards for messaging and sharing on TDuyyMessage.',
+    pricingTitle: 'Pricing & Plans · TDuyyMessage',
+    pricingDesc: 'Compare Free, Plus, and Pro subscription plans on TDuyyMessage.',
+    statusTitle: 'System Status · TDuyyMessage',
+    statusDesc: 'Live operational status of TDuyyMessage API, database, realtime messaging, and media services.',
+    appealTitle: 'Account Ban Appeal · TDuyyMessage',
+    appealDesc: 'Submit a review request to appeal an account suspension on TDuyyMessage.',
     helpTitle: 'Help & Support · TDuyyMessage',
     helpDesc: 'Guides, FAQs, and technical support resources for TDuyyMessage.',
     joinTitle: 'Join Group Chat · TDuyyMessage',
@@ -131,6 +151,56 @@ export function resolveRouteSeo({
       description: copy.privacyDesc,
       robots: 'index, follow',
       canonicalPath: '/privacy',
+      lang,
+    }
+  }
+
+  if (cleanPath === '/cookies' || legacyHash === 'cookies') {
+    return {
+      title: copy.cookiesTitle,
+      description: copy.cookiesDesc,
+      robots: 'index, follow',
+      canonicalPath: '/cookies',
+      lang,
+    }
+  }
+
+  if (cleanPath === '/guidelines' || legacyHash === 'guidelines') {
+    return {
+      title: copy.guidelinesTitle,
+      description: copy.guidelinesDesc,
+      robots: 'index, follow',
+      canonicalPath: '/guidelines',
+      lang,
+    }
+  }
+
+  if (cleanPath === '/pricing' || legacyHash === 'pricing') {
+    return {
+      title: copy.pricingTitle,
+      description: copy.pricingDesc,
+      robots: 'index, follow',
+      canonicalPath: '/pricing',
+      lang,
+    }
+  }
+
+  if (cleanPath === '/status' || legacyHash === 'status') {
+    return {
+      title: copy.statusTitle,
+      description: copy.statusDesc,
+      robots: 'index, follow',
+      canonicalPath: '/status',
+      lang,
+    }
+  }
+
+  if (cleanPath === '/appeal' || legacyHash === 'appeal') {
+    return {
+      title: copy.appealTitle,
+      description: copy.appealDesc,
+      robots: 'noindex, nofollow',
+      canonicalPath: null,
       lang,
     }
   }

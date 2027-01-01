@@ -42,6 +42,12 @@ const EXACT_SERVER_MESSAGES: Record<string, string> = {
     'New account registration is currently paused by the Administrator',
   'Xác minh reCAPTCHA không hợp lệ. Vui lòng thử lại.':
     'Invalid reCAPTCHA verification. Please try again.',
+  'Vui lòng hoàn tất xác minh reCAPTCHA trước khi tiếp tục.':
+    'Please complete the reCAPTCHA verification before continuing.',
+  'Hệ thống xác minh reCAPTCHA chưa được cấu hình đầy đủ. Vui lòng thử lại sau.':
+    'reCAPTCHA verification is not fully configured on the server. Please try again later.',
+  'Không thể kết nối dịch vụ xác minh reCAPTCHA. Vui lòng thử lại sau.':
+    'Unable to reach the reCAPTCHA verification service. Please try again later.',
   'Đăng nhập thành công':
     'Signed in successfully',
   'Đăng xuất thành công':

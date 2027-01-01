@@ -5,8 +5,8 @@ import type { AppNotification } from '../src/types/index.ts'
 import { formatNotificationDisplay } from '../src/utils/notificationFormatters.ts'
 
 const require = createRequire(import.meta.url)
-const viLocale = require('../src/locales/vi.json') as { notifications: Record<string, string> }
-const enLocale = require('../src/locales/en.json') as { notifications: Record<string, string> }
+const viLocale = { notifications: require('../src/locales/vi/notifications.json') as Record<string, string> }
+const enLocale = { notifications: require('../src/locales/en/notifications.json') as Record<string, string> }
 
 function resolveKey(dict: Record<string, unknown>, key: string): string | undefined {
   let cur: unknown = dict

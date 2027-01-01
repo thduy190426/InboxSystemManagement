@@ -15,6 +15,35 @@ const {
   runAdminTransaction,
 } = require('../../services/admin/adminAudit.service')
 
+async function loadTicketMessagesByIds(ticketIds) {
+  const map = new Map()
+  if (!ticketIds || ticketIds.length === 0) return map
+  try {
+    const placeholders = ticketIds.map(() => '?').join(', ')
+    const [rows] = await pool.execute(
+      `SELECT id, ticket_id, sender_role, sender_user_id, body, created_at
+       FROM support_ticket_messages
+       WHERE ticket_id IN (${placeholders})
+       ORDER BY created_at ASC, id ASC`,
+      ticketIds,
+    )
+    for (const row of rows || []) {
+      const key = Number(row.ticket_id)
+      const list = map.get(key) || []
+      list.push({
+        id: Number(row.id),
+        senderRole: row.sender_role,
+        body: row.body,
+        createdAt: row.created_at,
+      })
+      map.set(key, list)
+    }
+  } catch {
+    // Table optional in isolated unit tests or older snapshots
+  }
+  return map
+}
+
 const ALLOWED_TICKET_STATUSES = new Set(['open', 'in_progress', 'resolved', 'closed'])
 const ALLOWED_TICKET_CATEGORIES = new Set([
   '2fa_recovery',
@@ -25,7 +54,7 @@ const ALLOWED_TICKET_CATEGORIES = new Set([
   'other',
 ])
 
-function formatSupportTicketRow(row, emailMatchMap) {
+function formatSupportTicketRow(row, emailMatchMap, threadMap = null) {
   const normalizedEmail = String(row.email || '').trim().toLowerCase()
   const matched = row.joined_user_public_id
     ? {
@@ -52,6 +81,7 @@ function formatSupportTicketRow(row, emailMatchMap) {
     repliedAt: row.replied_at || null,
     closedAt: row.closed_at || null,
     createdAt: row.created_at,
+    messages: threadMap ? threadMap.get(Number(row.id)) || [] : [],
     matchedUser: matched,
   }
 }
@@ -76,7 +106,7 @@ async function resolveEmailMatchMap(rows) {
     `SELECT public_id, email, role, is_active, two_factor_enabled, is_email_verified
      FROM users
      WHERE deleted_at IS NULL
-       AND LOWER(email) IN (${placeholders})`,
+       AND email IN (${placeholders})`,
     lookupEmails,
   )
 
@@ -171,7 +201,11 @@ async function getAdminSupportTickets(request, response, next) {
       ),
     ])
 
-    const emailMatchMap = await resolveEmailMatchMap(ticketRows || [])
+    const ticketIds = (ticketRows || []).map((r) => Number(r.id)).filter((id) => Number.isSafeInteger(id) && id > 0)
+    const [emailMatchMap, threadMap] = await Promise.all([
+      resolveEmailMatchMap(ticketRows || []),
+      loadTicketMessagesByIds(ticketIds),
+    ])
     const total = Number(countRows[0]?.total || 0)
     const statusCounts = { open: 0, in_progress: 0, resolved: 0, closed: 0 }
     for (const row of statusBreakdownRows || []) {
@@ -181,7 +215,7 @@ async function getAdminSupportTickets(request, response, next) {
     }
 
     response.json({
-      tickets: (ticketRows || []).map((row) => formatSupportTicketRow(row, emailMatchMap)),
+      tickets: (ticketRows || []).map((row) => formatSupportTicketRow(row, emailMatchMap, threadMap)),
       statusCounts,
       pagination: {
         page,
@@ -301,8 +335,10 @@ async function updateAdminSupportTicket(request, response, next) {
         st.subject,
         st.message,
         st.status,
+        st.priority,
         st.admin_reply,
         st.replied_at,
+        st.closed_at,
         st.created_at,
         u.public_id AS joined_user_public_id,
         u.role AS joined_user_role,
@@ -317,7 +353,10 @@ async function updateAdminSupportTicket(request, response, next) {
     )
 
     const updatedRow = updatedRows[0]
-    const emailMatchMap = await resolveEmailMatchMap(updatedRows || [])
+    const [emailMatchMap, threadMap] = await Promise.all([
+      resolveEmailMatchMap(updatedRows || []),
+      updatedRow ? loadTicketMessagesByIds([Number(updatedRow.id)]) : Promise.resolve(new Map()),
+    ])
     if (typeof invalidateAdminStatsCache === 'function') {
       invalidateAdminStatsCache()
     }
@@ -383,7 +422,7 @@ async function updateAdminSupportTicket(request, response, next) {
 
     response.json({
       message: 'Đã cập nhật trạng thái phiếu hỗ trợ',
-      ticket: formatSupportTicketRow(updatedRow, emailMatchMap),
+      ticket: formatSupportTicketRow(updatedRow, emailMatchMap, threadMap),
     })
   } catch (error) {
     next(error)

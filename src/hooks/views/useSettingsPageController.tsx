@@ -148,7 +148,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
       }
 
       const stickyOffset = getStickyScrollOffset()
-      const probeLine = scrollTop + stickyOffset + Math.min(110, container.clientHeight * 0.16)
+      const probeLine = scrollTop + stickyOffset + Math.min(120, container.clientHeight * 0.18)
       let currentId: string = SETTINGS_SECTION_IDS[0]
 
       for (const id of SETTINGS_SECTION_IDS) {
@@ -205,6 +205,20 @@ export function useSettingsPageController(props: SettingsPageProps) {
     container.addEventListener('keydown', handleUserInterrupt)
     window.addEventListener('resize', handleScroll, { passive: true })
 
+    let resizeObserver: ResizeObserver | null = null
+    const mainContent = container.querySelector('.sp-main')
+    if (typeof ResizeObserver !== 'undefined' && mainContent) {
+      resizeObserver = new ResizeObserver(() => {
+        if (!isProgrammaticScrollRef.current && rafId === null) {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = null
+            computeActiveSection()
+          })
+        }
+      })
+      resizeObserver.observe(mainContent)
+    }
+
     computeActiveSection()
 
     return () => {
@@ -213,6 +227,7 @@ export function useSettingsPageController(props: SettingsPageProps) {
       container.removeEventListener('touchstart', handleUserInterrupt)
       container.removeEventListener('keydown', handleUserInterrupt)
       window.removeEventListener('resize', handleScroll)
+      resizeObserver?.disconnect()
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       if (scrollReleaseTimerRef.current) window.clearTimeout(scrollReleaseTimerRef.current)
       if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current)
@@ -225,12 +240,31 @@ export function useSettingsPageController(props: SettingsPageProps) {
     const activeBtn = navEl.querySelector<HTMLElement>(`[data-section-id="${activeSection}"]`)
     if (!activeBtn) return
 
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth'
+
     if (navEl.scrollWidth > navEl.clientWidth + 4) {
       const targetLeft = activeBtn.offsetLeft - (navEl.clientWidth - activeBtn.offsetWidth) / 2
       navEl.scrollTo({
         left: Math.max(0, targetLeft),
-        behavior: 'smooth',
+        behavior,
       })
+    }
+
+    if (navEl.scrollHeight > navEl.clientHeight + 4) {
+      const btnTop = activeBtn.offsetTop
+      const btnBottom = btnTop + activeBtn.offsetHeight
+      const viewTop = navEl.scrollTop + 12
+      const viewBottom = navEl.scrollTop + navEl.clientHeight - 12
+      if (btnTop < viewTop || btnBottom > viewBottom) {
+        const targetTop = btnTop - (navEl.clientHeight - activeBtn.offsetHeight) / 2
+        navEl.scrollTo({
+          top: Math.max(0, targetTop),
+          behavior,
+        })
+      }
     }
   }, [activeSection])
 

@@ -1,13 +1,17 @@
 import '../../styles/core/new-pages-redesign.css'
+import '../../styles/core/subscriptions-redesign.css'
 import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
+  CalendarClock,
+  CreditCard,
   Crown,
   FileDown,
   Info,
   Loader2,
   Receipt,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   XCircle,
@@ -18,11 +22,19 @@ import { formatPlanPriceVnd, getLocalizedPlanName } from '../../utils/subscripti
 import {
   cancelSubscriptionApi,
   downloadTransactionInvoicePdfApi,
+  openBillingPortalApi,
+  requestTransactionRefundApi,
   resumeSubscriptionApi,
+  scheduleSubscriptionPlanChangeApi,
+  updateBillingProfileApi,
   type SubscriptionTransaction,
 } from '../../services/api/subscriptionApi'
 import { useSubscription } from '../providers/SubscriptionProvider'
-import { ConfirmDialog, type ConfirmDialogState } from '../ui/ConfirmDialog'
+import {
+  CancelSurveyModal,
+  RefundRequestModal,
+  VatBillingProfileCard,
+} from '../settings/BillingExtrasSection'
 import { PlanBadge } from '../ui/PlanBadge'
 import { ApiRequestError } from '../../services/api/apiClient'
 import { localizeServerMessage } from '../../utils/localizeServerMessage'
@@ -59,7 +71,11 @@ export function BillingHistoryPage({
   const [isMutatingRenewal, setIsMutatingRenewal] = useState(false)
   const [downloadingTxId, setDownloadingTxId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [confirmCancelDialog, setConfirmCancelDialog] = useState<ConfirmDialogState | null>(null)
+  const [isCancelSurveyOpen, setIsCancelSurveyOpen] = useState(false)
+  const [refundTargetTx, setRefundTargetTx] = useState<SubscriptionTransaction | null>(null)
+  const [isSubmittingRefund, setIsSubmittingRefund] = useState(false)
+  const [isOpeningPortal, setIsOpeningPortal] = useState(false)
+  const [isCancelingSchedule, setIsCancelingSchedule] = useState(false)
 
   const reloadBilling = async (silent = false) => {
     setLoadError(null)
@@ -81,6 +97,10 @@ export function BillingHistoryPage({
   const activeSub = summary?.subscription ?? null
   const transactions = summary?.transactions ?? []
   const pendingIntents = summary?.pendingIntents ?? []
+  const refundRequests = summary?.refundRequests ?? []
+  const configuredProviders = (summary?.providers ?? []).filter((p) => p.configured)
+  const hasStripeProvider = configuredProviders.some((p) => p.id === 'stripe')
+  const isSandboxOnly = configuredProviders.length === 0 || !configuredProviders.some((p) => p.id !== 'sandbox')
   const currentPlan = plans.find((p) => p.id === effectiveTier)
 
   const handleDownloadInvoicePdf = async (tx: SubscriptionTransaction) => {
@@ -110,12 +130,15 @@ export function BillingHistoryPage({
     }
   }
 
-  const handleToggleRenewal = async (action: 'cancel' | 'resume') => {
+  const handleToggleRenewal = async (
+    action: 'cancel' | 'resume',
+    cancelSurvey?: { reason?: string; feedback?: string },
+  ) => {
     if (isMutatingRenewal) return
     setIsMutatingRenewal(true)
     try {
       const response =
-        action === 'cancel' ? await cancelSubscriptionApi() : await resumeSubscriptionApi()
+        action === 'cancel' ? await cancelSubscriptionApi(cancelSurvey) : await resumeSubscriptionApi()
       applySubscriptionSummary(response.subscription)
       pushToast(localizeServerMessage(response.message, i18n.language), 'info')
     } catch (error) {
@@ -127,6 +150,84 @@ export function BillingHistoryPage({
       )
     } finally {
       setIsMutatingRenewal(false)
+    }
+  }
+
+  const handleSaveVatProfile = async (payload: {
+    companyName?: string
+    taxId?: string
+    billingAddress?: string
+    billingEmail?: string
+  }) => {
+    try {
+      const res = await updateBillingProfileApi(payload)
+      applySubscriptionSummary(res.subscription)
+      pushToast(localizeServerMessage(res.message, i18n.language), 'info')
+    } catch (error) {
+      pushToast(
+        error instanceof ApiRequestError
+          ? localizeServerMessage(error.message, i18n.language)
+          : t('billingPage.vatSaveError', { defaultValue: 'Không thể lưu thông tin hóa đơn VAT' }),
+        'error',
+      )
+    }
+  }
+
+  const handleCancelScheduledChange = async () => {
+    if (isCancelingSchedule) return
+    setIsCancelingSchedule(true)
+    try {
+      const res = await scheduleSubscriptionPlanChangeApi({ planTier: null })
+      applySubscriptionSummary(res.subscription)
+      pushToast(localizeServerMessage(res.message, i18n.language), 'info')
+    } catch (error) {
+      pushToast(
+        error instanceof ApiRequestError
+          ? localizeServerMessage(error.message, i18n.language)
+          : t('subscription.errors.scheduleChangeFailed', { defaultValue: 'Không thể hủy lịch chuyển đổi gói' }),
+        'error',
+      )
+    } finally {
+      setIsCancelingSchedule(false)
+    }
+  }
+
+  const handleSubmitRefundRequest = async (transactionId: string, reason: string) => {
+    setIsSubmittingRefund(true)
+    try {
+      const res = await requestTransactionRefundApi(transactionId, reason)
+      applySubscriptionSummary(res.subscription)
+      setRefundTargetTx(null)
+      pushToast(localizeServerMessage(res.message, i18n.language), 'info')
+    } catch (error) {
+      pushToast(
+        error instanceof ApiRequestError
+          ? localizeServerMessage(error.message, i18n.language)
+          : t('billingPage.refundRequestError', { defaultValue: 'Không thể gửi yêu cầu hoàn tiền' }),
+        'error',
+      )
+    } finally {
+      setIsSubmittingRefund(false)
+    }
+  }
+
+  const handleOpenBillingPortal = async () => {
+    if (isOpeningPortal) return
+    setIsOpeningPortal(true)
+    try {
+      const res = await openBillingPortalApi()
+      if (res.url) {
+        window.location.assign(res.url)
+      }
+    } catch (error) {
+      pushToast(
+        error instanceof ApiRequestError
+          ? localizeServerMessage(error.message, i18n.language)
+          : t('billingPage.portalError', { defaultValue: 'Không thể mở cổng quản lý phương thức thanh toán' }),
+        'error',
+      )
+    } finally {
+      setIsOpeningPortal(false)
     }
   }
 
@@ -164,14 +265,16 @@ export function BillingHistoryPage({
           </div>
         </header>
 
-        <div className="billing-sandbox-notice" role="note">
-          <Info size={16} aria-hidden="true" />
-          <span>
-            {t('billingPage.sandboxNotice', {
-              defaultValue: 'Hệ thống đang chạy thanh toán chế độ Sandbox (thử nghiệm). Giao dịch được kích hoạt tức thời để phục vụ kiểm thử.',
-            })}
-          </span>
-        </div>
+        {isSandboxOnly ? (
+          <div className="billing-sandbox-notice" role="note">
+            <Info size={16} aria-hidden="true" />
+            <span>
+              {t('billingPage.sandboxNotice', {
+                defaultValue: 'Hệ thống đang chạy thanh toán chế độ Sandbox (thử nghiệm). Giao dịch được kích hoạt tức thời để phục vụ kiểm thử.',
+              })}
+            </span>
+          </div>
+        ) : null}
 
         <section className="billing-plan-hero">
           <div className="billing-plan-hero__left">
@@ -215,6 +318,17 @@ export function BillingHistoryPage({
                 <span>{t('billingPage.managePlanBtn', { defaultValue: 'Nâng cấp / Đổi gói' })}</span>
               </button>
             ) : null}
+            {hasStripeProvider ? (
+              <button
+                type="button"
+                className="feed-refresh-btn"
+                disabled={isOpeningPortal}
+                onClick={() => void handleOpenBillingPortal()}
+              >
+                {isOpeningPortal ? <Loader2 size={15} className="animate-spin" /> : <CreditCard size={15} />}
+                <span>{t('billingPage.managePaymentMethodsBtn', { defaultValue: 'Quản lý phương thức thanh toán' })}</span>
+              </button>
+            ) : null}
             {activeSub && activeSub.planTier !== 'free' && activeSub.billingCycle !== 'lifetime' ? (
               <button
                 type="button"
@@ -224,26 +338,7 @@ export function BillingHistoryPage({
                   if (activeSub.cancelAtPeriodEnd) {
                     void handleToggleRenewal('resume')
                   } else {
-                    const endDateText = formatDateDdMmYyyy(activeSub.currentPeriodEnd)
-                    setConfirmCancelDialog({
-                      title: t('billingPage.cancelConfirmTitle', {
-                        defaultValue: 'Xác nhận hủy tự động gia hạn?',
-                      }),
-                      description: t('billingPage.cancelConfirmDesc', {
-                        defaultValue:
-                          'Gói hiện tại của bạn vẫn giữ đầy đủ quyền lợi cho đến hết ngày {{date}}, sau đó sẽ tự chuyển về gói Miễn phí. Bạn có thể khôi phục gia hạn bất cứ lúc nào trước thời điểm đó.',
-                        date: endDateText,
-                      }),
-                      confirmLabel: t('billingPage.cancelConfirmBtn', {
-                        defaultValue: 'Xác nhận hủy gia hạn',
-                      }),
-                      cancelLabel: t('cancel', { defaultValue: 'Giữ lại gói' }),
-                      tone: 'danger',
-                      onConfirm: async () => {
-                        await handleToggleRenewal('cancel')
-                        setConfirmCancelDialog(null)
-                      },
-                    })
+                    setIsCancelSurveyOpen(true)
                   }
                 }}
               >
@@ -263,6 +358,34 @@ export function BillingHistoryPage({
             ) : null}
           </div>
         </section>
+
+        {activeSub?.scheduledPlanTier ? (
+          <div className="billing-sandbox-notice" role="status" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <CalendarClock size={16} aria-hidden="true" />
+              <span>
+                {t('billingPage.scheduledChangeBanner', {
+                  plan: activeSub.scheduledPlanTier.toUpperCase(),
+                  cycle:
+                    activeSub.scheduledBillingCycle === 'yearly'
+                      ? t('billingPage.cycleYearly', { defaultValue: 'Năm' })
+                      : t('billingPage.cycleMonthly', { defaultValue: 'Tháng' }),
+                  date: formatDateDdMmYyyy(activeSub.currentPeriodEnd),
+                  defaultValue: `Đã lên lịch chuyển sang gói ${activeSub.scheduledPlanTier.toUpperCase()} (${activeSub.scheduledBillingCycle === 'yearly' ? 'Năm' : 'Tháng'}) vào ngày ${formatDateDdMmYyyy(activeSub.currentPeriodEnd)}.`,
+                })}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="feed-refresh-btn"
+              disabled={isCancelingSchedule}
+              onClick={() => void handleCancelScheduledChange()}
+            >
+              {isCancelingSchedule ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />}
+              <span>{t('billingPage.cancelScheduleBtn', { defaultValue: 'Hủy lịch chuyển' })}</span>
+            </button>
+          </div>
+        ) : null}
 
         {pendingIntents.length > 0 ? (
           <section className="billing-tx-card" aria-label={t('billingPage.pendingPaymentsTitle', { defaultValue: 'Giao dịch đang chờ thanh toán' })}>
@@ -404,27 +527,49 @@ export function BillingHistoryPage({
                         </span>
                       </td>
                       <td data-label={t('billingPage.colReceipt', { defaultValue: 'Biên lai' })}>
-                        <button
-                          type="button"
-                          className="feed-refresh-btn billing-dl-btn"
-                          disabled={Boolean(downloadingTxId)}
-                          aria-label={t('billingPage.downloadPdfAria', {
-                            id: tx.id,
-                            defaultValue: `Tải hóa đơn PDF cho giao dịch ${tx.id}`,
-                          })}
-                          onClick={() => void handleDownloadInvoicePdf(tx)}
-                        >
-                          {downloadingTxId === tx.id ? (
-                            <Loader2 size={14} className="animate-spin" />
-                          ) : (
-                            <FileDown size={14} />
-                          )}
-                          <span>
-                            {downloadingTxId === tx.id
-                              ? t('billingPage.downloadingPdf', { defaultValue: 'Đang tạo' })
-                              : t('billingPage.downloadPdf', { defaultValue: 'PDF' })}
-                          </span>
-                        </button>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="feed-refresh-btn billing-dl-btn"
+                            disabled={Boolean(downloadingTxId)}
+                            aria-label={t('billingPage.downloadPdfAria', {
+                              id: tx.id,
+                              defaultValue: `Tải hóa đơn PDF cho giao dịch ${tx.id}`,
+                            })}
+                            onClick={() => void handleDownloadInvoicePdf(tx)}
+                          >
+                            {downloadingTxId === tx.id ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <FileDown size={14} />
+                            )}
+                            <span>
+                              {downloadingTxId === tx.id
+                                ? t('billingPage.downloadingPdf', { defaultValue: 'Đang tạo' })
+                                : t('billingPage.downloadPdf', { defaultValue: 'PDF' })}
+                            </span>
+                          </button>
+                          {tx.status === 'succeeded' && tx.amount > 0 ? (() => {
+                            const existingReq = refundRequests.find((r) => r.transactionId === tx.id && r.status === 'pending')
+                            if (existingReq) {
+                              return (
+                                <span className="billing-status-pill is-pending" style={{ fontSize: 11.5 }}>
+                                  {t('billingPage.refundRequestedBadge', { defaultValue: 'Đã gửi hoàn tiền' })}
+                                </span>
+                              )
+                            }
+                            return (
+                              <button
+                                type="button"
+                                className="feed-refresh-btn billing-dl-btn"
+                                onClick={() => setRefundTargetTx(tx)}
+                              >
+                                <RotateCcw size={13} />
+                                <span>{t('billingPage.requestRefundBtn', { defaultValue: 'Hoàn tiền' })}</span>
+                              </button>
+                            )
+                          })() : null}
+                        </div>
                       </td>
                     </tr>
                   )})}
@@ -433,16 +578,32 @@ export function BillingHistoryPage({
             </div>
           )}
         </section>
+
+        <VatBillingProfileCard
+          profile={summary?.billingProfile}
+          onSave={handleSaveVatProfile}
+        />
       </div>
 
-      <ConfirmDialog
-        dialog={confirmCancelDialog}
-        isWorking={isMutatingRenewal}
-        onCancel={() => setConfirmCancelDialog(null)}
-        onConfirm={async () => {
-          await handleToggleRenewal('cancel')
-          setConfirmCancelDialog(null)
+      <CancelSurveyModal
+        isOpen={isCancelSurveyOpen}
+        periodEndLabel={formatDateDdMmYyyy(activeSub?.currentPeriodEnd)}
+        isSubmitting={isMutatingRenewal}
+        onClose={() => setIsCancelSurveyOpen(false)}
+        onSwitchPlanInstead={() =>
+          openUpgradeModal({ requiredTier: effectiveTier === 'pro' ? 'plus' : 'pro', currentTier: effectiveTier })
+        }
+        onConfirmCancel={async (survey) => {
+          await handleToggleRenewal('cancel', survey)
+          setIsCancelSurveyOpen(false)
         }}
+      />
+
+      <RefundRequestModal
+        transaction={refundTargetTx}
+        isSubmitting={isSubmittingRefund}
+        onClose={() => setRefundTargetTx(null)}
+        onSubmit={handleSubmitRefundRequest}
       />
     </section>
   )

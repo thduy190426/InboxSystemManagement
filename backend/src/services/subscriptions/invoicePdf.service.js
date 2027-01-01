@@ -148,6 +148,7 @@ async function generateSubscriptionInvoicePdf({
   fullName,
   phone,
   userPublicId,
+  billingProfile = null,
   transaction,
   subscription,
   eventType = 'checkout',
@@ -346,20 +347,30 @@ async function generateSubscriptionInvoicePdf({
       .lineWidth(0.75)
       .strokeColor('#e2e8f0')
       .stroke()
+    const vatCompany = billingProfile?.companyName ? String(billingProfile.companyName).trim() : ''
+    const vatTaxId = billingProfile?.taxId ? String(billingProfile.taxId).trim() : ''
+    const vatAddress = billingProfile?.billingAddress ? String(billingProfile.billingAddress).trim() : ''
+    const vatEmail = billingProfile?.billingEmail ? String(billingProfile.billingEmail).trim() : ''
+
     doc
       .font('Bold')
       .fontSize(10.8)
       .fillColor('#0f172a')
-      .text(truncateText(fullName || email || 'Thành viên TDuyyMessage', 30), MARGIN + 15, cursorY + 35, {
+      .text(truncateText(vatCompany || fullName || email || 'Thành viên TDuyyMessage', 30), MARGIN + 15, cursorY + 35, {
         width: cardW - 30,
         lineBreak: false,
       })
 
     const leftRows = [
-      { label: 'Email đăng ký', value: truncateText(email || '—', 28) },
-      ...(phone ? [{ label: 'Số điện thoại', value: truncateText(phone, 24) }] : []),
-      { label: 'Mã tài khoản', value: truncateText(userPublicId || '—', 24), mono: true },
-    ]
+      ...(vatTaxId ? [{ label: 'Mã số thuế', value: truncateText(vatTaxId, 24), mono: true }] : []),
+      { label: 'Email', value: truncateText(vatEmail || email || '—', 28) },
+      ...(vatAddress
+        ? [{ label: 'Địa chỉ', value: truncateText(vatAddress, 28) }]
+        : phone
+          ? [{ label: 'Số điện thoại', value: truncateText(phone, 24) }]
+          : []),
+      ...(!vatTaxId ? [{ label: 'Mã tài khoản', value: truncateText(userPublicId || '—', 24), mono: true }] : []),
+    ].slice(0, 3)
     let rowY = cursorY + 57
     for (const row of leftRows) {
       doc.font('Regular').fontSize(7.8).fillColor('#64748b').text(row.label, MARGIN + 15, rowY, { lineBreak: false })

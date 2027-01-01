@@ -3,6 +3,7 @@ import { KeyRound, Lock, ShieldCheck } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import type { ChangePasswordPayload } from '../../services/api/userApi'
 import { TwoFactorSettings } from '../views/TwoFactorSettings'
+import { AccountSecurityExtrasSection } from './AccountSecurityExtrasSection'
 import { LoginActivitySection } from './LoginActivitySection'
 import { Card } from './SettingsPrimitives'
 
@@ -133,6 +134,15 @@ export function SecuritySettingsSection({
           </div>
         </form>
       </Card>
+
+      <AccountSecurityExtrasSection
+        highlightedSection={highlightedSection}
+        currentUser={currentUser}
+        onUserChange={onUserChange}
+        onJumpToSection={onJumpToSection}
+        pushToast={pushToast}
+        t={t}
+      />
 
       <Card
         id="two-factor"

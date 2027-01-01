@@ -1,3 +1,5 @@
+import '../../styles/core/settings-redesign.css'
+import { lazy, Suspense } from 'react'
 import {
   Ban,
   Bell,
@@ -9,6 +11,8 @@ import {
   IdCard,
   KeyRound,
   Laptop,
+  Link2,
+  Mail,
   PauseCircle,
   Settings,
   ShieldAlert,
@@ -18,20 +22,21 @@ import {
 } from 'lucide-react'
 import type { AuthUser } from '../../services/api/authApi'
 import type { SavedAccount } from '../../services/storage/authStorage'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { useTheme } from '../providers/ThemeProvider'
 import { useAutoTour } from '../../features/tutorial'
 import type { AppView } from '../../types'
 import { resolveClientEffectiveTier } from '../../utils/subscriptionPlans'
 import { useSettingsPageController } from '../../hooks/views/useSettingsPageController'
-import { SubscriptionSettingsSection } from '../settings/SubscriptionSettingsSection'
 import { SettingsSearchBar, type SettingsSearchItem } from '../settings/SettingsSearchBar'
-import { PrivacySettingsSection } from '../settings/PrivacySettingsSection'
-import { NotificationsSettingsSection } from '../settings/NotificationsSettingsSection'
-import { MilestoneSettingsSection } from '../settings/MilestoneSettingsSection'
-import { SecuritySettingsSection } from '../settings/SecuritySettingsSection'
-import { SessionsSettingsSection } from '../settings/SessionsSettingsSection'
-import { DangerZoneSection } from '../settings/DangerZoneSection'
+
+const ConfirmDialog = lazy(() => import('../ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog })))
+const SubscriptionSettingsSection = lazy(() => import('../settings/SubscriptionSettingsSection').then((m) => ({ default: m.SubscriptionSettingsSection })))
+const PrivacySettingsSection = lazy(() => import('../settings/PrivacySettingsSection').then((m) => ({ default: m.PrivacySettingsSection })))
+const NotificationsSettingsSection = lazy(() => import('../settings/NotificationsSettingsSection').then((m) => ({ default: m.NotificationsSettingsSection })))
+const MilestoneSettingsSection = lazy(() => import('../settings/MilestoneSettingsSection').then((m) => ({ default: m.MilestoneSettingsSection })))
+const SecuritySettingsSection = lazy(() => import('../settings/SecuritySettingsSection').then((m) => ({ default: m.SecuritySettingsSection })))
+const SessionsSettingsSection = lazy(() => import('../settings/SessionsSettingsSection').then((m) => ({ default: m.SessionsSettingsSection })))
+const DangerZoneSection = lazy(() => import('../settings/DangerZoneSection').then((m) => ({ default: m.DangerZoneSection })))
 
 export type SettingsPageProps = {
   currentUser: AuthUser | null
@@ -411,6 +416,20 @@ export function SettingsPage(props: SettingsPageProps) {
       icon: <KeyRound size={15} />,
     },
     {
+      id: 'email-change',
+      label: t('emailChange.title', { defaultValue: 'Đổi địa chỉ Email (xác minh OTP)' }),
+      description: t('emailChange.description', { defaultValue: 'Cập nhật email đăng nhập với xác minh OTP.' }),
+      keywords: ['email', 'doi email', 'change email', 'otp', 'xac minh', 'security', 'bao mat'],
+      icon: <Mail size={15} />,
+    },
+    {
+      id: 'oauth-accounts',
+      label: t('oauthAccounts.title', { defaultValue: 'Tài khoản liên kết (OAuth)' }),
+      description: t('oauthAccounts.description', { defaultValue: 'Quản lý liên kết Google và Facebook.' }),
+      keywords: ['oauth', 'google', 'facebook', 'lien ket', 'huy lien ket', 'unlink', 'security'],
+      icon: <Link2 size={15} />,
+    },
+    {
       id: 'two-factor',
       label: t('navTwoFactor'),
       description: t('searchMeta.twoFactorDesc'),
@@ -593,6 +612,24 @@ export function SettingsPage(props: SettingsPageProps) {
             <KeyRound size={16} /> <span>{t('navPassword')}</span>
           </button>
           <button
+            data-section-id="email-change"
+            aria-current={activeSection === 'email-change' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'email-change' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('email-change')}
+          >
+            <Mail size={16} /> <span>{t('navEmailChange', { defaultValue: 'Đổi địa chỉ Email' })}</span>
+          </button>
+          <button
+            data-section-id="oauth-accounts"
+            aria-current={activeSection === 'oauth-accounts' ? 'location' : undefined}
+            className={`sp-nav-item${activeSection === 'oauth-accounts' ? ' sp-nav-item--active' : ''}`}
+            type="button"
+            onClick={() => scrollToSection('oauth-accounts')}
+          >
+            <Link2 size={16} /> <span>{t('navOauthAccounts', { defaultValue: 'Tài khoản liên kết' })}</span>
+          </button>
+          <button
             data-section-id="two-factor"
             aria-current={activeSection === 'two-factor' ? 'location' : undefined}
             className={`sp-nav-item${activeSection === 'two-factor' ? ' sp-nav-item--active' : ''}`}
@@ -663,8 +700,13 @@ export function SettingsPage(props: SettingsPageProps) {
         </nav>
 
         <div className="sp-main">
-          <SubscriptionSettingsSection
+          <Suspense fallback={null}>
+            <SubscriptionSettingsSection
             highlightedSection={highlightedSection}
+            isExpanded={Boolean(expandedSections.subscription)}
+            onToggleExpand={() => toggleSectionExpanded('subscription')}
+            expandLabel={t('expandSection', { defaultValue: 'Mở rộng' })}
+            collapseLabel={t('collapseSection', { defaultValue: 'Thu gọn' })}
             onOpenBilling={() => props.onChangeView?.('billing')}
             pushToast={pushToast}
           />
@@ -813,17 +855,22 @@ export function SettingsPage(props: SettingsPageProps) {
               t={t}
             />
           )}
+          </Suspense>
           </div>
           </div>
         </main>
       </div>
 
-      <ConfirmDialog
-        dialog={confirmDialog}
-        isWorking={isDeletingAccount || isDeactivatingAccount || isRevokingOtherSessions || Boolean(revokingSessionId)}
-        onCancel={() => setConfirmDialog(null)}
-        onConfirm={() => void handleConfirmDialog()}
-      />
+      {confirmDialog && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            dialog={confirmDialog}
+            isWorking={isDeletingAccount || isDeactivatingAccount || isRevokingOtherSessions || Boolean(revokingSessionId)}
+            onCancel={() => setConfirmDialog(null)}
+            onConfirm={() => void handleConfirmDialog()}
+          />
+        </Suspense>
+      )}
     </section>
   )
 }

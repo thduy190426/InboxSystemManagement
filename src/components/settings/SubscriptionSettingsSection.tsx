@@ -1,3 +1,4 @@
+import '../../styles/core/subscriptions-redesign.css'
 import { useEffect, useState } from 'react'
 import {
   Check,
@@ -35,6 +36,10 @@ import { localizeServerMessage } from '../../utils/localizeServerMessage'
 
 type SubscriptionSettingsSectionProps = {
   highlightedSection: string | null
+  isExpanded?: boolean
+  onToggleExpand?: () => void
+  expandLabel?: string
+  collapseLabel?: string
   pushToast: (text: string, tone?: 'info' | 'error') => void
   onOpenBilling?: () => void
 }
@@ -58,6 +63,10 @@ function computePercent(used: number, max: number | null): number {
 
 export function SubscriptionSettingsSection({
   highlightedSection,
+  isExpanded = false,
+  onToggleExpand,
+  expandLabel,
+  collapseLabel,
   pushToast,
   onOpenBilling,
 }: SubscriptionSettingsSectionProps) {
@@ -117,6 +126,14 @@ export function SubscriptionSettingsSection({
       })}
       isHighlighted={highlightedSection === 'subscription'}
       icon={<Crown size={18} />}
+      collapsible
+      isExpanded={isExpanded}
+      onToggleExpand={onToggleExpand}
+      itemCountLabel={t(`subscription.tiers.${effectiveTier}.name`, {
+        defaultValue: effectiveTier.toUpperCase(),
+      })}
+      expandLabel={expandLabel}
+      collapseLabel={collapseLabel}
     >
       <div className="sub-settings">
         <div className="sub-current-hero">
@@ -619,7 +636,25 @@ export function SubscriptionSettingsSection({
                       </td>
                       <td>
                         <span className={`sub-status-pill is-${tx.status}`}>
-                          {t(`subscription.txStatus.${tx.status}`, { defaultValue: tx.status })}
+                          {tx.status === 'succeeded' && (
+                            <Check
+                              size={12}
+                              strokeWidth={2.75}
+                              className="sub-status-pill__icon"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {tx.status === 'failed' && (
+                            <X
+                              size={12}
+                              strokeWidth={2.75}
+                              className="sub-status-pill__icon"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>
+                            {t(`subscription.txStatus.${tx.status}`, { defaultValue: tx.status })}
+                          </span>
                         </span>
                       </td>
                     </tr>

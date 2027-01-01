@@ -1,17 +1,26 @@
+import '../../styles/core/subscriptions-redesign.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/ui/useFocusTrap'
 import { createPortal } from 'react-dom'
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
   Check,
   CheckCircle2,
+  Clock,
   CreditCard,
   Crown,
+  FlaskConical,
   Gift,
+  Info,
   Loader2,
+  Receipt,
   ShieldCheck,
   Sparkles,
+  Tag,
+  TicketPercent,
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -34,6 +43,7 @@ import {
 import {
   checkoutSubscriptionApi,
   quoteSubscriptionCheckoutApi,
+  scheduleSubscriptionPlanChangeApi,
   type CheckoutQuoteResponse,
   type PaymentProviderId,
   type SubscriptionRecord,
@@ -203,11 +213,24 @@ export function SubscriptionUpgradeModal({
   const fallbackPrice = selectedPromo ? selectedPromo.finalAmount : selectedBasePrice
   const selectedPrice = quote ? quote.finalAmount : fallbackPrice
   const availableProviders = quote?.providers?.length ? quote.providers : [{ id: 'sandbox' as PaymentProviderId, label: 'Sandbox', mode: 'instant' as const, configured: true }]
+  const isLifetimeActive = Boolean(activePaidTier && (!activeSubscription?.currentPeriodEnd || activeSubscription?.billingCycle === 'lifetime'))
+  const currentActiveCycle = activeSubscription?.billingCycle
   const isDowngrade = activePaidTier
     ? PLAN_RANK[selectedTier] < PLAN_RANK[activePaidTier]
     : !isRoleBypass && PLAN_RANK[selectedTier] < PLAN_RANK[normalizedCurrent]
-  const isCurrentActiveSame = activePaidTier === selectedTier
-  const isSelectionBlocked = isDowngrade || isCurrentActiveSame
+  const isSameTierDifferentCycle = Boolean(
+    activePaidTier &&
+      !isLifetimeActive &&
+      activePaidTier === selectedTier &&
+      currentActiveCycle !== billingCycle,
+  )
+  const isCurrentActiveSame = Boolean(
+    activePaidTier === selectedTier && (isLifetimeActive || currentActiveCycle === billingCycle),
+  )
+  const isScheduledChange = Boolean(
+    activePaidTier && !isLifetimeActive && (isDowngrade || isSameTierDifferentCycle),
+  )
+  const isSelectionBlocked = isCurrentActiveSame || (isDowngrade && isLifetimeActive)
   const activePeriodEndLabel = formatDateDdMmYyyy(activeSubscription?.currentPeriodEnd)
 
   const featureLabel = initialDetail?.feature
@@ -219,6 +242,16 @@ export function SubscriptionUpgradeModal({
     setIsSubmitting(true)
     setErrorMessage(null)
     try {
+      if (isScheduledChange) {
+        const res = await scheduleSubscriptionPlanChangeApi({
+          planTier: selectedTier,
+          billingCycle,
+        })
+        onUpgraded(res.subscription)
+        pushToast?.(localizeServerMessage(res.message, i18n.language), 'info')
+        onClose()
+        return
+      }
       const response = await checkoutSubscriptionApi({
         planTier: selectedTier,
         billingCycle,
@@ -351,11 +384,16 @@ export function SubscriptionUpgradeModal({
                   const planName = getLocalizedPlanName(plan, t, i18n.language)
                   const planDesc = getLocalizedPlanDescription(plan, i18n.language)
                   const isSelected = selectedTier === tierId
-                  const isCardActiveSame = activePaidTier === tierId
+                  const isCardSameExact = Boolean(
+                    activePaidTier === tierId && (isLifetimeActive || currentActiveCycle === billingCycle),
+                  )
                   const isCardDowngrade = activePaidTier
                     ? PLAN_RANK[tierId] < PLAN_RANK[activePaidTier]
                     : !isRoleBypass && PLAN_RANK[tierId] < PLAN_RANK[normalizedCurrent]
-                  const disabled = isCardDowngrade || isCardActiveSame
+                  const isCardCycleSwitch = Boolean(
+                    activePaidTier === tierId && !isLifetimeActive && currentActiveCycle !== billingCycle,
+                  )
+                  const disabled = isCardSameExact || (isCardDowngrade && isLifetimeActive)
                   const Icon = tierId === 'pro' ? Crown : Sparkles
 
                   return (
@@ -363,7 +401,7 @@ export function SubscriptionUpgradeModal({
                       key={tierId}
                       type="button"
                       disabled={disabled}
-                      className={`sub-modal-plan ${isSelected ? 'is-selected' : ''} ${disabled ? 'is-disabled' : ''} ${isCardActiveSame ? 'is-active-current' : ''}`}
+                      className={`sub-modal-plan ${isSelected ? 'is-selected' : ''} ${disabled ? 'is-disabled' : ''} ${isCardSameExact ? 'is-active-current' : ''}`}
                       onClick={() => {
                         setSelectedTier(tierId)
                         idempotencyKeyRef.current = createIdempotencyKey('sub')
@@ -376,9 +414,17 @@ export function SubscriptionUpgradeModal({
                         <span className="sub-modal-plan__name">
                           {planName}
                         </span>
-                        {isCardActiveSame ? (
+                        {isCardSameExact ? (
                           <span className="sub-modal-plan__tag is-current">
                             {t('subscription.current', { defaultValue: 'Hiện tại' })}
+                          </span>
+                        ) : isCardCycleSwitch ? (
+                          <span className="sub-modal-plan__tag">
+                            {t('subscription.modal.switchCycleTag', { defaultValue: 'Đổi chu kỳ' })}
+                          </span>
+                        ) : isCardDowngrade && !isLifetimeActive ? (
+                          <span className="sub-modal-plan__tag">
+                            {t('subscription.modal.downgradeTag', { defaultValue: 'Hạ gói cuối kỳ' })}
                           </span>
                         ) : plan.highlighted ? (
                           <span className="sub-modal-plan__tag">
@@ -549,115 +595,322 @@ export function SubscriptionUpgradeModal({
             </>
           ) : (
             <div className="sub-confirm-card">
-              <div className="sub-confirm-card__row">
-                <span>{t('subscription.modal.selectedPlan', { defaultValue: 'Gói đã chọn' })}</span>
-                <strong>{getLocalizedPlanName(selectedPlan, t, i18n.language)}</strong>
-              </div>
-              <div className="sub-confirm-card__row">
-                <span>{t('subscription.billing.label', { defaultValue: 'Chu kỳ thanh toán' })}</span>
-                <strong>
-                  {billingCycle === 'yearly'
-                    ? t('subscription.billing.yearly', { defaultValue: 'Hàng năm' })
-                    : t('subscription.billing.monthly', { defaultValue: 'Hàng tháng' })}
-                </strong>
-              </div>
-              <div className="sub-confirm-card__row">
-                <span>{t('subscription.modal.method', { defaultValue: 'Phương thức' })}</span>
-                <strong>{t('subscription.modal.sandboxMethod', { defaultValue: 'Thanh toán thử nghiệm (Sandbox)' })}</strong>
-              </div>
-              {selectedPromo ? (
-                <>
-                  <div className="sub-confirm-card__row">
-                    <span>{t('subscription.promo.originalPrice', { defaultValue: 'Giá gốc' })}</span>
-                    <span className="admin-promo-price-old">
-                      {formatPlanPriceVnd(selectedPromo.originalAmount, i18n.language)}
-                    </span>
-                  </div>
-                  <div className="sub-confirm-card__row sub-confirm-card__row--discount">
-                    <span className="sub-confirm-promo-label">
-                      <Gift size={13} />
-                      <span>{getLocalizedPromotionName(selectedPromo, i18n.language)}</span>
-                    </span>
-                    <strong className="sub-confirm-promo-value">
-                      -{formatPlanPriceVnd(selectedPromo.discountAmount, i18n.language)}
-                    </strong>
-                  </div>
-                </>
-              ) : null}
-              {quote && quote.couponDiscount > 0 && quote.couponCode ? (
-                <div className="sub-confirm-card__row sub-confirm-card__row--discount">
-                  <span className="sub-confirm-promo-label">
-                    <Sparkles size={13} />
-                    <span>{t('subscription.coupon.appliedLabel', { code: quote.couponCode, defaultValue: `Mã giảm giá: ${quote.couponCode}` })}</span>
-                  </span>
-                  <strong className="sub-confirm-promo-value">
-                    -{formatPlanPriceVnd(quote.couponDiscount, i18n.language)}
-                  </strong>
-                </div>
-              ) : null}
-              {quote && quote.prorationCredit > 0 ? (
-                <div className="sub-confirm-card__row sub-confirm-card__row--discount">
-                  <span>
-                    {t('subscription.proration.creditLabel', {
-                      days: quote.prorationRemainingDays,
-                      defaultValue: `Khấu trừ ${quote.prorationRemainingDays} ngày chưa dùng`,
-                    })}
-                  </span>
-                  <strong className="sub-confirm-promo-value">
-                    -{formatPlanPriceVnd(quote.prorationCredit, i18n.language)}
-                  </strong>
-                </div>
-              ) : null}
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <input
-                  type="text"
-                  value={couponInput}
-                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                  placeholder={t('subscription.coupon.placeholder', { defaultValue: 'Nhập mã giảm giá (nếu có)' })}
-                  style={{ flex: 1, minHeight: 36, padding: '0 10px', borderRadius: 8, border: '1px solid var(--border, rgba(148,163,184,0.35))', background: 'transparent', color: 'inherit', fontSize: 13 }}
-                />
-                <button
-                  type="button"
-                  className="sub-btn sub-btn--ghost"
-                  disabled={isQuoting}
-                  onClick={() => setAppliedCouponCode(couponInput.trim().toUpperCase())}
-                >
-                  {isQuoting ? '...' : t('subscription.coupon.applyBtn', { defaultValue: 'Áp dụng' })}
-                </button>
-              </div>
-              {quote?.couponError ? (
-                <p style={{ margin: '6px 0 0', fontSize: 12, color: '#ef4444' }}>{quote.couponError}</p>
-              ) : null}
-              {availableProviders.length > 1 ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                  {availableProviders.map((prov) => (
-                    <button
-                      key={prov.id}
-                      type="button"
-                      className={`sub-btn ${selectedProvider === prov.id ? 'sub-btn--primary' : 'sub-btn--ghost'}`}
-                      style={{ minHeight: 32, padding: '0 12px', fontSize: 12.5 }}
-                      onClick={() => setSelectedProvider(prov.id)}
-                    >
-                      {prov.label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              <div className="sub-confirm-card__divider" />
-              <div className="sub-confirm-card__row sub-confirm-card__row--total">
-                <span>{t('subscription.modal.total', { defaultValue: 'Tổng thanh toán' })}</span>
-                <strong>{formatPlanPriceVnd(selectedPrice, i18n.language)}</strong>
-              </div>
-              <p className="sub-confirm-card__hint">
-                {selectedProvider === 'sandbox'
-                  ? t('subscription.modal.sandboxHint', {
-                      defaultValue: 'Môi trường Sandbox sẽ kích hoạt gói ngay lập tức và ghi vào lịch sử giao dịch.',
-                    })
-                  : t('subscription.modal.gatewayHint', {
-                      provider: selectedProvider.toUpperCase(),
-                      defaultValue: `Bạn sẽ được chuyển sang cổng thanh toán ${selectedProvider.toUpperCase()} để hoàn tất giao dịch an toàn.`,
-                    })}
-              </p>
+              {(() => {
+                const activeProvider =
+                  availableProviders.find((p) => p.id === selectedProvider) ?? availableProviders[0]
+                const isSandboxProvider = !activeProvider || activeProvider.id === 'sandbox'
+                const computedOriginalAmount =
+                  quote && quote.originalAmount > 0
+                    ? quote.originalAmount
+                    : selectedPromo
+                      ? selectedPromo.originalAmount
+                      : selectedBasePrice
+                const hasAnyDiscount = Boolean(
+                  selectedPromo ||
+                    (quote && (quote.couponDiscount > 0 || quote.prorationCredit > 0)),
+                )
+                const PlanIcon = selectedTier === 'pro' ? Crown : Sparkles
+
+                return (
+                  <>
+                    <div className="sub-confirm-card__head">
+                      <span className="sub-confirm-card__head-title">
+                        <Receipt size={14} aria-hidden="true" />
+                        <span>{t('subscription.modal.orderSummary', { defaultValue: 'Tóm tắt đơn hàng' })}</span>
+                      </span>
+                      <span
+                        className={`sub-confirm-mode-badge${
+                          isScheduledChange
+                            ? ' is-scheduled'
+                            : isSandboxProvider
+                              ? ' is-sandbox'
+                              : ' is-live'
+                        }`}
+                      >
+                        {isScheduledChange
+                          ? t('subscription.modal.badgeScheduled', { defaultValue: 'Đổi cuối kỳ' })
+                          : isSandboxProvider
+                            ? t('subscription.modal.badgeSandbox', { defaultValue: 'Chế độ thử nghiệm' })
+                            : t('subscription.modal.badgeInstant', { defaultValue: 'Thanh toán ngay' })}
+                      </span>
+                    </div>
+
+                    <div className="sub-confirm-card__rows">
+                      <div className="sub-confirm-card__row">
+                        <span className="sub-confirm-card__label">
+                          <PlanIcon size={14} aria-hidden="true" />
+                          <span>{t('subscription.modal.selectedPlan', { defaultValue: 'Gói đã chọn' })}</span>
+                        </span>
+                        <strong className="sub-confirm-card__value">
+                          <span className={`sub-confirm-plan-pill is-${selectedTier}`}>
+                            {getLocalizedPlanName(selectedPlan, t, i18n.language)}
+                          </span>
+                        </strong>
+                      </div>
+
+                      <div className="sub-confirm-card__row">
+                        <span className="sub-confirm-card__label">
+                          <CalendarDays size={14} aria-hidden="true" />
+                          <span>{t('subscription.billing.label', { defaultValue: 'Chu kỳ thanh toán' })}</span>
+                        </span>
+                        <strong className="sub-confirm-card__value">
+                          {billingCycle === 'yearly'
+                            ? t('subscription.billing.yearly', { defaultValue: 'Hàng năm' })
+                            : t('subscription.billing.monthly', { defaultValue: 'Hàng tháng' })}
+                        </strong>
+                      </div>
+
+                      <div className="sub-confirm-card__row">
+                        <span className="sub-confirm-card__label">
+                          {isSandboxProvider ? (
+                            <FlaskConical size={14} aria-hidden="true" />
+                          ) : (
+                            <CreditCard size={14} aria-hidden="true" />
+                          )}
+                          <span>{t('subscription.modal.method', { defaultValue: 'Phương thức' })}</span>
+                        </span>
+                        <strong className="sub-confirm-card__value">
+                          {isSandboxProvider
+                            ? t('subscription.modal.sandboxMethod', {
+                                defaultValue: 'Thanh toán thử nghiệm (Sandbox)',
+                              })
+                            : activeProvider.label}
+                        </strong>
+                      </div>
+
+                      {hasAnyDiscount && !isScheduledChange ? (
+                        <>
+                          <div className="sub-confirm-card__row-sep" />
+                          <div className="sub-confirm-card__row">
+                            <span className="sub-confirm-card__label">
+                              <Tag size={14} aria-hidden="true" />
+                              <span>{t('subscription.promo.originalPrice', { defaultValue: 'Giá gốc' })}</span>
+                            </span>
+                            <span className="sub-confirm-card__value admin-promo-price-old">
+                              {formatPlanPriceVnd(computedOriginalAmount, i18n.language)}
+                            </span>
+                          </div>
+                        </>
+                      ) : null}
+
+                      {selectedPromo && !isScheduledChange ? (
+                        <div className="sub-confirm-card__row sub-confirm-card__row--discount">
+                          <span className="sub-confirm-card__label sub-confirm-promo-label">
+                            <Gift size={14} aria-hidden="true" />
+                            <span>{getLocalizedPromotionName(selectedPromo, i18n.language)}</span>
+                          </span>
+                          <strong className="sub-confirm-card__value sub-confirm-promo-value">
+                            -{formatPlanPriceVnd(selectedPromo.discountAmount, i18n.language)}
+                          </strong>
+                        </div>
+                      ) : null}
+
+                      {quote && quote.couponDiscount > 0 && quote.couponCode && !isScheduledChange ? (
+                        <div className="sub-confirm-card__row sub-confirm-card__row--discount">
+                          <span className="sub-confirm-card__label sub-confirm-promo-label">
+                            <TicketPercent size={14} aria-hidden="true" />
+                            <span>
+                              {t('subscription.coupon.appliedLabel', {
+                                code: quote.couponCode,
+                                defaultValue: `Mã giảm giá: ${quote.couponCode}`,
+                              })}
+                            </span>
+                          </span>
+                          <strong className="sub-confirm-card__value sub-confirm-promo-value">
+                            -{formatPlanPriceVnd(quote.couponDiscount, i18n.language)}
+                          </strong>
+                        </div>
+                      ) : null}
+
+                      {quote && quote.prorationCredit > 0 && !isScheduledChange ? (
+                        <div className="sub-confirm-card__row sub-confirm-card__row--discount">
+                          <span className="sub-confirm-card__label">
+                            <Clock size={14} aria-hidden="true" />
+                            <span>
+                              {t('subscription.proration.creditLabel', {
+                                days: quote.prorationRemainingDays,
+                                defaultValue: `Khấu trừ ${quote.prorationRemainingDays} ngày chưa dùng`,
+                              })}
+                            </span>
+                          </span>
+                          <strong className="sub-confirm-card__value sub-confirm-promo-value">
+                            -{formatPlanPriceVnd(quote.prorationCredit, i18n.language)}
+                          </strong>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {!isScheduledChange ? (
+                      <div className="sub-confirm-field">
+                        <div className="sub-confirm-field__header">
+                          <label className="sub-confirm-field-label" htmlFor="sub-coupon-input">
+                            <TicketPercent size={13} aria-hidden="true" />
+                            <span>{t('subscription.coupon.fieldLabel', { defaultValue: 'Mã giảm giá' })}</span>
+                            <small className="sub-confirm-field-optional">
+                              ({t('subscription.modal.optionalLabel', { defaultValue: 'tùy chọn' })})
+                            </small>
+                          </label>
+                          {appliedCouponCode ? (
+                            <button
+                              type="button"
+                              className="sub-confirm-clear-btn"
+                              disabled={isQuoting}
+                              onClick={() => {
+                                setCouponInput('')
+                                setAppliedCouponCode('')
+                              }}
+                            >
+                              {t('subscription.coupon.removeBtn', { defaultValue: 'Xóa mã' })}
+                            </button>
+                          ) : null}
+                        </div>
+
+                        <div className="sub-confirm-coupon-row">
+                          <input
+                            id="sub-coupon-input"
+                            type="text"
+                            className="sub-confirm-coupon-input"
+                            value={couponInput}
+                            onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !isQuoting) {
+                                e.preventDefault()
+                                setAppliedCouponCode(couponInput.trim().toUpperCase())
+                              }
+                            }}
+                            placeholder={t('subscription.coupon.placeholder', {
+                              defaultValue: 'Nhập mã giảm giá (nếu có)',
+                            })}
+                          />
+                          <button
+                            type="button"
+                            className="sub-btn sub-btn--ghost sub-confirm-coupon-btn"
+                            disabled={isQuoting}
+                            onClick={() => setAppliedCouponCode(couponInput.trim().toUpperCase())}
+                          >
+                            {isQuoting ? (
+                              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                            ) : null}
+                            <span>
+                              {isQuoting
+                                ? t('subscription.coupon.checkingBtn', { defaultValue: 'Đang kiểm tra' })
+                                : t('subscription.coupon.applyBtn', { defaultValue: 'Áp dụng' })}
+                            </span>
+                          </button>
+                        </div>
+
+                        {quote?.couponError ? (
+                          <p className="sub-confirm-coupon-msg is-error" role="alert">
+                            <AlertCircle size={13} aria-hidden="true" />
+                            <span>{quote.couponError}</span>
+                          </p>
+                        ) : quote && quote.couponDiscount > 0 && quote.couponCode ? (
+                          <p className="sub-confirm-coupon-msg is-success" role="status">
+                            <CheckCircle2 size={13} aria-hidden="true" />
+                            <span>
+                              {t('subscription.coupon.appliedSuccessHint', {
+                                code: quote.couponCode,
+                                defaultValue: `Đã áp dụng mã ${quote.couponCode} thành công`,
+                              })}
+                            </span>
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {availableProviders.length > 1 && !isScheduledChange ? (
+                      <div className="sub-confirm-field">
+                        <span className="sub-confirm-field-label">
+                          <CreditCard size={13} aria-hidden="true" />
+                          <span>
+                            {t('subscription.modal.chooseProviderLabel', {
+                              defaultValue: 'Chọn kênh thanh toán',
+                            })}
+                          </span>
+                        </span>
+                        <div className="sub-confirm-provider-grid">
+                          {availableProviders.map((prov) => (
+                            <button
+                              key={prov.id}
+                              type="button"
+                              className={`sub-btn sub-confirm-provider-btn ${
+                                selectedProvider === prov.id ? 'sub-btn--primary' : 'sub-btn--ghost'
+                              }`}
+                              onClick={() => setSelectedProvider(prov.id)}
+                            >
+                              {selectedProvider === prov.id ? (
+                                <Check size={13} aria-hidden="true" />
+                              ) : null}
+                              <span>{prov.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {isScheduledChange ? (
+                      <div className="sub-modal-notice">
+                        <ShieldCheck size={16} aria-hidden="true" />
+                        <span>
+                          {t('subscription.modal.scheduledChangeNotice', {
+                            plan: getLocalizedPlanName(selectedPlan, t, i18n.language),
+                            date: activePeriodEndLabel || '—',
+                            defaultValue: `Thay đổi sang gói ${getLocalizedPlanName(selectedPlan, t, i18n.language)} sẽ có hiệu lực sau ngày ${activePeriodEndLabel || '—'}. Không thu phí ngay lập tức và quyền lợi hiện tại vẫn được giữ nguyên.`,
+                          })}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    <div className="sub-confirm-card__divider" />
+
+                    <div className="sub-confirm-card__row sub-confirm-card__row--total">
+                      <div className="sub-confirm-total-label">
+                        <span>
+                          {isScheduledChange
+                            ? t('subscription.modal.dueToday', { defaultValue: 'Thanh toán hôm nay' })
+                            : t('subscription.modal.total', { defaultValue: 'Tổng thanh toán' })}
+                        </span>
+                        <small>
+                          {isScheduledChange
+                            ? t('subscription.modal.noChargeTodaySub', {
+                                defaultValue: 'Không phát sinh chi phí ngay bây giờ',
+                              })
+                            : hasAnyDiscount
+                              ? t('subscription.modal.afterDiscountsSub', {
+                                  defaultValue: 'Đã bao gồm ưu đãi & khấu trừ',
+                                })
+                              : t('subscription.modal.taxIncludedSub', {
+                                  defaultValue: 'Đã bao gồm hóa đơn điện tử PDF A4',
+                                })}
+                        </small>
+                      </div>
+                      <strong className="sub-confirm-total-amount">
+                        {formatPlanPriceVnd(isScheduledChange ? 0 : selectedPrice, i18n.language)}
+                      </strong>
+                    </div>
+
+                    <div className="sub-confirm-hint-box" role="note">
+                      <Info size={14} aria-hidden="true" />
+                      <span>
+                        {isScheduledChange
+                          ? t('subscription.modal.scheduledChangeHint', {
+                              defaultValue:
+                                'Bạn có thể hủy lịch chuyển đổi này bất cứ lúc nào trên trang Hóa đơn & Giao dịch.',
+                            })
+                          : isSandboxProvider
+                            ? t('subscription.modal.sandboxHint', {
+                                defaultValue:
+                                  'Môi trường Sandbox sẽ kích hoạt gói ngay lập tức và ghi vào lịch sử giao dịch.',
+                              })
+                            : t('subscription.modal.gatewayHint', {
+                                provider: selectedProvider.toUpperCase(),
+                                defaultValue: `Bạn sẽ được chuyển sang cổng thanh toán ${selectedProvider.toUpperCase()} để hoàn tất giao dịch an toàn.`,
+                              })}
+                      </span>
+                    </div>
+                  </>
+                )
+              })()}
             </div>
           )}
           </div>
@@ -725,10 +978,12 @@ export function SubscriptionUpgradeModal({
                 <span>
                   {isSubmitting
                     ? t('subscription.modal.processing', { defaultValue: 'Đang xử lý' })
-                    : t('subscription.modal.confirmPay', {
-                        price: formatPlanPriceVnd(selectedPrice, i18n.language),
-                        defaultValue: `Xác nhận ${formatPlanPriceVnd(selectedPrice, i18n.language)}`,
-                      })}
+                    : isScheduledChange
+                      ? t('subscription.modal.confirmScheduleBtn', { defaultValue: 'Xác nhận lên lịch chuyển gói' })
+                      : t('subscription.modal.confirmPay', {
+                          price: formatPlanPriceVnd(selectedPrice, i18n.language),
+                          defaultValue: `Xác nhận ${formatPlanPriceVnd(selectedPrice, i18n.language)}`,
+                        })}
                 </span>
               </button>
             </>

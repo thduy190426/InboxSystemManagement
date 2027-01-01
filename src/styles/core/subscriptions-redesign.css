@@ -1,110 +1,4 @@
-/* Subscription System: PlanBadge, Upgrade Modal, Settings Section & Admin Tab */
-
-.plan-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 999px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  white-space: nowrap;
-  vertical-align: middle;
-  border: 1px solid transparent;
-}
-
-.plan-badge--xs {
-  padding: 2px 7px;
-  font-size: 10px;
-}
-
-.plan-badge--sm {
-  padding: 4px 9px;
-  font-size: 11px;
-}
-
-.plan-badge--md {
-  padding: 5px 11px;
-  font-size: 12px;
-}
-
-.plan-badge--free {
-  background: var(--surface-soft, rgba(148, 163, 184, 0.14));
-  color: var(--muted, #64748b);
-  border-color: var(--line, rgba(148, 163, 184, 0.25));
-}
-
-.plan-badge--plus {
-  background: rgba(14, 165, 233, 0.14);
-  color: #0284c7;
-  border-color: rgba(14, 165, 233, 0.34);
-}
-
-.plan-badge--pro {
-  background: rgba(217, 119, 6, 0.15);
-  color: #b45309;
-  border-color: rgba(217, 119, 6, 0.36);
-}
-
-[data-theme='dark'] .plan-badge--plus {
-  background: rgba(56, 189, 248, 0.18);
-  color: #7dd3fc;
-  border-color: rgba(56, 189, 248, 0.36);
-}
-
-[data-theme='dark'] .plan-badge--pro {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fcd34d;
-  border-color: rgba(245, 158, 11, 0.38);
-}
-
-/* Verified Blue Badge (tick xanh xác minh) */
-.verified-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  vertical-align: middle;
-  line-height: 1;
-  user-select: none;
-}
-
-.verified-badge svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.verified-badge__seal {
-  fill: #0b84ff;
-}
-
-.verified-badge__check {
-  stroke: #ffffff;
-}
-
-[data-theme='dark'] .verified-badge__seal {
-  fill: #1d9bf0;
-}
-
-[data-theme='dark'] .verified-badge__check {
-  stroke: #1b1f26;
-}
-
-.verified-badge--xs {
-  width: 13px;
-  height: 13px;
-}
-
-.verified-badge--sm {
-  width: 15px;
-  height: 15px;
-}
-
-.verified-badge--md {
-  width: 19px;
-  height: 19px;
-}
+/* Subscription System: Upgrade Modal, Settings Section & Admin Tab (PlanBadge & VerifiedBadge moved to badges.css) */
 
 .admin-edit-modal .admin-verified-toggle-row,
 .admin-verified-toggle-row {
@@ -968,12 +862,19 @@ html.dark .sub-modal-plan__features li.is-excluded span,
 .sub-status-pill {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
   background: rgba(148, 163, 184, 0.16);
   color: var(--muted, #64748b);
+}
+
+.sub-status-pill__icon {
+  flex-shrink: 0;
 }
 
 .sub-status-pill.is-paid,
@@ -1306,10 +1207,78 @@ html.dark .sub-modal-plan__tag.is-current {
 }
 
 .sub-confirm-card {
-  padding: 16px;
-  border-radius: 14px;
+  padding: 18px;
+  border-radius: 16px;
   border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
-  background: var(--bg-surface-muted, rgba(148, 163, 184, 0.08));
+  background: var(--bg-surface-muted, rgba(148, 163, 184, 0.07));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sub-confirm-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.26));
+}
+
+.sub-confirm-card__head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #64748b);
+}
+
+.sub-confirm-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.sub-confirm-mode-badge.is-sandbox {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.sub-confirm-mode-badge.is-scheduled {
+  background: rgba(59, 130, 246, 0.14);
+  color: #1d4ed8;
+}
+
+.sub-confirm-mode-badge.is-live {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+[data-theme='dark'] .sub-confirm-mode-badge.is-sandbox,
+html.dark .sub-confirm-mode-badge.is-sandbox {
+  color: #fbbf24;
+}
+
+[data-theme='dark'] .sub-confirm-mode-badge.is-scheduled,
+html.dark .sub-confirm-mode-badge.is-scheduled {
+  color: #93c5fd;
+}
+
+[data-theme='dark'] .sub-confirm-mode-badge.is-live,
+html.dark .sub-confirm-mode-badge.is-live {
+  color: #34d399;
+}
+
+.sub-confirm-card__rows {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1317,19 +1286,276 @@ html.dark .sub-modal-plan__tag.is-current {
 
 .sub-confirm-card__row {
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  flex-wrap: wrap;
+}
+
+.sub-confirm-card__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--muted, #475569);
+  font-weight: 500;
+}
+
+.sub-confirm-card__label svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.sub-confirm-card__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+  margin-left: auto;
+}
+
+.sub-confirm-plan-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: rgba(13, 148, 136, 0.14);
+  color: var(--primary, #0f766e);
+}
+
+.sub-confirm-plan-pill.is-pro {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+[data-theme='dark'] .sub-confirm-plan-pill,
+html.dark .sub-confirm-plan-pill {
+  color: #5eead4;
+}
+
+[data-theme='dark'] .sub-confirm-plan-pill.is-pro,
+html.dark .sub-confirm-plan-pill.is-pro {
+  color: #fcd34d;
+}
+
+.sub-confirm-card__row-sep {
+  height: 1px;
+  background: var(--border-subtle, rgba(148, 163, 184, 0.18));
+  margin: 2px 0;
+}
+
+.sub-confirm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.sub-confirm-field__header {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 13.5px;
+  gap: 8px;
+}
+
+.sub-confirm-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary, inherit);
+}
+
+.sub-confirm-field-optional {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted, #64748b);
+}
+
+.sub-confirm-clear-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #dc2626;
+  cursor: pointer;
+}
+
+.sub-confirm-clear-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+[data-theme='dark'] .sub-confirm-clear-btn,
+html.dark .sub-confirm-clear-btn {
+  color: #fca5a5;
+}
+
+.sub-confirm-coupon-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.sub-confirm-coupon-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.35));
+  background: var(--bg-surface, #ffffff);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sub-confirm-coupon-input::placeholder {
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--muted, #64748b);
+}
+
+.sub-confirm-coupon-input:focus {
+  outline: none;
+  border-color: var(--primary, #14b8a6);
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.18);
+}
+
+[data-theme='dark'] .sub-confirm-coupon-input,
+html.dark .sub-confirm-coupon-input {
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.sub-confirm-coupon-btn {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+@media (max-width: 440px) {
+  .sub-confirm-coupon-row {
+    flex-direction: column;
+  }
+  .sub-confirm-coupon-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .sub-confirm-card__row {
+    gap: 4px 10px;
+  }
+}
+
+.sub-confirm-coupon-msg {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sub-confirm-coupon-msg.is-error {
+  color: #dc2626;
+}
+
+.sub-confirm-coupon-msg.is-success {
+  color: #059669;
+}
+
+[data-theme='dark'] .sub-confirm-coupon-msg.is-error,
+html.dark .sub-confirm-coupon-msg.is-error {
+  color: #fca5a5;
+}
+
+[data-theme='dark'] .sub-confirm-coupon-msg.is-success,
+html.dark .sub-confirm-coupon-msg.is-success {
+  color: #34d399;
+}
+
+.sub-confirm-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.sub-confirm-provider-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  justify-content: center;
 }
 
 .sub-confirm-card__row--total {
+  align-items: center;
   font-size: 16px;
+}
+
+.sub-confirm-total-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sub-confirm-total-label > span {
+  font-size: 15.5px;
+  font-weight: 700;
+}
+
+.sub-confirm-total-label > small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted, #64748b);
+}
+
+.sub-confirm-total-amount {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary, #0f766e);
+  white-space: nowrap;
+}
+
+[data-theme='dark'] .sub-confirm-total-amount,
+html.dark .sub-confirm-total-amount {
+  color: #5eead4;
 }
 
 .sub-confirm-card__divider {
   height: 1px;
   background: var(--border-subtle, rgba(148, 163, 184, 0.24));
+}
+
+.sub-confirm-hint-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--muted, #475569);
+  font-size: 12.2px;
+  line-height: 1.5;
+}
+
+.sub-confirm-hint-box svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+[data-theme='dark'] .sub-confirm-hint-box,
+html.dark .sub-confirm-hint-box {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.12);
 }
 
 .sub-confirm-card__hint {
@@ -2388,6 +2614,23 @@ html.dark .sub-btn--ghost:hover:not(:disabled) {
     padding-left: 14px;
     padding-right: 14px;
   }
+  .sub-confirm-card {
+    padding: 14px;
+    gap: 12px;
+  }
+  .sub-modal__footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .sub-modal__footer .sub-btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .sub-confirm-total-amount {
+    font-size: 1.12rem;
+  }
   .admin-sub-page-size {
     margin-left: 0;
   }
@@ -2439,7 +2682,99 @@ html.dark .admin-promo-active-counter {
 }
 
 .admin-promo-empty {
-  padding: 28px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 20px;
+  text-align: center;
+}
+
+.admin-promo-empty p {
+  margin: 0;
+}
+
+.admin-promo-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  font-size: 11.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+[data-theme='dark'] .admin-promo-count-badge,
+html.dark .admin-promo-count-badge {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+}
+
+.admin-coupon-code-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  background: var(--primary-soft, rgba(15, 159, 142, 0.12));
+  border: 1px solid color-mix(in srgb, var(--primary, #0f9f8e) 32%, transparent);
+  color: var(--primary-strong, #0a756b);
+}
+
+[data-theme='dark'] .admin-coupon-code-pill,
+html.dark .admin-coupon-code-pill {
+  color: color-mix(in srgb, var(--primary, #14b8a6) 55%, #ffffff);
+}
+
+.admin-coupon-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.admin-coupon-modal .admin-plan-form-grid--3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-coupon-toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-coupon-toggles-row .admin-plan-toggle-card {
+  flex: 1 1 220px;
+}
+
+.admin-coupon-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-coupon-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+@media (max-width: 640px) {
+  .admin-coupon-modal .admin-plan-form-grid--3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .admin-promo-grid {

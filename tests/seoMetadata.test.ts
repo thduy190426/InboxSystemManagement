@@ -19,6 +19,27 @@ describe('SEO route metadata resolver', () => {
     const helpEn = resolveRouteSeo({ pathname: '/support', isAuthenticated: false, isRouteKnown: true, language: 'en' })
     assert.equal(helpEn.canonicalPath, '/help')
     assert.equal(helpEn.robots, 'index, follow')
+
+    const pricingEn = resolveRouteSeo({ pathname: '/pricing', isAuthenticated: false, isRouteKnown: true, language: 'en' })
+    assert.equal(pricingEn.canonicalPath, '/pricing')
+    assert.equal(pricingEn.robots, 'index, follow')
+    assert.match(pricingEn.title, /Pricing/)
+
+    const statusVi = resolveRouteSeo({ pathname: '/status', isAuthenticated: false, isRouteKnown: true, language: 'vi' })
+    assert.equal(statusVi.canonicalPath, '/status')
+    assert.equal(statusVi.robots, 'index, follow')
+
+    const cookiesEn = resolveRouteSeo({ pathname: '/cookies', isAuthenticated: false, isRouteKnown: true, language: 'en' })
+    assert.equal(cookiesEn.canonicalPath, '/cookies')
+    assert.equal(cookiesEn.robots, 'index, follow')
+
+    const guidelinesVi = resolveRouteSeo({ pathname: '/guidelines', isAuthenticated: false, isRouteKnown: true, language: 'vi' })
+    assert.equal(guidelinesVi.canonicalPath, '/guidelines')
+    assert.equal(guidelinesVi.robots, 'index, follow')
+
+    const appealVi = resolveRouteSeo({ pathname: '/appeal', isAuthenticated: false, isRouteKnown: true, language: 'vi' })
+    assert.equal(appealVi.robots, 'noindex, nofollow')
+    assert.equal(appealVi.canonicalPath, null)
   })
 
   it('marks private authenticated routes, invite/token routes, offline, and 404 as noindex', () => {

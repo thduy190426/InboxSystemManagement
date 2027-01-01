@@ -58,26 +58,68 @@ async function loadMessageReportExtras(reportRows) {
     }
   }
 
-  await Promise.all(
-    reportRows.map(async (row) => {
-      try {
-        const [ctxRows] = await pool.execute(
-          `(SELECT m.id, m.sender_id, m.body, m.type, m.is_e2ee, m.deleted_at, m.recalled_at, m.created_at, u.full_name AS sender_name
-            FROM messages m
-            LEFT JOIN users u ON u.id = m.sender_id
-            WHERE m.conversation_id = ? AND m.id < ?
-            ORDER BY m.id DESC
-            LIMIT 2)
-           UNION ALL
-           (SELECT m.id, m.sender_id, m.body, m.type, m.is_e2ee, m.deleted_at, m.recalled_at, m.created_at, u.full_name AS sender_name
-            FROM messages m
-            LEFT JOIN users u ON u.id = m.sender_id
-            WHERE m.conversation_id = ? AND m.id > ?
-            ORDER BY m.id ASC
-            LIMIT 2)`,
-          [row.conversation_id, row.message_id, row.conversation_id, row.message_id],
+  const uniqueTargets = []
+  const seenTargetKeys = new Set()
+  for (const row of reportRows) {
+    const convId = Number(row.conversation_id)
+    const msgId = Number(row.message_id)
+    if (!Number.isSafeInteger(convId) || !Number.isSafeInteger(msgId)) continue
+    const key = `${convId}:${msgId}`
+    if (seenTargetKeys.has(key)) continue
+    seenTargetKeys.add(key)
+    uniqueTargets.push({ conversationId: convId, messageId: msgId })
+  }
+
+  for (const row of reportRows) {
+    contextByMsg.set(String(row.message_id), [])
+  }
+
+  if (uniqueTargets.length > 0) {
+    try {
+      const targetUnionSql = uniqueTargets
+        .map((_, idx) =>
+          idx === 0
+            ? 'SELECT ? AS conversation_id, ? AS target_message_id'
+            : 'UNION ALL SELECT ?, ?',
         )
-        const sorted = (ctxRows || [])
+        .join(' ')
+      const targetParams = uniqueTargets.flatMap((t) => [t.conversationId, t.messageId])
+      const [ctxRows] = await pool.execute(
+        `WITH target_reports (conversation_id, target_message_id) AS (
+           ${targetUnionSql}
+         )
+         SELECT t.target_message_id, ctx.id, ctx.sender_id, ctx.body, ctx.type, ctx.is_e2ee, ctx.deleted_at, ctx.recalled_at, ctx.created_at, ctx.sender_name
+         FROM target_reports t
+         INNER JOIN LATERAL (
+           SELECT m.id, m.sender_id, m.body, m.type, m.is_e2ee, m.deleted_at, m.recalled_at, m.created_at, u.full_name AS sender_name
+           FROM messages m
+           LEFT JOIN users u ON u.id = m.sender_id
+           WHERE m.conversation_id = t.conversation_id AND m.id < t.target_message_id
+           ORDER BY m.id DESC
+           LIMIT 2
+         ) ctx ON TRUE
+         UNION ALL
+         SELECT t.target_message_id, ctx.id, ctx.sender_id, ctx.body, ctx.type, ctx.is_e2ee, ctx.deleted_at, ctx.recalled_at, ctx.created_at, ctx.sender_name
+         FROM target_reports t
+         INNER JOIN LATERAL (
+           SELECT m.id, m.sender_id, m.body, m.type, m.is_e2ee, m.deleted_at, m.recalled_at, m.created_at, u.full_name AS sender_name
+           FROM messages m
+           LEFT JOIN users u ON u.id = m.sender_id
+           WHERE m.conversation_id = t.conversation_id AND m.id > t.target_message_id
+           ORDER BY m.id ASC
+           LIMIT 2
+         ) ctx ON TRUE`,
+        targetParams,
+      )
+      const grouped = new Map()
+      for (const m of ctxRows || []) {
+        const targetKey = String(m.target_message_id)
+        const list = grouped.get(targetKey) || []
+        list.push(m)
+        grouped.set(targetKey, list)
+      }
+      for (const [targetKey, rowsForTarget] of grouped.entries()) {
+        const sorted = rowsForTarget
           .sort((a, b) => Number(a.id) - Number(b.id))
           .map((m) => ({
             id: String(m.id),
@@ -92,12 +134,12 @@ async function loadMessageReportExtras(reportRows) {
             type: m.type,
             createdAt: m.created_at,
           }))
-        contextByMsg.set(String(row.message_id), sorted)
-      } catch {
-        contextByMsg.set(String(row.message_id), [])
+        contextByMsg.set(targetKey, sorted)
       }
-    }),
-  )
+    } catch {
+      // Keep empty context fallback already initialized above.
+    }
+  }
 
   return { attachmentsByMsg, contextByMsg }
 }
@@ -843,6 +885,7 @@ module.exports = {
   exportUserReportsCsv,
   getMessageReports,
   getUserReports,
+  loadMessageReportExtras,
   updateMessageReport,
   updateUserReport,
 }

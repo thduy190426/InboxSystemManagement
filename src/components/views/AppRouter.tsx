@@ -22,6 +22,12 @@ const SupportTicketsPage = lazy(() => import('../../pages/legal/SupportTicketsPa
 const PrivacyPolicyPage = lazy(() => import('../../pages/legal/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })))
 const RegisterPage = lazy(() => import('../../pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })))
 const TermsPage = lazy(() => import('../../pages/legal/TermsPage').then((m) => ({ default: m.TermsPage })))
+const CookiePolicyPage = lazy(() => import('../../pages/legal/CookiePolicyPage').then((m) => ({ default: m.CookiePolicyPage })))
+const CommunityGuidelinesPage = lazy(() => import('../../pages/legal/CommunityGuidelinesPage').then((m) => ({ default: m.CommunityGuidelinesPage })))
+const BanAppealPage = lazy(() => import('../../pages/legal/BanAppealPage').then((m) => ({ default: m.BanAppealPage })))
+const LandingPage = lazy(() => import('../../pages/public/LandingPage').then((m) => ({ default: m.LandingPage })))
+const PricingPage = lazy(() => import('../../pages/public/PricingPage').then((m) => ({ default: m.PricingPage })))
+const StatusPage = lazy(() => import('../../pages/public/StatusPage').then((m) => ({ default: m.StatusPage })))
 const ForgotPasswordPage = lazy(() => import('../../pages/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })))
 const GroupJoinLandingPage = lazy(() => import('../../pages/auth/GroupJoinLandingPage').then((m) => ({ default: m.GroupJoinLandingPage })))
 const VerifyAccountPage = lazy(() => import('../../pages/auth/VerifyAccountPage').then((m) => ({ default: m.VerifyAccountPage })))
@@ -144,6 +150,43 @@ export function AppRouter(props: AppRouterProps) {
       return <PrivacyPolicyPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
     }
 
+    if (window.location.pathname === '/cookies' || legacyHash === 'cookies') {
+      return <CookiePolicyPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
+    }
+
+    if (window.location.pathname === '/guidelines' || legacyHash === 'guidelines') {
+      return <CommunityGuidelinesPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
+    }
+
+    if (window.location.pathname === '/pricing' || legacyHash === 'pricing') {
+      return <PricingPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
+    }
+
+    if (window.location.pathname === '/status' || legacyHash === 'status') {
+      return <StatusPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
+    }
+
+    if (window.location.pathname === '/appeal' || legacyHash === 'appeal') {
+      return (
+        <BanAppealPage
+          isAuthenticated={isAuthenticated}
+          currentUser={currentUser}
+          initialEmail={prefilledLoginEmail}
+          onNavigate={navigateSpaPath}
+        />
+      )
+    }
+
+    if (window.location.pathname === '/welcome' || legacyHash === 'welcome') {
+      return (
+        <LandingPage
+          isAuthenticated={isAuthenticated}
+          allowRegistration={systemStatus.allowRegistration}
+          onNavigate={navigateSpaPath}
+        />
+      )
+    }
+
     if (window.location.pathname === '/support/tickets' || legacyHash === 'support/tickets') {
       return (
         <SupportTicketsPage
@@ -256,6 +299,7 @@ export function AppRouter(props: AppRouterProps) {
       return (
         <RegisterPage
           allowRegistration={systemStatus.allowRegistration}
+          authConfig={authConfig}
           recaptchaEnabled={authConfig?.recaptchaEnabled}
           errorMessage={authError}
           serverErrors={registerFieldErrors}
@@ -294,11 +338,32 @@ export function AppRouter(props: AppRouterProps) {
         <ForgotPasswordPage
           initialEmail={prefilledLoginEmail}
           initialStep={authScreen === 'reset-password' ? 2 : 1}
+          authConfig={authConfig}
           recaptchaEnabled={authConfig?.recaptchaEnabled}
           onBackToLogin={(resetEmail) => {
             if (resetEmail) setPrefilledLoginEmail(resetEmail)
             navigateAuth('login')
           }}
+        />
+      )
+    }
+
+    if (
+      !isAuthenticated &&
+      window.location.pathname === '/' &&
+      !legacyHash &&
+      authScreen === 'login' &&
+      !pausedUnrememberedSession &&
+      !twoFactorToken &&
+      !pendingRecovery &&
+      !accountNotice &&
+      !authError
+    ) {
+      return (
+        <LandingPage
+          isAuthenticated={false}
+          allowRegistration={systemStatus.allowRegistration}
+          onNavigate={navigateSpaPath}
         />
       )
     }
