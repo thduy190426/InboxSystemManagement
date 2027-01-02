@@ -122,7 +122,11 @@ function AlbumPhotoCard({
                 }}
               >
                 <Download size={15} />
-                <span>{t('mediaViewer.savePhoto', { defaultValue: 'Lưu ảnh về máy' })}</span>
+                <span>
+                  {isVideo
+                    ? t('mediaViewer.saveVideo', { defaultValue: 'Lưu video về máy' })
+                    : t('mediaViewer.savePhoto', { defaultValue: 'Lưu ảnh về máy' })}
+                </span>
               </button>
               <button
                 type="button"
@@ -134,7 +138,11 @@ function AlbumPhotoCard({
                 }}
               >
                 <Copy size={15} />
-                <span>{t('mediaViewer.copyPhotoLink', { defaultValue: 'Sao chép liên kết ảnh' })}</span>
+                <span>
+                  {isVideo
+                    ? t('mediaViewer.copyVideoLink', { defaultValue: 'Sao chép liên kết video' })
+                    : t('mediaViewer.copyPhotoLink', { defaultValue: 'Sao chép liên kết ảnh' })}
+                </span>
               </button>
               {canReport && mediaId && (
                 <button
@@ -147,7 +155,11 @@ function AlbumPhotoCard({
                   }}
                 >
                   <Flag size={15} />
-                  <span>{t('mediaViewer.reportPhoto', { defaultValue: 'Báo cáo ảnh' })}</span>
+                  <span>
+                    {isVideo
+                      ? t('mediaViewer.reportVideo', { defaultValue: 'Báo cáo video' })
+                      : t('mediaViewer.reportPhoto', { defaultValue: 'Báo cáo ảnh' })}
+                  </span>
                 </button>
               )}
             </div>

@@ -147,6 +147,8 @@ export type TimelinePost = {
   authorHandle?: string | null
   authorRole?: string | null
   authorVerifiedBadge?: boolean
+  authorIsFriend?: boolean
+  authorIsFollowing?: boolean
   content: string
   mediaUrls: string[]
   privacy: PostPrivacy

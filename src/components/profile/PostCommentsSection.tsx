@@ -63,6 +63,8 @@ export type PostCommentsSectionProps = {
   locale: string
   setConfirmDialog: (dialog: ConfirmDialogState | null) => void
   onTotalCountChange?: (totalCount: number) => void
+  variant?: 'inline' | 'modal'
+  focusComposerSignal?: number
   t: TFunction<'profile'>
 }
 
@@ -87,6 +89,8 @@ export function PostCommentsSection({
   locale,
   setConfirmDialog,
   onTotalCountChange,
+  variant = 'inline',
+  focusComposerSignal = 0,
   t,
 }: PostCommentsSectionProps) {
   const [thread, setThread] = useState<PostThreadState>(() =>
@@ -131,6 +135,14 @@ export function PostCommentsSection({
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`
   }, [draft])
+
+  useEffect(() => {
+    if (!focusComposerSignal) return
+    const el = inputRef.current
+    if (!el) return
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    el.focus({ preventScroll: true })
+  }, [focusComposerSignal])
 
   const loadRootComments = useCallback(
     async (options: { loadMore?: boolean } = {}) => {
@@ -784,7 +796,7 @@ export function PostCommentsSection({
   }
 
   return (
-    <div className="post-comments-container ppc-section">
+    <div className={`post-comments-container ppc-section${variant === 'modal' ? ' is-modal' : ''}`}>
       <div className="ppc-header">
         <span className="ppc-header-title">
           {t('postComments.allComments', { defaultValue: 'Tất cả bình luận' })}

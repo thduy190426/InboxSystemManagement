@@ -877,7 +877,12 @@
       "emptySavedTitle": "No saved posts yet",
       "emptySavedDesc": "Tap the bookmark icon on any post to save it here.",
       "viewAuthorProfile": "Profile",
-      "openPostDetail": "View post details"
+      "openPostDetail": "View post details",
+      "loadMore": "Load more posts",
+      "loadingMore": "Loading more posts...",
+      "loadMoreError": "Could not load more posts. Click to retry.",
+      "endOfFeed": "You're all caught up.",
+      "scrollToTop": "Back to top"
     },
     "postDetail": {
       "title": "Post details",
@@ -1067,6 +1072,8 @@
     },
     "landing": {
       "navAria": "Public navigation",
+      "menuOpenAria": "Open navigation menu",
+      "menuCloseAria": "Close navigation menu",
       "navHome": "Home",
       "navPricing": "Pricing",
       "navStatus": "Status",

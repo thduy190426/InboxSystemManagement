@@ -18,6 +18,30 @@ export function shouldTriggerInfiniteLoad({
   return enabled && hasMore && !isLoading && !hasError && isIntersecting
 }
 
+export function mergeUniqueFeedItems<T extends { id: string }>(
+  prev: T[],
+  incoming: T[],
+): { items: T[]; addedCount: number } {
+  if (incoming.length === 0) {
+    return { items: prev, addedCount: 0 }
+  }
+  const seen = new Set(prev.map((item) => item.id))
+  const uniqueNext: T[] = []
+  for (const item of incoming) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id)
+      uniqueNext.push(item)
+    }
+  }
+  if (uniqueNext.length === 0) {
+    return { items: prev, addedCount: 0 }
+  }
+  return {
+    items: [...prev, ...uniqueNext],
+    addedCount: uniqueNext.length,
+  }
+}
+
 function findScrollableAncestor(node: HTMLElement | null): HTMLElement | null {
   let current = node?.parentElement ?? null
   while (current && current !== document.body && current !== document.documentElement) {

@@ -216,6 +216,7 @@ export function PostDetailPage({
             feedFilter="all"
             isHighlighted={false}
             isCommentsOpen={true}
+            commentsPresentation="inline"
             copiedPostId={ctrl.copiedPostId}
             editingCommentId={ctrl.editingCommentId}
             editCommentContent={ctrl.editCommentContent}

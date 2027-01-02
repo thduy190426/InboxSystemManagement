@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type Dispatch, type MouseEvent, type SetStateAction } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState, type Dispatch, type MouseEvent, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
@@ -10,6 +10,7 @@ import {
   Film,
   Flag,
   Globe,
+  Loader2,
   Lock,
   MapPin,
   MessageCircle,
@@ -40,7 +41,7 @@ import {
 } from '../../utils/postTagsAndLocation'
 import { AvatarFallback } from '../ui/AvatarFallback'
 import { ContentReportModal } from '../ui/ContentReportModal'
-import { VerifiedBadge } from '../ui/VerifiedBadge'
+import { VerifiedBadge, isAccountVerified } from '../ui/VerifiedBadge'
 import type { ConfirmDialogState } from '../ui/ConfirmDialog'
 import {
   computePostReactionSummary,
@@ -48,6 +49,7 @@ import {
   getTotalReactionsCount,
 } from '../../utils/postReactions'
 import { PostCommentsSection } from './PostCommentsSection'
+import { PostCommentsModal } from './PostCommentsModal'
 import { POST_REACTION_META_MAP, PostReactionButton } from './PostReactionButton'
 import { PostReactionsModal } from './PostReactionsModal'
 import { TimelineProtectedMedia } from './TimelineProtectedMedia'
@@ -88,6 +90,7 @@ type PostCardProps = {
   onRemoveMyTag?: (postId: string) => Promise<TimelinePost | null | void>
   onOpenProfile?: (slug: string) => void
   onOpenPostDetail?: (postId: string) => void
+  commentsPresentation?: 'modal' | 'inline'
   t: TFunction<'profile'>
 }
 
@@ -136,6 +139,7 @@ export const PostCard = memo(function PostCard({
   onRemoveMyTag,
   onOpenProfile,
   onOpenPostDetail,
+  commentsPresentation = 'modal',
   t,
 }: PostCardProps) {
   const { i18n } = useTranslation('profile')
@@ -145,9 +149,30 @@ export const PostCard = memo(function PostCard({
     typeof post.commentsCount === 'number' ? post.commentsCount : post.comments.length
   const [liveCommentsCount, setLiveCommentsCount] = useState(baseCommentsCount)
   const [hasMountedComments, setHasMountedComments] = useState(isCommentsOpen)
+  const [focusComposerSignal, setFocusComposerSignal] = useState(0)
+  const [hasOpenedReactionsModal, setHasOpenedReactionsModal] = useState(false)
   const [isReactionsModalOpen, setIsReactionsModalOpen] = useState(false)
+  const [hasOpenedReportModal, setHasOpenedReportModal] = useState(false)
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
   const [isTagActionBusy, setIsTagActionBusy] = useState(false)
+
+  const handleCloseCommentsModal = useCallback(() => {
+    toggleComments(post.id)
+  }, [toggleComments, post.id])
+
+  const handleCloseReactionsModal = useCallback(() => {
+    setIsReactionsModalOpen(false)
+  }, [])
+
+  const handleCloseReportModal = useCallback(() => {
+    setIsReportModalOpen(false)
+  }, [])
+
+  const handleTotalCountChange = useCallback((total: number) => {
+    setLiveCommentsCount(total)
+  }, [])
+  const [isFollowingAuthor, setIsFollowingAuthor] = useState(Boolean(post.authorIsFollowing))
+  const [isFollowBusy, setIsFollowBusy] = useState(false)
 
   const postTags = useMemo(() => (Array.isArray(post.tags) ? post.tags : []), [post.tags])
   const mediaTagsByUrl = useMemo(() => groupTagsByMediaUrl(postTags), [postTags])
@@ -174,6 +199,60 @@ export const PostCard = memo(function PostCard({
     if (isCommentsOpen) setHasMountedComments(true)
   }, [isCommentsOpen])
 
+  useEffect(() => {
+    setIsFollowingAuthor(Boolean(post.authorIsFollowing))
+  }, [post.authorIsFollowing, post.userId])
+
+  useEffect(() => {
+    const handleFollowChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId?: string; isFollowing?: boolean }>).detail
+      if (detail?.userId && String(detail.userId) === String(post.userId) && typeof detail.isFollowing === 'boolean') {
+        setIsFollowingAuthor(detail.isFollowing)
+      }
+    }
+    window.addEventListener('social:follow-changed', handleFollowChanged)
+    return () => window.removeEventListener('social:follow-changed', handleFollowChanged)
+  }, [post.userId])
+
+  const isSelfPost = Boolean(currentUser?.id && String(post.userId) === String(currentUser.id))
+  const isVerifiedAuthor = isAccountVerified(post.authorVerifiedBadge, post.authorRole)
+  const showFollowButton =
+    Boolean(currentUser?.id) &&
+    !isSelfPost &&
+    (isVerifiedAuthor || post.authorIsFriend === false)
+
+  const handleToggleAuthorFollow = async (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!currentUser?.id || isSelfPost || isFollowBusy) return
+    const previous = isFollowingAuthor
+    setIsFollowBusy(true)
+    setIsFollowingAuthor(!previous)
+    try {
+      const res = await timelineApi.toggleFollowUser(post.userId, currentUser.id)
+      setIsFollowingAuthor(res.isFollowing)
+      window.dispatchEvent(
+        new CustomEvent('social:follow-changed', {
+          detail: { userId: String(post.userId), isFollowing: res.isFollowing },
+        }),
+      )
+      toast.success(
+        res.isFollowing
+          ? t('followedSuccess', { name: post.authorName, defaultValue: `Đã theo dõi ${post.authorName}` })
+          : t('unfollowedSuccess', { name: post.authorName, defaultValue: `Đã bỏ theo dõi ${post.authorName}` }),
+      )
+    } catch (err) {
+      setIsFollowingAuthor(previous)
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tCommon('api.followUpdateErr', { defaultValue: 'Không thể cập nhật trạng thái theo dõi' }),
+      )
+    } finally {
+      setIsFollowBusy(false)
+    }
+  }
+
   const isAuthor =
     (isOwnProfile && feedFilter === 'all') || String(post.userId) === String(currentUser?.id)
   const isEdited =
@@ -192,10 +271,17 @@ export const PostCard = memo(function PostCard({
     !event.shiftKey &&
     !event.altKey
 
+  const closeModalIfOpen = () => {
+    if (commentsPresentation === 'modal' && isCommentsOpen) {
+      toggleComments(post.id)
+    }
+  }
+
   const handleAuthorClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!profileHref || !isPlainLeftClick(event)) return
     event.preventDefault()
     event.stopPropagation()
+    closeModalIfOpen()
     if (window.location.pathname === profileHref) return
     if (onOpenProfile) {
       onOpenProfile(authorSlug)
@@ -209,6 +295,7 @@ export const PostCard = memo(function PostCard({
     if (!isPlainLeftClick(event)) return
     event.preventDefault()
     event.stopPropagation()
+    closeModalIfOpen()
     if (window.location.pathname === postDetailHref) return
     if (onOpenPostDetail) {
       onOpenPostDetail(post.id)
@@ -231,6 +318,7 @@ export const PostCard = memo(function PostCard({
     if (!href || !isPlainLeftClick(event)) return
     event.preventDefault()
     event.stopPropagation()
+    closeModalIfOpen()
     const slug = String(tag.userHandle || tag.userId || '').trim()
     if (window.location.pathname === href) return
     if (onOpenProfile && slug) {
@@ -255,11 +343,8 @@ export const PostCard = memo(function PostCard({
     }
   }
 
-  return (
-    <article
-      className={`timeline-post-card${isHighlighted ? ' timeline-post-card--highlighted' : ''}`}
-      id={`post-${post.id}`}
-    >
+  const renderPostBody = (mode: 'card' | 'modal') => (
+    <>
       {post.myTag && post.myTag.status === 'pending' && (onManageMyTag || onRemoveMyTag) && (
         <div className="post-my-tag-banner is-pending">
           <div className="post-my-tag-banner__copy">
@@ -345,6 +430,30 @@ export const PostCard = memo(function PostCard({
                 <span>{post.authorName}</span>
               )}
               <VerifiedBadge verified={post.authorVerifiedBadge} role={post.authorRole} size="sm" />
+              {showFollowButton && (
+                <span className="post-author-follow-wrap">
+                  <span className="post-author-follow-dot" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className={`post-author-follow-btn${isFollowingAuthor ? ' is-following' : ''}`}
+                    disabled={isFollowBusy}
+                    aria-pressed={isFollowingAuthor}
+                    title={
+                      isFollowingAuthor
+                        ? t('unfollowBtn', { defaultValue: 'Bỏ theo dõi' })
+                        : t('followBtn', { defaultValue: 'Theo dõi' })
+                    }
+                    onClick={(e) => void handleToggleAuthorFollow(e)}
+                  >
+                    {isFollowBusy ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : null}
+                    <span>
+                      {isFollowingAuthor
+                        ? t('followingBtn', { defaultValue: 'Đang theo dõi' })
+                        : t('followBtn', { defaultValue: 'Theo dõi' })}
+                    </span>
+                  </button>
+                </span>
+              )}
               {postTags.length > 0 && (
                 <span className="post-header-context">
                   <span>{t('postWithPrefix', { defaultValue: 'cùng với' })}</span>{' '}
@@ -421,9 +530,8 @@ export const PostCard = memo(function PostCard({
           <div style={{ display: 'flex', gap: '4px' }}>
             <button
               aria-label={t('editPost', { defaultValue: 'Chỉnh sửa bài viết' })}
-              className="profile-btn profile-btn--ghost"
+              className="profile-btn profile-btn--ghost post-header-action-btn"
               onClick={() => startEditingPost(post)}
-              style={{ padding: '6px' }}
               title={t('editPost', { defaultValue: 'Chỉnh sửa bài viết' })}
               type="button"
             >
@@ -431,7 +539,7 @@ export const PostCard = memo(function PostCard({
             </button>
             <button
               aria-label={t('deletePost', { defaultValue: 'Xóa bài viết' })}
-              className="profile-btn profile-btn--ghost"
+              className="profile-btn profile-btn--ghost post-header-action-btn"
               onClick={() => {
                 setConfirmDialog({
                   title: t('deletePost', { defaultValue: 'Xóa bài viết' }),
@@ -444,7 +552,6 @@ export const PostCard = memo(function PostCard({
                   onConfirm: () => onDeletePost(post.id),
                 })
               }}
-              style={{ padding: '6px' }}
               title={t('deletePost', { defaultValue: 'Xóa bài viết' })}
               type="button"
             >
@@ -454,10 +561,13 @@ export const PostCard = memo(function PostCard({
         ) : currentUser ? (
           <div style={{ display: 'flex', gap: '4px' }}>
             <button
+              aria-haspopup="dialog"
               aria-label={t('contentReport.reportPostAction', { defaultValue: 'Báo cáo bài viết' })}
-              className="profile-btn profile-btn--ghost"
-              onClick={() => setIsReportModalOpen(true)}
-              style={{ padding: '6px' }}
+              className="profile-btn profile-btn--ghost post-header-action-btn"
+              onClick={() => {
+                setHasOpenedReportModal(true)
+                setIsReportModalOpen(true)
+              }}
               title={t('contentReport.reportPostAction', { defaultValue: 'Báo cáo bài viết' })}
               type="button"
             >
@@ -494,6 +604,7 @@ export const PostCard = memo(function PostCard({
                     }
                     event.preventDefault()
                     event.stopPropagation()
+                    closeModalIfOpen()
                     window.history.pushState(null, '', targetUrl)
                     window.dispatchEvent(new PopStateEvent('popstate'))
                   }}
@@ -542,7 +653,10 @@ export const PostCard = memo(function PostCard({
                 >
                   {isTimelineVideo(mediaUrl) ? (
                     <div className="post-media-video-thumb">
-                      <TimelineProtectedMedia mediaUrl={mediaUrl} autoPlayInView />
+                      <TimelineProtectedMedia
+                        mediaUrl={mediaUrl}
+                        autoPlayInView={mode === 'card' && !showMoreOverlay}
+                      />
                       {!showMoreOverlay && (
                         <span className="post-media-video-badge" aria-hidden="true">
                           <Film size={14} />
@@ -626,14 +740,21 @@ export const PostCard = memo(function PostCard({
           />
 
           <button
-            aria-expanded={isCommentsOpen}
+            aria-expanded={mode === 'modal' ? undefined : isCommentsOpen}
+            aria-haspopup={mode === 'card' && commentsPresentation === 'modal' ? 'dialog' : undefined}
             aria-label={
               liveCommentsCount > 0
                 ? `${t('commentBtn', { defaultValue: 'Bình luận' })}, ${liveCommentsCount}`
                 : t('commentBtn', { defaultValue: 'Bình luận' })
             }
-            className={`post-action-btn${isCommentsOpen ? ' post-action-btn--active' : ''}`}
-            onClick={() => toggleComments(post.id)}
+            className={`post-action-btn${mode === 'card' && isCommentsOpen ? ' post-action-btn--active' : ''}`}
+            onClick={() => {
+              if (mode === 'modal') {
+                setFocusComposerSignal((prev) => prev + 1)
+                return
+              }
+              toggleComments(post.id)
+            }}
             title={t('commentBtn', { defaultValue: 'Bình luận' })}
             type="button"
           >
@@ -697,7 +818,10 @@ export const PostCard = memo(function PostCard({
               defaultValue: `Xem ${totalReactionsCount} lượt bày tỏ cảm xúc`,
             })}
             className="post-reactions-summary-btn"
-            onClick={() => setIsReactionsModalOpen(true)}
+            onClick={() => {
+              setHasOpenedReactionsModal(true)
+              setIsReactionsModalOpen(true)
+            }}
             title={t('reactions.summaryLabel', {
               count: totalReactionsCount,
               defaultValue: `Xem ${totalReactionsCount} lượt bày tỏ cảm xúc`,
@@ -722,58 +846,89 @@ export const PostCard = memo(function PostCard({
           </button>
         )}
       </div>
+    </>
+  )
 
-      <PostReactionsModal
-        currentUserId={currentUser?.id}
-        initialSummary={reactionSummary}
-        initialTotalCount={totalReactionsCount}
-        isOpen={isReactionsModalOpen}
-        onClose={() => setIsReactionsModalOpen(false)}
-        postId={post.id}
-        t={t}
-      />
+  return (
+    <article
+      className={`timeline-post-card${isHighlighted ? ' timeline-post-card--highlighted' : ''}`}
+      id={`post-${post.id}`}
+    >
+      {renderPostBody('card')}
 
-      <ContentReportModal
-        isOpen={isReportModalOpen}
-        targetType="post"
-        targetPreview={post.content}
-        onClose={() => setIsReportModalOpen(false)}
-        onSubmit={async (reason) => {
-          try {
-            const res = await timelineApi.reportPost(post.id, reason)
-            toast.success(
-              res.message || t('contentReport.sentSuccess', { defaultValue: 'Đã gửi báo cáo thành công' }),
-            )
-          } catch (err) {
-            toast.error(
-              err instanceof Error
-                ? err.message
-                : t('contentReport.sentError', { defaultValue: 'Không thể gửi báo cáo' }),
-            )
-            throw err
-          }
-        }}
-      />
+      {hasOpenedReactionsModal ? (
+        <PostReactionsModal
+          currentUserId={currentUser?.id}
+          initialSummary={reactionSummary}
+          initialTotalCount={totalReactionsCount}
+          isOpen={isReactionsModalOpen}
+          onClose={handleCloseReactionsModal}
+          postId={post.id}
+          t={t}
+        />
+      ) : null}
 
-      <div
-        aria-hidden={!isCommentsOpen}
-        className={`ppc-collapse ${isCommentsOpen ? 'is-open' : ''}`}
-      >
-        <div className="ppc-collapse-inner">
-          {hasMountedComments ? (
-            <PostCommentsSection
-              currentUser={currentUser}
-              initialTotalCount={liveCommentsCount}
-              locale={locale}
-              onTotalCountChange={(total) => setLiveCommentsCount(total)}
-              postAuthorId={String(post.userId)}
-              postId={post.id}
-              setConfirmDialog={setConfirmDialog}
-              t={t}
-            />
-          ) : null}
+      {hasOpenedReportModal ? (
+        <ContentReportModal
+          isOpen={isReportModalOpen}
+          targetType="post"
+          targetPreview={post.content}
+          onClose={handleCloseReportModal}
+          onSubmit={async (reason) => {
+            try {
+              const res = await timelineApi.reportPost(post.id, reason)
+              toast.success(
+                res.message || t('contentReport.sentSuccess', { defaultValue: 'Đã gửi báo cáo thành công' }),
+              )
+            } catch (err) {
+              toast.error(
+                err instanceof Error
+                  ? err.message
+                  : t('contentReport.sentError', { defaultValue: 'Không thể gửi báo cáo' }),
+              )
+              throw err
+            }
+          }}
+        />
+      ) : null}
+
+      {commentsPresentation === 'inline' ? (
+        <div
+          aria-hidden={!isCommentsOpen}
+          className={`ppc-collapse ${isCommentsOpen ? 'is-open' : ''}`}
+        >
+          <div className="ppc-collapse-inner">
+            {hasMountedComments ? (
+              <PostCommentsSection
+                currentUser={currentUser}
+                initialTotalCount={liveCommentsCount}
+                locale={locale}
+                onTotalCountChange={(total) => setLiveCommentsCount(total)}
+                postAuthorId={String(post.userId)}
+                postId={post.id}
+                setConfirmDialog={setConfirmDialog}
+                t={t}
+              />
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : hasMountedComments ? (
+        <PostCommentsModal
+          currentUser={currentUser}
+          focusComposerSignal={focusComposerSignal}
+          formatRelativeTime={formatRelativeTime}
+          isNestedModalOpen={isReactionsModalOpen || isReportModalOpen}
+          isOpen={isCommentsOpen}
+          liveCommentsCount={liveCommentsCount}
+          locale={locale}
+          onClose={handleCloseCommentsModal}
+          onTotalCountChange={handleTotalCountChange}
+          post={post}
+          renderPostContent={() => renderPostBody('modal')}
+          setConfirmDialog={setConfirmDialog}
+          t={t}
+        />
+      ) : null}
     </article>
   )
 })

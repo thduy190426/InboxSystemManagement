@@ -62,21 +62,17 @@ import {
 } from '../../utils/postMediaViewer'
 import { copyTextWithFallback } from '../../utils/postShare'
 import { buildProfileHrefFromTag } from '../../utils/postTagsAndLocation'
+import { extractVideoExtensionFromMime } from '../../utils/videoPlayer'
 import { PostMediaAlbumView } from './PostMediaAlbumView'
 import {
   PostMediaInteractionPanel,
   type ViewerInteractionScope,
 } from './PostMediaInteractionPanel'
 import { PostMediaReportModal } from './PostMediaReportModal'
+import { PostVideoPlayer } from './PostVideoPlayer'
 import { POST_REACTION_META_MAP } from './PostReactionButton'
 import { resolveTimelineMediaErrorText } from './TimelineProtectedMedia'
-import {
-  acquireExternalVideoPause,
-  getVideoPlaybackState,
-  markVideoPlaybackCompleted,
-  resetVideoPlaybackState,
-  saveVideoPlaybackProgress,
-} from './timelineVideoPlaybackStore'
+import { acquireExternalVideoPause } from './timelineVideoPlaybackStore'
 import { evictTimelineMediaCache, useTimelineMediaBlob } from './useTimelineMediaBlob'
 
 export type PostMediaLightboxProps = {
@@ -373,16 +369,20 @@ export function PostMediaLightbox({
           setInteractionsError(
             err instanceof Error
               ? err.message
-              : t('mediaViewer.interactionsLoadError', {
-                  defaultValue: 'Không thể tải tương tác của ảnh này',
-                }),
+              : isVideo
+                ? t('mediaViewer.videoInteractionsLoadError', {
+                    defaultValue: 'Không thể tải tương tác của video này',
+                  })
+                : t('mediaViewer.interactionsLoadError', {
+                    defaultValue: 'Không thể tải tương tác của ảnh này',
+                  }),
           )
         }
       } finally {
         if (!signal?.aborted) setIsLoadingInteractions(false)
       }
     },
-    [activePost, currentMediaId, currentUser, displayMode, t],
+    [activePost, currentMediaId, currentUser, displayMode, isVideo, t],
   )
 
   useEffect(() => {
@@ -422,20 +422,26 @@ export function PostMediaLightbox({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase()
       const isTyping = tag === 'input' || tag === 'textarea'
 
       if (e.key === 'Escape') {
         if (reportMediaId !== null) {
+          e.preventDefault()
           setReportMediaId(null)
         } else if (mobileSheetOpen) {
+          e.preventDefault()
           setMobileSheetOpen(false)
         } else if (menuOpen) {
+          e.preventDefault()
           setMenuOpen(false)
         } else if (displayMode === 'viewer' && enteredFromAlbum) {
+          e.preventDefault()
           setDisplayMode('album')
           setEnteredFromAlbum(false)
         } else {
+          e.preventDefault()
           requestClose()
         }
         return
@@ -502,15 +508,20 @@ export function PostMediaLightbox({
         abort.signal,
       )
       const videoFlag = isTimelineVideo(targetUrl)
-      const extFromType = blob.type.split('/')[1]?.split('+')[0] || (videoFlag ? 'mp4' : 'jpg')
+      const extFromType = extractVideoExtensionFromMime(blob.type, videoFlag)
       blobUrl = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = blobUrl
-      a.download = `timeline-media-${index + 1}.${extFromType}`
+      a.download = `timeline-${videoFlag ? 'video' : 'photo'}-${index + 1}.${extFromType}`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
-      notify(t('mediaViewer.photoSaved', { defaultValue: 'Đã lưu ảnh về thiết bị' }), 'info')
+      notify(
+        videoFlag
+          ? t('mediaViewer.videoSaved', { defaultValue: 'Đã lưu video về thiết bị' })
+          : t('mediaViewer.photoSaved', { defaultValue: 'Đã lưu ảnh về thiết bị' }),
+        'info',
+      )
     } catch (error) {
       if (!abort.signal.aborted) {
         if (error instanceof TimelineMediaError) {
@@ -533,9 +544,12 @@ export function PostMediaLightbox({
       targetMediaId,
     )
     const ok = await copyTextWithFallback(shareUrl)
+    const videoFlag = isTimelineVideo(targetUrl)
     if (ok) {
       notify(
-        t('mediaViewer.photoLinkCopied', { defaultValue: 'Đã sao chép liên kết hình ảnh' }),
+        videoFlag
+          ? t('mediaViewer.videoLinkCopied', { defaultValue: 'Đã sao chép liên kết video' })
+          : t('mediaViewer.photoLinkCopied', { defaultValue: 'Đã sao chép liên kết hình ảnh' }),
         'info',
       )
     } else {
@@ -1002,7 +1016,9 @@ export function PostMediaLightbox({
                       >
                         <Download size={15} />
                         <span>
-                          {t('mediaViewer.savePhoto', { defaultValue: 'Lưu ảnh về máy' })}
+                          {isVideo
+                            ? t('mediaViewer.saveVideo', { defaultValue: 'Lưu video về máy' })
+                            : t('mediaViewer.savePhoto', { defaultValue: 'Lưu ảnh về máy' })}
                         </span>
                       </button>
                       {activePost && (
@@ -1017,9 +1033,13 @@ export function PostMediaLightbox({
                         >
                           <Copy size={15} />
                           <span>
-                            {t('mediaViewer.copyPhotoLink', {
-                              defaultValue: 'Sao chép liên kết ảnh',
-                            })}
+                            {isVideo
+                              ? t('mediaViewer.copyVideoLink', {
+                                  defaultValue: 'Sao chép liên kết video',
+                                })
+                              : t('mediaViewer.copyPhotoLink', {
+                                  defaultValue: 'Sao chép liên kết ảnh',
+                                })}
                           </span>
                         </button>
                       )}
@@ -1053,7 +1073,9 @@ export function PostMediaLightbox({
                         >
                           <Flag size={15} />
                           <span>
-                            {t('mediaViewer.reportPhoto', { defaultValue: 'Báo cáo ảnh' })}
+                            {isVideo
+                              ? t('mediaViewer.reportVideo', { defaultValue: 'Báo cáo video' })
+                              : t('mediaViewer.reportPhoto', { defaultValue: 'Báo cáo ảnh' })}
                           </span>
                         </button>
                       )}
@@ -1127,9 +1149,13 @@ export function PostMediaLightbox({
                         <AlertTriangle size={24} />
                       </div>
                       <h3 className="pmv-error-title">
-                        {t('mediaViewer.loadFailedTitle', {
-                          defaultValue: 'Không thể tải hình ảnh',
-                        })}
+                        {isVideo
+                          ? t('mediaViewer.videoLoadFailedTitle', {
+                              defaultValue: 'Không thể tải video',
+                            })
+                          : t('mediaViewer.loadFailedTitle', {
+                              defaultValue: 'Không thể tải hình ảnh',
+                            })}
                       </h3>
                       <p className="pmv-error-desc">
                         {resolveTimelineMediaErrorText(t, media.errorCode, media.error)}
@@ -1152,38 +1178,12 @@ export function PostMediaLightbox({
                     </div>
                   )
                 ) : isVideo ? (
-                  <video
-                    ref={videoRef}
-                    className="pmv-stage-video"
-                    controls
-                    autoPlay
-                    playsInline
-                    key={currentMediaUrl}
+                  <PostVideoPlayer
                     src={media.src}
-                    onLoadedMetadata={(event) => {
-                      const el = event.currentTarget
-                      const saved = getVideoPlaybackState(currentMediaUrl)
-                      if (
-                        !saved.ended &&
-                        saved.currentTime > 0 &&
-                        Number.isFinite(el.duration) &&
-                        el.duration > 0
-                      ) {
-                        el.currentTime = Math.min(saved.currentTime, Math.max(0, el.duration - 0.1))
-                      }
-                    }}
-                    onTimeUpdate={(event) => {
-                      const el = event.currentTarget
-                      if (el.ended || el.currentTime <= 0) return
-                      saveVideoPlaybackProgress(currentMediaUrl, el.currentTime, el.duration)
-                    }}
-                    onPlay={(event) => {
-                      const el = event.currentTarget
-                      if (el.currentTime < 0.5 && getVideoPlaybackState(currentMediaUrl).ended) {
-                        resetVideoPlaybackState(currentMediaUrl)
-                      }
-                    }}
-                    onEnded={() => markVideoPlaybackCompleted(currentMediaUrl)}
+                    mediaKey={currentMediaUrl}
+                    externalVideoRef={videoRef}
+                    allowArrowSeek={images.length <= 1}
+                    t={t}
                   />
                 ) : (
                   <img
@@ -1325,6 +1325,7 @@ export function PostMediaLightbox({
                 mediaId={currentMediaId}
                 mediaIndex={currentIndex}
                 mediaCount={images.length}
+                isVideo={isVideo}
                 scope={interactionScope}
                 onChangeScope={setInteractionScope}
                 currentUser={currentUser}
@@ -1386,6 +1387,7 @@ export function PostMediaLightbox({
                 mediaId={currentMediaId}
                 mediaIndex={currentIndex}
                 mediaCount={images.length}
+                isVideo={isVideo}
                 scope={interactionScope}
                 onChangeScope={setInteractionScope}
                 currentUser={currentUser}
@@ -1422,6 +1424,9 @@ export function PostMediaLightbox({
           isOpen
           postId={activePost.id}
           mediaId={reportMediaId}
+          isVideo={isTimelineVideo(
+            images.find((u) => extractTimelineMediaId(u) === reportMediaId) || '',
+          )}
           onClose={() => setReportMediaId(null)}
           onReported={(msg) => notify(msg, 'info')}
           onError={(msg) => notify(msg, 'error')}

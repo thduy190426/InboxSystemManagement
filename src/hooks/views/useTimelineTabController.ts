@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { TFunction } from 'i18next'
 import { timelineApi } from '../../services/api/timelineApi'
 import type { AuthUser } from '../../services/api/authApi'
@@ -208,11 +208,15 @@ export function useTimelineTabController({
 
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({})
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({})
+  const commentInputsRef = useRef(commentInputs)
+  commentInputsRef.current = commentInputs
   const [commentErrors, setCommentErrors] = useState<Record<string, string | null>>({})
   const [submittingCommentPostId, setSubmittingCommentPostId] = useState<string | null>(null)
 
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editCommentContent, setEditCommentContent] = useState('')
+  const editCommentContentRef = useRef(editCommentContent)
+  editCommentContentRef.current = editCommentContent
   const [isUpdatingComment, setIsUpdatingComment] = useState(false)
 
   const [lightboxState, setLightboxState] = useState<PostLightboxState | null>(null)
@@ -232,6 +236,16 @@ export function useTimelineTabController({
   const [editError, setEditError] = useState<string | null>(null)
 
   const [feedFilter, setFeedFilter] = useState<'all' | 'saved' | 'tagged'>('all')
+  const feedFilterRef = useRef(feedFilter)
+  feedFilterRef.current = feedFilter
+  const onToggleSavePostRef = useRef(onToggleSavePost)
+  onToggleSavePostRef.current = onToggleSavePost
+  const onSharePostRef = useRef(onSharePost)
+  onSharePostRef.current = onSharePost
+  const onAddCommentRef = useRef(onAddComment)
+  onAddCommentRef.current = onAddComment
+  const onUpdateCommentRef = useRef(onUpdateComment)
+  onUpdateCommentRef.current = onUpdateComment
   const [savedPosts, setSavedPosts] = useState<TimelinePost[]>([])
   const [savedHasMore, setSavedHasMore] = useState(false)
   const [isLoadingSaved, setIsLoadingSaved] = useState(false)
@@ -436,7 +450,7 @@ export function useTimelineTabController({
         })
   }
 
-  function startEditingPost(post: TimelinePost) {
+  const startEditingPost = useCallback((post: TimelinePost) => {
     editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
     const parsed = parsePostFeelingFromContent(post.content)
     setEditingPost(post)
@@ -448,7 +462,7 @@ export function useTimelineTabController({
     setEditTags(buildDraftTagsFromPost(post))
     setEditLocation(post.location ? { ...post.location } : null)
     setEditError(null)
-  }
+  }, [])
 
   function cancelEditingPost() {
     editNewMediaRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl))
@@ -565,23 +579,25 @@ export function useTimelineTabController({
     })
   }
 
-  async function handleToggleSaveClick(postId: string) {
-    if (!onToggleSavePost) return
-    await onToggleSavePost(postId)
-    if (feedFilter === 'saved') {
+  const handleToggleSaveClick = useCallback(async (postId: string) => {
+    const toggleSave = onToggleSavePostRef.current
+    if (!toggleSave) return
+    await toggleSave(postId)
+    if (feedFilterRef.current === 'saved') {
       setSavedPosts((prev) => prev.filter((p) => p.id !== postId))
     }
-  }
+  }, [])
 
-  async function handleShareClick(post: TimelinePost) {
-    const result = onSharePost ? await onSharePost(post) : false
+  const handleShareClick = useCallback(async (post: TimelinePost) => {
+    const shareFn = onSharePostRef.current
+    const result = shareFn ? await shareFn(post) : false
     if (result === true) {
       setCopiedPostId(post.id)
       window.setTimeout(() => {
         setCopiedPostId((prev) => (prev === post.id ? null : prev))
       }, 1800)
     }
-  }
+  }, [])
 
   const selectedFeelingOption = findPostFeelingById(selectedFeelingId)
   const feelingSubmissionTag = buildFeelingSubmissionTag(selectedFeelingId)
@@ -688,15 +704,15 @@ export function useTimelineTabController({
     }
   }
 
-  function toggleComments(postId: string) {
+  const toggleComments = useCallback((postId: string) => {
     setExpandedComments((prev) => ({
       ...prev,
       [postId]: !prev[postId],
     }))
-  }
+  }, [])
 
-  async function handleSendComment(postId: string) {
-    const text = commentInputs[postId]?.trim() || ''
+  const handleSendComment = useCallback(async (postId: string) => {
+    const text = commentInputsRef.current[postId]?.trim() || ''
     const validation = validateCommentContent(text, t)
     if (!validation.isValid) {
       setCommentErrors((prev) => ({
@@ -709,7 +725,7 @@ export function useTimelineTabController({
     setCommentErrors((prev) => ({ ...prev, [postId]: null }))
     try {
       setSubmittingCommentPostId(postId)
-      await onAddComment(postId, text)
+      await onAddCommentRef.current(postId, text)
       setCommentInputs((prev) => ({ ...prev, [postId]: '' }))
       setExpandedComments((prev) => ({ ...prev, [postId]: true }))
     } catch {
@@ -717,11 +733,12 @@ export function useTimelineTabController({
     } finally {
       setSubmittingCommentPostId(null)
     }
-  }
+  }, [t])
 
-  async function handleSaveCommentEdit(postId: string, commentId: string) {
-    if (!onUpdateComment) return
-    const text = editCommentContent.trim()
+  const handleSaveCommentEdit = useCallback(async (postId: string, commentId: string) => {
+    const updateComment = onUpdateCommentRef.current
+    if (!updateComment) return
+    const text = editCommentContentRef.current.trim()
     const validation = validateCommentContent(text, t)
     if (!validation.isValid) {
       setCommentErrors((prev) => ({
@@ -732,14 +749,14 @@ export function useTimelineTabController({
     }
     try {
       setIsUpdatingComment(true)
-      await onUpdateComment(postId, commentId, text)
+      await updateComment(postId, commentId, text)
       setEditingCommentId(null)
       setEditCommentContent('')
       setCommentErrors((prev) => ({ ...prev, [postId]: null }))
     } finally {
       setIsUpdatingComment(false)
     }
-  }
+  }, [t])
 
   async function executeConfirmDialog() {
     if (!confirmDialog) return
@@ -752,7 +769,7 @@ export function useTimelineTabController({
     }
   }
 
-  function formatRelativeTime(dateStr: string) {
+  const formatRelativeTime = useCallback((dateStr: string) => {
     const time = new Date(dateStr).getTime()
     const diff = Math.max(0, Date.now() - time)
     const minutes = Math.floor(diff / 60000)
@@ -763,7 +780,7 @@ export function useTimelineTabController({
     if (minutes < 60) return `${minutes} ${t('minutesAgo', { defaultValue: 'phút trước' })}`
     if (hours < 24) return `${hours} ${t('hoursAgo', { defaultValue: 'giờ trước' })}`
     return `${days} ${t('daysAgo', { defaultValue: 'ngày trước' })}`
-  }
+  }, [t])
 
   return {
     content,

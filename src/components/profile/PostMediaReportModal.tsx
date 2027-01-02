@@ -7,6 +7,7 @@ type PostMediaReportModalProps = {
   isOpen: boolean
   postId: string
   mediaId: number
+  isVideo?: boolean
   onClose: () => void
   onReported: (message: string) => void
   onError: (message: string) => void
@@ -17,6 +18,7 @@ export function PostMediaReportModal({
   isOpen,
   postId,
   mediaId,
+  isVideo = false,
   onClose,
   onReported,
   onError,
@@ -24,7 +26,13 @@ export function PostMediaReportModal({
 }: PostMediaReportModalProps) {
   const presetReasons = [
     t('mediaViewer.reportReasonSpam', { defaultValue: 'Nội dung rác hoặc gây hiểu lầm' }),
-    t('mediaViewer.reportReasonInappropriate', { defaultValue: 'Hình ảnh nhạy cảm hoặc không phù hợp' }),
+    isVideo
+      ? t('mediaViewer.reportVideoReasonInappropriate', {
+          defaultValue: 'Video nhạy cảm hoặc không phù hợp',
+        })
+      : t('mediaViewer.reportReasonInappropriate', {
+          defaultValue: 'Hình ảnh nhạy cảm hoặc không phù hợp',
+        }),
     t('mediaViewer.reportReasonHarassment', { defaultValue: 'Quấy rối hoặc xúc phạm' }),
     t('mediaViewer.reportReasonCopyright', { defaultValue: 'Vi phạm bản quyền hoặc quyền riêng tư' }),
   ]
@@ -35,6 +43,10 @@ export function PostMediaReportModal({
 
   if (!isOpen) return null
 
+  const titleText = isVideo
+    ? t('mediaViewer.reportVideoTitle', { defaultValue: 'Báo cáo video' })
+    : t('mediaViewer.reportTitle', { defaultValue: 'Báo cáo hình ảnh' })
+
   const handleSubmit = async () => {
     const trimmedDetails = details.trim()
     const finalReason = trimmedDetails
@@ -44,7 +56,10 @@ export function PostMediaReportModal({
     try {
       const res = await timelineApi.reportPostMedia(postId, mediaId, finalReason)
       onReported(
-        res.message || t('mediaViewer.reportSent', { defaultValue: 'Đã gửi báo cáo hình ảnh' }),
+        res.message ||
+          (isVideo
+            ? t('mediaViewer.videoReportSent', { defaultValue: 'Đã gửi báo cáo video' })
+            : t('mediaViewer.reportSent', { defaultValue: 'Đã gửi báo cáo hình ảnh' })),
       )
       setDetails('')
       onClose()
@@ -52,7 +67,9 @@ export function PostMediaReportModal({
       onError(
         err instanceof Error
           ? err.message
-          : t('mediaViewer.reportFailed', { defaultValue: 'Không thể gửi báo cáo hình ảnh' }),
+          : isVideo
+            ? t('mediaViewer.videoReportFailed', { defaultValue: 'Không thể gửi báo cáo video' })
+            : t('mediaViewer.reportFailed', { defaultValue: 'Không thể gửi báo cáo hình ảnh' }),
       )
     } finally {
       setIsSubmitting(false)
@@ -62,22 +79,26 @@ export function PostMediaReportModal({
   return (
     <div
       className="pmv-report-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('mediaViewer.reportTitle', { defaultValue: 'Báo cáo hình ảnh' })}
+      role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) onClose()
       }}
     >
-      <div className="pmv-report-card">
+      <div
+        className="pmv-report-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={titleText}
+      >
         <div className="pmv-report-head">
           <h3>
             <Flag size={16} aria-hidden="true" />
-            <span>{t('mediaViewer.reportTitle', { defaultValue: 'Báo cáo hình ảnh' })}</span>
+            <span>{titleText}</span>
           </h3>
           <button
             type="button"
             className="pmv-secondary-btn"
+            data-modal-close="true"
             style={{ padding: '4px 6px', border: 'none' }}
             disabled={isSubmitting}
             onClick={onClose}
@@ -124,6 +145,7 @@ export function PostMediaReportModal({
           <button
             type="button"
             className="pmv-primary-btn"
+            data-modal-confirm="true"
             disabled={isSubmitting}
             onClick={() => void handleSubmit()}
           >

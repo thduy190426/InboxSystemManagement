@@ -44,6 +44,7 @@ type PostMediaInteractionPanelProps = {
   mediaId: number | null
   mediaIndex: number
   mediaCount: number
+  isVideo?: boolean
   scope: ViewerInteractionScope
   onChangeScope: (scope: ViewerInteractionScope) => void
   currentUser: AuthUser | null
@@ -72,6 +73,7 @@ export function PostMediaInteractionPanel({
   mediaId,
   mediaIndex,
   mediaCount,
+  isVideo = false,
   scope,
   onChangeScope,
   currentUser,
@@ -463,9 +465,13 @@ export function PostMediaInteractionPanel({
               </div>
             ) : (mediaData?.comments?.length ?? 0) === 0 ? (
               <div className="pmv-comments-empty">
-                {t('mediaViewer.noPhotoComments', {
-                  defaultValue: 'Chưa có bình luận cho ảnh này. Hãy là người đầu tiên bình luận.',
-                })}
+                {isVideo
+                  ? t('mediaViewer.noVideoComments', {
+                      defaultValue: 'Chưa có bình luận cho video này. Hãy là người đầu tiên bình luận.',
+                    })
+                  : t('mediaViewer.noPhotoComments', {
+                      defaultValue: 'Chưa có bình luận cho ảnh này. Hãy là người đầu tiên bình luận.',
+                    })}
               </div>
             ) : (
               <>
@@ -542,9 +548,15 @@ export function PostMediaInteractionPanel({
                 maxLength={500}
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
-                placeholder={t('mediaViewer.writePhotoComment', {
-                  defaultValue: 'Viết bình luận cho ảnh này',
-                })}
+                placeholder={
+                  isVideo
+                    ? t('mediaViewer.writeVideoComment', {
+                        defaultValue: 'Viết bình luận cho video này',
+                      })
+                    : t('mediaViewer.writePhotoComment', {
+                        defaultValue: 'Viết bình luận cho ảnh này',
+                      })
+                }
               />
               <button
                 type="submit"
@@ -649,8 +661,14 @@ export function PostMediaInteractionPanel({
           </div>
 
           {confirmDialog && (
-            <div className="pmv-report-backdrop" role="dialog" aria-modal="true">
-              <div className="pmv-report-card">
+            <div
+              className="pmv-report-backdrop"
+              role="presentation"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setConfirmDialog(null)
+              }}
+            >
+              <div className="pmv-report-card" role="alertdialog" aria-modal="true" aria-label={confirmDialog.title}>
                 <div className="pmv-report-head">
                   <h3>{confirmDialog.title}</h3>
                 </div>
@@ -661,6 +679,7 @@ export function PostMediaInteractionPanel({
                   <button
                     type="button"
                     className="pmv-secondary-btn"
+                    data-modal-close="true"
                     onClick={() => setConfirmDialog(null)}
                   >
                     {confirmDialog.cancelLabel || t('cancel', { defaultValue: 'Hủy' })}
@@ -668,6 +687,7 @@ export function PostMediaInteractionPanel({
                   <button
                     type="button"
                     className="pmv-primary-btn"
+                    data-modal-confirm="true"
                     onClick={() => {
                       const run = confirmDialog.onConfirm
                       setConfirmDialog(null)

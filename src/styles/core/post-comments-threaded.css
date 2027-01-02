@@ -207,3 +207,116 @@ html:not(.dark) .ppc-edit-input {
     transform: none;
   }
 }
+
+/* Facebook-style Post Comments Modal (reuses PostComposerModal chrome) */
+.forward-dialog-backdrop.post-comments-backdrop {
+  /* Sit below Edit/Share dialogs (120), media viewer (1200), confirm (1300), and report (10050) */
+  z-index: 115 !important;
+}
+
+.forward-dialog.edit-post-dialog.post-composer-dialog.post-comments-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: min(calc(100dvh - 32px), 860px);
+  contain: layout style;
+  isolation: isolate;
+}
+
+.post-comments-dialog__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 0;
+}
+
+.post-comments-dialog__post {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px 10px;
+}
+
+.post-comments-dialog__post .post-header-row {
+  gap: 12px;
+}
+
+.post-comments-dialog__post .post-author-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.post-comments-dialog__post .post-header-row > div:not(.post-author-info) {
+  flex-shrink: 0;
+}
+
+.post-comments-dialog__post .post-media-grid {
+  margin: 0;
+}
+
+.post-comments-dialog__post .post-actions-bar {
+  margin-top: 2px;
+}
+
+.ppc-section.is-modal {
+  flex: 1 0 auto;
+  padding: 12px 20px 0;
+  border-top: 1px solid var(--mc-border);
+}
+
+.ppc-section.is-modal .ppc-thread-list,
+.ppc-section.is-modal .ppc-empty,
+.ppc-section.is-modal .mc-state-box {
+  padding-bottom: 14px;
+}
+
+.ppc-section.is-modal .ppc-composer-wrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: auto -20px 0;
+  padding: 10px 20px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--mc-border);
+  background: var(--surface, #1e293b);
+}
+
+html:not(.dark) .ppc-section.is-modal .ppc-composer-wrap {
+  background: #ffffff;
+}
+
+@media (max-width: 560px) {
+  .forward-dialog-backdrop.post-comments-backdrop {
+    padding: 8px;
+  }
+
+  .forward-dialog.edit-post-dialog.post-composer-dialog.post-comments-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 16px;
+  }
+
+  .post-comments-dialog__post {
+    padding: 12px 14px 8px;
+    gap: 12px;
+  }
+
+  .ppc-section.is-modal {
+    padding: 10px 14px 0;
+  }
+
+  .ppc-section.is-modal .ppc-composer-wrap {
+    margin: auto -14px 0;
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-comments-backdrop,
+  .post-comments-backdrop.is-exiting,
+  .post-comments-backdrop .post-comments-dialog,
+  .post-comments-backdrop.is-exiting .post-comments-dialog {
+    animation: none !important;
+  }
+}

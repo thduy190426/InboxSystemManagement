@@ -877,7 +877,12 @@
       "emptySavedTitle": "Chưa có bài viết đã lưu",
       "emptySavedDesc": "Nhấn biểu tượng lưu trên bất kỳ bài viết nào để xem lại tại đây.",
       "viewAuthorProfile": "Trang cá nhân",
-      "openPostDetail": "Xem chi tiết bài viết"
+      "openPostDetail": "Xem chi tiết bài viết",
+      "loadMore": "Xem thêm bài viết",
+      "loadingMore": "Đang tải thêm bài viết...",
+      "loadMoreError": "Không thể tải thêm bài viết. Nhấn để thử lại.",
+      "endOfFeed": "Bạn đã xem hết bài viết mới nhất.",
+      "scrollToTop": "Lên đầu trang"
     },
     "postDetail": {
       "title": "Chi tiết bài viết",
@@ -1067,6 +1072,8 @@
     },
     "landing": {
       "navAria": "Điều hướng công khai",
+      "menuOpenAria": "Mở menu điều hướng",
+      "menuCloseAria": "Đóng menu điều hướng",
       "navHome": "Trang chủ",
       "navPricing": "Bảng giá",
       "navStatus": "Trạng thái",

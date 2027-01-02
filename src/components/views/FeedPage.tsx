@@ -1,8 +1,9 @@
 import '../../styles/core/post-comments-threaded.css'
 import '../../styles/core/new-pages-redesign.css'
 import '../../styles/core/search-redesign.css'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowUp,
   Bookmark,
   LayoutGrid,
   Loader2,
@@ -12,12 +13,12 @@ import {
   Users,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Virtuoso } from 'react-virtuoso'
+import { Virtuoso, type Components } from 'react-virtuoso'
 import type { AuthUser } from '../../services/api/authApi'
 import { timelineApi } from '../../services/api/timelineApi'
 import type { CreatePostPayload, PostLocation, PostPrivacy, PostReactionType, PostTagDraft, TimelinePost } from '../../types/timeline'
 import { useTimelineTabController } from '../../hooks/views/useTimelineTabController'
-import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
+import { mergeUniqueFeedItems, useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import { buildPostShareUrl } from '../../utils/postShare'
 import { TimelineComposerCard } from '../profile/TimelineComposerCard'
 import { PostCard } from '../profile/PostCard'
@@ -37,7 +38,93 @@ type FeedPageProps = {
   onOpenProfile?: (slug: string) => void
 }
 
-const FEED_PAGE_SIZE = 15
+const FEED_PAGE_SIZE = 12
+const FEED_VIRTUOSO_VIEWPORT = { top: 600, bottom: 900 }
+const FEED_VIRTUOSO_OVERSCAN = { main: 800, reverse: 500 }
+const computeFeedPostKey = (_index: number, post: TimelinePost) => post.id
+
+type FeedFooterContext = {
+  hasMore: boolean
+  isLoadingMore: boolean
+  loadMoreError: string | null
+  postCount: number
+  onLoadMore: () => void
+  onScrollToTop: () => void
+  loadMoreLabel: string
+  loadingMoreLabel: string
+  retryLabel: string
+  endOfFeedLabel: string
+  scrollToTopLabel: string
+}
+
+function FeedFooterContent({ context }: { context?: FeedFooterContext }) {
+  if (!context || context.postCount === 0) return null
+  if (context.isLoadingMore) {
+    return (
+      <div className="feed-footer-area" aria-live="polite" aria-busy="true">
+        <div className="feed-load-more-skeleton">
+          <div className="profile-skeleton-post skeleton-loader" />
+          <div className="feed-loading-more-pill">
+            <Loader2 size={14} className="animate-spin" />
+            <span>{context.loadingMoreLabel}</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  if (context.loadMoreError) {
+    return (
+      <div className="feed-footer-area">
+        <div className="feed-load-more-error" role="alert">
+          <span>{context.loadMoreError}</span>
+          <button
+            type="button"
+            className="feed-scroll-top-btn"
+            onClick={context.onLoadMore}
+          >
+            <RefreshCw size={13} />
+            <span>{context.retryLabel}</span>
+          </button>
+        </div>
+      </div>
+    )
+  }
+  if (context.hasMore) {
+    return (
+      <div className="feed-footer-area">
+        <button
+          type="button"
+          className="search-load-more-btn"
+          onClick={context.onLoadMore}
+        >
+          <span>{context.loadMoreLabel}</span>
+        </button>
+      </div>
+    )
+  }
+  if (context.postCount >= 6) {
+    return (
+      <div className="feed-footer-area">
+        <div className="feed-end-state">
+          <span className="feed-end-state__text">{context.endOfFeedLabel}</span>
+          <button
+            type="button"
+            className="feed-scroll-top-btn"
+            onClick={context.onScrollToTop}
+          >
+            <ArrowUp size={13} />
+            <span>{context.scrollToTopLabel}</span>
+          </button>
+        </div>
+      </div>
+    )
+  }
+  return null
+}
+
+const FEED_VIRTUOSO_COMPONENTS: Components<TimelinePost, FeedFooterContext> = {
+  Footer: FeedFooterContent,
+}
 
 export function FeedPage({
   currentUser,
@@ -54,6 +141,7 @@ export function FeedPage({
   const [isLoading, setIsLoading] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
   const [sharingPost, setSharingPost] = useState<TimelinePost | null>(null)
   const [hasOpenedShareModal, setHasOpenedShareModal] = useState(false)
   const scrollContainerRef = useRef<HTMLElement | null>(null)
@@ -62,11 +150,30 @@ export function FeedPage({
     scrollContainerRef.current = el
     setScrollParentEl(el)
   }, [])
+  const requestGenRef = useRef(0)
+  const loadMoreAbortRef = useRef<AbortController | null>(null)
+  const inFlightLoadMoreRef = useRef(false)
+  const hasMoreRef = useRef(false)
+  const nextCursorRef = useRef<string | null>(null)
+  const postCountRef = useRef(0)
+  const postsRef = useRef<TimelinePost[]>([])
+
+  hasMoreRef.current = hasMore
+  postCountRef.current = posts.length
+  postsRef.current = posts
 
   const loadFeed = useCallback(
     async (targetFilter: FeedFilter, signal?: AbortSignal) => {
+      requestGenRef.current += 1
+      const gen = requestGenRef.current
+      loadMoreAbortRef.current?.abort()
+      loadMoreAbortRef.current = null
+      inFlightLoadMoreRef.current = false
+      nextCursorRef.current = null
       setIsLoading(true)
+      setIsLoadingMore(false)
       setLoadError(null)
+      setLoadMoreError(null)
       try {
         const res = await timelineApi.fetchSocialFeed({
           filter: targetFilter,
@@ -74,20 +181,28 @@ export function FeedPage({
           offset: 0,
           signal,
         })
-        if (signal?.aborted) return
-        setPosts(Array.isArray(res.posts) ? res.posts : [])
-        setHasMore(Boolean(res.hasMore))
+        if (signal?.aborted || gen !== requestGenRef.current) return
+        const nextPosts = Array.isArray(res.posts) ? res.posts : []
+        const more = Boolean(res.hasMore) && nextPosts.length > 0
+        postsRef.current = nextPosts
+        postCountRef.current = nextPosts.length
+        hasMoreRef.current = more
+        setPosts(nextPosts)
+        setHasMore(more)
+        nextCursorRef.current = more ? (res.nextCursor ?? null) : null
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' })
       } catch (err) {
-        if (signal?.aborted) return
+        if (signal?.aborted || gen !== requestGenRef.current) return
         setPosts([])
         setHasMore(false)
+        nextCursorRef.current = null
         setLoadError(
           err instanceof Error
             ? err.message
             : tCommon('feed.loadError', { defaultValue: 'Không thể tải bảng tin. Vui lòng thử lại.' }),
         )
       } finally {
-        if (!signal?.aborted) setIsLoading(false)
+        if (!signal?.aborted && gen === requestGenRef.current) setIsLoading(false)
       }
     },
     [tCommon],
@@ -96,50 +211,108 @@ export function FeedPage({
   useEffect(() => {
     const controller = new AbortController()
     void loadFeed(filter, controller.signal)
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      loadMoreAbortRef.current?.abort()
+      loadMoreAbortRef.current = null
+      inFlightLoadMoreRef.current = false
+    }
   }, [filter, currentUser?.id, loadFeed])
 
   const handleLoadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore) return
+    if (inFlightLoadMoreRef.current || !hasMoreRef.current) return
+    const gen = requestGenRef.current
+    const controller = new AbortController()
+    loadMoreAbortRef.current = controller
+    inFlightLoadMoreRef.current = true
     setIsLoadingMore(true)
-    setLoadError(null)
+    setLoadMoreError(null)
     try {
+      const cursor = nextCursorRef.current
       const res = await timelineApi.fetchSocialFeed({
         filter,
         limit: FEED_PAGE_SIZE,
-        offset: posts.length,
+        cursor: cursor ?? undefined,
+        offset: cursor ? undefined : postCountRef.current,
+        signal: controller.signal,
       })
-      setPosts((prev) => {
-        const seen = new Set(prev.map((p) => p.id))
-        return [...prev, ...res.posts.filter((p) => !seen.has(p.id))]
-      })
-      setHasMore(Boolean(res.hasMore))
+      if (controller.signal.aborted || gen !== requestGenRef.current) return
+      const incoming = Array.isArray(res.posts) ? res.posts : []
+      // Compute addedCount synchronously against postsRef because React 18+ may defer state updaters.
+      const { addedCount } = mergeUniqueFeedItems(postsRef.current, incoming)
+      if (addedCount > 0) {
+        setPosts((prev) => {
+          const merged = mergeUniqueFeedItems(prev, incoming)
+          postsRef.current = merged.items
+          postCountRef.current = merged.items.length
+          return merged.items
+        })
+      }
+      // Stop auto-paging if the backend reports more rows but yields zero new unique posts.
+      const more = Boolean(res.hasMore) && addedCount > 0
+      hasMoreRef.current = more
+      setHasMore(more)
+      nextCursorRef.current = more ? (res.nextCursor ?? null) : null
     } catch (err) {
-      setLoadError(
+      if (controller.signal.aborted || gen !== requestGenRef.current) return
+      setLoadMoreError(
         err instanceof Error
           ? err.message
-          : t('loadMorePostsFailed', { defaultValue: 'Không thể tải thêm bài viết. Vui lòng thử lại.' }),
+          : tCommon('feed.loadMoreError', { defaultValue: 'Không thể tải thêm bài viết. Nhấn để thử lại.' }),
       )
     } finally {
-      setIsLoadingMore(false)
+      if (loadMoreAbortRef.current === controller) {
+        loadMoreAbortRef.current = null
+      }
+      if (gen === requestGenRef.current) {
+        inFlightLoadMoreRef.current = false
+        setIsLoadingMore(false)
+      }
     }
-  }, [filter, hasMore, isLoadingMore, posts.length, t])
+  }, [filter, tCommon])
+
+  const handleVirtuosoEndReached = useCallback(() => {
+    if (loadMoreError) return
+    void handleLoadMore()
+  }, [handleLoadMore, loadMoreError])
+
+  const handleScrollToTop = useCallback(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [])
 
   const sentinelRef = useInfiniteScroll<HTMLDivElement>({
     rootRef: scrollContainerRef,
-    enabled: !isLoading,
+    enabled: !isLoading && posts.length < 8,
     hasMore,
     isLoading: isLoadingMore,
-    hasError: Boolean(loadError),
+    hasError: Boolean(loadMoreError || loadError),
     itemCount: posts.length,
+    rootMargin: '600px 0px',
     onLoadMore: () => void handleLoadMore(),
   })
+
+  const feedFooterContext = useMemo<FeedFooterContext>(
+    () => ({
+      hasMore,
+      isLoadingMore,
+      loadMoreError,
+      postCount: posts.length,
+      onLoadMore: () => void handleLoadMore(),
+      onScrollToTop: handleScrollToTop,
+      loadMoreLabel: tCommon('feed.loadMore', { defaultValue: 'Xem thêm bài viết' }),
+      loadingMoreLabel: tCommon('feed.loadingMore', { defaultValue: 'Đang tải thêm bài viết...' }),
+      retryLabel: tCommon('feed.retry', { defaultValue: 'Thử lại' }),
+      endOfFeedLabel: tCommon('feed.endOfFeed', { defaultValue: 'Bạn đã xem hết bài viết mới nhất.' }),
+      scrollToTopLabel: tCommon('feed.scrollToTop', { defaultValue: 'Lên đầu trang' }),
+    }),
+    [hasMore, isLoadingMore, loadMoreError, posts.length, handleLoadMore, handleScrollToTop, tCommon],
+  )
 
   const handleCreatePost = useCallback(async (payload: CreatePostPayload) => {
     if (!currentUser) return
     const newPost = await timelineApi.createPost(currentUser, payload)
     if (filter !== 'saved' && filter !== 'following') {
-      setPosts((prev) => [newPost, ...prev])
+      setPosts((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]))
     }
     pushToast(t('postCreated', { defaultValue: 'Đã đăng bài viết' }), 'info')
   }, [currentUser, filter, pushToast, t])
@@ -242,6 +415,11 @@ export function FeedPage({
     )
   }, [])
 
+  const handleOpenSharePost = useCallback((post: TimelinePost) => {
+    setHasOpenedShareModal(true)
+    setSharingPost(post)
+  }, [])
+
   const ctrl = useTimelineTabController({
     posts,
     currentUser,
@@ -249,10 +427,7 @@ export function FeedPage({
     onCreatePost: handleCreatePost,
     onUpdatePost: handleUpdatePost,
     onToggleSavePost: handleToggleSavePost,
-    onSharePost: (post) => {
-      setHasOpenedShareModal(true)
-      setSharingPost(post)
-    },
+    onSharePost: handleOpenSharePost,
     onAddComment: handleAddComment,
     onUpdateComment: handleUpdateComment,
     t,
@@ -297,6 +472,86 @@ export function FeedPage({
     { id: 'following', label: tCommon('feed.filterFollowing', { defaultValue: 'Đang theo dõi' }), icon: UserCheck },
     { id: 'saved', label: tCommon('feed.filterSaved', { defaultValue: 'Đã lưu' }), icon: Bookmark },
   ]
+
+  const renderFeedPostItem = useCallback(
+    (_index: number, post: TimelinePost) => (
+      <div className="feed-post-wrapper" style={{ paddingBottom: '16px' }}>
+        <PostCard
+          post={post}
+          currentUser={currentUser}
+          isOwnProfile={String(post.userId) === String(currentUser?.id)}
+          feedFilter={filter === 'saved' ? 'saved' : 'all'}
+          isHighlighted={false}
+          isCommentsOpen={ctrl.expandedComments[post.id] ?? false}
+          copiedPostId={ctrl.copiedPostId}
+          editingCommentId={ctrl.editingCommentId}
+          editCommentContent={ctrl.editCommentContent}
+          isUpdatingComment={ctrl.isUpdatingComment}
+          submittingCommentPostId={ctrl.submittingCommentPostId}
+          commentInput={ctrl.commentInputs[post.id] || ''}
+          commentError={ctrl.commentErrors[post.id] || null}
+          setLightboxState={ctrl.setLightboxState}
+          setConfirmDialog={ctrl.setConfirmDialog}
+          setEditingCommentId={ctrl.setEditingCommentId}
+          setEditCommentContent={ctrl.setEditCommentContent}
+          setCommentInputs={ctrl.setCommentInputs}
+          setCommentErrors={ctrl.setCommentErrors}
+          formatRelativeTime={ctrl.formatRelativeTime}
+          startEditingPost={ctrl.startEditingPost}
+          onDeletePost={handleDeletePost}
+          onToggleReaction={handleToggleReaction}
+          toggleComments={ctrl.toggleComments}
+          handleShareClick={ctrl.handleShareClick}
+          handleToggleSaveClick={ctrl.handleToggleSaveClick}
+          onToggleSavePost={handleToggleSavePost}
+          onUpdateComment={handleUpdateComment}
+          onDeleteComment={handleDeleteComment}
+          handleSendComment={ctrl.handleSendComment}
+          handleSaveCommentEdit={ctrl.handleSaveCommentEdit}
+          onManageMyTag={handleManageMyTag}
+          onRemoveMyTag={handleRemoveMyTag}
+          onOpenProfile={onOpenProfile}
+          onOpenPostDetail={onOpenPostDetail}
+          t={t}
+        />
+      </div>
+    ),
+    [
+      currentUser,
+      filter,
+      ctrl.expandedComments,
+      ctrl.copiedPostId,
+      ctrl.editingCommentId,
+      ctrl.editCommentContent,
+      ctrl.isUpdatingComment,
+      ctrl.submittingCommentPostId,
+      ctrl.commentInputs,
+      ctrl.commentErrors,
+      ctrl.setLightboxState,
+      ctrl.setConfirmDialog,
+      ctrl.setEditingCommentId,
+      ctrl.setEditCommentContent,
+      ctrl.setCommentInputs,
+      ctrl.setCommentErrors,
+      ctrl.formatRelativeTime,
+      ctrl.startEditingPost,
+      handleDeletePost,
+      handleToggleReaction,
+      ctrl.toggleComments,
+      ctrl.handleShareClick,
+      ctrl.handleToggleSaveClick,
+      handleToggleSavePost,
+      handleUpdateComment,
+      handleDeleteComment,
+      ctrl.handleSendComment,
+      ctrl.handleSaveCommentEdit,
+      handleManageMyTag,
+      handleRemoveMyTag,
+      onOpenProfile,
+      onOpenPostDetail,
+      t,
+    ],
+  )
 
   return (
     <section
@@ -412,12 +667,19 @@ export function FeedPage({
           ) : posts.length >= 8 && scrollParentEl ? (
             <Virtuoso
               data={posts}
+              context={feedFooterContext}
               customScrollParent={scrollParentEl}
-              computeItemKey={(_index, post) => post.id}
-              overscan={600}
-              increaseViewportBy={{ top: 400, bottom: 600 }}
-              itemContent={(_index, post) => (
-                <div className="feed-post-wrapper" style={{ paddingBottom: '16px' }}>
+              computeItemKey={computeFeedPostKey}
+              overscan={FEED_VIRTUOSO_OVERSCAN}
+              increaseViewportBy={FEED_VIRTUOSO_VIEWPORT}
+              endReached={handleVirtuosoEndReached}
+              components={FEED_VIRTUOSO_COMPONENTS}
+              itemContent={renderFeedPostItem}
+            />
+          ) : (
+            <>
+              {posts.map((post) => (
+                <div className="feed-post-wrapper" key={post.id}>
                   <PostCard
                     post={post}
                     currentUser={currentUser}
@@ -457,72 +719,11 @@ export function FeedPage({
                     t={t}
                   />
                 </div>
-              )}
-            />
-          ) : (
-            posts.map((post) => (
-              <div className="feed-post-wrapper" key={post.id}>
-                <PostCard
-                  post={post}
-                  currentUser={currentUser}
-                  isOwnProfile={String(post.userId) === String(currentUser?.id)}
-                  feedFilter={filter === 'saved' ? 'saved' : 'all'}
-                  isHighlighted={false}
-                  isCommentsOpen={ctrl.expandedComments[post.id] ?? false}
-                  copiedPostId={ctrl.copiedPostId}
-                  editingCommentId={ctrl.editingCommentId}
-                  editCommentContent={ctrl.editCommentContent}
-                  isUpdatingComment={ctrl.isUpdatingComment}
-                  submittingCommentPostId={ctrl.submittingCommentPostId}
-                  commentInput={ctrl.commentInputs[post.id] || ''}
-                  commentError={ctrl.commentErrors[post.id] || null}
-                  setLightboxState={ctrl.setLightboxState}
-                  setConfirmDialog={ctrl.setConfirmDialog}
-                  setEditingCommentId={ctrl.setEditingCommentId}
-                  setEditCommentContent={ctrl.setEditCommentContent}
-                  setCommentInputs={ctrl.setCommentInputs}
-                  setCommentErrors={ctrl.setCommentErrors}
-                  formatRelativeTime={ctrl.formatRelativeTime}
-                  startEditingPost={ctrl.startEditingPost}
-                  onDeletePost={handleDeletePost}
-                  onToggleReaction={handleToggleReaction}
-                  toggleComments={ctrl.toggleComments}
-                  handleShareClick={ctrl.handleShareClick}
-                  handleToggleSaveClick={ctrl.handleToggleSaveClick}
-                  onToggleSavePost={handleToggleSavePost}
-                  onUpdateComment={handleUpdateComment}
-                  onDeleteComment={handleDeleteComment}
-                  handleSendComment={ctrl.handleSendComment}
-                  handleSaveCommentEdit={ctrl.handleSaveCommentEdit}
-                  onManageMyTag={handleManageMyTag}
-                  onRemoveMyTag={handleRemoveMyTag}
-                  onOpenProfile={onOpenProfile}
-                  onOpenPostDetail={onOpenPostDetail}
-                  t={t}
-                />
-              </div>
-            ))
+              ))}
+              {hasMore ? <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} /> : null}
+              <FeedFooterContent context={feedFooterContext} />
+            </>
           )}
-
-          {hasMore ? (
-            <div ref={sentinelRef} className="search-load-more-wrap">
-              <button
-                type="button"
-                className="search-load-more-btn"
-                disabled={isLoadingMore}
-                onClick={() => void handleLoadMore()}
-              >
-                {isLoadingMore ? (
-                  <>
-                    <Loader2 size={15} className="animate-spin" />
-                    <span>{tCommon('search.loadingMore', { defaultValue: 'Đang tải thêm' })}</span>
-                  </>
-                ) : (
-                  <span>{tCommon('search.loadMore', { defaultValue: 'Xem thêm' })}</span>
-                )}
-              </button>
-            </div>
-          ) : null}
         </div>
       </div>
 

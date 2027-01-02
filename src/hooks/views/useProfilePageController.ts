@@ -676,12 +676,36 @@ export function useProfilePageController({
     }
   }
 
+  useEffect(() => {
+    const targetId = displayUser?.id ? String(displayUser.id) : ''
+    if (!targetId) return
+    const handleFollowChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId?: string; isFollowing?: boolean }>).detail
+      if (!detail?.userId || String(detail.userId) !== targetId || typeof detail.isFollowing !== 'boolean') return
+      setFollowStats((prev) => {
+        if (prev.isFollowing === detail.isFollowing) return prev
+        return {
+          ...prev,
+          isFollowing: detail.isFollowing as boolean,
+          followersCount: Math.max(0, prev.followersCount + (detail.isFollowing ? 1 : -1)),
+        }
+      })
+    }
+    window.addEventListener('social:follow-changed', handleFollowChanged)
+    return () => window.removeEventListener('social:follow-changed', handleFollowChanged)
+  }, [displayUser?.id])
+
   async function handleToggleFollow() {
     if (!currentUser || !displayUser) return
     try {
       setIsFollowLoading(true)
       const res = await timelineApi.toggleFollowUser(displayUser.id, currentUser.id)
       setFollowStats(res.stats)
+      window.dispatchEvent(
+        new CustomEvent('social:follow-changed', {
+          detail: { userId: String(displayUser.id), isFollowing: res.isFollowing },
+        }),
+      )
       if (res.isFollowing) {
         pushToast(
           t('followedSuccess', {

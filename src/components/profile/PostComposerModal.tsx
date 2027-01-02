@@ -769,6 +769,7 @@ export function PostComposerModal({
             </span>
             <button
               className="profile-btn profile-btn--primary post-composer-submit-btn"
+              data-modal-confirm="true"
               disabled={!canSubmit}
               type="submit"
             >

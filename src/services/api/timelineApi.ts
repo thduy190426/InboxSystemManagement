@@ -28,6 +28,7 @@ export type PaginatedPostsResponse = {
   posts: TimelinePost[]
   total: number
   hasMore: boolean
+  nextCursor?: string | null
 }
 
 export class TimelineApiError extends Error {
@@ -81,12 +82,17 @@ export const timelineApi = {
     filter?: 'all' | 'friends' | 'following' | 'saved'
     limit?: number
     offset?: number
+    cursor?: string | null
     signal?: AbortSignal
   }): Promise<PaginatedPostsResponse & { filter?: string }> {
     const search = new URLSearchParams()
     if (params?.filter) search.set('filter', params.filter)
     if (params?.limit) search.set('limit', String(params.limit))
-    if (params?.offset) search.set('offset', String(params.offset))
+    if (params?.cursor) {
+      search.set('cursor', params.cursor)
+    } else if (params?.offset) {
+      search.set('offset', String(params.offset))
+    }
     const qs = search.toString() ? `?${search.toString()}` : ''
     return requestJson<PaginatedPostsResponse & { filter?: string }>(
       `/users/feed${qs}`,

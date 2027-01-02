@@ -213,6 +213,28 @@ exports.getPostMedia = createTimelineMediaHandler({
   pool, canViewPost, assertTargetUserAccess, deliverMedia: deliverTimelineMedia,
 })
 
+const FEED_CURSOR_DATETIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
+
+function encodeFeedCursor(createdAtSql, id) {
+  if (!createdAtSql || !id || !FEED_CURSOR_DATETIME_RE.test(String(createdAtSql))) return null
+  return Buffer.from(JSON.stringify({ c: String(createdAtSql), i: String(id) }), 'utf8').toString('base64url')
+}
+
+function decodeFeedCursor(rawCursor) {
+  if (typeof rawCursor !== 'string') return null
+  const trimmed = rawCursor.trim()
+  if (!trimmed || trimmed.length > 256) return null
+  try {
+    const parsed = JSON.parse(Buffer.from(trimmed, 'base64url').toString('utf8'))
+    const createdAt = typeof parsed?.c === 'string' ? parsed.c.trim() : ''
+    const id = typeof parsed?.i === 'string' ? parsed.i.trim() : ''
+    if (!FEED_CURSOR_DATETIME_RE.test(createdAt) || !id || id.length > 64) return null
+    return { createdAt, id }
+  } catch {
+    return null
+  }
+}
+
 exports.getSocialFeed = async (req, res, next) => {
   try {
     await ensureTimelineSchema()
@@ -226,6 +248,7 @@ exports.getSocialFeed = async (req, res, next) => {
     const rawOffset = Number(req.query.offset)
     const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 40) : 15
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+    const cursor = decodeFeedCursor(req.query.cursor)
 
     const activeAuthorSql = `
       u.is_active = 1
@@ -300,34 +323,52 @@ exports.getSocialFeed = async (req, res, next) => {
         AND ${scopeSql}
     `
     const baseParams = [viewerId, viewerId, ...privilegedParams, ...scopeParams]
+    const cursorSql = cursor ? 'AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))' : ''
+    const cursorParams = cursor ? [cursor.createdAt, cursor.createdAt, cursor.id] : []
+    const fetchLimit = limit + 1
 
-    const [[[countRow]], [rows]] = await Promise.all([
-      pool.query(
-        `SELECT COUNT(*) AS total
-         FROM profile_posts p
-         JOIN users u ON u.id = p.user_id
-         ${whereClause}`,
-        baseParams,
-      ),
-      pool.query(
-        `SELECT p.*, u.public_id AS author_public_id, u.full_name AS author_full_name,
-                u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
-                u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge
-         FROM profile_posts p
-         JOIN users u ON u.id = p.user_id
-         ${whereClause}
-         ORDER BY p.created_at DESC
-         LIMIT ? OFFSET ?`,
-        [...baseParams, limit, offset],
-      ),
+    const selectRowsSql = `
+      SELECT p.*, DATE_FORMAT(p.created_at, '%Y-%m-%d %H:%i:%s') AS cursor_created_at,
+             u.public_id AS author_public_id, u.full_name AS author_full_name,
+             u.display_name AS author_display_name, u.avatar_url AS author_avatar_url,
+             u.handle AS author_handle, u.role AS author_role, u.is_verified_badge AS author_verified_badge
+      FROM profile_posts p
+      JOIN users u ON u.id = p.user_id
+      ${whereClause}
+      ${cursorSql}
+      ORDER BY p.created_at DESC, p.id DESC
+      LIMIT ?${cursor ? '' : ' OFFSET ?'}
+    `
+    const selectParams = cursor
+      ? [...baseParams, ...cursorParams, fetchLimit]
+      : [...baseParams, fetchLimit, offset]
+
+    // Skip COUNT(*) on subsequent cursor pages so deep infinite scrolling stays O(page).
+    const shouldCountTotal = !cursor && offset === 0
+    const [countResult, [rows]] = await Promise.all([
+      shouldCountTotal
+        ? pool.query(
+            `SELECT COUNT(*) AS total
+             FROM profile_posts p
+             JOIN users u ON u.id = p.user_id
+             ${whereClause}`,
+            baseParams,
+          )
+        : Promise.resolve([[{ total: null }]]),
+      pool.query(selectRowsSql, selectParams),
     ])
 
-    const posts = await hydratePosts(rows, viewerId)
-    const total = Number(countRow?.total || 0)
+    const hasMore = rows.length > limit
+    const pageRows = hasMore ? rows.slice(0, limit) : rows
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null
+    const nextCursor = hasMore && lastRow ? encodeFeedCursor(lastRow.cursor_created_at, lastRow.id) : null
+    const posts = await hydratePosts(pageRows, viewerId)
+    const rawTotal = countResult?.[0]?.[0]?.total
     res.json({
       posts,
-      total,
-      hasMore: offset + posts.length < total,
+      total: rawTotal === null || rawTotal === undefined ? posts.length : Number(rawTotal),
+      hasMore,
+      nextCursor,
       filter,
     })
   } catch (error) {
@@ -405,6 +446,18 @@ async function hydratePosts(postRows, viewerId = null) {
     postIds,
   )
 
+  const authorIdsToCheck =
+    numericViewerId > 0
+      ? Array.from(
+          new Set(
+            postRows
+              .map((p) => Number(p.user_id))
+              .filter((id) => Number.isSafeInteger(id) && id > 0 && id !== numericViewerId),
+          ),
+        )
+      : []
+  const authorPlaceholders = authorIdsToCheck.map(() => '?').join(', ')
+
   const [
     [mediaRows],
     [likeRows],
@@ -413,6 +466,8 @@ async function hydratePosts(postRows, viewerId = null) {
     [commentCountRows],
     saveQueryResult,
     tagResult,
+    authorFriendResult,
+    authorFollowResult,
   ] = await Promise.all([
     mediaQueryPromise,
     pool.query(
@@ -498,6 +553,28 @@ async function hydratePosts(postRows, viewerId = null) {
     typeof hydratePostTagsForPosts === 'function'
       ? hydratePostTagsForPosts(postRows, viewerId, mediaQueryPromise.then(([rows]) => rows))
       : Promise.resolve({ tagsByPost: new Map(), myTagByPost: new Map() }),
+    authorIdsToCheck.length > 0
+      ? pool
+          .query(
+            `SELECT owner_user_id, contact_user_id
+             FROM contacts
+             WHERE status = 'accepted'
+               AND ((owner_user_id = ? AND contact_user_id IN (${authorPlaceholders}))
+                 OR (contact_user_id = ? AND owner_user_id IN (${authorPlaceholders})))`,
+            [numericViewerId, ...authorIdsToCheck, numericViewerId, ...authorIdsToCheck],
+          )
+          .catch(() => [[]])
+      : Promise.resolve([[]]),
+    authorIdsToCheck.length > 0
+      ? pool
+          .query(
+            `SELECT following_id
+             FROM user_follows
+             WHERE follower_id = ? AND following_id IN (${authorPlaceholders})`,
+            [numericViewerId, ...authorIdsToCheck],
+          )
+          .catch(() => [[]])
+      : Promise.resolve([[]]),
   ])
 
   const mediaByPost = new Map()
@@ -568,6 +645,27 @@ async function hydratePosts(postRows, viewerId = null) {
     savedPostIds.add(s.post_id)
   }
 
+  const friendAuthorIds = new Set()
+  const [friendRows] = authorFriendResult || [[]]
+  for (const f of friendRows || []) {
+    const ownerId = Number(f.owner_user_id)
+    const contactId = Number(f.contact_user_id)
+    if (ownerId === numericViewerId && Number.isSafeInteger(contactId)) {
+      friendAuthorIds.add(contactId)
+    } else if (contactId === numericViewerId && Number.isSafeInteger(ownerId)) {
+      friendAuthorIds.add(ownerId)
+    }
+  }
+
+  const followingAuthorIds = new Set()
+  const [followRows] = authorFollowResult || [[]]
+  for (const fl of followRows || []) {
+    const followingId = Number(fl.following_id)
+    if (Number.isSafeInteger(followingId)) {
+      followingAuthorIds.add(followingId)
+    }
+  }
+
   const tagsByPost = tagResult?.tagsByPost || new Map()
   const myTagByPost = tagResult?.myTagByPost || new Map()
 
@@ -576,6 +674,8 @@ async function hydratePosts(postRows, viewerId = null) {
     const totalComments = commentCountByPost.get(p.id) ?? hydratedComments.length
     const hydratedReactions = likesByPost.get(p.id) || []
     const totalReactions = reactionTotalsByPost.get(p.id) ?? hydratedReactions.length
+    const authorNumericId = Number(p.user_id)
+    const hasRelationshipInfo = authorIdsToCheck.includes(authorNumericId)
     return {
       id: p.id,
       userId: p.author_public_id,
@@ -584,6 +684,12 @@ async function hydratePosts(postRows, viewerId = null) {
       authorHandle: p.author_handle || null,
       authorRole: p.author_role || 'user',
       authorVerifiedBadge: resolveVerifiedBadge(p.author_verified_badge, p.author_role),
+      ...(hasRelationshipInfo
+        ? {
+            authorIsFriend: friendAuthorIds.has(authorNumericId),
+            authorIsFollowing: followingAuthorIds.has(authorNumericId),
+          }
+        : {}),
       content: p.content || '',
       mediaUrls: mediaByPost.get(p.id) || [],
       privacy: p.privacy || 'public',
