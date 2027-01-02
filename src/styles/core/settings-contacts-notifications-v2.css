@@ -3452,9 +3452,7 @@ html.dark .pp-unsaved-badge {
 
 .message-bubble {
   border: 1px solid rgba(255, 255, 255, 0.4) !important;
-  background: rgba(255, 255, 255, 0.85) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08) !important;
   color: #1c1c1e !important;
 }

@@ -302,9 +302,7 @@ html.dark .not-found-panel {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(6, 11, 20, 0.68);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
+  background: rgba(6, 11, 20, 0.62);
   animation: modal-backdrop-in var(--modal-motion-duration, 180ms) var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
 }
 
@@ -326,7 +324,6 @@ html.dark .not-found-panel {
   overflow: hidden;
   transform-origin: center;
   animation: modal-panel-in var(--modal-motion-duration, 180ms) var(--modal-motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
-  will-change: transform, opacity;
 }
 
 .profile-modal-backdrop.is-exiting .profile-modal-card {

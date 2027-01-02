@@ -224,6 +224,7 @@ export function StoryCameraViewfinder({
       <header className="story-camera-header">
         <button
           className="story-camera-circle-btn"
+          data-modal-close="true"
           onClick={onClose}
           type="button"
           title={t('close', { defaultValue: 'Đóng' })}

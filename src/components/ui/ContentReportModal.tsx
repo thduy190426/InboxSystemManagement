@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Send, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -31,6 +31,7 @@ export function ContentReportModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [shouldRender, setShouldRender] = useState(isOpen)
   const [isClosing, setIsClosing] = useState(false)
+  const pressedOutsideRef = useRef(false)
 
   useEffect(() => {
     if (isOpen) {
@@ -53,7 +54,9 @@ export function ContentReportModal({
   useEffect(() => {
     if (!isOpen) return
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return
       if (event.key === 'Escape' && !isSubmitting) {
+        event.preventDefault()
         event.stopPropagation()
         onClose()
       }
@@ -153,20 +156,28 @@ export function ContentReportModal({
 
   const modalNode = (
     <div
-      aria-labelledby="content-report-modal-title"
-      aria-modal="true"
-      className={`profile-modal-overlay${isClosing ? ' is-closing' : ''}`}
-      onClick={(event) => {
+      className={`profile-modal-backdrop${isClosing ? ' is-exiting' : ''}`}
+      onPointerDown={(event) => {
         event.stopPropagation()
-        if (event.target === event.currentTarget && !isSubmitting) onClose()
+        pressedOutsideRef.current = event.target === event.currentTarget
       }}
-      onPointerDown={(event) => event.stopPropagation()}
-      role="dialog"
+      onPointerUp={(event) => {
+        event.stopPropagation()
+        const shouldClose =
+          pressedOutsideRef.current && event.target === event.currentTarget && !isSubmitting
+        pressedOutsideRef.current = false
+        if (shouldClose) onClose()
+      }}
+      onClick={(event) => event.stopPropagation()}
+      role="presentation"
       style={{ zIndex: 10050 }}
     >
       <div
+        aria-labelledby="content-report-modal-title"
+        aria-modal="true"
         className="profile-modal-card report-modal-card"
         onClick={(event) => event.stopPropagation()}
+        role="dialog"
       >
         <div className="profile-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -179,10 +190,10 @@ export function ContentReportModal({
           </div>
           <button
             aria-label={t('close', { defaultValue: 'Đóng' })}
-            className="profile-btn profile-btn--ghost"
+            className="profile-btn profile-btn--ghost post-header-action-btn"
+            data-modal-close="true"
             disabled={isSubmitting}
             onClick={onClose}
-            style={{ padding: '6px' }}
             type="button"
           >
             <X size={18} />
@@ -295,6 +306,7 @@ export function ContentReportModal({
             </button>
             <button
               className="profile-btn profile-btn--danger"
+              data-modal-confirm="true"
               disabled={isSubmitting}
               type="submit"
             >

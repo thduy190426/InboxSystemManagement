@@ -243,6 +243,24 @@ export function CallOverlay(props: CallOverlayProps) {
     }
   }, [isEnded, isMinimized])
 
+  useEffect(() => {
+    if (isMinimized || isOverlayClosing) return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      if (showDevices) {
+        setShowDevices(false)
+      } else if (isEnded) {
+        closeOverlay()
+      } else if (!isPiPMode) {
+        setIsMinimized(true)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isMinimized, isOverlayClosing, showDevices, isEnded, isPiPMode, closeOverlay, setIsMinimized])
+
   const { call } = props
   const isGroupCall = call.participants.length > 2
   const activeParticipantIds = new Set(activeParticipants.map((p) => p.userId))
@@ -422,7 +440,7 @@ export function CallOverlay(props: CallOverlayProps) {
                   </>
                 )}
               </div>
-              <button type="button" className="call-ended-close-btn" onClick={closeOverlay}>
+              <button type="button" className="call-ended-close-btn" data-modal-close="true" onClick={closeOverlay}>
                 {t('closeCallCard', { defaultValue: 'Đóng' })}
               </button>
             </footer>
@@ -701,6 +719,7 @@ export function CallOverlay(props: CallOverlayProps) {
                     </button>
                     <button
                       className="call-control is-accept"
+                      data-modal-confirm="true"
                       onClick={handleAccept}
                       title={t('accept', { defaultValue: 'Nhận' })}
                       aria-label={t('accept', { defaultValue: 'Nhận' })}

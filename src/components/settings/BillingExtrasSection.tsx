@@ -338,16 +338,21 @@ export function CancelSurveyModal({
 
   return createPortal(
     <div
-      className="profile-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('billingPage.cancelConfirmTitle', { defaultValue: 'Xác nhận hủy tự động gia hạn' })}
+      className="profile-modal-backdrop"
+      role="presentation"
       style={{ zIndex: 10040 }}
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) onClose()
       }}
     >
-      <div className="profile-modal-card" style={{ maxWidth: 500, width: '94vw' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="profile-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('billingPage.cancelConfirmTitle', { defaultValue: 'Xác nhận hủy tự động gia hạn' })}
+        style={{ maxWidth: 500, width: '94vw' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="profile-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <XCircle size={18} color="#ef4444" />
@@ -355,7 +360,7 @@ export function CancelSurveyModal({
               {t('billingPage.cancelConfirmTitle', { defaultValue: 'Hủy tự động gia hạn gói' })}
             </h3>
           </div>
-          <button type="button" className="profile-btn profile-btn--ghost" style={{ padding: 6 }} disabled={isSubmitting} onClick={onClose}>
+          <button type="button" className="profile-btn profile-btn--ghost" data-modal-close="true" style={{ padding: 6 }} disabled={isSubmitting} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -413,6 +418,7 @@ export function CancelSurveyModal({
             <button
               type="button"
               className="profile-btn profile-btn--danger"
+              data-modal-confirm="true"
               disabled={isSubmitting}
               onClick={() => void onConfirmCancel({ reason, feedback: feedback.trim() || undefined })}
             >
@@ -464,16 +470,21 @@ export function RefundRequestModal({
 
   return createPortal(
     <div
-      className="profile-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('billingPage.refundRequestTitle', { defaultValue: 'Gửi yêu cầu hoàn tiền' })}
+      className="profile-modal-backdrop"
+      role="presentation"
       style={{ zIndex: 10040 }}
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) onClose()
       }}
     >
-      <div className="profile-modal-card" style={{ maxWidth: 480, width: '94vw' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="profile-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('billingPage.refundRequestTitle', { defaultValue: 'Gửi yêu cầu hoàn tiền' })}
+        style={{ maxWidth: 480, width: '94vw' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="profile-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <RotateCcw size={18} />
@@ -481,7 +492,7 @@ export function RefundRequestModal({
               {t('billingPage.refundRequestTitle', { defaultValue: 'Gửi yêu cầu hoàn tiền' })}
             </h3>
           </div>
-          <button type="button" className="profile-btn profile-btn--ghost" style={{ padding: 6 }} disabled={isSubmitting} onClick={onClose}>
+          <button type="button" className="profile-btn profile-btn--ghost" data-modal-close="true" style={{ padding: 6 }} disabled={isSubmitting} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -516,7 +527,7 @@ export function RefundRequestModal({
             <button type="button" className="profile-btn profile-btn--ghost" disabled={isSubmitting} onClick={onClose}>
               {t('cancel', { defaultValue: 'Hủy' })}
             </button>
-            <button type="submit" className="profile-btn profile-btn--primary" disabled={isSubmitting}>
+            <button type="submit" className="profile-btn profile-btn--primary" data-modal-confirm="true" disabled={isSubmitting}>
               {isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
               <span>{t('billingPage.refundSubmitBtn', { defaultValue: 'Gửi yêu cầu' })}</span>
             </button>

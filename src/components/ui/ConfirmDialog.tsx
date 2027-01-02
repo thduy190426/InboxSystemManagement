@@ -64,18 +64,6 @@ export function ConfirmDialog({
     return () => window.clearTimeout(timer)
   }, [dialog])
 
-  useEffect(() => {
-    if (!visibleDialog || isWorking || isExiting) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onCancel()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [visibleDialog, isWorking, isExiting, onCancel])
-
   if (!visibleDialog) {
     return null
   }
@@ -104,6 +92,7 @@ export function ConfirmDialog({
         <button
           aria-label={t('close', { defaultValue: 'Đóng' })}
           className="confirm-dialog-close"
+          data-modal-close="true"
           disabled={isWorking || isExiting}
           onClick={onCancel}
           title={t('close', { defaultValue: 'Đóng' })}
@@ -130,6 +119,7 @@ export function ConfirmDialog({
           </button>
           <button
             className="confirm-dialog-primary"
+            data-modal-confirm="true"
             disabled={isWorking || isExiting}
             onClick={onConfirm}
             type="button"

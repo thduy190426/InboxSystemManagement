@@ -627,6 +627,7 @@ export function StoryViewerOverlay({
               <button
                 type="button"
                 className="cp-btn cp-btn--ghost"
+                data-modal-close="true"
                 disabled={isDeleting}
                 onClick={() => setShowDeleteConfirm(false)}
               >
@@ -635,6 +636,7 @@ export function StoryViewerOverlay({
               <button
                 type="button"
                 className="drawer-delete-btn"
+                data-modal-confirm="true"
                 disabled={isDeleting}
                 onClick={handleDeleteStory}
               >

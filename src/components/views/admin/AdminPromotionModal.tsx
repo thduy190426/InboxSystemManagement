@@ -779,6 +779,7 @@ export function AdminPromotionModal({
           <button
             type="button"
             className={`sub-btn sub-btn--primary sub-btn--save${canSave ? ' is-ready' : ''}`}
+            data-modal-confirm="true"
             disabled={!canSave}
             onClick={() => void handleSave()}
           >

@@ -778,6 +778,7 @@ export function AdminSystemConfigPanel({
               <button
                 type="submit"
                 className={`sub-btn sub-btn--primary sub-btn--save${canSave ? ' is-ready' : ''}`}
+                data-modal-confirm="true"
                 disabled={!canSave}
               >
                 {isSaving ? (

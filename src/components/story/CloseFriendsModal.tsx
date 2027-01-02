@@ -226,6 +226,7 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
           </div>
           <button
             className="close-friends-close-btn"
+            data-modal-close="true"
             onClick={requestClose}
             type="button"
             aria-label={t('close', { defaultValue: 'Đóng' })}
@@ -471,6 +472,7 @@ export function CloseFriendsModal({ onClose, pushToast }: CloseFriendsModalProps
           <button
             type="button"
             className="close-friends-done-btn"
+            data-modal-confirm="true"
             onClick={requestClose}
           >
             <Check size={15} strokeWidth={2.4} aria-hidden="true" />

@@ -770,6 +770,7 @@ export function LoginActivitySection({
                       <button
                         type="button"
                         className="sp-la-modal-close"
+                        data-modal-close="true"
                         disabled={isSubmittingModal}
                         aria-label={t('close', { defaultValue: 'Đóng' })}
                         onClick={closeActionModal}
@@ -942,6 +943,7 @@ export function LoginActivitySection({
                       <button
                         type="submit"
                         className={`sp-btn ${isConfirmMode ? 'sp-btn--primary' : 'sp-btn--danger'} sp-btn--sm sp-la-modal-submit-btn`}
+                        data-modal-confirm="true"
                         disabled={isSubmittingModal || !verifyValue.trim()}
                       >
                         {isSubmittingModal ? (

@@ -42,9 +42,7 @@
   height: 100%;
   padding: 16px 10px;
   touch-action: pan-y;
-  background: rgba(16, 32, 39, 0.92);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
+  background: rgba(16, 32, 39, 0.96);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   color: #d9f3ef;
   overflow: hidden;
@@ -60,9 +58,7 @@
 
 .nav-rail.is-open {
   align-items: stretch;
-  background: rgba(16, 32, 39, 0.94);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
+  background: rgba(16, 32, 39, 0.98);
   box-shadow:
     inset -1px 0 0 rgba(255, 255, 255, 0.08),
     16px 0 34px rgba(16, 32, 39, 0.12);
@@ -1316,9 +1312,7 @@ html.dark .conversation-context-menu button.is-danger:hover {
   display: grid;
   place-items: center;
   padding: 18px;
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
+  background: rgba(15, 23, 42, 0.54);
 }
 
 .group-modal {

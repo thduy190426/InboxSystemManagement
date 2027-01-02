@@ -315,6 +315,7 @@ export function ReportUserModal({
             </button>
             <button
               className="profile-btn profile-btn--danger"
+              data-modal-confirm="true"
               disabled={!canSubmit}
               type="submit"
             >

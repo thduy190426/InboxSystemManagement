@@ -698,6 +698,7 @@ export function AdminCouponsSection({ isOwner, pushToast }: AdminCouponsSectionP
                   <button
                     type="button"
                     className="sub-modal__close"
+                    data-modal-close="true"
                     disabled={isSaving}
                     onClick={closeModal}
                     aria-label={t('actions.close', { defaultValue: 'Đóng' })}
@@ -1043,6 +1044,7 @@ export function AdminCouponsSection({ isOwner, pushToast }: AdminCouponsSectionP
                     <button
                       type="submit"
                       className={`sub-btn sub-btn--primary sub-btn--save${canSave ? ' is-ready' : ''}`}
+                      data-modal-confirm="true"
                       disabled={!canSave}
                     >
                       {isSaving ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />}

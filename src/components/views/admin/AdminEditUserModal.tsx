@@ -95,6 +95,7 @@ export function AdminEditUserModal({
       >
         <button
           className="admin-edit-close"
+          data-modal-close="true"
           disabled={isSavingUser || isEditExiting}
           title={t('closeBtnTitle')}
           type="button"
@@ -296,6 +297,7 @@ export function AdminEditUserModal({
             {t('cancelBtn')}
           </button>
           <button
+            data-modal-confirm="true"
             disabled={!canSave}
             type="button"
             onClick={() => {

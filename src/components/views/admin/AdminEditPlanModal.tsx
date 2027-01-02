@@ -157,7 +157,9 @@ export function AdminEditPlanModal({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       if (event.key === 'Escape' && !isBusy) {
+        event.preventDefault()
         if (confirmingReset) {
           setConfirmingReset(false)
         } else {
@@ -420,7 +422,7 @@ export function AdminEditPlanModal({
           ) : null}
 
           {confirmingReset ? (
-            <div className="admin-plan-reset-confirm" role="alertdialog" aria-live="assertive">
+            <div className="admin-plan-reset-confirm" role="alertdialog" aria-modal="true" aria-live="assertive">
               <div className="admin-plan-reset-confirm__text">
                 <strong>
                   {t('subscription.admin.resetConfirmTitle', {
@@ -438,6 +440,7 @@ export function AdminEditPlanModal({
                 <button
                   type="button"
                   className="sub-btn sub-btn--ghost"
+                  data-modal-close="true"
                   disabled={isBusy}
                   onClick={() => setConfirmingReset(false)}
                 >
@@ -446,6 +449,7 @@ export function AdminEditPlanModal({
                 <button
                   type="button"
                   className="sub-btn sub-btn--cancel"
+                  data-modal-confirm="true"
                   disabled={isBusy}
                   onClick={() => void handleReset()}
                 >
@@ -946,6 +950,7 @@ export function AdminEditPlanModal({
             <button
               type="button"
               className={`sub-btn sub-btn--primary sub-btn--save${canSave ? ' is-ready' : ''}`}
+              data-modal-confirm="true"
               disabled={!canSave}
               onClick={() => void handleSave()}
             >

@@ -98,6 +98,7 @@ export function MessageRemoveModal({
           <button
             type="button"
             className="message-remove-close"
+            data-modal-close="true"
             onClick={onClose}
             disabled={isBusy}
             aria-label={t('closeBtn', { defaultValue: 'Đóng' })}
@@ -111,6 +112,7 @@ export function MessageRemoveModal({
             <button
               type="button"
               className="message-remove-option is-recall"
+              data-modal-confirm="true"
               onClick={handleSelectRecall}
               disabled={isBusy}
             >
@@ -132,6 +134,7 @@ export function MessageRemoveModal({
           <button
             type="button"
             className="message-remove-option is-self"
+            data-modal-confirm={!canRecall ? 'true' : undefined}
             onClick={handleSelectRemoveForYou}
             disabled={isBusy}
           >

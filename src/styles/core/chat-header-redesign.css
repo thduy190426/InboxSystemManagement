@@ -34,17 +34,13 @@ html.dark .chat-header {
 }
 
 html.dark .chat-panel.has-custom-bg .chat-header {
-  background: rgba(12, 18, 29, 0.84) !important;
+  background: rgba(12, 18, 29, 0.94) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 html:not(.dark) .chat-panel.has-custom-bg .chat-header {
-  background: rgba(255, 255, 255, 0.88) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
   border-bottom: 1px solid rgba(15, 23, 42, 0.1) !important;
-  backdrop-filter: var(--app-blur) !important;
-  -webkit-backdrop-filter: var(--app-blur) !important;
 }
 
 /* 1. Start (Đầu — Mobile Menu + Identity Pill) */

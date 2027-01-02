@@ -52,7 +52,7 @@ export function AddMemberModal({
               <p style={{ margin: 0, marginTop: '4px', color: 'var(--muted)', fontSize: '14px' }}>{t('addMemberDesc')}</p>
             </div>
           </div>
-          <button aria-label={t('closeModal')} className="icon-button" onClick={closeAddMemberModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
+          <button aria-label={t('closeModal')} className="icon-button" data-modal-close="true" onClick={closeAddMemberModal} type="button" title={t('closeModal')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '50%', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--subtle)' }}>
             <X size={18} />
           </button>
         </div>
@@ -141,6 +141,7 @@ export function AddMemberModal({
             <X size={16} /> {t('cancelBtn')}
           </button>
           <button
+            data-modal-confirm="true"
             disabled={Boolean(busyAction) || selectedCount === 0}
             onClick={handleAddMember}
             type="button"

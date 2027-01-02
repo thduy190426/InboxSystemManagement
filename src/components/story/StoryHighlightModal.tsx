@@ -206,6 +206,7 @@ export function StoryHighlightModal({
           <button
             type="button"
             className="icon-button"
+            data-modal-close="true"
             style={{ width: '32px', height: '32px' }}
             onClick={onClose}
             aria-label={t('close', { defaultValue: 'Đóng' })}
@@ -395,6 +396,7 @@ export function StoryHighlightModal({
             <button
               type="submit"
               className="cp-btn cp-btn--primary story-hl-btn"
+              data-modal-confirm="true"
               disabled={isSubmitting || !title.trim() || selectedStoryIds.length === 0}
             >
               {isSubmitting ? (

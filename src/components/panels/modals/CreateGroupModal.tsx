@@ -452,9 +452,13 @@ export function CreateGroupModal({
             />
             <input
               type="text"
+              data-modal-enter="ignore"
               placeholder={t('searchFriendsPlaceholder')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault()
+              }}
               style={{
                 width: '100%',
                 height: '38px',
@@ -567,6 +571,7 @@ export function CreateGroupModal({
 
         <button
           className="group-primary-button"
+          data-modal-confirm="true"
           disabled={!canSubmit}
           title={
             !isTitleValid

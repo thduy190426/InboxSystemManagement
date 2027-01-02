@@ -830,6 +830,7 @@ export function AdminBroadcastPanel({ isOwner = true, pushToast, onSent }: Admin
               <button
                 type="submit"
                 className={`sub-btn sub-btn--primary sub-btn--save${canSend ? ' is-ready' : ''}`}
+                data-modal-confirm="true"
                 disabled={!canSend}
               >
                 {isSending ? (

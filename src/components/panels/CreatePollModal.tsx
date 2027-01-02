@@ -494,6 +494,7 @@ export function CreatePollModal({ onClose, onSubmit }: CreatePollModalProps) {
             </button>
             <button
               type="submit"
+              data-modal-confirm="true"
               disabled={!canSubmit}
               style={{
                 flex: 2,

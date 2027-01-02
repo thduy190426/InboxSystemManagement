@@ -1360,6 +1360,19 @@ span.composer-avatar,
   justify-content: space-between;
 }
 
+.post-header-action-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 10px;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.post-header-action-btn svg {
+  display: block;
+}
+
 .post-author-info {
   display: flex;
   align-items: center;
@@ -1607,9 +1620,7 @@ html:not(.dark) .post-hashtag-link:hover {
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: rgba(15, 23, 42, 0.62);
   color: #ffffff;
   font-size: clamp(1.25rem, 2.6vw, 1.85rem);
   font-weight: 700;
@@ -1833,8 +1844,6 @@ html:not(.dark) .post-reactions-badge-circle {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(30, 35, 45, 0.96);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
   opacity: 0;
   transform: translateY(8px) scale(0.92);
   transform-origin: bottom left;
@@ -2057,7 +2066,7 @@ html:not(.dark) .post-reactions-dialog {
   background-color: rgba(2, 6, 23, 0);
   overflow: hidden;
   overscroll-behavior: contain;
-  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-property: background-color, display, overlay;
   transition-duration: 210ms;
   transition-timing-function: var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   transition-behavior: allow-discrete;
@@ -2092,15 +2101,11 @@ html:not(.dark) .post-reactions-dialog {
 
 :is(.post-reactions-dialog[open]):where(:not([data-closing]))::backdrop {
   background-color: rgba(2, 6, 23, 0.56);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
 }
 
 @starting-style {
   :is(.post-reactions-dialog[open]):where(:not([data-closing]))::backdrop {
     background-color: rgba(2, 6, 23, 0);
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
   }
 }
 
@@ -2876,56 +2881,44 @@ html:not(.dark) .edit-post-dialog__textarea-wrap .composer-textarea {
   max-height: min(calc(100dvh - 28px), 720px);
   border-radius: 18px;
   overflow: hidden;
-  will-change: transform, opacity;
-  animation: share-post-panel-in 220ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  animation: share-post-panel-in 220ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
 }
 
 .share-post-backdrop {
   z-index: 60;
   padding: 12px;
-  background: rgba(15, 23, 42, 0.52);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
-  will-change: opacity;
-  animation: share-post-backdrop-in 210ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  background: rgba(15, 23, 42, 0.56);
+  animation: share-post-backdrop-in 200ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
 }
 
 html:not(.dark) .share-post-backdrop {
-  background: rgba(15, 23, 42, 0.32);
+  background: rgba(15, 23, 42, 0.42);
 }
 
 .share-post-backdrop.is-exiting {
-  animation: share-post-backdrop-out 200ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
+  animation: share-post-backdrop-out 180ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
   pointer-events: none;
 }
 
 .share-post-backdrop.is-exiting .forward-dialog.share-post-dialog {
-  animation: share-post-panel-out 200ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
+  animation: share-post-panel-out 180ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
 }
 
 @keyframes share-post-backdrop-in {
   from {
     opacity: 0;
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
   }
   to {
     opacity: 1;
-    backdrop-filter: var(--app-blur);
-    -webkit-backdrop-filter: var(--app-blur);
   }
 }
 
 @keyframes share-post-backdrop-out {
   from {
     opacity: 1;
-    backdrop-filter: var(--app-blur);
-    -webkit-backdrop-filter: var(--app-blur);
   }
   to {
     opacity: 0;
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
   }
 }
 
@@ -4035,9 +4028,7 @@ html.dark .public-profile-shell .pp-input[type="date"] {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  background: rgba(30, 41, 59, 0.7);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
+  background: rgba(15, 23, 42, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #ffffff;
   width: 48px;
@@ -4943,9 +4934,8 @@ html:not(.dark) .timeline-media-status-box.is-error {
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(15, 23, 42, 0.82);
   color: #ffffff;
-  backdrop-filter: blur(6px);
 }
 
 @media (max-width: 640px) {
@@ -4976,6 +4966,88 @@ html:not(.dark) .timeline-media-status-box.is-error {
   font-weight: 400;
   line-height: 1.3;
   color: var(--color-text-secondary, #94a3b8);
+}
+
+.post-author-name > .post-author-follow-wrap,
+.post-author-follow-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-width: auto;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.post-author-follow-dot {
+  color: var(--color-text-secondary, #94a3b8);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.post-author-follow-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary, #0f9f8e);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.post-author-follow-btn:hover:not(:disabled) {
+  background: var(--primary-soft, rgba(15, 159, 142, 0.12));
+  color: var(--primary-strong, #0a756b);
+}
+
+html.dark .post-author-follow-btn,
+html[data-theme='dark'] .post-author-follow-btn {
+  color: color-mix(in srgb, var(--primary, #14b8a6) 65%, #ffffff);
+}
+
+html.dark .post-author-follow-btn:hover:not(:disabled),
+html[data-theme='dark'] .post-author-follow-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary, #14b8a6) 18%, transparent);
+  color: #ffffff;
+}
+
+.post-author-follow-btn.is-following {
+  color: var(--muted, #64748b);
+  font-weight: 600;
+}
+
+.post-author-follow-btn.is-following:hover:not(:disabled) {
+  background: var(--surface-hover, rgba(148, 163, 184, 0.16));
+  color: var(--text, #0f172a);
+}
+
+html.dark .post-author-follow-btn.is-following,
+html[data-theme='dark'] .post-author-follow-btn.is-following {
+  color: #94a3b8;
+}
+
+html.dark .post-author-follow-btn.is-following:hover:not(:disabled),
+html[data-theme='dark'] .post-author-follow-btn.is-following:hover:not(:disabled) {
+  color: #f8fafc;
+}
+
+.post-author-follow-btn:focus-visible {
+  outline: 2px solid var(--primary, #0f9f8e);
+  outline-offset: 2px;
+}
+
+.post-author-follow-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .post-inline-tag-item {
@@ -5057,11 +5129,10 @@ html:not(.dark) .post-location-link {
   gap: 4px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.78);
+  background: rgba(15, 23, 42, 0.84);
   color: #ffffff;
   font-size: 11px;
   font-weight: 600;
-  backdrop-filter: blur(6px);
   pointer-events: none;
 }
 
@@ -5196,12 +5267,11 @@ html:not(.dark) .post-my-tag-btn.is-danger {
   align-items: center;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.82);
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
-  backdrop-filter: blur(8px);
 }
 
 .post-lightbox-tag-pill:hover {

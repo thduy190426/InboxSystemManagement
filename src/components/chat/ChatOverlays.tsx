@@ -202,7 +202,13 @@ export function ChatOverlays({
           >
             <header className="reaction-details-header">
               <strong>{t('reactionsModalTitle', { defaultValue: 'Cảm xúc tin nhắn' })}</strong>
-              <button type="button" className="icon-button" onClick={() => setReactionDetailsMessage(null)}>
+              <button
+                type="button"
+                className="icon-button"
+                data-modal-close="true"
+                aria-label={t('closeBtn', { defaultValue: 'Đóng' })}
+                onClick={() => setReactionDetailsMessage(null)}
+              >
                 <X size={18} />
               </button>
             </header>

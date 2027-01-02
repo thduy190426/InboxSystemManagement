@@ -177,6 +177,7 @@ export function NoteCreatorModal({
           <button
             type="button"
             className="note-header-close-btn"
+            data-modal-close="true"
             onClick={onClose}
             disabled={isSaving || isDeleting}
             aria-label={t('close', { defaultValue: 'Đóng' })}
@@ -187,6 +188,7 @@ export function NoteCreatorModal({
           <button
             type="button"
             className={`note-share-btn${canShare ? ' is-ready' : ''}`}
+            data-modal-confirm="true"
             disabled={!canShare || isSaving || isDeleting}
             onClick={handleShare}
           >

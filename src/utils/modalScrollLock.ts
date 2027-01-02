@@ -156,42 +156,6 @@ function getActiveDialogForTarget(target: EventTarget | null, dialogs: HTMLEleme
   return dialogs[dialogs.length - 1] ?? null
 }
 
-function canScrollInsideDialog(
-  target: EventTarget | null,
-  dialog: HTMLElement,
-  deltaX: number,
-  deltaY: number,
-): boolean {
-  if (!(target instanceof Node)) return false
-  let current: Element | null = target instanceof Element ? target : target.parentElement
-  while (current && (current === dialog || dialog.contains(current))) {
-    if (current instanceof HTMLElement) {
-      const style = window.getComputedStyle(current)
-      if (
-        canElementConsumeScroll(
-          {
-            overflowY: style.overflowY,
-            overflowX: style.overflowX,
-            scrollTop: current.scrollTop,
-            clientHeight: current.clientHeight,
-            scrollHeight: current.scrollHeight,
-            scrollLeft: current.scrollLeft,
-            clientWidth: current.clientWidth,
-            scrollWidth: current.scrollWidth,
-          },
-          deltaX,
-          deltaY,
-        )
-      ) {
-        return true
-      }
-    }
-    if (current === dialog) break
-    current = current.parentElement
-  }
-  return false
-}
-
 function isInsideScrollableDialogRegion(target: EventTarget | null, dialog: HTMLElement): boolean {
   if (!(target instanceof Node)) return false
   let current: Element | null = target instanceof Element ? target : target.parentElement
@@ -214,74 +178,112 @@ function isInsideScrollableDialogRegion(target: EventTarget | null, dialog: HTML
  * is mounted (including portals, nested modals, and inner SPA scroll containers)
  * and releases as soon as all overlays close.
  */
+const OVERLAY_CONTAINER_TAGS = new Set(['DIV', 'SECTION', 'ASIDE', 'DIALOG', 'UL', 'OL', 'NAV', 'FORM', 'MENU'])
+const NON_OVERLAY_LIST_ITEM_SELECTOR = '.feed-post-wrapper, .timeline-post-card, .message-row, .message-group, .mc-root-item'
+
+function isRelevantScrollLockMutation(
+  mutations: ReadonlyArray<MutationRecord>,
+  trackedDialogs: ReadonlyArray<HTMLElement>,
+): boolean {
+  for (let i = 0; i < mutations.length; i += 1) {
+    const m = mutations[i]
+    if (m.type === 'attributes') {
+      const target = m.target
+      if (!(target instanceof HTMLElement)) continue
+      const attr = m.attributeName
+      if (attr === 'aria-modal') return true
+      if (attr === 'role') {
+        const role = (target.getAttribute('role') || '').toLowerCase()
+        if (DROPDOWN_ROLES.has(role) || trackedDialogs.includes(target)) return true
+        continue
+      }
+      if (attr === 'aria-hidden' || attr === 'hidden') {
+        if (
+          isOverlayLockTarget({
+            ariaModal: target.getAttribute('aria-modal'),
+            role: target.getAttribute('role'),
+          })
+        ) {
+          return true
+        }
+        for (let j = 0; j < trackedDialogs.length; j += 1) {
+          if (target.contains(trackedDialogs[j])) return true
+        }
+        if (
+          target.childElementCount > 0 &&
+          !target.hidden &&
+          target.getAttribute('aria-hidden') !== 'true' &&
+          target.querySelector(MODAL_SELECTOR) !== null
+        ) {
+          return true
+        }
+      }
+      continue
+    }
+
+    if (m.type === 'childList') {
+      if (m.removedNodes.length > 0 && trackedDialogs.length > 0) {
+        for (let j = 0; j < trackedDialogs.length; j += 1) {
+          if (!trackedDialogs[j].isConnected) return true
+        }
+      }
+      for (let j = 0; j < m.addedNodes.length; j += 1) {
+        const node = m.addedNodes[j]
+        if (node.nodeType !== 1) continue
+        const el = node as HTMLElement
+        if (
+          isOverlayLockTarget({
+            ariaModal: el.getAttribute('aria-modal'),
+            role: el.getAttribute('role'),
+          })
+        ) {
+          return true
+        }
+        if (!OVERLAY_CONTAINER_TAGS.has(el.tagName)) continue
+        if (el.childElementCount === 0) continue
+        if (
+          el.hasAttribute('data-index') ||
+          el.hasAttribute('data-item-index') ||
+          el.hasAttribute('data-known-size') ||
+          el.matches(NON_OVERLAY_LIST_ITEM_SELECTOR)
+        ) {
+          continue
+        }
+        if (el.querySelector(MODAL_SELECTOR) !== null) return true
+      }
+    }
+  }
+  return false
+}
+
 export function installGlobalModalScrollLock(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return () => undefined
   }
 
   let isLocked = false
+  let listenersAttached = false
   let rafId: number | null = null
-  let lastTouchX = 0
-  let lastTouchY = 0
   let activeDialogs: HTMLElement[] = []
 
-  const syncLockState = () => {
-    rafId = null
-    activeDialogs = getVisibleModalDialogs()
-    const shouldLock = activeDialogs.length > 0
-    if (shouldLock === isLocked) return
-    isLocked = shouldLock
-    document.documentElement.classList.toggle(SCROLL_LOCK_CLASS, isLocked)
-    document.body.classList.toggle(SCROLL_LOCK_CLASS, isLocked)
-  }
-
-  const scheduleSync = () => {
-    if (rafId !== null) return
-    rafId = window.requestAnimationFrame(syncLockState)
-  }
-
-  const handleWheel = (event: WheelEvent) => {
-    const dialogs = getVisibleModalDialogs()
-    if (dialogs.length === 0) return
-    const dialog = getActiveDialogForTarget(event.target, dialogs)
-    if (!dialog) return
-    if (canScrollInsideDialog(event.target, dialog, event.deltaX, event.deltaY)) {
-      return
+  const getLiveDialogs = (): HTMLElement[] => {
+    if (activeDialogs.length === 0) return activeDialogs
+    let allConnected = true
+    for (let i = 0; i < activeDialogs.length; i += 1) {
+      if (!activeDialogs[i].isConnected) {
+        allConnected = false
+        break
+      }
     }
-    if (event.cancelable) {
-      event.preventDefault()
+    if (!allConnected) {
+      activeDialogs = getVisibleModalDialogs()
     }
-  }
-
-  const handleTouchStart = (event: TouchEvent) => {
-    const touch = event.touches[0]
-    if (!touch) return
-    lastTouchX = touch.clientX
-    lastTouchY = touch.clientY
-  }
-
-  const handleTouchMove = (event: TouchEvent) => {
-    const dialogs = getVisibleModalDialogs()
-    if (dialogs.length === 0) return
-    const dialog = getActiveDialogForTarget(event.target, dialogs)
-    if (!dialog) return
-    const touch = event.touches[0]
-    if (!touch) return
-    // Finger moving up (negative clientY change) scrolls content downward (positive deltaY)
-    const deltaX = lastTouchX - touch.clientX
-    const deltaY = lastTouchY - touch.clientY
-    lastTouchX = touch.clientX
-    lastTouchY = touch.clientY
-    if (canScrollInsideDialog(event.target, dialog, deltaX, deltaY)) {
-      return
-    }
-    if (event.cancelable) {
-      event.preventDefault()
-    }
+    return activeDialogs
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    const dialogs = getVisibleModalDialogs()
+    if (!SCROLL_KEYS.has(event.code)) return
+    const dialogs = getLiveDialogs()
     if (dialogs.length === 0) return
     const target = event.target instanceof HTMLElement ? event.target : null
     const dialog = getActiveDialogForTarget(event.target, dialogs)
@@ -303,20 +305,54 @@ export function installGlobalModalScrollLock(): () => void {
     }
   }
 
-  const observer = new MutationObserver(scheduleSync)
+  // Rely on native CSS overflow:hidden + overscroll-behavior:contain for wheel/touch scrolling
+  // so modal scroll stays 100% on the GPU compositor thread without non-passive wheel/touch blocking.
+  const attachLockListeners = () => {
+    if (listenersAttached) return
+    listenersAttached = true
+    window.addEventListener('keydown', handleKeyDown, { passive: false, capture: true })
+  }
+
+  const detachLockListeners = () => {
+    if (!listenersAttached) return
+    listenersAttached = false
+    window.removeEventListener('keydown', handleKeyDown, { capture: true })
+  }
+
+  const syncLockState = () => {
+    rafId = null
+    activeDialogs = getVisibleModalDialogs()
+    const shouldLock = activeDialogs.length > 0
+    if (shouldLock === isLocked) return
+    isLocked = shouldLock
+    if (isLocked) {
+      attachLockListeners()
+    } else {
+      detachLockListeners()
+    }
+    document.documentElement.classList.toggle(SCROLL_LOCK_CLASS, isLocked)
+    document.body.classList.toggle(SCROLL_LOCK_CLASS, isLocked)
+  }
+
+  const scheduleSync = () => {
+    if (rafId !== null) return
+    rafId = window.requestAnimationFrame(syncLockState)
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    if (rafId !== null) return
+    if (!isRelevantScrollLockMutation(mutations, activeDialogs)) return
+    scheduleSync()
+  })
+  // Omit 'class' to avoid DOM scans on hover/scroll/animation class changes.
   observer.observe(document.body, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['aria-modal', 'aria-hidden', 'hidden', 'role', 'class'],
+    attributeFilter: ['aria-modal', 'aria-hidden', 'hidden', 'role'],
   })
 
   syncLockState()
-
-  window.addEventListener('wheel', handleWheel, { passive: false, capture: true })
-  window.addEventListener('touchstart', handleTouchStart, { passive: true, capture: true })
-  window.addEventListener('touchmove', handleTouchMove, { passive: false, capture: true })
-  window.addEventListener('keydown', handleKeyDown, { passive: false, capture: true })
 
   return () => {
     observer.disconnect()
@@ -324,10 +360,7 @@ export function installGlobalModalScrollLock(): () => void {
       window.cancelAnimationFrame(rafId)
       rafId = null
     }
-    window.removeEventListener('wheel', handleWheel, { capture: true })
-    window.removeEventListener('touchstart', handleTouchStart, { capture: true })
-    window.removeEventListener('touchmove', handleTouchMove, { capture: true })
-    window.removeEventListener('keydown', handleKeyDown, { capture: true })
+    detachLockListeners()
     document.documentElement.classList.remove(SCROLL_LOCK_CLASS)
     document.body.classList.remove(SCROLL_LOCK_CLASS)
   }

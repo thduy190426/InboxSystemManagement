@@ -76,6 +76,7 @@ export function AdminCreateUserModal({
       >
         <button
           className="admin-edit-close"
+          data-modal-close="true"
           disabled={isCreatingUser || isCreateExiting}
           aria-label={t('closeBtnTitle')}
           title={t('closeBtnTitle')}
@@ -257,7 +258,7 @@ export function AdminCreateUserModal({
             <X size={16} />
             {t('cancelBtn')}
           </button>
-          <button disabled={isCreatingUser || isCreateExiting} type="button" onClick={() => void handleCreateUser()}>
+          <button data-modal-confirm="true" disabled={isCreatingUser || isCreateExiting} type="button" onClick={() => void handleCreateUser()}>
             {isCreatingUser ? <Loader2 size={16} /> : <CheckCircle2 size={16} />}
             {isCreatingUser ? t('creatingBtn') : t('createBtn')}
           </button>

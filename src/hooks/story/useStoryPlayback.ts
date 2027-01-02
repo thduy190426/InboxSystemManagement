@@ -514,6 +514,7 @@ export function useStoryPlayback({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
       if (isDrawerOpen) return
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
@@ -525,6 +526,10 @@ export function useStoryPlayback({
         e.preventDefault()
         setIsPaused((prev) => !prev)
       } else if (e.key === 'Escape') {
+        if (document.querySelector('.story-delete-confirm-modal, .profile-modal-backdrop, .confirm-dialog-backdrop')) {
+          return
+        }
+        e.preventDefault()
         if (showHighlightPicker) {
           setShowHighlightPicker(false)
         } else {

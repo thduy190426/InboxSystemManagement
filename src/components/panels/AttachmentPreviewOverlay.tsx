@@ -206,6 +206,7 @@ export function AttachmentPreviewOverlay({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return
       if (event.key === 'Escape') {
         if (event.defaultPrevented) return
         event.preventDefault()

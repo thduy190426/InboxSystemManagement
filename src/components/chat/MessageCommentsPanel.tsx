@@ -991,6 +991,7 @@ export function MessageCommentsPanel({
       <aside
         aria-hidden={!isOpen}
         aria-label={t('comments.panelTitle', { defaultValue: 'Bình luận' })}
+        aria-modal={isOpen ? 'true' : undefined}
         className={`mc-panel ${isOpen ? 'is-open' : ''}`}
         role="complementary"
       >
@@ -1013,6 +1014,7 @@ export function MessageCommentsPanel({
           <button
             aria-label={t('comments.closeAria', { defaultValue: 'Đóng bình luận' })}
             className="mc-close-btn"
+            data-modal-close="true"
             onClick={onClose}
             type="button"
           >

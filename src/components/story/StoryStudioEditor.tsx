@@ -380,13 +380,31 @@ export function StoryStudioEditor({
     }
   }
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (event.key === 'Escape' && activeDrawer !== 'none') {
+        event.preventDefault()
+        setActiveDrawer('none')
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [activeDrawer])
+
   return (
-    <div className="story-studio-modal-overlay">
+    <div
+      className="story-studio-modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('createStory', { defaultValue: 'Chỉnh sửa Story' })}
+    >
       <div className="story-studio-container">
         <header className="story-studio-top-toolbar">
           <button
             type="button"
             className="story-camera-circle-btn"
+            data-modal-close="true"
             style={{ width: '38px', height: '38px' }}
             onClick={onClose}
             title={t('closeCancel', { defaultValue: 'Đóng / Hủy' })}
@@ -660,7 +678,12 @@ export function StoryStudioEditor({
         )}
 
         {activeDrawer === 'text' && (
-          <div className="story-text-editor-overlay">
+          <div
+            className="story-text-editor-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('addTextTool', { defaultValue: 'Thêm văn bản' })}
+          >
             <div className="story-text-editor-top">
               <button
                 type="button"
@@ -699,6 +722,7 @@ export function StoryStudioEditor({
               <button
                 type="button"
                 className="cp-btn cp-btn--primary"
+                data-modal-confirm="true"
                 style={{ padding: '6px 16px', fontWeight: 700 }}
                 onClick={handleSaveTextOverlay}
               >
@@ -817,6 +841,7 @@ export function StoryStudioEditor({
           <button
             type="button"
             className="cp-btn cp-btn--primary"
+            data-modal-confirm="true"
             style={{
               display: 'inline-flex',
               alignItems: 'center',

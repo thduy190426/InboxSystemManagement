@@ -1492,6 +1492,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
               <button
                 type="button"
                 className="sub-modal__close"
+                data-modal-close="true"
                 disabled={isSaving}
                 onClick={closeAssignModal}
                 aria-label={t('actions.close', { defaultValue: 'Đóng' })}
@@ -1584,6 +1585,7 @@ export function AdminSubscriptionsTab({ currentUserRole, pushToast, onOpenUserBy
               <button
                 type="button"
                 className={`sub-btn sub-btn--primary sub-btn--save${canSaveAssignment ? ' is-ready' : ''}`}
+                data-modal-confirm="true"
                 disabled={!canSaveAssignment}
                 onClick={() => void handleSaveAssignment()}
               >

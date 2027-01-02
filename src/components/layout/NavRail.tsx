@@ -475,7 +475,7 @@ export function NavRail({
           <div 
             className="nav-mobile-sheet" 
             role="dialog" 
-            aria-modal="true" 
+            aria-modal={isMoreSheetOpen ? 'true' : undefined} 
             aria-label={t('moreMenuTitle', { defaultValue: 'Tùy chọn mở rộng' })}
           >
             <div 

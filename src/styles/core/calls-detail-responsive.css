@@ -980,13 +980,12 @@
 .confirm-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Always render above post modals (115/120) and media viewer (1200) */
+  z-index: 1300;
   display: grid;
   place-items: center;
   padding: 18px;
-  background: rgba(15, 23, 42, 0.48);
-  backdrop-filter: var(--app-blur, blur(8px));
-  -webkit-backdrop-filter: var(--app-blur, blur(8px));
+  background: rgba(15, 23, 42, 0.54);
 }
 
 .confirm-dialog {
@@ -999,8 +998,6 @@
   border: 1px solid rgba(203, 213, 220, 0.94);
   border-radius: 16px;
   background: var(--surface);
-  backdrop-filter: var(--app-blur, blur(12px));
-  -webkit-backdrop-filter: var(--app-blur, blur(12px));
   box-shadow: 0 24px 70px rgba(22, 35, 43, 0.24);
 }
 

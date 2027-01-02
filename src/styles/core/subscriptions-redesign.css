@@ -942,9 +942,7 @@ html.dark .sub-status-pill.is-refunded {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
+  background: rgba(15, 23, 42, 0.58);
   animation: subFadeIn var(--modal-motion-duration, 220ms) var(--modal-motion-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 

@@ -268,10 +268,8 @@ export function GroupInviteAndBansModal({
 
   return createPortal(
     <div
-      className="profile-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('groupInviteAndBansTitle', { defaultValue: 'Quản lý link mời & danh sách cấm' })}
+      className="profile-modal-backdrop"
+      role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -280,6 +278,9 @@ export function GroupInviteAndBansModal({
       <div
         ref={modalRef}
         className="profile-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('groupInviteAndBansTitle', { defaultValue: 'Quản lý link mời & danh sách cấm' })}
         style={{ maxWidth: 520, width: '94vw' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -295,6 +296,7 @@ export function GroupInviteAndBansModal({
           <button
             type="button"
             className="profile-btn profile-btn--ghost"
+            data-modal-close="true"
             style={{ padding: 6 }}
             onClick={onClose}
             aria-label={t('close', { defaultValue: 'Đóng' })}
@@ -499,6 +501,7 @@ export function GroupInviteAndBansModal({
                   <button
                     type="button"
                     className="profile-btn profile-btn--primary"
+                    data-modal-confirm="true"
                     disabled={savingInvite || revokingInvite}
                     onClick={() => void handleCreateConfiguredLink()}
                   >

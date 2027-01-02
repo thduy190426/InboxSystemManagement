@@ -770,6 +770,7 @@ export function SubscriptionUpgradeModal({
                             id="sub-coupon-input"
                             type="text"
                             className="sub-confirm-coupon-input"
+                            data-modal-enter="ignore"
                             value={couponInput}
                             onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                             onKeyDown={(e) => {
@@ -936,6 +937,7 @@ export function SubscriptionUpgradeModal({
               <button
                 type="button"
                 className="sub-btn sub-btn--primary"
+                data-modal-confirm="true"
                 disabled={isSelectionBlocked}
                 onClick={() => {
                   setStepDirection('forward')
@@ -967,6 +969,7 @@ export function SubscriptionUpgradeModal({
               <button
                 type="button"
                 className="sub-btn sub-btn--primary"
+                data-modal-confirm="true"
                 disabled={isSubmitting || isSelectionBlocked}
                 onClick={() => void handleConfirmCheckout()}
               >

@@ -136,11 +136,9 @@ html:not(.dark) .nav-sheet-close-btn:hover {
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
-  backdrop-filter: var(--app-blur);
-  -webkit-backdrop-filter: var(--app-blur);
 }
 
 html:not(.dark) .nav-sheet-user-card {
@@ -2623,7 +2621,7 @@ html.dark .call-window {
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.24);
 }
 
-html.dark .forward-dialog header button:hover {
+html.dark .forward-dialog > header button:hover {
   background: var(--surface-soft);
   color: var(--text);
 }

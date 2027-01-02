@@ -235,6 +235,7 @@ export function EditGroupModal({
           </button>
           <button
             className="edit-group-submit-btn"
+            data-modal-confirm="true"
             disabled={!canSave}
             type="submit"
           >

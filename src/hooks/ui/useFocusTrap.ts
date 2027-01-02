@@ -1,4 +1,17 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import {
+  findModalCloseButton,
+  findModalConfirmButton,
+  getPreferredInitialFocusTarget,
+  getTopmostActiveModal,
+  getVisibleActiveModals,
+  isImeComposingEvent,
+  isRelevantModalMutation,
+  isTopmostActiveModal,
+  shouldTriggerModalEnter,
+  shouldTriggerModalEscape,
+  triggerModalConfirmButton,
+} from '../../utils/modalKeyboard.ts'
 
 export const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -119,6 +132,7 @@ export type UseFocusTrapOptions = {
   initialFocusRef?: RefObject<HTMLElement | null>
   restoreFocus?: boolean
   onEscape?: () => void
+  onConfirm?: () => void
 }
 
 /**
@@ -130,9 +144,11 @@ export function useFocusTrap(
   isOpen: boolean,
   options: UseFocusTrapOptions = {},
 ): void {
-  const { initialFocusRef, restoreFocus = true, onEscape } = options
+  const { initialFocusRef, restoreFocus = true, onEscape, onConfirm } = options
   const onEscapeRef = useRef(onEscape)
   onEscapeRef.current = onEscape
+  const onConfirmRef = useRef(onConfirm)
+  onConfirmRef.current = onConfirm
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return
@@ -155,23 +171,37 @@ export function useFocusTrap(
         return
       }
       const focusables = getFocusableElements(container)
-      if (focusables.length > 0) {
-        focusables[0].focus({ preventScroll: true })
-      } else {
-        if (!container.hasAttribute('tabindex')) {
-          container.setAttribute('tabindex', '-1')
-        }
-        container.focus({ preventScroll: true })
+      const preferred = getPreferredInitialFocusTarget(container, focusables)
+      if (preferred === container && !container.hasAttribute('tabindex')) {
+        container.setAttribute('tabindex', '-1')
       }
+      preferred.focus({ preventScroll: true })
     })
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && onEscapeRef.current) {
+      const key = event.key
+      if (key !== 'Escape' && key !== 'Tab' && !(key === 'Enter' && onConfirmRef.current)) {
+        return
+      }
+      if (isImeComposingEvent(event)) return
+      if (!isTopmostActiveModal(container)) return
+      if (key === 'Escape' && onEscapeRef.current) {
+        if (event.ctrlKey || event.metaKey || event.altKey) return
+        event.preventDefault()
         event.stopPropagation()
         onEscapeRef.current()
         return
       }
-      if (event.key === 'Tab') {
+      if (key === 'Enter' && onConfirmRef.current) {
+        const confirmTarget = findModalConfirmButton(container)
+        if (confirmTarget && !confirmTarget.disabled && shouldTriggerModalEnter(event, container, confirmTarget.button)) {
+          event.preventDefault()
+          event.stopPropagation()
+          onConfirmRef.current()
+          return
+        }
+      }
+      if (key === 'Tab') {
         trapTabKeyInContainer(event, container)
       }
     }
@@ -189,21 +219,9 @@ export function useFocusTrap(
   }, [containerRef, initialFocusRef, isOpen, restoreFocus])
 }
 
-function getVisibleAriaModals(): HTMLElement[] {
-  const nodes = document.querySelectorAll<HTMLElement>('[aria-modal="true"]')
-  const visible: HTMLElement[] = []
-  for (let i = 0; i < nodes.length; i += 1) {
-    const el = nodes[i]
-    if (isElementVisibleForFocus(el)) {
-      visible.push(el)
-    }
-  }
-  return visible
-}
-
 /**
- * Installs a global focus trap & focus restoration stack for every visible
- * `[aria-modal="true"]` modal/drawer/portal across the entire app.
+ * Installs a global focus trap, focus restoration stack, and unified Escape/Enter
+ * keyboard handling for every visible `[aria-modal="true"]` and `<dialog open>` overlay.
  */
 export function installGlobalModalFocusTrap(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -215,7 +233,7 @@ export function installGlobalModalFocusTrap(): () => void {
 
   const syncDialogStack = () => {
     rafId = null
-    const visible = getVisibleAriaModals()
+    const visible = getVisibleActiveModals()
     const visibleSet = new Set(visible)
 
     // Pop closed dialogs from top-down and restore focus when the top closes.
@@ -241,14 +259,11 @@ export function installGlobalModalFocusTrap(): () => void {
       if (document.activeElement && dialog.contains(document.activeElement)) continue
 
       const focusables = getFocusableElements(dialog)
-      if (focusables.length > 0) {
-        focusables[0].focus({ preventScroll: true })
-      } else {
-        if (!dialog.hasAttribute('tabindex')) {
-          dialog.setAttribute('tabindex', '-1')
-        }
-        dialog.focus({ preventScroll: true })
+      const preferred = getPreferredInitialFocusTarget(dialog, focusables)
+      if (preferred === dialog && !dialog.hasAttribute('tabindex')) {
+        dialog.setAttribute('tabindex', '-1')
       }
+      preferred.focus({ preventScroll: true })
     }
   }
 
@@ -257,24 +272,54 @@ export function installGlobalModalFocusTrap(): () => void {
     rafId = window.requestAnimationFrame(syncDialogStack)
   }
 
-  const handleKeyDown = (event: KeyboardEvent) => {
+  const handleCaptureKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Tab' || event.defaultPrevented) return
-    const visible = getVisibleAriaModals()
-    const topDialog = visible[visible.length - 1]
+    const topDialog = getTopmostActiveModal()
     if (!topDialog || topDialog.dataset.focusTrapManaged === 'true') return
     trapTabKeyInContainer(event, topDialog)
   }
 
-  const observer = new MutationObserver(scheduleSync)
+  // Bubble-phase fallback lets modal-local keydown handlers take priority via preventDefault().
+  const handleBubbleKeyDown = (event: KeyboardEvent) => {
+    const key = event.key
+    if (key !== 'Escape' && key !== 'Enter') return
+    if (event.defaultPrevented || isImeComposingEvent(event)) return
+    const topModal = getTopmostActiveModal()
+    if (!topModal) return
+
+    if (key === 'Escape') {
+      if (!shouldTriggerModalEscape(event, topModal)) return
+      const closeBtn = findModalCloseButton(topModal)
+      if (!closeBtn) return
+      event.preventDefault()
+      closeBtn.click()
+      return
+    }
+
+    const confirmTarget = findModalConfirmButton(topModal)
+    if (!confirmTarget || confirmTarget.disabled) return
+    if (!shouldTriggerModalEnter(event, topModal, confirmTarget.button)) return
+    event.preventDefault()
+    triggerModalConfirmButton(confirmTarget.button)
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    if (rafId !== null) return
+    const trackedDialogs = stack.map((entry) => entry.dialog)
+    if (!isRelevantModalMutation(mutations, trackedDialogs)) return
+    scheduleSync()
+  })
+  // Omit 'class' to avoid running DOM scans on hover/scroll/animation class toggles across the page.
   observer.observe(document.body, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['aria-modal', 'aria-hidden', 'hidden', 'class'],
+    attributeFilter: ['aria-modal', 'aria-hidden', 'hidden', 'open'],
   })
 
   syncDialogStack()
-  document.addEventListener('keydown', handleKeyDown, true)
+  document.addEventListener('keydown', handleCaptureKeyDown, true)
+  document.addEventListener('keydown', handleBubbleKeyDown, false)
 
   return () => {
     observer.disconnect()
@@ -282,7 +327,8 @@ export function installGlobalModalFocusTrap(): () => void {
       window.cancelAnimationFrame(rafId)
       rafId = null
     }
-    document.removeEventListener('keydown', handleKeyDown, true)
+    document.removeEventListener('keydown', handleCaptureKeyDown, true)
+    document.removeEventListener('keydown', handleBubbleKeyDown, false)
     stack.length = 0
   }
 }

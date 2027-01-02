@@ -33,7 +33,11 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isProcessing) requestClose()
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape' && !isProcessing) {
+        e.preventDefault()
+        requestClose()
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -189,6 +193,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
         <div style={{ display: 'flex', gap: '12px' }}>
           <button
             type="button"
+            data-modal-close="true"
             onClick={requestClose}
             disabled={isProcessing}
             style={{
@@ -212,6 +217,7 @@ export function AvatarCropper({ imageSrc, onCancel, onCropped }: AvatarCropperPr
           </button>
           <button
             type="button"
+            data-modal-confirm="true"
             onClick={handleCrop}
             disabled={isProcessing}
             style={{

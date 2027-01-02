@@ -212,7 +212,7 @@
   max-height: min(calc(100dvh - 32px), 840px);
   border-radius: 20px;
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.42);
-  animation: share-post-panel-in 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: share-post-panel-in 210ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .post-composer-backdrop.is-exiting .forward-dialog.edit-post-dialog.post-composer-dialog {
