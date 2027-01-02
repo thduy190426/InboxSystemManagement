@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, CheckCircle2, Flag, Loader2, MessageSquareWarning, Send, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Flag, Loader2, MessageSquareWarning, PhoneCall, Send, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Message } from '../../types'
 import { useFocusTrap } from '../../hooks/ui/useFocusTrap'
+import { isCallSystemText } from '../../utils/callFormatters'
 import {
   MESSAGE_REPORT_CUSTOM_MAX_LENGTH,
   MESSAGE_REPORT_CUSTOM_MIN_LENGTH,
@@ -77,6 +78,7 @@ export function ReportMessageModal({
 
   if (!renderedMessage) return null
 
+  const isCallMessage = renderedMessage.author === 'system' && isCallSystemText(renderedMessage.text)
   const alreadyReported = Boolean(renderedMessage.reportedByMe)
   const isOtherReason = reasonCode === 'other'
   const maxTextLength = isOtherReason
@@ -228,12 +230,18 @@ export function ReportMessageModal({
             </div>
             <div>
               <h3 className="profile-modal-title" id={`${fieldId}-title`}>
-                {t('reportMsgModalTitle', { defaultValue: 'Báo cáo tin nhắn' })}
+                {isCallMessage
+                  ? t('reportCallModalTitle', { defaultValue: 'Báo cáo cuộc gọi' })
+                  : t('reportMsgModalTitle', { defaultValue: 'Báo cáo tin nhắn' })}
               </h3>
               <p className="report-message-modal-subtitle">
-                {t('reportMsgModalSubtitle', {
-                  defaultValue: 'Mỗi tin nhắn chỉ được báo cáo một lần duy nhất tới quản trị viên.',
-                })}
+                {isCallMessage
+                  ? t('reportCallModalSubtitle', {
+                      defaultValue: 'Mỗi cuộc gọi chỉ được báo cáo một lần duy nhất tới quản trị viên.',
+                    })
+                  : t('reportMsgModalSubtitle', {
+                      defaultValue: 'Mỗi tin nhắn chỉ được báo cáo một lần duy nhất tới quản trị viên.',
+                    })}
               </p>
             </div>
           </div>
@@ -253,7 +261,11 @@ export function ReportMessageModal({
           <div className="profile-modal-body">
             <div className="report-message-preview-box">
               <div className="report-message-preview-head">
-                <MessageSquareWarning size={14} aria-hidden="true" />
+                {isCallMessage ? (
+                  <PhoneCall size={14} aria-hidden="true" />
+                ) : (
+                  <MessageSquareWarning size={14} aria-hidden="true" />
+                )}
                 <span>{senderLabel || t('defaultReaderName', { defaultValue: 'Người dùng' })}</span>
               </div>
               <p className="report-message-preview-text">
@@ -265,9 +277,13 @@ export function ReportMessageModal({
               <div className="report-already-alert" role="status">
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <span>
-                  {t('reportMsgAlreadyReported', {
-                    defaultValue: 'Bạn đã báo cáo tin nhắn này trước đó',
-                  })}
+                  {isCallMessage
+                    ? t('reportCallAlreadyReported', {
+                        defaultValue: 'Bạn đã báo cáo cuộc gọi này trước đó',
+                      })
+                    : t('reportMsgAlreadyReported', {
+                        defaultValue: 'Bạn đã báo cáo tin nhắn này trước đó',
+                      })}
                 </span>
               </div>
             ) : (
@@ -382,6 +398,7 @@ export function ReportMessageModal({
               <button
                 type="submit"
                 className={`profile-btn profile-btn--danger report-message-submit-btn${canSubmit ? ' is-ready' : ''}`}
+                data-modal-confirm="true"
                 disabled={!canSubmit}
               >
                 {isSubmitting ? (

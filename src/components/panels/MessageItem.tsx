@@ -766,8 +766,35 @@ export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
                         </span>
                       ) : null}
 
-                      {!isRecalled && editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && isCallMessage && effectiveAuthor === 'me' && !isMultiSelectMode ? (
-                        <span className="message-actions message-call-actions">
+                      {!isRecalled && editingMessageId !== message.id && !['sending', 'failed'].includes(message.state ?? '') && isCallMessage && !isMultiSelectMode ? (
+                        <span className={`message-actions message-call-actions${message.reportedByMe ? ' has-reported' : ''}`}>
+                          {effectiveAuthor !== 'me' ? (
+                            <button
+                              className={`message-more-button message-call-report-btn${message.reportedByMe ? ' is-reported' : ''}`}
+                              disabled={Boolean(busyMessageId) || Boolean(message.reportedByMe)}
+                              aria-disabled={Boolean(message.reportedByMe) || undefined}
+                              onClick={() => handleReport(message)}
+                              title={
+                                message.reportedByMe
+                                  ? t('reportCallAlreadyReported', {
+                                      defaultValue: 'Bạn đã báo cáo cuộc gọi này trước đó',
+                                    })
+                                  : t('reportCallBtn', { defaultValue: 'Báo cáo cuộc gọi' })
+                              }
+                              aria-label={
+                                message.reportedByMe
+                                  ? t('callReportedBtn', { defaultValue: 'Đã báo cáo cuộc gọi' })
+                                  : t('reportCallBtn', { defaultValue: 'Báo cáo cuộc gọi' })
+                              }
+                              type="button"
+                            >
+                              {message.reportedByMe ? (
+                                <Check size={15} aria-hidden="true" />
+                              ) : (
+                                <Flag size={15} aria-hidden="true" />
+                              )}
+                            </button>
+                          ) : null}
                           <button
                             className="message-more-button message-call-delete-btn"
                             disabled={Boolean(busyMessageId)}

@@ -29,7 +29,7 @@ export function isSameLocalDay(left: Date | null, right: Date | null): boolean {
 export function formatDateHeader(
   date: Date | null,
   t: TranslateFn,
-  locale = 'vi-VN',
+  _locale = 'vi-VN',
   now = new Date(),
 ): string {
   if (!date) {
@@ -48,11 +48,10 @@ export function formatDateHeader(
     return t('yesterday')
   }
 
-  return new Intl.DateTimeFormat(locale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date)
+  const day = String(date.getDate()).padStart(2, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const year = date.getFullYear()
+  return `${day}/${month}/${year}`
 }
 
 export function formatMessageTime(

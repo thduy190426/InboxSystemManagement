@@ -511,11 +511,40 @@ html.dark .chat-panel .call-action-btn:hover:not(:disabled),
 
 .chat-panel .message-call-actions {
   align-self: center;
+  gap: 4px;
 }
 
+.chat-panel .message-call-report-btn,
 .chat-panel .message-call-delete-btn {
   color: var(--muted, #64748b);
   transition: color 150ms ease, background-color 150ms ease, opacity 150ms ease;
+}
+
+.chat-panel.has-custom-bg .message-call-report-btn,
+.chat-panel.has-custom-bg .message-call-delete-btn {
+  color: rgba(248, 250, 252, 0.88);
+  background: rgba(15, 23, 42, 0.56);
+}
+
+.chat-panel .message-call-report-btn:hover:not(:disabled) {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+html.dark .chat-panel .message-call-report-btn:hover:not(:disabled),
+.chat-panel.has-custom-bg .message-call-report-btn:hover:not(:disabled) {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.22);
+}
+
+.chat-panel .message-call-report-btn.is-reported,
+.chat-panel .message-call-report-btn.is-reported:disabled,
+html.dark .chat-panel .message-call-report-btn.is-reported,
+.chat-panel.has-custom-bg .message-call-report-btn.is-reported {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+  opacity: 0.9;
+  cursor: default;
 }
 
 .chat-panel .message-call-delete-btn:hover:not(:disabled) {
@@ -523,9 +552,10 @@ html.dark .chat-panel .call-action-btn:hover:not(:disabled),
   background: rgba(239, 68, 68, 0.12);
 }
 
-html.dark .chat-panel .message-call-delete-btn:hover:not(:disabled) {
+html.dark .chat-panel .message-call-delete-btn:hover:not(:disabled),
+.chat-panel.has-custom-bg .message-call-delete-btn:hover:not(:disabled) {
   color: #f87171;
-  background: rgba(239, 68, 68, 0.18);
+  background: rgba(239, 68, 68, 0.22);
 }
 
 @media (hover: none) {

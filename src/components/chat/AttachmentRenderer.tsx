@@ -140,7 +140,7 @@ export function AttachmentPreviewItem({
           title={attachment.name}
           type="button"
         >
-          <img alt={attachment.name} src={safeImageUrl} loading="lazy" decoding="async" draggable={false} />
+          <img alt={attachment.name} src={safeImageUrl} loading="eager" decoding="async" draggable={false} />
         </button>
       </div>
     )
@@ -410,7 +410,7 @@ export function AttachmentGallery({
             title={img.name}
             type="button"
           >
-            <img alt={img.name} src={safeGalleryUrl} loading="lazy" decoding="async" draggable={false} />
+            <img alt={img.name} src={safeGalleryUrl} loading="eager" decoding="async" draggable={false} />
           </button>
         )
       })}

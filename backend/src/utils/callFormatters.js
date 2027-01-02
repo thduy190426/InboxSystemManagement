@@ -85,10 +85,22 @@ function getCallMediaLabel(type) {
   return type === 'video' ? 'Cuộc gọi video' : 'Cuộc gọi thoại'
 }
 
+function isCallSummaryMessageBody(body) {
+  if (typeof body !== 'string') {
+    return false
+  }
+  const trimmed = body.trim()
+  if (!trimmed) {
+    return false
+  }
+  return /^Cuộc gọi (thoại|video)\b/i.test(trimmed)
+}
+
 module.exports = {
   formatCallDateTime,
   formatCallDuration,
   getCallMediaLabel,
   getCallStatusLabel,
   getRealtimeCallStatusLabel,
+  isCallSummaryMessageBody,
 }

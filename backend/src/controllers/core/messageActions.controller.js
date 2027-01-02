@@ -5,6 +5,7 @@ const { invalidateAdminStatsCache } = require('../system/admin.controller')
 const { applyTextModeration } = require('../../services/platformSettings.service')
 const { assertSchemaReady } = require('../../services/schemaReadiness.service')
 const { canManageGroup } = require('../../utils/groupRoles')
+const { isCallSummaryMessageBody } = require('../../utils/callFormatters')
 const MAX_MESSAGE_LENGTH = 4000
 const MAX_PINNED_MESSAGES_PER_CONVERSATION = 10
 const {
@@ -1228,7 +1229,7 @@ async function reportMessage(request, response, next) {
     }
 
     const [messageRows] = await connection.execute(
-      `SELECT id, sender_id, type, deleted_at, recalled_at
+      `SELECT id, sender_id, type, body, deleted_at, recalled_at
       FROM messages
       WHERE id = ?
         AND conversation_id = ?
@@ -1244,6 +1245,8 @@ async function reportMessage(request, response, next) {
       })
     }
 
+    const isCallSummary = message.type === 'system' && isCallSummaryMessageBody(message.body)
+
     if (message.recalled_at) {
       await connection.rollback()
       return response.status(409).json({
@@ -1255,16 +1258,22 @@ async function reportMessage(request, response, next) {
     if (message.sender_id === currentUserId) {
       await connection.rollback()
       return response.status(422).json({
-        message: 'Bạn không thể báo cáo tin nhắn của chính mình',
+        message: isCallSummary
+          ? 'Bạn không thể báo cáo cuộc gọi của chính mình'
+          : 'Bạn không thể báo cáo tin nhắn của chính mình',
       })
     }
 
-    if (message.type === 'system') {
+    if (message.type === 'system' && !isCallSummary) {
       await connection.rollback()
       return response.status(422).json({
         message: 'Không thể báo cáo tin nhắn hệ thống',
       })
     }
+
+    const alreadyReportedMessage = isCallSummary
+      ? 'Bạn đã báo cáo cuộc gọi này trước đó'
+      : 'Bạn đã báo cáo tin nhắn này trước đó'
 
     const [existingReportRows] = await connection.execute(
       `SELECT id
@@ -1278,7 +1287,7 @@ async function reportMessage(request, response, next) {
       await connection.rollback()
       return response.status(409).json({
         code: 'MESSAGE_ALREADY_REPORTED',
-        message: 'Bạn đã báo cáo tin nhắn này trước đó',
+        message: alreadyReportedMessage,
       })
     }
 
@@ -1300,7 +1309,7 @@ async function reportMessage(request, response, next) {
         await connection.rollback()
         return response.status(409).json({
           code: 'MESSAGE_ALREADY_REPORTED',
-          message: 'Bạn đã báo cáo tin nhắn này trước đó',
+          message: alreadyReportedMessage,
         })
       }
       throw insertError
@@ -1315,7 +1324,7 @@ async function reportMessage(request, response, next) {
     }
 
     response.status(201).json({
-      message: 'Đã gửi báo cáo đến Admin',
+      message: isCallSummary ? 'Đã gửi báo cáo cuộc gọi đến Admin' : 'Đã gửi báo cáo đến Admin',
       reportedByMe: true,
       reason,
     })

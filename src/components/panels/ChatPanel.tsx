@@ -900,6 +900,7 @@ export function ChatPanel(props: ChatPanelProps) {
           </div>
         ) : null}
         <Virtuoso
+          key={activeConversation.id}
           ref={virtuosoRef}
           scrollerRef={handleVirtuosoScrollerRef}
           className="thread-virtuoso"
