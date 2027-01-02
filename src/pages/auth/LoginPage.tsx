@@ -823,7 +823,8 @@ export function LoginPage({
                         setShowStandardForm(false)
                       }}
                     >
-                      {t('accountSwitcher.switchAccount', { defaultValue: 'Đổi' })}
+                      <RotateCcw size={13} aria-hidden="true" />
+                      <span>{t('accountSwitcher.switchAccount', { defaultValue: 'Đổi' })}</span>
                     </button>
                   </div>
                 ) : null}

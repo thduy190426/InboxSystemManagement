@@ -334,21 +334,6 @@ export function ProfileHeader({
                       <span>{t('copyProfileLink', { defaultValue: 'Sao chép liên kết trang cá nhân' })}</span>
                     </button>
 
-                    {onShowQrCode && (
-                      <button
-                        className="profile-dropdown-item"
-                        onClick={() => {
-                          setIsMenuOpen(false)
-                          onShowQrCode()
-                        }}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <QrCode size={14} />
-                        <span>{t('viewProfileQr', { defaultValue: 'Xem mã QR hồ sơ' })}</span>
-                      </button>
-                    )}
-
                     {!isProtectedAdmin && (
                       <button
                         className="profile-dropdown-item profile-dropdown-item--danger"
@@ -439,14 +424,14 @@ export function ProfileHeader({
         </button>
       </div>
 
-      {(isOwnProfile || ('userId' in user && Number(user.userId) > 0)) ? (
+      {isOwnProfile ? (
         <div className="profile-highlights-wrapper">
           <div className="profile-highlights-label">
             <Bookmark size={13} />
             <span>{t('storyHighlights', { defaultValue: 'Tin nổi bật' })}</span>
           </div>
           <StoryHighlightBar
-            isOwnProfile={isOwnProfile}
+            isOwnProfile
             pushToast={pushToast}
             userId={'userId' in user && user.userId ? Number(user.userId) : undefined}
           />

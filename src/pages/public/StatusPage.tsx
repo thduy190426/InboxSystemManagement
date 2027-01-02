@@ -162,7 +162,7 @@ export function StatusPage({ isAuthenticated = false, onNavigate }: StatusPagePr
   return (
     <div className="pub-shell">
       <header className="pub-nav">
-        <div className="pub-nav__inner">
+        <div className="pub-nav__inner pub-nav__inner--compact">
           <a className="pub-brand" href={isAuthenticated ? '/chat' : '/'} onClick={(e) => go(isAuthenticated ? '/chat' : '/', e)}>
             <span className="pub-brand__logo" aria-hidden="true">
               <img src="/Favicon.png" alt="" width={22} height={22} />

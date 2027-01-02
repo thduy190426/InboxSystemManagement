@@ -17,10 +17,15 @@ import {
 
 type PricingPageProps = {
   isAuthenticated?: boolean
+  canViewSystemStatus?: boolean
   onNavigate?: (path: string) => void
 }
 
-export function PricingPage({ isAuthenticated = false, onNavigate }: PricingPageProps) {
+export function PricingPage({
+  isAuthenticated = false,
+  canViewSystemStatus = false,
+  onNavigate,
+}: PricingPageProps) {
   const { t, i18n } = useTranslation('common')
   const [plans, setPlans] = useState<readonly SubscriptionPlanDefinition[]>(SUBSCRIPTION_PLANS)
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly')
@@ -59,7 +64,7 @@ export function PricingPage({ isAuthenticated = false, onNavigate }: PricingPage
   return (
     <div className="pub-shell">
       <header className="pub-nav">
-        <div className="pub-nav__inner">
+        <div className="pub-nav__inner pub-nav__inner--compact">
           <a className="pub-brand" href={isAuthenticated ? '/chat' : '/'} onClick={(e) => go(isAuthenticated ? '/chat' : '/', e)}>
             <span className="pub-brand__logo" aria-hidden="true">
               <img src="/Favicon.png" alt="" width={22} height={22} />
@@ -318,7 +323,9 @@ export function PricingPage({ isAuthenticated = false, onNavigate }: PricingPage
           <span>© {new Date().getFullYear()} TDuyyMessage</span>
           <div className="pub-footer__links">
             <a href="/" onClick={(e) => go('/', e)}>{t('landing.navHome', { defaultValue: 'Trang chủ' })}</a>
-            <a href="/status" onClick={(e) => go('/status', e)}>{t('landing.navStatus', { defaultValue: 'Trạng thái' })}</a>
+            {canViewSystemStatus ? (
+              <a href="/status" onClick={(e) => go('/status', e)}>{t('landing.navStatus', { defaultValue: 'Trạng thái' })}</a>
+            ) : null}
             <a href="/help" onClick={(e) => go('/help', e)}>{t('landing.navHelp', { defaultValue: 'Hỗ trợ' })}</a>
             <a href="/terms" onClick={(e) => go('/terms', e)}>{t('landing.navTerms', { defaultValue: 'Điều khoản' })}</a>
             <a href="/privacy" onClick={(e) => go('/privacy', e)}>{t('landing.navPrivacy', { defaultValue: 'Bảo mật' })}</a>

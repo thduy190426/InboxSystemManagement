@@ -6,6 +6,20 @@
   padding: calc(58px + env(safe-area-inset-top, 0px)) 20px 24px;
 }
 
+.auth-shell > .auth-lang-switcher {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 60;
+}
+
+@media (max-width: 640px) {
+  .auth-shell > .auth-lang-switcher {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+}
+
 body:has(.auth-lang-switcher) [data-sonner-toaster][data-y-position="top"] {
   top: 62px !important;
 }
@@ -955,6 +969,10 @@ html:not(.dark) .auth-selected-banner-info span {
 }
 
 .auth-selected-banner-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
   padding: 5px 10px;
   border: 1px solid rgba(45, 212, 191, 0.35);
   border-radius: 8px;

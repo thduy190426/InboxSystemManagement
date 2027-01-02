@@ -1,5 +1,6 @@
 import '../../styles/core/legal-redesign.css'
 import '../../styles/core/support-tickets.css'
+import '../../styles/core/help-redesign.css'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
@@ -376,97 +377,121 @@ export function HelpSupportPage({
   }
 
   return (
-    <main className="legal-shell">
-      <div className="auth-top-controls">
-        <AuthLanguageSwitcher />
-      </div>
-
-      <article className="legal-document help-document" aria-labelledby="help-title">
-        <div className="legal-top-bar">
+    <main className="legal-v2-shell help-v2-shell">
+      <div className="legal-v2-container">
+        <div className="legal-v2-topbar">
           <a
-            className="legal-back-link"
+            className="legal-v2-pill-btn legal-v2-pill-btn--back"
             href={backHref}
             onClick={(e) => handleNavClick(e, backHref)}
           >
-            <ArrowLeft size={18} aria-hidden="true" />
-            {backLabel}
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>{backLabel}</span>
           </a>
-          <div className="legal-nav-links">
+          <div className="legal-v2-topbar-right">
             <a
-              className="legal-back-link"
+              className="legal-v2-pill-btn"
               href="/support/tickets"
               onClick={(e) => handleNavClick(e, '/support/tickets')}
             >
               <Ticket size={15} aria-hidden="true" />
-              {t('help:trackTicketsLink', { defaultValue: 'Theo dõi phiếu hỗ trợ' })}
+              <span>{t('help:trackTicketsLink', { defaultValue: 'Theo dõi phiếu hỗ trợ' })}</span>
             </a>
             <a
-              className="legal-back-link"
+              className="legal-v2-pill-btn"
               href="/terms"
               onClick={(e) => handleNavClick(e, '/terms')}
             >
               <FileText size={15} aria-hidden="true" />
-              {t('terms:title')}
+              <span>{t('terms:title')}</span>
             </a>
             <a
-              className="legal-back-link"
+              className="legal-v2-pill-btn"
               href="/privacy"
               onClick={(e) => handleNavClick(e, '/privacy')}
             >
               <ShieldCheck size={15} aria-hidden="true" />
-              {t('privacy:title')}
+              <span>{t('privacy:title')}</span>
             </a>
+            <div className="legal-v2-lang-slot">
+              <AuthLanguageSwitcher />
+            </div>
           </div>
         </div>
 
-        <header className="legal-hero">
-          <div className="legal-icon">
-            <LifeBuoy size={30} aria-hidden="true" />
-          </div>
-          <div>
-            <span className="section-kicker">{t('help:kicker')}</span>
-            <h1 id="help-title">{t('help:title')}</h1>
-            <p>{t('help:description')}</p>
-          </div>
-        </header>
-
-        <section className="help-guides-grid" aria-label={t('help:guidesLabel')}>
-          {quickGuides.map((guide) => (
-            <button
-              key={guide.id}
-              type="button"
-              className={`help-guide-card${selectedCategory === guide.category ? ' is-active' : ''}`}
-              onClick={() => {
-                setSelectedCategory((prev) => (prev === guide.category ? 'all' : guide.category))
-                setTicketCategory(guide.category)
-              }}
-            >
-              <div className="help-guide-icon">
-                <guide.icon size={20} aria-hidden="true" />
+        <article className="legal-v2-article help-v2-article" aria-labelledby="help-title">
+          <header className="legal-v2-hero">
+            <div className="legal-v2-hero-main">
+              <div className="legal-v2-hero-icon">
+                <LifeBuoy size={28} aria-hidden="true" />
               </div>
-              <h2>{guide.title}</h2>
-              <p>{guide.desc}</p>
-            </button>
-          ))}
-        </section>
-
-        <section className="help-faq-section" aria-labelledby="faq-heading">
-          <div className="help-section-header">
-            <div>
-              <h2 id="faq-heading">{t('help:faqTitle')}</h2>
-              <p>{t('help:faqSubtitle')}</p>
+              <div className="legal-v2-hero-copy">
+                <span className="legal-v2-kicker">{t('help:kicker')}</span>
+                <h1 id="help-title">{t('help:title')}</h1>
+                <p>{t('help:description')}</p>
+              </div>
             </div>
-            <label className="help-search-box">
-              <Search size={16} aria-hidden="true" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('help:searchPlaceholder')}
-                aria-label={t('help:searchPlaceholder')}
-              />
-            </label>
-          </div>
+            <nav className="help-v2-jump-bar" aria-label={t('help:guidesLabel')}>
+              <a className="help-v2-jump-link" href="#faq-section">
+                <HelpCircle size={14} aria-hidden="true" />
+                <span>{t('help:faqTitle')}</span>
+              </a>
+              <a className="help-v2-jump-link" href="#support-form-section">
+                <Send size={14} aria-hidden="true" />
+                <span>{t('help:formTitle')}</span>
+              </a>
+              <a className="help-v2-jump-link" href="#ticket-lookup-section">
+                <Search size={14} aria-hidden="true" />
+                <span>{t('help:lookupTitle', { defaultValue: 'Tra cứu trạng thái phiếu hỗ trợ' })}</span>
+              </a>
+            </nav>
+          </header>
+
+          <section className="help-v2-guides" aria-label={t('help:guidesLabel')}>
+            {quickGuides.map((guide) => (
+              <button
+                key={guide.id}
+                type="button"
+                className={`help-v2-guide-card${selectedCategory === guide.category ? ' is-active' : ''}`}
+                aria-pressed={selectedCategory === guide.category}
+                onClick={() => {
+                  setSelectedCategory((prev) => (prev === guide.category ? 'all' : guide.category))
+                  setTicketCategory(guide.category)
+                }}
+              >
+                <div className="help-v2-guide-icon">
+                  <guide.icon size={20} aria-hidden="true" />
+                </div>
+                <div className="help-v2-guide-copy">
+                  <h2>{guide.title}</h2>
+                  <p>{guide.desc}</p>
+                </div>
+              </button>
+            ))}
+          </section>
+
+          <section id="faq-section" className="help-v2-card" aria-labelledby="faq-heading">
+            <div className="help-v2-card-head">
+              <div className="help-v2-card-title-group">
+                <span className="help-v2-card-badge" aria-hidden="true">
+                  <HelpCircle size={18} />
+                </span>
+                <div>
+                  <h2 id="faq-heading">{t('help:faqTitle')}</h2>
+                  <p>{t('help:faqSubtitle')}</p>
+                </div>
+              </div>
+              <label className="help-v2-search">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t('help:searchPlaceholder')}
+                  aria-label={t('help:searchPlaceholder')}
+                />
+              </label>
+            </div>
 
           <div className="help-filter-pills" role="tablist" aria-label={t('help:categoryFilterLabel')}>
             {(
@@ -501,18 +526,24 @@ export function HelpSupportPage({
             <div className="help-faq-list">
               {filteredFaqs.map((item) => {
                 const isOpen = openFaqId === item.id
+                const panelId = `${item.id}-panel`
                 return (
                   <div className={`help-faq-item${isOpen ? ' is-open' : ''}`} key={item.id}>
                     <button
                       type="button"
                       className="help-faq-trigger"
                       aria-expanded={isOpen}
+                      aria-controls={panelId}
                       onClick={() => setOpenFaqId(isOpen ? null : item.id)}
                     >
                       <span>{item.question}</span>
                       <ChevronDown size={18} className="help-faq-chevron" aria-hidden="true" />
                     </button>
-                    {isOpen && <div className="help-faq-answer">{item.answer}</div>}
+                    {isOpen && (
+                      <div id={panelId} className="help-faq-answer">
+                        {item.answer}
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -520,29 +551,37 @@ export function HelpSupportPage({
           )}
         </section>
 
-        <section className="help-contact-section" aria-labelledby="support-form-heading">
-          <div className="help-section-header">
-            <div>
-              <h2 id="support-form-heading">{t('help:formTitle')}</h2>
-              <p>{t('help:formSubtitle')}</p>
+        <div className="help-v2-lower-grid">
+        <section id="support-form-section" className="help-v2-card" aria-labelledby="support-form-heading">
+          <div className="help-v2-card-head">
+            <div className="help-v2-card-title-group">
+              <span className="help-v2-card-badge" aria-hidden="true">
+                <Send size={17} />
+              </span>
+              <div>
+                <h2 id="support-form-heading">{t('help:formTitle')}</h2>
+                <p>{t('help:formSubtitle')}</p>
+              </div>
             </div>
           </div>
 
           {submittedTicketCode ? (
             <div className="help-ticket-success" role="status">
-              <CheckCircle2 size={24} aria-hidden="true" />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 240px' }}>
-                <h3>{t('help:ticketCreatedTitle')}</h3>
-                <p>{t('help:ticketCreatedDesc', { code: submittedTicketCode })}</p>
-                <TicketCodeBadge
-                  code={submittedTicketCode}
-                  large
-                  copyAriaLabel={t('help:copyCodeAria', {
-                    code: submittedTicketCode,
-                    defaultValue: `Sao chép mã phiếu ${submittedTicketCode}`,
-                  })}
-                  copiedTitle={t('help:copiedCode', { defaultValue: 'Đã sao chép mã phiếu' })}
-                />
+              <div className="help-ticket-success-head">
+                <CheckCircle2 size={24} aria-hidden="true" />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 200px' }}>
+                  <h3>{t('help:ticketCreatedTitle')}</h3>
+                  <p>{t('help:ticketCreatedDesc', { code: submittedTicketCode })}</p>
+                  <TicketCodeBadge
+                    code={submittedTicketCode}
+                    large
+                    copyAriaLabel={t('help:copyCodeAria', {
+                      code: submittedTicketCode,
+                      defaultValue: `Sao chép mã phiếu ${submittedTicketCode}`,
+                    })}
+                    copiedTitle={t('help:copiedCode', { defaultValue: 'Đã sao chép mã phiếu' })}
+                  />
+                </div>
               </div>
               <div className="help-ticket-success-actions">
                 <a
@@ -714,11 +753,16 @@ export function HelpSupportPage({
           )}
         </section>
 
-        <section className="help-contact-section help-lookup-section" aria-labelledby="ticket-lookup-heading">
-          <div className="help-section-header">
-            <div>
-              <h2 id="ticket-lookup-heading">{t('help:lookupTitle', { defaultValue: 'Tra cứu trạng thái phiếu hỗ trợ' })}</h2>
-              <p>{t('help:lookupSubtitle', { defaultValue: 'Nhập mã phiếu (VD: SUP-A1B2C3) và email bạn đã dùng khi gửi yêu cầu.' })}</p>
+        <section id="ticket-lookup-section" className="help-v2-card" aria-labelledby="ticket-lookup-heading">
+          <div className="help-v2-card-head">
+            <div className="help-v2-card-title-group">
+              <span className="help-v2-card-badge" aria-hidden="true">
+                <Ticket size={18} />
+              </span>
+              <div>
+                <h2 id="ticket-lookup-heading">{t('help:lookupTitle', { defaultValue: 'Tra cứu trạng thái phiếu hỗ trợ' })}</h2>
+                <p>{t('help:lookupSubtitle', { defaultValue: 'Nhập mã phiếu (VD: SUP-A1B2C3) và email bạn đã dùng khi gửi yêu cầu.' })}</p>
+              </div>
             </div>
           </div>
 
@@ -730,7 +774,7 @@ export function HelpSupportPage({
               </div>
             ) : null}
 
-            <div className="help-form-grid">
+            <div className="help-v2-lookup-fields">
               <div className="help-field">
                 <label htmlFor="help-lookup-code"><strong>{t('help:lookupCodeLabel', { defaultValue: 'Mã phiếu hỗ trợ' })}</strong></label>
                 <span id="help-lookup-code-hint" className="support-field-hint">
@@ -857,7 +901,9 @@ export function HelpSupportPage({
             </div>
           ) : null}
         </section>
-      </article>
+        </div>
+        </article>
+      </div>
     </main>
   )
 }

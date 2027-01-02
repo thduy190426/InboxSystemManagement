@@ -15,6 +15,7 @@ import type { RegisterErrors } from '../../pages/auth/RegisterPage'
 const ChatApp = lazy(() => import('./ChatApp').then((m) => ({ default: m.ChatApp })))
 const LoginPage = lazy(() => import('../../pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })))
 const NotFoundPage = lazy(() => import('../../pages/errors/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
+const ForbiddenPage = lazy(() => import('../../pages/errors/ForbiddenPage').then((m) => ({ default: m.ForbiddenPage })))
 const MaintenancePage = lazy(() => import('../../pages/errors/MaintenancePage').then((m) => ({ default: m.MaintenancePage })))
 const OfflineFallbackPage = lazy(() => import('../../pages/errors/OfflineFallbackPage').then((m) => ({ default: m.OfflineFallbackPage })))
 const HelpSupportPage = lazy(() => import('../../pages/legal/HelpSupportPage').then((m) => ({ default: m.HelpSupportPage })))
@@ -158,11 +159,28 @@ export function AppRouter(props: AppRouterProps) {
       return <CommunityGuidelinesPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
     }
 
+    const canViewSystemStatus =
+      currentUser?.role === 'admin' || currentUser?.role === 'owner'
+
     if (window.location.pathname === '/pricing' || legacyHash === 'pricing') {
-      return <PricingPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
+      return (
+        <PricingPage
+          isAuthenticated={isAuthenticated}
+          canViewSystemStatus={canViewSystemStatus}
+          onNavigate={navigateSpaPath}
+        />
+      )
     }
 
     if (window.location.pathname === '/status' || legacyHash === 'status') {
+      if (!canViewSystemStatus) {
+        return (
+          <ForbiddenPage
+            onBackToChat={() => navigateSpaPath(isAuthenticated ? toAppPath({ view: 'chat' }) : '/')}
+            onNavigateHelp={() => navigateSpaPath('/help')}
+          />
+        )
+      }
       return <StatusPage isAuthenticated={isAuthenticated} onNavigate={navigateSpaPath} />
     }
 
@@ -182,6 +200,7 @@ export function AppRouter(props: AppRouterProps) {
         <LandingPage
           isAuthenticated={isAuthenticated}
           allowRegistration={systemStatus.allowRegistration}
+          canViewSystemStatus={canViewSystemStatus}
           onNavigate={navigateSpaPath}
         />
       )
@@ -363,6 +382,7 @@ export function AppRouter(props: AppRouterProps) {
         <LandingPage
           isAuthenticated={false}
           allowRegistration={systemStatus.allowRegistration}
+          canViewSystemStatus={false}
           onNavigate={navigateSpaPath}
         />
       )

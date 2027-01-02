@@ -1,6 +1,7 @@
 import '../../styles/core/legal-redesign.css'
 import '../../styles/core/new-pages-redesign.css'
 import '../../styles/core/support-tickets.css'
+import '../../styles/core/help-redesign.css'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
@@ -340,43 +341,50 @@ export function SupportTicketsPage({
   )
 
   return (
-    <main className="legal-shell">
-      <div className="auth-top-controls">
-        <AuthLanguageSwitcher />
-      </div>
-
-      <article className="legal-document help-document" aria-labelledby="tickets-page-title">
-        <div className="legal-top-bar">
-          <a className="legal-back-link" href="/help" onClick={(e) => navigate('/help', e)}>
-            <ArrowLeft size={18} aria-hidden="true" />
-            {t('help:title')}
+    <main className="legal-v2-shell help-v2-shell">
+      <div className="legal-v2-container">
+        <div className="legal-v2-topbar">
+          <a className="legal-v2-pill-btn legal-v2-pill-btn--back" href="/help" onClick={(e) => navigate('/help', e)}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>{t('help:title')}</span>
           </a>
-          <div className="legal-nav-links">
-            <a className="legal-back-link" href="/help" onClick={(e) => navigate('/help', e)}>
+          <div className="legal-v2-topbar-right">
+            <a className="legal-v2-pill-btn" href="/help" onClick={(e) => navigate('/help', e)}>
               <Plus size={15} aria-hidden="true" />
-              {t('help:submitNewTicket', { defaultValue: 'Gửi phiếu mới' })}
+              <span>{t('help:submitNewTicket', { defaultValue: 'Gửi phiếu mới' })}</span>
             </a>
+            <div className="legal-v2-lang-slot">
+              <AuthLanguageSwitcher />
+            </div>
           </div>
         </div>
 
-        <header className="legal-hero">
-          <div className="legal-icon">
-            <Ticket size={28} aria-hidden="true" />
-          </div>
-          <div>
-            <span className="section-kicker">{t('help:kicker')}</span>
-            <h1 id="tickets-page-title">{t('help:ticketsPageTitle', { defaultValue: 'Theo dõi phiếu hỗ trợ' })}</h1>
-            <p>{t('help:ticketsPageSubtitle', { defaultValue: 'Xem tiến độ xử lý các yêu cầu hỗ trợ đã gửi hoặc tra cứu bằng mã phiếu.' })}</p>
-          </div>
-        </header>
-
-        <section className="help-contact-section" aria-labelledby="ticket-lookup-title">
-          <div className="help-section-header">
-            <div>
-              <h2 id="ticket-lookup-title">{t('help:lookupTitle', { defaultValue: 'Tra cứu nhanh bằng mã phiếu' })}</h2>
-              <p>{t('help:lookupSubtitle', { defaultValue: 'Nhập mã phiếu (VD: SUP-A1B2C3) và email bạn đã dùng khi gửi yêu cầu.' })}</p>
+        <article className="legal-v2-article help-v2-article" aria-labelledby="tickets-page-title">
+          <header className="legal-v2-hero">
+            <div className="legal-v2-hero-main">
+              <div className="legal-v2-hero-icon">
+                <Ticket size={28} aria-hidden="true" />
+              </div>
+              <div className="legal-v2-hero-copy">
+                <span className="legal-v2-kicker">{t('help:kicker')}</span>
+                <h1 id="tickets-page-title">{t('help:ticketsPageTitle', { defaultValue: 'Theo dõi phiếu hỗ trợ' })}</h1>
+                <p>{t('help:ticketsPageSubtitle', { defaultValue: 'Xem tiến độ xử lý các yêu cầu hỗ trợ đã gửi hoặc tra cứu bằng mã phiếu.' })}</p>
+              </div>
             </div>
-          </div>
+          </header>
+
+          <section className="help-v2-card" aria-labelledby="ticket-lookup-title">
+            <div className="help-v2-card-head">
+              <div className="help-v2-card-title-group">
+                <span className="help-v2-card-badge" aria-hidden="true">
+                  <Search size={17} />
+                </span>
+                <div>
+                  <h2 id="ticket-lookup-title">{t('help:lookupTitle', { defaultValue: 'Tra cứu nhanh bằng mã phiếu' })}</h2>
+                  <p>{t('help:lookupSubtitle', { defaultValue: 'Nhập mã phiếu (VD: SUP-A1B2C3) và email bạn đã dùng khi gửi yêu cầu.' })}</p>
+                </div>
+              </div>
+            </div>
 
           <form className="help-contact-form" onSubmit={handleLookup} noValidate>
             {lookupError ? (
@@ -446,7 +454,7 @@ export function SupportTicketsPage({
                 ) : null}
               </div>
             </div>
-            <div className="help-lookup-actions">
+            <div className="help-lookup-actions help-v2-inline-actions">
               {lookupResult ? (
                 <button type="button" className="help-reset-btn" onClick={handleClearLookup}>
                   <X size={15} aria-hidden="true" />
@@ -515,15 +523,20 @@ export function SupportTicketsPage({
         </section>
 
         {isAuthenticated ? (
-          <section className="help-contact-section help-lookup-section" aria-labelledby="my-tickets-title">
-            <div className="help-section-header">
-              <div>
-                <h2 id="my-tickets-title">{t('help:myTicketsTitle', { defaultValue: 'Phiếu hỗ trợ của tôi' })}</h2>
-                <p>{t('help:myTicketsSubtitle', { defaultValue: 'Danh sách các yêu cầu đã gửi từ tài khoản hiện tại.' })}</p>
+          <section className="help-v2-card" aria-labelledby="my-tickets-title">
+            <div className="help-v2-card-head">
+              <div className="help-v2-card-title-group">
+                <span className="help-v2-card-badge" aria-hidden="true">
+                  <Ticket size={17} />
+                </span>
+                <div>
+                  <h2 id="my-tickets-title">{t('help:myTicketsTitle', { defaultValue: 'Phiếu hỗ trợ của tôi' })}</h2>
+                  <p>{t('help:myTicketsSubtitle', { defaultValue: 'Danh sách các yêu cầu đã gửi từ tài khoản hiện tại.' })}</p>
+                </div>
               </div>
               <button
                 type="button"
-                className="feed-refresh-btn"
+                className="help-reset-btn"
                 disabled={isLoading}
                 onClick={() => void loadMyTickets()}
               >
@@ -753,7 +766,8 @@ export function SupportTicketsPage({
             )}
           </section>
         ) : null}
-      </article>
+        </article>
+      </div>
     </main>
   )
 }

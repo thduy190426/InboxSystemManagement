@@ -324,7 +324,7 @@ export function ProfilePage({
             onAvatarChange={handleAvatarSelect}
             onBlockUser={handleBlockUser}
             onCopyProfileLink={handleCopyProfileLink}
-            onShowQrCode={() => setIsQrModalOpen(true)}
+            onShowQrCode={isOwnProfile ? () => setIsQrModalOpen(true) : undefined}
             onEditProfile={() => {
               setActiveTab('about')
               setIsEditingAbout(true)
@@ -538,7 +538,7 @@ export function ProfilePage({
           onConfirm={executeConfirmDialog}
         />
 
-        {(isQrModalOpen || hasOpenedQrModal) && (
+        {isOwnProfile && (isQrModalOpen || hasOpenedQrModal) && (
           <Suspense fallback={null}>
             <UserQrModal
               currentUser={currentUser}

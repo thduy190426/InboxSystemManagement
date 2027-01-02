@@ -1,17 +1,19 @@
 import '../../styles/core/public-pages.css'
-import type { MouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import {
   Activity,
   ArrowRight,
   CheckCircle2,
   Crown,
   Lock,
+  Menu,
   MessageCircle,
   Newspaper,
   Receipt,
   ShieldCheck,
   Sparkles,
   Video,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher'
@@ -19,17 +21,59 @@ import { AuthLanguageSwitcher } from '../../components/auth/AuthLanguageSwitcher
 type LandingPageProps = {
   isAuthenticated?: boolean
   allowRegistration?: boolean
+  canViewSystemStatus?: boolean
   onNavigate?: (path: string) => void
 }
+
+const MOBILE_NAV_MEDIA_QUERY = '(max-width: 639px)'
 
 export function LandingPage({
   isAuthenticated = false,
   allowRegistration = true,
+  canViewSystemStatus = false,
   onNavigate,
 }: LandingPageProps) {
   const { t } = useTranslation('common')
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(MOBILE_NAV_MEDIA_QUERY).matches
+      : false,
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const mq = window.matchMedia(MOBILE_NAV_MEDIA_QUERY)
+    const handleChange = () => setIsCompactViewport(mq.matches)
+    handleChange()
+    mq.addEventListener('change', handleChange)
+    return () => mq.removeEventListener('change', handleChange)
+  }, [])
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setIsMobileMenuOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isMobileMenuOpen])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const desktopMq = window.matchMedia('(min-width: 1080px)')
+    const handleResize = () => {
+      if (desktopMq.matches) setIsMobileMenuOpen(false)
+    }
+    desktopMq.addEventListener('change', handleResize)
+    return () => desktopMq.removeEventListener('change', handleResize)
+  }, [])
 
   const go = (path: string, event?: MouseEvent<HTMLAnchorElement>) => {
+    setIsMobileMenuOpen(false)
     if (onNavigate) {
       event?.preventDefault()
       onNavigate(path)
@@ -102,9 +146,11 @@ export function LandingPage({
             <a href="/pricing" onClick={(e) => go('/pricing', e)}>
               {t('landing.navPricing', { defaultValue: 'Bảng giá' })}
             </a>
-            <a href="/status" onClick={(e) => go('/status', e)}>
-              {t('landing.navStatus', { defaultValue: 'Trạng thái' })}
-            </a>
+            {canViewSystemStatus ? (
+              <a href="/status" onClick={(e) => go('/status', e)}>
+                {t('landing.navStatus', { defaultValue: 'Trạng thái' })}
+              </a>
+            ) : null}
             <a href="/help" onClick={(e) => go('/help', e)}>
               {t('landing.navHelp', { defaultValue: 'Hỗ trợ' })}
             </a>
@@ -114,24 +160,109 @@ export function LandingPage({
           </nav>
 
           <div className="pub-nav__actions">
-            <AuthLanguageSwitcher />
-            {isAuthenticated ? (
-              <a className="pub-btn pub-btn--primary" href="/chat" onClick={(e) => go('/chat', e)}>
-                <span>{t('landing.openAppBtn', { defaultValue: 'Mở ứng dụng' })}</span>
-                <ArrowRight size={15} />
-              </a>
-            ) : (
-              <>
-                <a className="pub-btn pub-btn--ghost" href="/login" onClick={(e) => go('/login', e)}>
-                  {t('landing.signInBtn', { defaultValue: 'Đăng nhập' })}
+            {!isCompactViewport ? <AuthLanguageSwitcher /> : null}
+            <div className="pub-nav__cta-group">
+              {isAuthenticated ? (
+                <a className="pub-btn pub-btn--primary" href="/chat" onClick={(e) => go('/chat', e)}>
+                  <span>{t('landing.openAppBtn', { defaultValue: 'Mở ứng dụng' })}</span>
+                  <ArrowRight size={15} />
                 </a>
-                {allowRegistration ? (
-                  <a className="pub-btn pub-btn--primary" href="/register" onClick={(e) => go('/register', e)}>
-                    {t('landing.getStartedBtn', { defaultValue: 'Bắt đầu miễn phí' })}
+              ) : (
+                <>
+                  <a className="pub-btn pub-btn--ghost" href="/login" onClick={(e) => go('/login', e)}>
+                    {t('landing.signInBtn', { defaultValue: 'Đăng nhập' })}
                   </a>
-                ) : null}
-              </>
-            )}
+                  {allowRegistration ? (
+                    <a className="pub-btn pub-btn--primary" href="/register" onClick={(e) => go('/register', e)}>
+                      {t('landing.getStartedBtn', { defaultValue: 'Bắt đầu miễn phí' })}
+                    </a>
+                  ) : null}
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              className="pub-nav__menu-btn"
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="pub-mobile-nav-drawer"
+              aria-label={
+                isMobileMenuOpen
+                  ? t('landing.menuCloseAria', { defaultValue: 'Đóng menu điều hướng' })
+                  : t('landing.menuOpenAria', { defaultValue: 'Mở menu điều hướng' })
+              }
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+            >
+              {isMobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
+        </div>
+
+        <div
+          id="pub-mobile-nav-drawer"
+          className={`pub-nav__drawer${isMobileMenuOpen ? ' is-open' : ''}`}
+          aria-hidden={!isMobileMenuOpen}
+        >
+          <div className="pub-nav__drawer-inner">
+            <nav
+              className="pub-nav__drawer-links"
+              aria-label={t('landing.navAria', { defaultValue: 'Điều hướng công khai' })}
+            >
+              <a href="/pricing" onClick={(e) => go('/pricing', e)} tabIndex={isMobileMenuOpen ? 0 : -1}>
+                {t('landing.navPricing', { defaultValue: 'Bảng giá' })}
+              </a>
+              {canViewSystemStatus ? (
+                <a href="/status" onClick={(e) => go('/status', e)} tabIndex={isMobileMenuOpen ? 0 : -1}>
+                  {t('landing.navStatus', { defaultValue: 'Trạng thái' })}
+                </a>
+              ) : null}
+              <a href="/help" onClick={(e) => go('/help', e)} tabIndex={isMobileMenuOpen ? 0 : -1}>
+                {t('landing.navHelp', { defaultValue: 'Hỗ trợ' })}
+              </a>
+              <a href="/guidelines" onClick={(e) => go('/guidelines', e)} tabIndex={isMobileMenuOpen ? 0 : -1}>
+                {t('landing.navGuidelines', { defaultValue: 'Tiêu chuẩn cộng đồng' })}
+              </a>
+            </nav>
+
+            {isCompactViewport ? (
+              <div className="pub-nav__drawer-controls">
+                <AuthLanguageSwitcher />
+              </div>
+            ) : null}
+
+            <div className="pub-nav__drawer-actions">
+              {isAuthenticated ? (
+                <a
+                  className="pub-btn pub-btn--primary"
+                  href="/chat"
+                  onClick={(e) => go('/chat', e)}
+                  tabIndex={isMobileMenuOpen ? 0 : -1}
+                >
+                  <span>{t('landing.openAppBtn', { defaultValue: 'Mở ứng dụng' })}</span>
+                  <ArrowRight size={15} />
+                </a>
+              ) : (
+                <>
+                  <a
+                    className="pub-btn pub-btn--ghost"
+                    href="/login"
+                    onClick={(e) => go('/login', e)}
+                    tabIndex={isMobileMenuOpen ? 0 : -1}
+                  >
+                    {t('landing.signInBtn', { defaultValue: 'Đăng nhập' })}
+                  </a>
+                  {allowRegistration ? (
+                    <a
+                      className="pub-btn pub-btn--primary"
+                      href="/register"
+                      onClick={(e) => go('/register', e)}
+                      tabIndex={isMobileMenuOpen ? 0 : -1}
+                    >
+                      {t('landing.getStartedBtn', { defaultValue: 'Bắt đầu miễn phí' })}
+                    </a>
+                  ) : null}
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -188,12 +319,14 @@ export function LandingPage({
               <CheckCircle2 size={15} color="#10b981" />
               {t('landing.trust2fa', { defaultValue: 'Xác thực 2FA & Thiết bị tin cậy' })}
             </span>
-            <span>
-              <Activity size={15} color="#10b981" />
-              <a href="/status" style={{ color: 'inherit', textDecoration: 'underline' }} onClick={(e) => go('/status', e)}>
-                {t('landing.trustStatus', { defaultValue: 'Theo dõi trạng thái hệ thống trực tiếp' })}
-              </a>
-            </span>
+            {canViewSystemStatus ? (
+              <span>
+                <Activity size={15} className="pub-trust-icon" aria-hidden="true" />
+                <a href="/status" className="pub-trust-link" onClick={(e) => go('/status', e)}>
+                  {t('landing.trustStatus', { defaultValue: 'Theo dõi trạng thái hệ thống trực tiếp' })}
+                </a>
+              </span>
+            ) : null}
           </div>
         </section>
 
@@ -234,9 +367,11 @@ export function LandingPage({
             <a href="/pricing" onClick={(e) => go('/pricing', e)}>
               {t('landing.navPricing', { defaultValue: 'Bảng giá' })}
             </a>
-            <a href="/status" onClick={(e) => go('/status', e)}>
-              {t('landing.navStatus', { defaultValue: 'Trạng thái' })}
-            </a>
+            {canViewSystemStatus ? (
+              <a href="/status" onClick={(e) => go('/status', e)}>
+                {t('landing.navStatus', { defaultValue: 'Trạng thái' })}
+              </a>
+            ) : null}
             <a href="/help" onClick={(e) => go('/help', e)}>
               {t('landing.navHelp', { defaultValue: 'Hỗ trợ' })}
             </a>
