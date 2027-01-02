@@ -62,7 +62,7 @@ import { formatReportTime, getErrorMessage, getReportStatusLabel } from './Admin
 
 type ReportSubTab = 'messages' | 'users' | 'content'
 
-const REPORT_PAGE_SIZE = 10
+const REPORT_PAGE_SIZE = 5
 
 const PENALTY_DURATION_OPTIONS = [
   { value: '1', shortLabel: '1h', key: 'duration1h', fallback: '1 giờ' },
@@ -279,6 +279,20 @@ export function AdminReportsSection({
   const msgSeqRef = useRef(0)
   const usrSeqRef = useRef(0)
   const contentSeqRef = useRef(0)
+  const sectionRef = useRef<HTMLElement | null>(null)
+
+  const scrollToSectionTop = useCallback(() => {
+    const el = sectionRef.current
+    if (!el) return
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    })
+  }, [])
 
   const toggleContextExpanded = (reportId: string) => {
     setExpandedContextIds((prev) => ({
@@ -308,6 +322,11 @@ export function AdminReportsSection({
         search: debouncedSearch,
       })
       if (msgSeqRef.current !== seq) return
+      const nextTotalPages = Math.max(1, response.pagination?.totalPages || 1)
+      if (msgPage > nextTotalPages) {
+        setMsgPage(nextTotalPages)
+        return
+      }
       setMsgReports(response.reports)
       setMsgPagination(response.pagination)
     } catch (error) {
@@ -332,6 +351,11 @@ export function AdminReportsSection({
         search: debouncedSearch,
       })
       if (usrSeqRef.current !== seq) return
+      const nextTotalPages = Math.max(1, response.pagination?.totalPages || 1)
+      if (usrPage > nextTotalPages) {
+        setUsrPage(nextTotalPages)
+        return
+      }
       setUsrReports(response.reports)
       setUsrPagination(response.pagination)
     } catch (error) {
@@ -357,6 +381,11 @@ export function AdminReportsSection({
         search: debouncedSearch,
       })
       if (contentSeqRef.current !== seq) return
+      const nextTotalPages = Math.max(1, response.pagination?.totalPages || 1)
+      if (contentPage > nextTotalPages) {
+        setContentPage(nextTotalPages)
+        return
+      }
       setContentReports(response.reports)
       setContentPagination(response.pagination)
     } catch (error) {
@@ -636,7 +665,7 @@ export function AdminReportsSection({
     subTab === 'messages' ? setMsgPage : subTab === 'users' ? setUsrPage : setContentPage
 
   return (
-    <section className="admin-content-section message-report-section">
+    <section ref={sectionRef} className="admin-content-section message-report-section">
       <div className="section-header report-section-header">
         <div className="report-section-heading">
           <h2>
@@ -1522,7 +1551,10 @@ export function AdminReportsSection({
           <button
             disabled={isLoadingCurrent || currentPage <= 1}
             type="button"
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            onClick={() => {
+              setCurrentPage((p) => Math.max(1, p - 1))
+              scrollToSectionTop()
+            }}
           >
             <ChevronLeft size={15} strokeWidth={2.2} aria-hidden="true" />
             <span>{t('prevBtn')}</span>
@@ -1533,7 +1565,10 @@ export function AdminReportsSection({
           <button
             disabled={isLoadingCurrent || currentPage >= currentPagination.totalPages}
             type="button"
-            onClick={() => setCurrentPage((p) => p + 1)}
+            onClick={() => {
+              setCurrentPage((p) => p + 1)
+              scrollToSectionTop()
+            }}
           >
             <span>{t('nextBtn')}</span>
             <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />

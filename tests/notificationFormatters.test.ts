@@ -2,7 +2,10 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import type { AppNotification } from '../src/types/index.ts'
-import { formatNotificationDisplay } from '../src/utils/notificationFormatters.ts'
+import {
+  formatNotificationDisplay,
+  parseReportNotificationDetails,
+} from '../src/utils/notificationFormatters.ts'
 
 const require = createRequire(import.meta.url)
 const viLocale = { notifications: require('../src/locales/vi/notifications.json') as Record<string, string> }
@@ -304,5 +307,71 @@ describe('formatNotificationDisplay EN/VI localization', () => {
       formatNotificationDisplay(closedTicket, tEn).body,
       'Request "Lỗi đăng nhập" status changed to: Closed.',
     )
+  })
+
+  it('parses and localizes structured report resolution actions, notes, and legacy notifications', () => {
+    const warnMsg = makeNotif({
+      type: 'system',
+      title: 'Cập nhật báo cáo tin nhắn',
+      body: 'Báo cáo tin nhắn của bạn đã được quản trị viên xử lý. Hình thức xử lý: Đã cảnh báo người vi phạm. Ghi chú: Nhắc nhở lần đầu.',
+    })
+    assert.equal(
+      formatNotificationDisplay(warnMsg, tEn).body,
+      'Your message report has been handled by an administrator. Action taken: Warned the violating account. Note: Nhắc nhở lần đầu.',
+    )
+    assert.deepEqual(parseReportNotificationDetails(warnMsg, tEn), {
+      kind: 'message',
+      outcome: 'handled',
+      summary: 'Your message report has been handled by an administrator.',
+      actionCode: 'warn',
+      actionLabel: 'Warned the violating account',
+      until: null,
+      note: 'Nhắc nhở lần đầu.',
+    })
+
+    const muteUser = makeNotif({
+      type: 'system',
+      title: 'Cập nhật báo cáo người dùng',
+      body: 'Báo cáo người dùng của bạn đã được quản trị viên xử lý. Hình thức xử lý: Đã hạn chế tương tác đến 22:30:00 30/12/2026.',
+    })
+    const muteDetails = parseReportNotificationDetails(muteUser, tEn)
+    assert.equal(muteDetails?.kind, 'user')
+    assert.equal(muteDetails?.actionCode, 'mute')
+    assert.equal(muteDetails?.until, '22:30:00 30/12/2026')
+    assert.equal(muteDetails?.actionLabel, 'Temporarily restricted interactions until 22:30:00 30/12/2026')
+
+    const removedContent = makeNotif({
+      type: 'system',
+      title: 'Cập nhật báo cáo nội dung',
+      body: 'Báo cáo của bạn về một post đã được quản trị viên xử lý. Hình thức xử lý: Đã gỡ bỏ nội dung vi phạm.',
+    })
+    const contentDetails = parseReportNotificationDetails(removedContent, tVi)
+    assert.equal(contentDetails?.kind, 'content')
+    assert.equal(contentDetails?.target, 'post')
+    assert.equal(contentDetails?.actionCode, 'delete_content')
+    assert.equal(contentDetails?.actionLabel, 'Đã gỡ bỏ nội dung vi phạm')
+
+    const legacy = makeNotif({
+      type: 'system',
+      title: 'Cập nhật báo cáo tin nhắn',
+      body: 'Báo cáo tin nhắn của bạn đã được quản trị viên xử lý.',
+    })
+    assert.equal(parseReportNotificationDetails(legacy, tEn)?.actionCode, 'unspecified')
+
+    const dismissed = makeNotif({
+      type: 'system',
+      title: 'Cập nhật báo cáo người dùng',
+      body: 'Báo cáo người dùng của bạn đã được xem xét và bác bỏ. Ghi chú: Không vi phạm.',
+    })
+    assert.equal(parseReportNotificationDetails(dismissed, tEn)?.outcome, 'dismissed')
+    assert.equal(parseReportNotificationDetails(dismissed, tEn)?.actionCode, 'dismissed')
+    assert.equal(parseReportNotificationDetails(dismissed, tEn)?.note, 'Không vi phạm.')
+
+    const nonReport = makeNotif({
+      type: 'system',
+      title: 'Bảo trì hệ thống',
+      body: 'Hệ thống sẽ nâng cấp.',
+    })
+    assert.equal(parseReportNotificationDetails(nonReport, tEn), null)
   })
 })

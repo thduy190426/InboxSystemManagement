@@ -133,6 +133,7 @@ function loadAdmin({ failAudit = false, failWrite = false, failCommit = false, a
     '../../utils/searchNormalization': require('../src/utils/searchNormalization'),
     '../../utils/csvExport': require('../src/utils/csvExport'),
     './contentReports.controller': {
+      formatReporterResolutionSuffix: () => '',
       insertModerationAction: async () => null,
       notifyUserSafe: async () => undefined,
     },

@@ -542,3 +542,183 @@ html.dark .ann-modal-kicker {
     height: 12px;
   }
 }
+
+/* Report resolution detail card inside AnnouncementPreviewModal */
+.ann-report-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ann-report-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ann-report-status-pill,
+.ann-report-kind-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ann-report-status-pill.is-handled {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+html.dark .ann-report-status-pill.is-handled {
+  color: #34d399;
+}
+
+.ann-report-status-pill.is-dismissed {
+  background: rgba(148, 163, 184, 0.16);
+  color: #475569;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+html.dark .ann-report-status-pill.is-dismissed {
+  color: #cbd5e1;
+}
+
+.ann-report-kind-pill {
+  background: var(--primary-soft, rgba(20, 184, 166, 0.14));
+  color: var(--primary, #0f9f8e);
+  border: 1px solid color-mix(in srgb, var(--primary, #0f9f8e) 28%, transparent);
+}
+
+.ann-report-summary {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text, #16232b);
+}
+
+.ann-report-action-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--surface-soft, #f7f9fb);
+  border: 1px solid var(--line, #dfe7eb);
+}
+
+html.dark .ann-report-action-box {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.ann-report-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: var(--primary-soft, rgba(20, 184, 166, 0.14));
+  color: var(--primary, #0f9f8e);
+}
+
+.ann-report-action-box.is-action-warn .ann-report-action-icon,
+.ann-report-action-box.is-action-mute .ann-report-action-icon {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+
+html.dark .ann-report-action-box.is-action-warn .ann-report-action-icon,
+html.dark .ann-report-action-box.is-action-mute .ann-report-action-icon {
+  color: #fbbf24;
+}
+
+.ann-report-action-box.is-action-temp_ban .ann-report-action-icon,
+.ann-report-action-box.is-action-delete_message .ann-report-action-icon,
+.ann-report-action-box.is-action-delete_content .ann-report-action-icon,
+.ann-report-action-box.is-action-lock_user .ann-report-action-icon {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+html.dark .ann-report-action-box.is-action-temp_ban .ann-report-action-icon,
+html.dark .ann-report-action-box.is-action-delete_message .ann-report-action-icon,
+html.dark .ann-report-action-box.is-action-delete_content .ann-report-action-icon,
+html.dark .ann-report-action-box.is-action-lock_user .ann-report-action-icon {
+  color: #f87171;
+}
+
+.ann-report-action-box.is-action-dismissed .ann-report-action-icon,
+.ann-report-action-box.is-action-unspecified .ann-report-action-icon {
+  background: rgba(148, 163, 184, 0.16);
+  color: #64748b;
+}
+
+html.dark .ann-report-action-box.is-action-dismissed .ann-report-action-icon,
+html.dark .ann-report-action-box.is-action-unspecified .ann-report-action-icon {
+  color: #94a3b8;
+}
+
+.ann-report-action-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ann-report-action-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #64748b);
+}
+
+.ann-report-action-value {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text, #16232b);
+  line-height: 1.4;
+}
+
+.ann-report-legacy-hint {
+  font-size: 12.5px;
+  color: var(--muted, #64748b);
+  line-height: 1.45;
+  margin-top: 2px;
+}
+
+.ann-report-note-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border-left: 3px solid var(--primary, #0f9f8e);
+  background: var(--surface-soft, #f7f9fb);
+}
+
+html.dark .ann-report-note-box {
+  background: rgba(30, 41, 59, 0.56);
+}
+
+.ann-report-note-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted, #64748b);
+}
+
+.ann-report-note-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text, #16232b);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

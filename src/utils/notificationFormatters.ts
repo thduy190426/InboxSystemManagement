@@ -16,9 +16,220 @@ const MESSAGE_USER_REPORT_TITLE_RE = /^(?:Cập nhật báo cáo (tin nhắn|ng�
 const CONTENT_REPORT_TITLE_RE = /^(?:Cập nhật báo cáo nội dung|Content report update)$/i
 const MODERATION_NOTICE_TITLE_RE = /^(?:Thông báo kiểm duyệt|Moderation notice)$/i
 const MESSAGE_USER_REPORT_BODY_RE =
-  /^Báo cáo (tin nhắn|người dùng) của bạn (đã được xem xét và bác bỏ|đã được quản trị viên xử lý)\.?(?:\s*Ghi chú:\s*([\s\S]+))?$/i
+  /^Báo cáo (tin nhắn|người dùng) của bạn (đã được xem xét và bác bỏ|đã được quản trị viên xử lý)\.?(?:\s*Hình thức xử lý:\s*([\s\S]+?)\.?(?=\s+Ghi chú:|\s*$))?(?:\s*Ghi chú:\s*([\s\S]+))?$/i
 const CONTENT_REPORT_BODY_RE =
-  /^Báo cáo của bạn về một\s+(post|comment|story)\s+(đã được xem xét và bác bỏ|đã được quản trị viên xử lý)\.?(?:\s*Ghi chú:\s*([\s\S]+))?$/i
+  /^Báo cáo của bạn về một\s+(post|comment|story)\s+(đã được xem xét và bác bỏ|đã được quản trị viên xử lý)\.?(?:\s*Hình thức xử lý:\s*([\s\S]+?)\.?(?=\s+Ghi chú:|\s*$))?(?:\s*Ghi chú:\s*([\s\S]+))?$/i
+
+export type ReportResolutionActionCode =
+  | 'warn'
+  | 'mute'
+  | 'temp_ban'
+  | 'delete_message'
+  | 'delete_content'
+  | 'lock_user'
+  | 'internal'
+  | 'dismissed'
+  | 'unspecified'
+
+export type ReportNotificationDetails = {
+  kind: 'message' | 'user' | 'content'
+  target?: 'post' | 'comment' | 'story'
+  outcome: 'handled' | 'dismissed'
+  summary: string
+  actionCode: ReportResolutionActionCode
+  actionLabel: string
+  until?: string | null
+  note?: string | null
+}
+
+function parseReportAction(
+  rawAction: string | undefined,
+  outcome: 'handled' | 'dismissed',
+  t: (key: string, options?: Record<string, unknown>) => string,
+): { code: ReportResolutionActionCode; label: string; until: string | null } {
+  const cleaned = (rawAction || '').trim().replace(/\.+$/, '')
+  if (!cleaned) {
+    if (outcome === 'dismissed') {
+      return {
+        code: 'dismissed',
+        label: t('reportNotif.actions.dismissed', { defaultValue: 'Không áp dụng biện pháp xử lý' }),
+        until: null,
+      }
+    }
+    return {
+      code: 'unspecified',
+      label: t('reportNotif.actions.unspecified', {
+        defaultValue: 'Đã hoàn tất xử lý (thông báo cũ chưa lưu chi tiết biện pháp)',
+      }),
+      until: null,
+    }
+  }
+  if (/cảnh báo/i.test(cleaned)) {
+    return {
+      code: 'warn',
+      label: t('reportNotif.actions.warn', { defaultValue: 'Đã cảnh báo người vi phạm' }),
+      until: null,
+    }
+  }
+  const muteMatch = cleaned.match(/hạn chế tương tác(?:\s+đến\s+(.+))?/i)
+  if (muteMatch) {
+    const until = muteMatch[1]?.trim() || null
+    return {
+      code: 'mute',
+      until,
+      label: until
+        ? t('reportNotif.actions.muteUntil', {
+            until,
+            defaultValue: `Đã hạn chế tương tác đến ${until}`,
+          })
+        : t('reportNotif.actions.mute', { defaultValue: 'Đã hạn chế tương tác' }),
+    }
+  }
+  const tempBanMatch = cleaned.match(/tạm khóa tài khoản(?:\s+đến\s+(.+))?/i)
+  if (tempBanMatch) {
+    const until = tempBanMatch[1]?.trim() || null
+    return {
+      code: 'temp_ban',
+      until,
+      label: until
+        ? t('reportNotif.actions.tempBanUntil', {
+            until,
+            defaultValue: `Đã tạm khóa tài khoản đến ${until}`,
+          })
+        : t('reportNotif.actions.tempBan', { defaultValue: 'Đã tạm khóa tài khoản' }),
+    }
+  }
+  if (/xóa tin nhắn/i.test(cleaned)) {
+    return {
+      code: 'delete_message',
+      label: t('reportNotif.actions.deleteMessage', { defaultValue: 'Đã xóa tin nhắn vi phạm' }),
+      until: null,
+    }
+  }
+  if (/gỡ bỏ nội dung/i.test(cleaned)) {
+    return {
+      code: 'delete_content',
+      label: t('reportNotif.actions.deleteContent', { defaultValue: 'Đã gỡ bỏ nội dung vi phạm' }),
+      until: null,
+    }
+  }
+  if (/khóa tài khoản người vi phạm/i.test(cleaned)) {
+    return {
+      code: 'lock_user',
+      label: t('reportNotif.actions.lockUser', {
+        defaultValue: 'Đã khóa tài khoản người vi phạm',
+      }),
+      until: null,
+    }
+  }
+  if (/ghi nhận và xử lý nội bộ/i.test(cleaned)) {
+    return {
+      code: 'internal',
+      label: t('reportNotif.actions.internal', { defaultValue: 'Đã ghi nhận và xử lý nội bộ' }),
+      until: null,
+    }
+  }
+  return { code: 'internal', label: cleaned, until: null }
+}
+
+export function parseReportNotificationDetails(
+  notification: AppNotification,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): ReportNotificationDetails | null {
+  const rawTitle = (notification.title || '').trim()
+  const rawBody = (notification.body || '').trim()
+  const titleMatch = rawTitle.match(MESSAGE_USER_REPORT_TITLE_RE)
+  const isContentTitle = CONTENT_REPORT_TITLE_RE.test(rawTitle)
+  const msgUserBody = rawBody.match(MESSAGE_USER_REPORT_BODY_RE)
+  const contentBody = rawBody.match(CONTENT_REPORT_BODY_RE)
+
+  if (!titleMatch && !isContentTitle && !msgUserBody && !contentBody) {
+    return null
+  }
+
+  if (msgUserBody) {
+    const [, rawKind, rawOutcome, rawAction, rawNote] = msgUserBody
+    const kind: 'message' | 'user' = rawKind.toLowerCase() === 'tin nhắn' ? 'message' : 'user'
+    const outcome: 'handled' | 'dismissed' = /bác bỏ/i.test(rawOutcome) ? 'dismissed' : 'handled'
+    const summaryKey =
+      kind === 'message'
+        ? outcome === 'dismissed'
+          ? 'reportNotif.messageReportDismissed'
+          : 'reportNotif.messageReportHandled'
+        : outcome === 'dismissed'
+          ? 'reportNotif.userReportDismissed'
+          : 'reportNotif.userReportHandled'
+    const parsedAction = parseReportAction(rawAction, outcome, t)
+    return {
+      kind,
+      outcome,
+      summary: t(summaryKey, {
+        defaultValue: `Báo cáo ${rawKind.toLowerCase()} của bạn ${rawOutcome}.`,
+      }),
+      actionCode: parsedAction.code,
+      actionLabel: parsedAction.label,
+      until: parsedAction.until,
+      note: rawNote?.trim() || null,
+    }
+  }
+
+  if (contentBody) {
+    const [, rawTarget, rawOutcome, rawAction, rawNote] = contentBody
+    const targetLower = rawTarget.toLowerCase() as 'post' | 'comment' | 'story'
+    const outcome: 'handled' | 'dismissed' = /bác bỏ/i.test(rawOutcome) ? 'dismissed' : 'handled'
+    const localizedTarget = t(`reportNotif.targets.${targetLower}`, {
+      defaultValue: targetLower === 'post' ? 'bài viết' : targetLower === 'comment' ? 'bình luận' : 'tin',
+    })
+    const summaryKey =
+      outcome === 'dismissed'
+        ? 'reportNotif.contentReportDismissed'
+        : 'reportNotif.contentReportHandled'
+    const parsedAction = parseReportAction(rawAction, outcome, t)
+    return {
+      kind: 'content',
+      target: targetLower,
+      outcome,
+      summary: t(summaryKey, {
+        target: localizedTarget,
+        defaultValue: `Báo cáo của bạn về một ${localizedTarget} ${rawOutcome}.`,
+      }),
+      actionCode: parsedAction.code,
+      actionLabel: parsedAction.label,
+      until: parsedAction.until,
+      note: rawNote?.trim() || null,
+    }
+  }
+
+  const kind: 'message' | 'user' | 'content' = isContentTitle
+    ? 'content'
+    : titleMatch?.[1]?.toLowerCase() === 'tin nhắn' || /^message\b/i.test(rawTitle)
+      ? 'message'
+      : 'user'
+  const fallbackSummary =
+    kind === 'message'
+      ? t('reportNotif.messageReportHandled', {
+          defaultValue: 'Báo cáo tin nhắn của bạn đã được quản trị viên xử lý.',
+        })
+      : kind === 'user'
+        ? t('reportNotif.userReportHandled', {
+            defaultValue: 'Báo cáo người dùng của bạn đã được quản trị viên xử lý.',
+          })
+        : t('reportNotif.contentReportHandled', {
+            target: t('reportNotif.targets.post', { defaultValue: 'bài viết' }),
+            defaultValue: 'Báo cáo nội dung của bạn đã được quản trị viên xử lý.',
+          })
+  return {
+    kind,
+    outcome: 'handled',
+    summary: rawBody || fallbackSummary,
+    actionCode: 'unspecified',
+    actionLabel: t('reportNotif.actions.unspecified', {
+      defaultValue: 'Đã hoàn tất xử lý (thông báo cũ chưa lưu chi tiết biện pháp)',
+    }),
+    until: null,
+    note: null,
+  }
+}
 const MODERATION_WARN_BODY_RE =
   /^(?:Bạn nhận được một cảnh báo vi phạm tiêu chuẩn cộng đồng|Cảnh báo vi phạm tiêu chuẩn cộng đồng)\.?(?:\s*(Ghi chú|Lý do):\s*([\s\S]+))?$/i
 const MODERATION_MUTE_BODY_RE =
@@ -394,7 +605,7 @@ export function formatNotificationDisplay(
         })}`
       : baseBody
   } else if ((isReportUpdate || messageUserReportBodyMatch || contentReportBodyMatch) && messageUserReportBodyMatch) {
-    const [, rawKind, rawOutcome, rawNote] = messageUserReportBodyMatch
+    const [, rawKind, rawOutcome, rawAction, rawNote] = messageUserReportBodyMatch
     const isMsg = rawKind.toLowerCase() === 'tin nhắn'
     const isDismissed = /bác bỏ/i.test(rawOutcome)
     const key = isMsg
@@ -404,20 +615,32 @@ export function formatNotificationDisplay(
       : isDismissed
         ? 'reportNotif.userReportDismissed'
         : 'reportNotif.userReportHandled'
+    const actionPart = rawAction?.trim()
+      ? ` ${t('reportNotif.actionPrefix', {
+          action: parseReportAction(rawAction, isDismissed ? 'dismissed' : 'handled', t).label,
+          defaultValue: `Hình thức xử lý: ${rawAction.trim()}.`,
+        })}`
+      : ''
     body = `${t(key, {
       defaultValue: `Báo cáo ${rawKind.toLowerCase()} của bạn ${rawOutcome}.`,
-    })}${formatReportSuffix('Ghi chú', rawNote)}`
+    })}${actionPart}${formatReportSuffix('Ghi chú', rawNote)}`
   } else if ((isReportUpdate || contentReportBodyMatch) && contentReportBodyMatch) {
-    const [, rawTarget, rawOutcome, rawNote] = contentReportBodyMatch
+    const [, rawTarget, rawOutcome, rawAction, rawNote] = contentReportBodyMatch
     const isDismissed = /bác bỏ/i.test(rawOutcome)
     const localizedTarget = localizeReportTarget(rawTarget)
     const key = isDismissed
       ? 'reportNotif.contentReportDismissed'
       : 'reportNotif.contentReportHandled'
+    const actionPart = rawAction?.trim()
+      ? ` ${t('reportNotif.actionPrefix', {
+          action: parseReportAction(rawAction, isDismissed ? 'dismissed' : 'handled', t).label,
+          defaultValue: `Hình thức xử lý: ${rawAction.trim()}.`,
+        })}`
+      : ''
     body = `${t(key, {
       target: localizedTarget,
       defaultValue: `Báo cáo của bạn về một ${localizedTarget} ${rawOutcome}.`,
-    })}${formatReportSuffix('Ghi chú', rawNote)}`
+    })}${actionPart}${formatReportSuffix('Ghi chú', rawNote)}`
   } else if (isModerationNotice && moderationWarnMatch) {
     const [, labelRaw, detailRaw] = moderationWarnMatch
     body = `${t('moderationNotif.warnBody', {

@@ -7,7 +7,11 @@ const {
 } = require('../../realtime/socket')
 const { sendCsvResponse } = require('../../utils/csvExport')
 const { invalidateAdminStatsCache } = require('./admin.controller')
-const { insertModerationAction, notifyUserSafe } = require('./contentReports.controller')
+const {
+  formatReporterResolutionSuffix,
+  insertModerationAction,
+  notifyUserSafe,
+} = require('./contentReports.controller')
 const {
   ALLOWED_REPORT_STATUSES,
   MAX_PAGE_SIZE,
@@ -491,12 +495,13 @@ async function updateMessageReport(request, response, next) {
       })
     }
 
+    const msgActionSuffix = formatReporterResolutionSuffix(status, actionTaken, expiresAt)
     void notifyUserSafe(
       reportRow.reporter_id,
       'Cập nhật báo cáo tin nhắn',
-      `Báo cáo tin nhắn của bạn ${status === 'dismissed' ? 'đã được xem xét và bác bỏ' : 'đã được quản trị viên xử lý'}.${resolutionNote ? ` Ghi chú: ${resolutionNote}` : ''}`,
+      `Báo cáo tin nhắn của bạn ${status === 'dismissed' ? 'đã được xem xét và bác bỏ' : 'đã được quản trị viên xử lý'}.${msgActionSuffix}${resolutionNote ? ` Ghi chú: ${resolutionNote}` : ''}`,
       'message_report_resolved',
-      { reportId },
+      { reportId, actionTaken },
     )
 
     if (actionTaken === 'warn' || actionTaken === 'mute' || actionTaken === 'delete_message') {
@@ -727,12 +732,13 @@ async function updateUserReport(request, response, next) {
       })
     }
 
+    const userActionSuffix = formatReporterResolutionSuffix(status, actionTaken, expiresAt)
     void notifyUserSafe(
       reportRow.reporter_id,
       'Cập nhật báo cáo người dùng',
-      `Báo cáo người dùng của bạn ${status === 'dismissed' ? 'đã được xem xét và bác bỏ' : 'đã được quản trị viên xử lý'}.${resolutionNote ? ` Ghi chú: ${resolutionNote}` : ''}`,
+      `Báo cáo người dùng của bạn ${status === 'dismissed' ? 'đã được xem xét và bác bỏ' : 'đã được quản trị viên xử lý'}.${userActionSuffix}${resolutionNote ? ` Ghi chú: ${resolutionNote}` : ''}`,
       'user_report_resolved',
-      { reportId: String(reportId) },
+      { reportId: String(reportId), actionTaken },
     )
 
     if (actionTaken === 'warn' || actionTaken === 'mute') {

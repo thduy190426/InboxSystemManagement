@@ -186,11 +186,35 @@
     "contentReportTitle": "Cập nhật báo cáo nội dung",
     "contentReportHandled": "Báo cáo của bạn về một {{target}} đã được quản trị viên xử lý.",
     "contentReportDismissed": "Báo cáo của bạn về một {{target}} đã được xem xét và bác bỏ.",
+    "actionPrefix": "Hình thức xử lý: {{action}}.",
     "notePrefix": "Ghi chú: {{note}}",
     "targets": {
       "post": "bài viết",
       "comment": "bình luận",
       "story": "tin"
+    },
+    "actions": {
+      "warn": "Đã cảnh báo người vi phạm",
+      "mute": "Đã hạn chế tương tác",
+      "muteUntil": "Đã hạn chế tương tác đến {{until}}",
+      "tempBan": "Đã tạm khóa tài khoản",
+      "tempBanUntil": "Đã tạm khóa tài khoản đến {{until}}",
+      "deleteMessage": "Đã xóa tin nhắn vi phạm",
+      "deleteContent": "Đã gỡ bỏ nội dung vi phạm",
+      "lockUser": "Đã khóa tài khoản người vi phạm",
+      "internal": "Đã ghi nhận và xử lý nội bộ",
+      "dismissed": "Không áp dụng biện pháp xử lý",
+      "unspecified": "Đã hoàn tất xử lý (thông báo cũ chưa lưu chi tiết biện pháp)"
+    },
+    "modal": {
+      "statusHandled": "Đã xử lý",
+      "statusDismissed": "Đã bác bỏ",
+      "kindMessage": "Báo cáo tin nhắn",
+      "kindUser": "Báo cáo người dùng",
+      "kindContent": "Báo cáo nội dung",
+      "actionLabel": "Hình thức xử lý",
+      "noteLabel": "Ghi chú từ quản trị viên",
+      "legacyHint": "Thông báo này được tạo trước khi hệ thống lưu chi tiết biện pháp xử lý."
     }
   },
   "moderationNotif": {

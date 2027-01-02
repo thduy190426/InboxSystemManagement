@@ -46,6 +46,27 @@ function normalizeDurationHours(raw, fallback) {
   return Math.min(parsed, 24 * 90)
 }
 
+function formatReporterResolutionSuffix(status, actionTaken, expiresAt) {
+  if (status === 'dismissed') return ''
+  const until = expiresAt ? ` đến ${expiresAt.toLocaleString('vi-VN')}` : ''
+  switch (actionTaken) {
+    case 'warn':
+      return ' Hình thức xử lý: Đã cảnh báo người vi phạm.'
+    case 'mute':
+      return ` Hình thức xử lý: Đã hạn chế tương tác${until}.`
+    case 'temp_ban':
+      return ` Hình thức xử lý: Đã tạm khóa tài khoản${until}.`
+    case 'delete_message':
+      return ' Hình thức xử lý: Đã xóa tin nhắn vi phạm.'
+    case 'delete_content':
+      return ' Hình thức xử lý: Đã gỡ bỏ nội dung vi phạm.'
+    case 'lock_user':
+      return ' Hình thức xử lý: Đã khóa tài khoản người vi phạm.'
+    default:
+      return ' Hình thức xử lý: Đã ghi nhận và xử lý nội bộ.'
+  }
+}
+
 async function notifyUserSafe(userId, title, body, eventType = 'report_update', extra = {}) {
   const numericId = Number(userId)
   if (!Number.isSafeInteger(numericId) || numericId <= 0) return
@@ -692,12 +713,13 @@ async function updateContentReport(request, response, next) {
 
     const reporterLabel =
       status === 'dismissed' ? 'đã được xem xét và bác bỏ' : 'đã được quản trị viên xử lý'
+    const actionSuffix = formatReporterResolutionSuffix(status, actionTaken, expiresAt)
     void notifyUserSafe(
       reportRow.reporter_id,
       'Cập nhật báo cáo nội dung',
-      `Báo cáo của bạn về một ${reportRow.target_type} ${reporterLabel}.${resolutionNote ? ` Ghi chú: ${resolutionNote}` : ''}`,
+      `Báo cáo của bạn về một ${reportRow.target_type} ${reporterLabel}.${actionSuffix}${resolutionNote ? ` Ghi chú: ${resolutionNote}` : ''}`,
       'content_report_resolved',
-      { reportId },
+      { reportId, actionTaken },
     )
 
     if (actionTaken === 'warn' || actionTaken === 'mute' || actionTaken === 'delete_content') {
@@ -802,6 +824,7 @@ async function exportContentReportsCsv(request, response, next) {
 
 module.exports = {
   exportContentReportsCsv,
+  formatReporterResolutionSuffix,
   getContentReports,
   insertModerationAction,
   notifyUserSafe,

@@ -186,11 +186,35 @@
     "contentReportTitle": "Content report update",
     "contentReportHandled": "Your report about a {{target}} has been handled by an administrator.",
     "contentReportDismissed": "Your report about a {{target}} has been reviewed and dismissed.",
+    "actionPrefix": "Action taken: {{action}}.",
     "notePrefix": "Note: {{note}}",
     "targets": {
       "post": "post",
       "comment": "comment",
       "story": "story"
+    },
+    "actions": {
+      "warn": "Warned the violating account",
+      "mute": "Temporarily restricted interactions",
+      "muteUntil": "Temporarily restricted interactions until {{until}}",
+      "tempBan": "Temporarily suspended the account",
+      "tempBanUntil": "Temporarily suspended the account until {{until}}",
+      "deleteMessage": "Deleted the violating message",
+      "deleteContent": "Removed the violating content",
+      "lockUser": "Locked the violating account",
+      "internal": "Logged and handled internally",
+      "dismissed": "No enforcement action taken",
+      "unspecified": "Review completed (legacy notification without action details)"
+    },
+    "modal": {
+      "statusHandled": "Resolved",
+      "statusDismissed": "Dismissed",
+      "kindMessage": "Message report",
+      "kindUser": "User report",
+      "kindContent": "Content report",
+      "actionLabel": "Action taken",
+      "noteLabel": "Administrator note",
+      "legacyHint": "This notification was created before specific enforcement action details were recorded."
     }
   },
   "moderationNotif": {
